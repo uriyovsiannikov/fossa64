@@ -102,8 +102,13 @@ log_echo(enum iwl_rx_result result)
 
 static void log_register(uint32_t value);
 
+/* Read the BZ MSI-X causes separately. Legacy CSR_INT bit 5 does
+ * not have a documented legacy SW_ERR meaning. No MSI-X routing changes. */
+#define BZ_MSIX_HW_CAUSE 0x2808U
+#define BZ_DIAG_BYTES (BZ_MSIX_HW_CAUSE + 4U)
+
 static void
-log_boot_state(volatile uint32_t *bar)
+log_boot_state(volatile uint32_t *bar, const struct iwl_context *ctx)
 {
 	klog("iwlprobe: GP_CNTRL=");
 	log_register(bar[CSR_GP_CNTRL / 4]);
@@ -113,6 +118,25 @@ log_boot_state(volatile uint32_t *bar)
 	log_register(bar[0x12c / 4]);
 	klog(" FUNC_SCRATCH=");
 	log_register(bar[0x02c / 4]);
+	klog("\niwlprobe: FH_INT=");
+	log_register(bar[0x10 / 4]);
+	klog(" MSIX_HW=");
+	uint32_t hw = bar[BZ_MSIX_HW_CAUSE / 4];
+	log_register(hw);
+	if (hw != UINT32_MAX && (hw & (1U << 5)))
+		klog(" BZ_SW_ERR");
+	uint32_t stage, ipc;
+	iwl_context_progress(ctx, &stage, &ipc);
+	klog(" stage=");
+	log_register(stage);
+	klog(" IPC=");
+	log_register(ipc);
+	klog(" RX posted=");
+	klog_u64(boot.rx_published ? IWL_RX_INITIAL : 0);
+	if (boot.rx) {
+		klog(" head=");
+		klog_u64(((const volatile struct iwl_queue_memory *)boot.rx)->rx_head);
+	}
 	klog("\n");
 }
 
@@ -196,7 +220,7 @@ try_selfload(const struct pci_device_info *pci, const struct iwl_stage *stage,
 	}
 	if (!pci_bar_probe_size(&boot_device, 0, &bar) ||
 	    bar.type != PCI_BAR_MEMORY64 || bar.prefetchable ||
-	    !pci_mmio_map(&boot_device, &bar, 0, IWL_BOOT_BAR_BYTES, &boot_mapping)) {
+	    !pci_mmio_map(&boot_device, &bar, 0, BZ_DIAG_BYTES, &boot_mapping)) {
 		klog("iwlprobe: cannot map writable BAR0 for self-load\n");
 		goto release_device;
 	}
@@ -211,14 +235,14 @@ try_selfload(const struct pci_device_info *pci, const struct iwl_stage *stage,
 		goto shutdown;
 	if (!iwl_boot_kick(&boot, address, IWL_BOOT_BAR_BYTES, stage, queues, ctx)) {
 		klog("iwlprobe: self-load kick failed\n");
-		log_boot_state(address);
+		log_boot_state(address, ctx);
 	} else {
 		struct iwl_alive alive;
 		enum iwl_rx_result result = iwl_boot_wait_alive(&boot, address,
 		    IWL_BOOT_BAR_BYTES, version, &alive);
 		log_alive(result, &alive);
 		if (result != IWL_RX_OK)
-			log_boot_state(address);
+			log_boot_state(address, ctx);
 		if (result == IWL_RX_OK) {
 			volatile uint32_t *csr = address;
 			uint32_t control = csr[CSR_GP_CNTRL / 4];

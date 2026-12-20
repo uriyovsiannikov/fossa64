@@ -29,7 +29,7 @@ struct scratch_v2 {
 struct boot_pages {
 	struct context_v2 context;
 	_Alignas(4096) struct scratch_v2 scratch;
-	_Alignas(4096) uint8_t info[4096];
+	_Alignas(4096) uint32_t info[1024];
 	uint64_t fragments[64];
 	_Alignas(4096) uint8_t chunks[2][4096];
 };
@@ -150,4 +150,14 @@ iwl_context_bz_revision(const struct iwl_context *ctx, uint32_t cnvi)
 		step = 1;
 	pages->scratch.mac_id = raw | step;
 	return pages->scratch.mac_id;
+}
+
+/* The first two peripheral-info dwords are firmware-owned progress mirrors.
+ * Read only while the original allocation is still pinned. */
+void
+iwl_context_progress(const struct iwl_context *ctx, uint32_t *stage, uint32_t *ipc)
+{
+	const volatile struct boot_pages *pages = ctx->pages;
+	*stage = pages->info[0];
+	*ipc = pages->info[1];
 }

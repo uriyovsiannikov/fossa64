@@ -20,7 +20,7 @@ static struct pci_device_info card = {
 	.command = 2
 };
 static uint32_t subsystem = 0x00748086;
-static uint32_t csr[IWL_BOOT_BAR_BYTES / 4] = {
+static uint32_t csr[0x280c / 4] = {
 	[0x28 / 4] = 0x460, [0x450 / 4] = 0x80930, [0x9c / 4] = 0x10a100
 };
 static const char *bootargs = "";
@@ -162,7 +162,15 @@ uint64_t timer_monotonic_ns(void)
 			assert(csr[0x024 / 4] & (1U << 7));
 			assert(csr[0x02c / 4] == 0x01010101);
 			assert(csr[0x118 / 4] && csr[0x120 / 4] && csr[0x128 / 4]);
-			csr[0x008 / 4] = mode == NO_ALIVE ? 0 : 1;
+			if (mode == NO_ALIVE) {
+				/* Hardware timeout: IML response without the ALIVE bit. */
+				csr[0x008 / 4] = 0x22;
+				csr[0x12c / 4] = 1;
+				csr[0x2808 / 4] = 0x20;
+				memory[csr[0x118 / 4] + 8192] = 7;
+			} else {
+				csr[0x008 / 4] = 1;
+			}
 		} else {
 			uint64_t rx_head;
 			memcpy(&rx_head, memory + csr[0x118 / 4] + 16, sizeof(rx_head));
@@ -396,7 +404,9 @@ int main(int argc, char **argv)
 			assert(strstr(log_text, "02:00:00:00:00:00 ch=6 RSSI=-54 dBm SSID=lab?"));
 		} else if (mode == NO_ALIVE) {
 			assert(!submitted && strstr(log_text, "firmware ALIVE timeout"));
-			assert(strstr(log_text, "IML_RESP=") && strstr(log_text, "FUNC_SCRATCH=0x01010101"));
+			assert(strstr(log_text, "INT=0x00000022 IML_RESP=0x00000001"));
+			assert(strstr(log_text, "MSIX_HW=0x00000020 BZ_SW_ERR stage=0x00000007"));
+			assert(strstr(log_text, "RX posted=0 head=0") && !csr[0x460/4]);
 		} else if (mode == BAD_NVM) {
 			assert(submitted == 3 && strstr(log_text, "NVM read or validation failed"));
 		} else if (mode == KILLED || mode == WRONG_SKU) {
