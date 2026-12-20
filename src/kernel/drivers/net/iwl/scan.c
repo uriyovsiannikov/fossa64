@@ -1,4 +1,5 @@
 #include "scan.h"
+#include "station.h"
 #include "transport.h"
 #include "kernel/driver_api.h"
 #include "kernel/timer.h"
@@ -28,7 +29,7 @@ exchange(const struct iwl_radio_config *cfg, enum command cmd,
     const void *payload, size_t length)
 {
 	bool ack = cmd == PNVM_DONE;
-	unsigned int seq = io.next;
+	unsigned int seq = io.next & 255U;
 	if (!ack && !iwl_send(&io, cmd >> 8, cmd & 255, payload, length))
 		return false;
 	unsigned int event = cmd == PHY_CFG ? INIT_DONE :
@@ -61,8 +62,7 @@ exchange(const struct iwl_radio_config *cfg, enum command cmd,
 			event = 0;
 		} else if (id == RX_MPDU && event == SCAN_DONE) {
 			iwl_collect_mpdu(&results, &nvm, data, io.length);
-		} else if (!ack && sequence == seq &&
-		    (id == cmd || ((cmd >> 8) == IWL_LONG_GROUP && id == (cmd & 255)))) {
+		} else if (!ack && sequence == seq && iwl_ack(&io, id, sequence)) {
 			if (cmd == GET_NVM && !iwl_decode_nvm(cfg, data, io.length, &nvm))
 				return false;
 			ack = true;
@@ -109,27 +109,26 @@ log_results(void)
 	}
 }
 
-void
-iwl_scan_once(struct iwl_boot *boot, volatile uint32_t *bar,
+bool iwl_scan_once(struct iwl_boot *boot, volatile uint32_t *bar,
     const struct iwl_context *ctx, const struct iwl_alive *alive,
-    const struct iwl_radio_config *cfg)
+    const struct iwl_radio_config *cfg, bool persist)
 {
 	results.count = 0;
 	if (!iwl_transport_open(&io, boot, bar)) {
 		klog("iwlprobe: scan unavailable, check RF kill and MAC status\n");
-		return;
+		return false;
 	}
 	if (alive->sku[0] || alive->sku[1] || alive->sku[2]) {
 		if (!cfg->fragmented_pnvm || !iwl_publish_pnvm(ctx, alive->sku)) {
 			klog("iwlprobe: missing or incompatible PNVM for ALIVE SKU\n");
-			return;
+			return false;
 		}
 		/* BZ UMAC peripheral write, UREG_DOORBELL_TO_ISR6_PNVM. */
 		bar[0x444/4] = 0x03d05c04U;
 		bar[0x44c/4] = 1U << 20;
 		if (!exchange(cfg, PNVM_DONE, NULL, 0)) {
 			klog("iwlprobe: PNVM initialization failed\n");
-			return;
+			return false;
 		}
 	}
 	const uint32_t flags = 4, zero = 0;
@@ -137,11 +136,11 @@ iwl_scan_once(struct iwl_boot *boot, volatile uint32_t *bar,
 	if (!exchange(cfg, INIT_EXT, &flags, sizeof(flags)) ||
 	    !exchange(cfg, PHY_CFG, phy, sizeof(phy))) {
 		klog("iwlprobe: PHY initialization failed\n");
-		return;
+		return false;
 	}
 	if (!exchange(cfg, GET_NVM, &zero, sizeof(zero))) {
 		klog("iwlprobe: NVM read or validation failed\n");
-		return;
+		return false;
 	}
 	klog("iwlprobe: NVM version=");
 	klog_u64(nvm.version);
@@ -156,12 +155,24 @@ iwl_scan_once(struct iwl_boot *boot, volatile uint32_t *bar,
 	if (!exchange(cfg, TX_ANT, &tx, sizeof(tx)) ||
 	    !exchange(cfg, SCAN_CFG, chains, sizeof(chains))) {
 		klog("iwlprobe: antenna or scan configuration failed\n");
-		return;
+		return false;
 	}
-	if (!iwl_passive_request(&nvm, request, sizeof(request)) ||
-	    !exchange(cfg, SCAN_REQ, request, sizeof(request))) {
+	if (!iwl_rescan()) {
 		klog("iwlprobe: passive scan failed\n");
-		return;
+		return false;
 	}
-	log_results();
+	if (!persist)
+		log_results();
+	return persist && iwl_station_start(&io, &results, &nvm);
+}
+
+bool iwl_rescan(void)
+{
+	results.count = 0;
+	if (!iwl_passive_request(&nvm, request, sizeof(request)) ||
+	    !exchange(NULL, SCAN_REQ, request, sizeof(request))) {
+		klog("iwlprobe: passive scan failed\n");
+		return false;
+	}
+	return true;
 }

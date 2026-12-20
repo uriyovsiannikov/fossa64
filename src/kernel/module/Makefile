@@ -73,3 +73,16 @@ iwl-check: $(if $(IWL_FW_DIR),root)
 		src/kernel/fs/silliconfs/silliconfs.c src/kernel/proc/fd.c src/kernel/module/loader.c \
 		-o $(BUILD_DIR)/test_iwl_root
 	$(BUILD_DIR)/test_iwl_root $(ROOT_IMAGE) $(firstword $(IWL_FW_FILES)) $(IWL_PNVM)
+
+# Build the same allocation-free crypto objects into the simulator and driver.
+IWL_TLS := src/user/thirdparty/mbedtls
+IWL_CRYPTO_FLAGS := -I$(IWL_DIR) -I$(IWL_TLS)/include -DMBEDTLS_CONFIG_FILE='"iwl_crypto_config.h"'
+IWL_PRIMITIVES := aes sha1 ccm block_cipher constant_time
+IWL_CRYPTO_OBJS := $(addprefix $(BUILD_DIR)/modules/iwl_tls_,$(addsuffix .o,$(IWL_PRIMITIVES)))
+$(BUILD_DIR)/modules/iwl_tls_%.o: $(IWL_TLS)/library/%.c $(IWL_DIR)/iwl_crypto_config.h src/kernel/module/Makefile
+	mkdir -p $(dir $@)
+	$(CC) $(MODULE_CFLAGS) $(IWL_CRYPTO_FLAGS) -c $< -o $@
+
+$(BUILD_DIR)/modules/iwl_wpa.o: MODULE_CFLAGS += $(IWL_CRYPTO_FLAGS)
+$(BUILD_DIR)/modules/iwlprobe.ko: $(BUILD_DIR)/modules/iwl_station.o $(BUILD_DIR)/modules/iwl_wpa.o $(IWL_CRYPTO_OBJS)
+-include $(IWL_CRYPTO_OBJS:.o=.d) $(BUILD_DIR)/modules/iwl_station.d $(BUILD_DIR)/modules/iwl_wpa.d

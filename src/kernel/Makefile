@@ -574,6 +574,7 @@ $(BUILD_DIR)/opensillicon.iso $(BUILD_DIR)/opensillicon-live.iso: \
 		cp '$(LIVE_ROOT_IMAGE)' "$$tree/boot/root.img"; \
 		{ printf 'timeout: 10\n'; entry 'OpenSillicon Live' ''; \
 		  if [ -n '$(IWL_FW_FILES)' ]; then \
+		      entry 'OpenSillicon Live (Intel AX201 wlan0)' iwl-wlan; \
 		      entry 'OpenSillicon Live (Intel Wi-Fi firmware test)' iwl-selfload; \
 		      entry 'OpenSillicon Live (Intel AX201 passive scan)' iwl-scan; \
 		  fi; \

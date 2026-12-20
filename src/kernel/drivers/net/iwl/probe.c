@@ -314,8 +314,13 @@ try_selfload(const struct pci_device_info *pci, const struct iwl_stage *stage,
 		if (result == IWL_RX_OK) {
 			volatile uint32_t *csr = address;
 			uint32_t control = csr[CSR_GP_CNTRL / 4];
-			if (scan)
-				iwl_scan_once(&boot, csr, ctx, &alive, scan);
+			if (scan) {
+				if (iwl_scan_once(&boot, csr, ctx, &alive, scan, requested("iwl-wlan"))) {
+					retain_resources = true;
+					klog("iwlprobe: wlan0 ready, radio online\n");
+					return;
+				}
+			}
 			else if (control == UINT32_MAX)
 				log_echo(IWL_RX_ERROR);
 			else if (alive.rfkill || !(control & CSR_RF_ENABLED))
@@ -470,7 +475,7 @@ inspect_firmware(const uint8_t *image, size_t size, void *context)
 	struct iwl_context ctx = {0};
 	bool ready = iwl_stage_prepare(&stage, &fw) &&
 	    iwl_queues_init(&queues) && iwl_context_init(&ctx, target->mac_id, &stage, &queues);
-	if (ready && requested("iwl-scan")) {
+	if (ready && (requested("iwl-scan") || requested("iwl-wlan"))) {
 		if (!iwl_radio_supported(&fw.radio) || target->rf != 0x10a ||
 		    (target->mac_id >> 4) != 0x46) {
 			klog("iwlprobe: unsupported radio or firmware scan API\n");
