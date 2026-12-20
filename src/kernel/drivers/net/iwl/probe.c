@@ -105,6 +105,73 @@ static void log_register(uint32_t value);
 /* Read the BZ MSI-X causes separately. Legacy CSR_INT bit 5 does
  * not have a documented legacy SW_ERR meaning. No MSI-X routing changes. */
 
+static uint32_t
+read_peripheral(volatile uint32_t *bar, uint32_t address)
+{
+	bar[0x448 / 4] = (3U << 24) | address;
+	return bar[0x450 / 4];
+}
+
+static void
+log_firmware_error(volatile uint32_t *bar, const struct iwl_firmware *fw)
+{
+	static const char *const names[IWL_CORES] = {"UMAC", "LMAC", "TCM", "RCM", "RCM2"};
+	static const unsigned int data_index[IWL_CORES] = {6, 7, 5, 5, 5};
+	uint32_t gp = bar[CSR_GP_CNTRL / 4];
+	if (gp == UINT32_MAX || (gp & 0x00300000U) != 0x00300000U)
+		return;
+	/* UMAC status addresses include the BZ peripheral offset. FSEQ
+	 * addresses are absolute. Snapshot before stopping the MAC. */
+	uint32_t state = read_peripheral(bar, 0xd038c4);
+	klog("iwlprobe: ROM_STATE=");
+	log_register(state);
+	klog(" ROM_DATA=");
+	log_register(read_peripheral(bar, 0xd038c0));
+	klog(" FSEQ_ERR=");
+	log_register(read_peripheral(bar, 0xa340c8));
+	klog(" FSEQ_ALIVE=");
+	log_register(read_peripheral(bar, 0xa340f0));
+	klog("\niwlprobe: UMAC_PC=");
+	log_register(read_peripheral(bar, 0xd05c18));
+	klog(" LMAC_PC=");
+	log_register(read_peripheral(bar, 0xd05c20));
+	klog("\n");
+
+	bool found = false;
+	for (unsigned int i = 0; i < IWL_CORES; i++) {
+		if (!fw->error_table[i])
+			continue;
+		/* The HBUS memory data port auto-increments by one dword. */
+		bar[0x40c / 4] = fw->error_table[i];
+		uint32_t valid = bar[0x41c / 4];
+		if (!valid)
+			continue;
+		if (valid == UINT32_MAX || (valid & 0xfffffff0U) == 0xa5a5a5a0U) {
+			klog("iwlprobe: error SRAM unavailable\n");
+			return;
+		}
+		uint32_t id = bar[0x41c / 4];
+		bar[0x40c / 4] = fw->error_table[i] + 4 * data_index[i];
+		uint32_t values[3];
+		for (unsigned int j = 0; j < 3; j++)
+			values[j] = bar[0x41c / 4];
+		klog("iwlprobe: ");
+		klog(names[i]);
+		klog(" error_id=");
+		log_register(id);
+		klog(" data=");
+		for (unsigned int j = 0; j < 3; j++) {
+			if (j)
+				klog(",");
+			log_register(values[j]);
+		}
+		klog("\n");
+		found = true;
+	}
+	if (!found)
+		klog("iwlprobe: no valid firmware error table\n");
+}
+
 static void
 log_boot_state(volatile uint32_t *bar, const struct iwl_context *ctx)
 {
@@ -207,7 +274,8 @@ setup_controller(const struct pci_device_info *pci, uint16_t disabled,
 
 static void
 try_selfload(const struct pci_device_info *pci, const struct iwl_stage *stage,
-    const struct iwl_queues *queues, const struct iwl_context *ctx, uint8_t version,
+    const struct iwl_queues *queues, const struct iwl_context *ctx,
+    const struct iwl_firmware *fw,
     const struct iwl_radio_config *scan)
 {
 	struct pci_bar_resource bar;
@@ -237,10 +305,12 @@ try_selfload(const struct pci_device_info *pci, const struct iwl_stage *stage,
 	} else {
 		struct iwl_alive alive;
 		enum iwl_rx_result result = iwl_boot_wait_alive(&boot, address,
-		    BZ_DIAG_BYTES, version, &alive);
+		    BZ_DIAG_BYTES, fw->alive_version, &alive);
 		log_alive(result, &alive);
-		if (result != IWL_RX_OK)
+		if (result != IWL_RX_OK) {
 			log_boot_state(address, ctx);
+			log_firmware_error(address, fw);
+		}
 		if (result == IWL_RX_OK) {
 			volatile uint32_t *csr = address;
 			uint32_t control = csr[CSR_GP_CNTRL / 4];
@@ -409,13 +479,13 @@ inspect_firmware(const uint8_t *image, size_t size, void *context)
 			if (fw.radio.fragmented_pnvm)
 				(void)kernel_driver_firmware(IWL_PNVM_NAME, stage_pnvm, &pnvm);
 			try_selfload(target->pci, &stage, &queues, &ctx,
-			    fw.alive_version, &fw.radio);
+			    &fw, &fw.radio);
 		}
 	} else if (ready && requested("iwl-selfload")) {
 		const uint32_t echo = IWL_ECHO_VALUE;
 		if (iwl_prepare_first_command(&queues, IWL_LONG_GROUP, IWL_ECHO_CMD, 0,
 		    &echo, sizeof(echo)))
-			try_selfload(target->pci, &stage, &queues, &ctx, fw.alive_version, NULL);
+			try_selfload(target->pci, &stage, &queues, &ctx, &fw, NULL);
 		else
 			klog("iwlprobe: cannot prepare firmware echo command\n");
 	}

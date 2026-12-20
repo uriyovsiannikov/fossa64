@@ -35,7 +35,7 @@ static char log_text[2048];
 
 uint32_t kernel_driver_api_version(void) { return KERNEL_DRIVER_API_VERSION; }
 const char *kernel_info_bootargs(void) { return bootargs; }
-enum scenario { ECHO, SCAN, BAD_NVM, BAD_UID, KILLED, NO_DONE, WRONG_SKU, ABORTED, NO_ALIVE };
+enum scenario { ECHO, SCAN, BAD_NVM, BAD_UID, KILLED, NO_DONE, WRONG_SKU, ABORTED, NO_ALIVE, FW_ASSERT };
 static enum scenario mode;
 static unsigned int submitted;
 
@@ -163,11 +163,12 @@ uint64_t timer_monotonic_ns(void)
 			assert(csr[0x02c / 4] == 0x01010101);
 			assert(csr[0x118 / 4] && csr[0x120 / 4] && csr[0x128 / 4]);
 			csr[0x2808 / 4] = 0; /* emulate W1C */
-			if (mode == NO_ALIVE) {
+			if (mode == NO_ALIVE || mode == FW_ASSERT) {
 				/* BZ software error after IML, before ALIVE. */
 				csr[0x008 / 4] = 0x22;
 				csr[0x12c / 4] = 1;
 				csr[0x2808 / 4] = 0x22;
+				csr[0x41c / 4] = mode == FW_ASSERT ? 0x1234 : 0;
 				memory[csr[0x118 / 4] + 8192] = 7;
 			} else {
 				csr[0x008 / 4] = 1;
@@ -392,7 +393,7 @@ int main(int argc, char **argv)
 	assert(writable_maps == 3 && command_writes == 8 && command == 0x402);
 	assert(!live && next == 4096 && releases == claims);
 	bootargs = "quiet iwl-scan";
-	for (mode = SCAN; mode <= NO_ALIVE; mode++) {
+	for (mode = SCAN; mode <= FW_ASSERT; mode++) {
 		csr[0] = csr[0x024/4] = csr[0x460/4] = csr[0x44c/4] = 0;
 		submitted = 0;
 		assert(module_init() == 0);
@@ -403,8 +404,11 @@ int main(int argc, char **argv)
 			assert(strstr(log_text, "CNVI=0x00080930 scratch MAC=0x00000461"));
 			assert(strstr(log_text, "BSSIDs=1"));
 			assert(strstr(log_text, "02:00:00:00:00:00 ch=6 RSSI=-54 dBm SSID=lab?"));
-		} else if (mode == NO_ALIVE) {
+		} else if (mode == NO_ALIVE || mode == FW_ASSERT) {
 			assert(!submitted && strstr(log_text, "controller or firmware reported an error"));
+			assert(strstr(log_text, "ROM_STATE=") && strstr(log_text, "FSEQ_ERR="));
+			assert(strstr(log_text, mode == FW_ASSERT ?
+			    "UMAC error_id=0x00001234" : "no valid firmware error table"));
 			assert(strstr(log_text, "INT=0x00000022 IML_RESP=0x00000001"));
 			assert(strstr(log_text, "MSIX_HW=0x00000022 BZ_SW_ERR stage=0x00000007"));
 			assert(strstr(log_text, "RX posted=0 head=0") && !csr[0x460/4]);
