@@ -95,14 +95,37 @@ static void receive_frame(const uint8_t *p, size_t n)
 	last_seen=timer_monotonic_ns();
 }
 
+/* Report the first failing command before teardown can overwrite it. */
+static void fault(void)
+{
+	if (state == WLAN_FAULT) return;
+	state = WLAN_FAULT;
+	klog("iwlprobe: wlan0 fault");
+	static const char *const labels[] = {" cmd=", " GP=", " INT=", " MSIX_HW=", " RX="};
+	uint32_t values[] = {last_cmd, io->bar[0x24/4], io->bar[0x08/4],
+	    io->bar[BZ_MSIX_HW_CAUSE/4], io->boot->rx->rx_head};
+	for (unsigned int i = 0; i < 5; i++) {
+		char hex[] = "0x00000000";
+		for (unsigned int j = 0; j < 8; j++)
+			hex[9-j] = "0123456789abcdef"[(values[i] >> (4*j)) & 15];
+		klog(labels[i]);
+		klog(hex);
+	}
+	klog("\n");
+}
+
 /* Never reuse an unacknowledged DMA slot after a timeout. */
 static int poll_event(void)
 {
 	if (state==WLAN_FAULT) return -1;
 	enum iwl_rx_result r=iwl_receive(io);
+	if (io->bar[BZ_MSIX_HW_CAUSE/4] & BZ_SW_ERROR) {
+		fault();
+		return -1;
+	}
 	if (r==IWL_RX_PENDING) return 0;
 	if (r!=IWL_RX_OK || le16(io->packet)==2) {
-		state=WLAN_FAULT;
+		fault();
 		return -1;
 	}
 	int id=le16(io->packet);
@@ -121,7 +144,7 @@ static bool command(unsigned int id, const void *buf, size_t size)
 		if (event && iwl_ack(io,event,le16(io->packet+2))) return true;
 		__asm__ volatile("pause");
 	}
-	state=WLAN_FAULT;
+	fault();
 	return false;
 }
 
@@ -179,7 +202,7 @@ static bool queue_cmd(unsigned int index, bool remove)
 	if (remove) { queues[index].number=0; return true; }
 	unsigned int number=le16(io->packet+4);
 	if (io->length!=8 || !number || number>=512 || number==queues[1-index].number) {
-		state=WLAN_FAULT;
+		fault();
 		return false;
 	}
 	queues[index]=(struct tx_queue){number,le16(io->packet+8)};
@@ -231,7 +254,7 @@ static bool transmit_mpdu(unsigned int index, size_t len)
 			return io->packet[44]==1 || io->packet[44]==2;
 		__asm__ volatile("pause");
 	}
-	state=WLAN_FAULT;
+	fault();
 	return false;
 }
 
@@ -318,7 +341,7 @@ static void leave(void)
 		if (!queue_cmd(DATA,true) || !queue_cmd(MGMT,true) ||
 		    !command(REMOVE_STA,&peer,sizeof(peer)) ||
 		    !link_cmd(MODIFY,1,false) || !link_cmd(REMOVE,0,false) ||
-		    !phy_cmd(REMOVE) || !mac_cmd(REMOVE)) state=WLAN_FAULT;
+		    !phy_cmd(REMOVE) || !mac_cmd(REMOVE)) fault();
 	}
 	wpa_clear(&keys);
 	memset(&ap,0,sizeof(ap));
@@ -345,7 +368,7 @@ static unsigned int join(const struct wlan_request *r)
 	if (r->security==WLAN_PSK && kernel_rdseed_bytes(nonce,sizeof(nonce))!=KERNEL_RDSEED_OK)
 		return WLAN_NO_ENTROPY;
 	ap=*best;
-	if (!configure()) { state=WLAN_FAULT; return WLAN_CONFIG_ERROR; }
+	if (!configure()) { fault(); return WLAN_CONFIG_ERROR; }
 	if (!management(false)) return WLAN_AUTH_ERROR;
 	if (!management(true)) return WLAN_ASSOC_ERROR;
 	if (!mac_cmd(MODIFY) || !link_cmd(MODIFY,0x1e,true) || !peer_cmd())
@@ -382,7 +405,7 @@ static void control(const struct wlan_request *r, struct wlan_status *out)
 		last_cmd=0x10d;
 		if (!iwl_rescan()) {
 			out->result=WLAN_SCAN_ERROR;
-			if (io->outstanding) state=WLAN_FAULT;
+			if (io->outstanding) fault();
 		}
 	} else if (r->action==WLAN_CONNECT) {
 		out->result=join(r);
