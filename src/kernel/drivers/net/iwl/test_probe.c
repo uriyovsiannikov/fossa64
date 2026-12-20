@@ -550,6 +550,9 @@ int main(int argc, char **argv)
 	assert(!out.result && out.state==WLAN_IDLE && !net_device_link_up(wlan));
 	req.action=WLAN_SCAN;
 	control(&req,&out);
-	assert(!out.result && !out.count && out.tx>=3 && out.rx>=3);
+	assert(!out.result && !out.count);
+	/* Only the open profile includes the preliminary netbuf loopback. */
+	assert(out.rx == offers + acks + (secure ? 0U : 1U));
+	assert(out.tx >= out.rx);
 	free(image);
 }
