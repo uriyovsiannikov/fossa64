@@ -1,0 +1,46 @@
+#include <assert.h>
+#include <string.h>
+#include "radio.h"
+
+int main(void)
+{
+	struct iwl_radio_config cfg = {
+		.phy = 0x330018, .calibrated = true, .nvm = 4, .phy_cmd = 3,
+		.scan_req = 17, .scan_cfg = 5, .mpdu = 5, .complete = 1
+	};
+	struct iwl_nvm n;
+	uint8_t data[IWL_NVM_BYTES] = {[4]=7, [8]=3, [12]=1, [16]=3, [20]=1,
+	    [24]=51, [28]=1, [48]=1, [84]=1, [88]=2};
+	assert(!iwl_decode_nvm(&cfg,data,sizeof(data)-1,&n));
+	data[24] = 111;
+	assert(!iwl_decode_nvm(&cfg,data,sizeof(data),&n));
+	data[24] = 51;
+	assert(iwl_decode_nvm(&cfg,data,sizeof(data),&n));
+	assert(n.tx == 1 && n.rx == 3 && n.version == 7 && n.lar && n.count == 3);
+	uint8_t request[IWL_SCAN_BYTES];
+	assert(iwl_passive_request(&n,request,sizeof(request)));
+	assert(request[9] == 8 && request[45] == 3 && request[51] == 64);
+	assert(request[52] == 1 && request[60] == 6 && request[67] == 0 &&
+	    request[68] == 36 && request[586] == 1);
+	struct iwl_scan scan = {0};
+	uint8_t frame[105] = {[0]=41, [12]=3, [40]=58, [41]=41, [42]=6,
+	    [64]=0x80, [80]=2, [101]=3, [102]='a', 'p', '1'};
+	for (size_t i = 0; i < sizeof(frame); i++)
+		iwl_collect_mpdu(&scan,&n,frame,i);
+	assert(!scan.count);
+	iwl_collect_mpdu(&scan,&n,frame,sizeof(frame));
+	assert(scan.count == 1 && scan.networks[0].energy == 41);
+	frame[64] = 0x50;
+	frame[0] = 38;
+	frame[101] = 0;
+	iwl_collect_mpdu(&scan,&n,frame,sizeof(frame));
+	assert(scan.count == 1 && !memcmp(scan.networks[0].ssid,"ap1",3));
+	frame[80] = 4;
+	frame[101] = 33;
+	iwl_collect_mpdu(&scan,&n,frame,sizeof(frame));
+	frame[101] = 0;
+	frame[12] = 2;
+	iwl_collect_mpdu(&scan,&n,frame,sizeof(frame));
+	assert(scan.count == 1);
+	return 0;
+}
