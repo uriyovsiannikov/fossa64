@@ -34,10 +34,30 @@ check_pnvm(const uint8_t *image, size_t size, void *unused)
 	return true;
 }
 
+static void
+compare_file(const char *path, const char *source)
+{
+	struct fd_object *file;
+	assert(vfs_open(path, OS_O_RDONLY, 0, &file) == 0);
+	FILE *expected = fopen(source, "rb");
+	assert(expected);
+	uint8_t page[4096];
+	size_t n;
+	do {
+		assert(!fd_object_read(file, page, sizeof(page), &n));
+		for (size_t i = 0; i < n; i++)
+			assert(fgetc(expected) == page[i]);
+	} while (n);
+	assert(fgetc(expected) == EOF && !ferror(expected));
+	fclose(expected);
+	fd_object_put(file);
+	printf("VFS %s identical to %s\n", path, source);
+}
+
 int
 main(int argc, char **argv)
 {
-	assert(argc == 3 || argc == 4);
+	assert(argc == 3 || argc == 4 || argc == 6);
 	struct image_context context = { .file = fopen(argv[1], "rb") };
 	assert(context.file && fseek(context.file, 0, SEEK_END) == 0);
 	struct silliconfs_device device = {
@@ -52,7 +72,11 @@ main(int argc, char **argv)
 	assert(!kernel_driver_firmware("../kernel.elf", check_image, argv[2]));
 	assert(!kernel_driver_firmware("missing", check_image, argv[2]));
 	assert(kernel_driver_firmware(IWL_FW_NAME, check_image, argv[2]));
-	if (argc == 4)
+	if (argc == 6) {
+		compare_file("/boot/modules/iwlprobe.ko", argv[4]);
+		compare_file("/bin/iw", argv[5]);
+	}
+	if (argc >= 4)
 		assert(kernel_driver_firmware(IWL_PNVM_NAME, check_pnvm, NULL));
 	fclose(context.file);
 	return 0;
