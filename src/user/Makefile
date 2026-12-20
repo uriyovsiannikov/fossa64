@@ -128,7 +128,7 @@ ROOT_INODES ?= 1024
 check-iwl-config:
 
 $(BUILD_DIR)/iwl-config: check-iwl-config | $(BUILD_DIR)
-	@printf '%s\n' '$(IWL_FW_DIR) $(IWL_PNVM)' | cmp -s - $@ || printf '%s\n' '$(IWL_FW_DIR)' > $@
+	@printf '%s\n' '$(IWL_FW_DIR) $(IWL_PNVM)' | cmp -s - $@ || printf '%s\n' '$(IWL_FW_DIR) $(IWL_PNVM)' > $@
 
 $(sort $(ROOT_IMAGE) $(LIVE_ROOT_IMAGE)): $(BUILD_DIR)/iwl-config $(ROOT_PAYLOAD) $(BUILD_DIR)/populate_root \
 		src/user/Makefile src/tools/packers/mksilliconfs.py | $(BUILD_DIR)
