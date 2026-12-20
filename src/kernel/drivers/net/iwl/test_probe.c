@@ -148,6 +148,9 @@ uint64_t timer_monotonic_ns(void)
 			csr[0x008 / 4] = 0;
 		} else if (!csr[0x460 / 4]) {
 			assert(command & 4);
+			assert(csr[0x024 / 4] & (1U << 7));
+			assert(csr[0x02c / 4] == 0x01010101);
+			assert(csr[0x118 / 4] && csr[0x120 / 4] && csr[0x128 / 4]);
 			csr[0x008 / 4] = 1;
 		} else {
 			uint64_t rx_head;

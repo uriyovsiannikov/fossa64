@@ -11,6 +11,8 @@
 #define DBG_HPET 0x240U
 #define HAP_WAKE (1U << 19)
 #define NO_L0S_RX (1U << 23)
+#define FUNC_SCRATCH 0x02cU
+#define ROM_START (1U << 7)
 #define MBOX_SET 0x088U
 #define CONTEXT_ADDR 0x118U
 #define IML_ADDR 0x120U
@@ -212,7 +214,9 @@ iwl_boot_kick(struct iwl_boot *boot, volatile uint32_t *bar, size_t bytes,
 	    !queues || !queues->cpu || !ctx || !ctx->address)
 		return false;
 	uint32_t control = bar[BOOT_CTRL / 4];
-	if (control == UINT32_MAX || (control & AUTO_BOOT))
+	uint32_t gp = bar[GP_CNTRL / 4];
+	if (control == UINT32_MAX || (control & AUTO_BOOT) || !(gp & MAC_STATUS) ||
+	    (gp & (SOFTWARE_RESET | DMA_STOP_REQUEST | DMA_STOPPED | ROM_START)))
 		return false;
 
 	/* No MMIO writes until every address belongs to the device. */
@@ -229,6 +233,13 @@ iwl_boot_kick(struct iwl_boot *boot, volatile uint32_t *bar, size_t bytes,
 	write_address(bar, IML_ADDR, stage->iml_address);
 	bar[IML_SIZE / 4] = stage->iml_size;
 	bar[BOOT_CTRL / 4] = control | AUTO_BOOT;
+	/* AUTO_BOOT arms the context. BZ still needs a separate ROM start. */
+	bar[FUNC_SCRATCH / 4] = 0x01010101U;
+	gp = bar[GP_CNTRL / 4];
+	if (!(gp & MAC_STATUS) ||
+	    (gp & (SOFTWARE_RESET | DMA_STOP_REQUEST | DMA_STOPPED | ROM_START)))
+		return false; /* caller must stop DMA before reclaiming the buffers */
+	bar[GP_CNTRL / 4] = gp | ROM_START;
 	boot->rx = queues->cpu;
 	boot->base = queues->base;
 	return true;

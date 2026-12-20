@@ -114,12 +114,16 @@ test_context(const struct iwl_stage *stage)
 	struct iwl_alive alive;
 	assert(iwl_boot_wait_alive(&boot, bar, sizeof(bar), 7, &alive) == IWL_RX_INVALID);
 	assert(!iwl_boot_kick(&boot, bar, 0x128, stage, &queues, &ctx));
+	assert(!iwl_boot_kick(&boot, bar, sizeof(bar), stage, &queues, &ctx));
+	bar[0x024 / 4] = 0x09300040;
 	struct iwl_context stale = ctx;
 	stale.buffer.generation++;
 	assert(!iwl_boot_kick(&boot, bar, sizeof(bar), stage, &queues, &stale));
 	assert(!boot.owned && bar[0] == 0x100 && !bar[0x118 / 4]);
+	assert(!bar[0x02c / 4] && !(bar[0x024 / 4] & (1U << 7)));
 	assert(iwl_boot_kick(&boot, bar, sizeof(bar), stage, &queues, &ctx));
 	assert(boot.owned == 6 && bar[0] == 0x102);
+	assert(bar[0x02c / 4] == 0x01010101 && bar[0x024 / 4] == 0x093000c0);
 	assert(bar[0x118 / 4] == ctx.address && !bar[0x11c / 4]);
 	assert(bar[0x120 / 4] == stage->iml_address && !bar[0x124 / 4]);
 	assert(bar[0x128 / 4] == stage->iml_size);
