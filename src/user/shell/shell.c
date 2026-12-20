@@ -698,6 +698,7 @@ run_command(char *line, int interactive)
 	char *cursor = line;
 	size_t count = 0;
 	int background = 0;
+	bool quoted = false;
 
 	while (*cursor != '\0') {
 		while (*cursor == ' ' || *cursor == '\t' || *cursor == '\r' ||
@@ -707,14 +708,38 @@ run_command(char *line, int interactive)
 			fputs("sh: too many arguments\n", stdout);
 			return 1;
 		}
-		arguments[count++] = cursor;
-		while (*cursor != '\0' && *cursor != ' ' && *cursor != '\t' &&
-		    *cursor != '\r' && *cursor != '\n') cursor++;
-		if (*cursor != '\0') *cursor++ = '\0';
+		/* Compact in place, keeping quoted whitespace and empty words. */
+		char *out = cursor;
+		char quote = 0;
+		quoted = false;
+		arguments[count++] = out;
+		while (*cursor) {
+			char c = *cursor++;
+			if (!quote && (c == ' ' || c == '\t' || c == '\r' || c == '\n'))
+				break;
+			if (!quote && (c == '\'' || c == '"')) {
+				quote = c;
+				quoted = true;
+			} else if (c == quote) {
+				quote = 0;
+			} else if (c == '\\' && quote != '\'' && *cursor &&
+			    (!quote || *cursor == '"' || *cursor == '\\')) {
+				quoted = true;
+				*out++ = *cursor++;
+			} else {
+				*out++ = c;
+			}
+		}
+		if (quote) {
+			fputs("sh: unmatched quote\n", stdout);
+			last_command_status = 2;
+			return 1;
+		}
+		*out = '\0';
 	}
 	if (count == 0)
 		return 1;
-	if (strcmp(arguments[count - 1], "&") == 0) {
+	if (!quoted && strcmp(arguments[count - 1], "&") == 0) {
 		arguments[--count] = NULL;
 		background = 1;
 	}
