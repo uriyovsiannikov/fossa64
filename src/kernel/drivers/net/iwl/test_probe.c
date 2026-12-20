@@ -34,7 +34,7 @@ static char log_text[2048];
 
 uint32_t kernel_driver_api_version(void) { return KERNEL_DRIVER_API_VERSION; }
 const char *kernel_info_bootargs(void) { return bootargs; }
-enum scenario { ECHO, SCAN, BAD_NVM, BAD_UID, KILLED, NO_DONE, WRONG_SKU, ABORTED };
+enum scenario { ECHO, SCAN, BAD_NVM, BAD_UID, KILLED, NO_DONE, WRONG_SKU, ABORTED, NO_ALIVE };
 static enum scenario mode;
 static unsigned int submitted;
 
@@ -151,7 +151,7 @@ uint64_t timer_monotonic_ns(void)
 			assert(csr[0x024 / 4] & (1U << 7));
 			assert(csr[0x02c / 4] == 0x01010101);
 			assert(csr[0x118 / 4] && csr[0x120 / 4] && csr[0x128 / 4]);
-			csr[0x008 / 4] = 1;
+			csr[0x008 / 4] = mode == NO_ALIVE ? 0 : 1;
 		} else {
 			uint64_t rx_head;
 			memcpy(&rx_head, memory + csr[0x118 / 4] + 16, sizeof(rx_head));
@@ -365,7 +365,7 @@ int main(int argc, char **argv)
 	assert(writable_maps == 3 && command_writes == 8 && command == 0x402);
 	assert(!live && next == 4096 && releases == claims);
 	bootargs = "quiet iwl-scan";
-	for (mode = SCAN; mode <= ABORTED; mode++) {
+	for (mode = SCAN; mode <= NO_ALIVE; mode++) {
 		csr[0] = csr[0x024/4] = csr[0x460/4] = csr[0x44c/4] = 0;
 		submitted = 0;
 		assert(module_init() == 0);
@@ -375,6 +375,9 @@ int main(int argc, char **argv)
 			assert(submitted == 6 && strstr(log_text, "NVM version=42"));
 			assert(strstr(log_text, "BSSIDs=1"));
 			assert(strstr(log_text, "02:00:00:00:00:00 ch=6 RSSI=-54 dBm SSID=lab?"));
+		} else if (mode == NO_ALIVE) {
+			assert(!submitted && strstr(log_text, "firmware ALIVE timeout"));
+			assert(strstr(log_text, "IML_RESP=") && strstr(log_text, "FUNC_SCRATCH=0x01010101"));
 		} else if (mode == BAD_NVM) {
 			assert(submitted == 3 && strstr(log_text, "NVM read or validation failed"));
 		} else if (mode == KILLED || mode == WRONG_SKU) {

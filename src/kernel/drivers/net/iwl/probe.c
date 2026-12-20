@@ -102,6 +102,20 @@ log_echo(enum iwl_rx_result result)
 
 static void log_register(uint32_t value);
 
+static void
+log_boot_state(volatile uint32_t *bar)
+{
+	klog("iwlprobe: GP_CNTRL=");
+	log_register(bar[CSR_GP_CNTRL / 4]);
+	klog(" INT=");
+	log_register(bar[0x008 / 4]);
+	klog(" IML_RESP=");
+	log_register(bar[0x12c / 4]);
+	klog(" FUNC_SCRATCH=");
+	log_register(bar[0x02c / 4]);
+	klog("\n");
+}
+
 static bool
 setup_controller(const struct pci_device_info *pci, uint16_t disabled,
     volatile uint32_t *bar)
@@ -166,11 +180,14 @@ try_selfload(const struct pci_device_info *pci, const struct iwl_stage *stage,
 		goto shutdown;
 	if (!iwl_boot_kick(&boot, address, IWL_BOOT_BAR_BYTES, stage, queues, ctx)) {
 		klog("iwlprobe: self-load kick failed\n");
+		log_boot_state(address);
 	} else {
 		struct iwl_alive alive;
 		enum iwl_rx_result result = iwl_boot_wait_alive(&boot, address,
 		    IWL_BOOT_BAR_BYTES, version, &alive);
 		log_alive(result, &alive);
+		if (result != IWL_RX_OK)
+			log_boot_state(address);
 		if (result == IWL_RX_OK) {
 			volatile uint32_t *csr = address;
 			uint32_t control = csr[CSR_GP_CNTRL / 4];
