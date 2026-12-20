@@ -53,6 +53,8 @@ IWL_TEST_CC := $(CC) -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine
 
 .PHONY: iwl-check
 iwl-check: $(if $(IWL_FW_DIR),root)
+	$(IWL_TEST_CC) $(IWL_TEST_CRYPTO) $(IWL_DIR)/test_wpa.c -lcrypto -o $(BUILD_DIR)/test_iwl_wpa
+	$(BUILD_DIR)/test_iwl_wpa
 	@test -n "$(IWL_FW_DIR)" || { echo "Set IWL_FW_DIR to the firmware directory"; exit 1; }
 	$(IWL_TEST_CC) -DKERNEL_SPINLOCK_HOST_TEST $(IWL_DIR)/transport.c $(IWL_DIR)/scan.c $(IWL_DIR)/probe.c $(IWL_DIR)/radio.c $(IWL_DIR)/firmware.c \
 		$(IWL_DIR)/test_probe.c $(IWL_DIR)/stage.c $(IWL_DIR)/queues.c $(IWL_DIR)/context.c \
