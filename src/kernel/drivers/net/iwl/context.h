@@ -13,6 +13,7 @@ struct iwl_context {
 
 bool iwl_context_init(struct iwl_context *ctx, uint16_t mac_id,
     const struct iwl_stage *stage, const struct iwl_queues *queues);
+uint16_t iwl_context_bz_revision(const struct iwl_context *ctx, uint32_t cnvi);
 bool iwl_context_pnvm(struct iwl_context *ctx, const struct iwl_pnvm *image);
 bool iwl_publish_pnvm(const struct iwl_context *ctx, const uint32_t sku[3]);
 bool iwl_context_release(struct iwl_context *ctx);

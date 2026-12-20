@@ -21,7 +21,7 @@ static struct pci_device_info card = {
 };
 static uint32_t subsystem = 0x00748086;
 static uint32_t csr[IWL_BOOT_BAR_BYTES / 4] = {
-	[0x28 / 4] = 0x461, [0x9c / 4] = 0x10a100
+	[0x28 / 4] = 0x460, [0x450 / 4] = 0x80930, [0x9c / 4] = 0x10a100
 };
 static const char *bootargs = "";
 static uint16_t command;
@@ -69,7 +69,7 @@ respond(struct iwl_queue_memory *q)
 			alive[2] = mode == KILLED;
 			alive[4] = 100;
 			alive[116] = mode == WRONG_SKU ? 2 : 1;
-		} else if (q->rx_head == 1 && csr[0x44c/4]) {
+		} else if (q->rx_head == 1 && csr[0x444/4] == 0x03d05c04) {
 			assert(csr[0x444/4] == 0x03d05c04 && csr[0x44c/4] == (1U<<20));
 			reply(q, 0xcfe, 0x8000, 4);
 		}
@@ -154,6 +154,9 @@ uint64_t timer_monotonic_ns(void)
 			csr[0x008 / 4] = 0;
 		} else if (!csr[0x460 / 4]) {
 			assert(command & 4);
+			assert(csr[0x448/4] == 0x03a200b0);
+			assert(csr[0x444/4] == 0x03d03030 && (csr[0x44c/4] >> 31));
+			assert(memory[csr[0x118/4] + 4096] == 0x61);
 			assert(!(csr[0x024 / 4] & (1U << 28)));
 			assert(csr[0x024 / 4] & (1U << 7));
 			assert(csr[0x02c / 4] == 0x01010101);
@@ -331,12 +334,12 @@ int main(int argc, char **argv)
 	assert(module_init() != 0 && releases == 1 && unmaps == 0);
 	map_failed = false;
 	assert(module_init() == 0 && releases == 2 && unmaps == 1);
-	assert(strstr(log_text, "HW_REV=0x00000461 HW_RF_ID=0x0010a100"));
+	assert(strstr(log_text, "HW_REV=0x00000460 HW_RF_ID=0x0010a100"));
 	assert(requests == 1 && strstr(log_text, "invalid or unsupported"));
 	csr[0x28 / 4] = UINT32_MAX;
 	assert(module_init() != 0 && releases == 3 && unmaps == 2 && requests == 1);
 
-	csr[0x28 / 4] = 0x461;
+	csr[0x28 / 4] = 0x460;
 	FILE *file = fopen(argv[1], "rb");
 	assert(file && fseek(file, 0, SEEK_END) == 0);
 	long length = ftell(file);
@@ -387,6 +390,7 @@ int main(int argc, char **argv)
 		assert(!!strstr(log_text, "passive scan complete") == (mode == SCAN));
 		if (mode == SCAN) {
 			assert(submitted == 6 && strstr(log_text, "NVM version=42"));
+			assert(strstr(log_text, "CNVI=0x00080930 scratch MAC=0x00000461"));
 			assert(strstr(log_text, "BSSIDs=1"));
 			assert(strstr(log_text, "02:00:00:00:00:00 ch=6 RSSI=-54 dBm SSID=lab?"));
 		} else if (mode == NO_ALIVE) {
@@ -395,7 +399,7 @@ int main(int argc, char **argv)
 		} else if (mode == BAD_NVM) {
 			assert(submitted == 3 && strstr(log_text, "NVM read or validation failed"));
 		} else if (mode == KILLED || mode == WRONG_SKU) {
-			assert(!submitted && !csr[0x44c/4]);
+			assert(!submitted && csr[0x444/4] != 0x03d05c04);
 			assert(strstr(log_text, mode == KILLED ? "RF kill" : "incompatible PNVM"));
 		} else {
 			assert(submitted == 6 && strstr(log_text, "passive scan failed"));

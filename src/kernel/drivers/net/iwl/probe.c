@@ -116,9 +116,32 @@ log_boot_state(volatile uint32_t *bar)
 	klog("\n");
 }
 
+/* The BZ MAC is awake and exclusively held. Select the UMAC WFPM
+ * interface before reading CNVi through the unshifted peripheral window. */
+static bool
+configure_bz_revision(volatile uint32_t *bar, const struct iwl_context *ctx)
+{
+	const uint32_t wfpm = (3U << 24) | (0xa03030U + 0x300000U);
+	bar[0x448 / 4] = wfpm;
+	uint32_t control = bar[0x450 / 4];
+	if (control == UINT32_MAX)
+		return false;
+	bar[0x444 / 4] = wfpm;
+	bar[0x44c / 4] = control | (1U << 31);
+	bar[0x448 / 4] = (3U << 24) | 0xa200b0U;
+	uint32_t cnvi = bar[0x450 / 4];
+	uint16_t revision = iwl_context_bz_revision(ctx, cnvi);
+	klog("iwlprobe: CNVI=");
+	log_register(cnvi);
+	klog(" scratch MAC=");
+	log_register(revision);
+	klog("\n");
+	return revision != 0;
+}
+
 static bool
 setup_controller(const struct pci_device_info *pci, uint16_t disabled,
-    volatile uint32_t *bar)
+    volatile uint32_t *bar, const struct iwl_context *ctx)
 {
 	const char *reason = "PCI disable";
 	if (write_command(pci, disabled)) {
@@ -130,6 +153,10 @@ setup_controller(const struct pci_device_info *pci, uint16_t disabled,
 		case IWL_RECLAIM_FAILED: reason = "ownership after reset"; break;
 		case IWL_MAC_TIMEOUT: reason = "MAC ready timeout"; break;
 		case IWL_READY:
+			if (!configure_bz_revision(bar, ctx)) {
+				reason = "CNVi stepping";
+				break;
+			}
 			if (!write_command(pci, disabled | PCI_BUS_MASTER)) {
 				reason = "PCI enable";
 				break;
@@ -180,7 +207,7 @@ try_selfload(const struct pci_device_info *pci, const struct iwl_stage *stage,
 
 	bool stopped;
 	uint16_t disabled = (pci->command & ~PCI_BUS_MASTER) | PCI_INTX_DISABLE;
-	if (!setup_controller(pci, disabled, address))
+	if (!setup_controller(pci, disabled, address, ctx))
 		goto shutdown;
 	if (!iwl_boot_kick(&boot, address, IWL_BOOT_BAR_BYTES, stage, queues, ctx)) {
 		klog("iwlprobe: self-load kick failed\n");

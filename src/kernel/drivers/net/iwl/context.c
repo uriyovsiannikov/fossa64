@@ -131,3 +131,23 @@ iwl_publish_pnvm(const struct iwl_context *ctx, const uint32_t sku[3])
 	__atomic_thread_fence(__ATOMIC_RELEASE);
 	return true;
 }
+
+/* CSR_HW_REV omits the MAC stepping on BZ. Intel BZ-U reports A in
+ * CNVI_AUX_MISC_CHIP but uses the B-step firmware and scratch ID. */
+uint16_t
+iwl_context_bz_revision(const struct iwl_context *ctx, uint32_t cnvi)
+{
+	struct dma_buffer_info info;
+	if (!ctx || !ctx->pages || !cnvi || cnvi == UINT32_MAX ||
+	    !dma_buffer_query(ctx->buffer, &info) || info.cpu_virtual_address != ctx->pages)
+		return 0;
+	struct boot_pages *pages = ctx->pages;
+	uint16_t raw = pages->scratch.mac_id;
+	if ((raw >> 4) != 0x46)
+		return 0;
+	unsigned int step = (cnvi >> 24) & 15;
+	if ((cnvi & 0xfff) == 0x930 && !step)
+		step = 1;
+	pages->scratch.mac_id = raw | step;
+	return pages->scratch.mac_id;
+}
