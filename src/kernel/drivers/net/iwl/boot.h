@@ -3,6 +3,9 @@
 
 #include "context.h"
 
+#define BZ_MSIX_HW_CAUSE 0x2808U
+#define BZ_SW_ERROR (1U << 5)
+#define BZ_DIAG_BYTES (BZ_MSIX_HW_CAUSE + 4U)
 #define IWL_BOOT_BAR_BYTES 0x464U
 
 struct iwl_boot {

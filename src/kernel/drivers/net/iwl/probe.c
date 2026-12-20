@@ -104,8 +104,6 @@ static void log_register(uint32_t value);
 
 /* Read the BZ MSI-X causes separately. Legacy CSR_INT bit 5 does
  * not have a documented legacy SW_ERR meaning. No MSI-X routing changes. */
-#define BZ_MSIX_HW_CAUSE 0x2808U
-#define BZ_DIAG_BYTES (BZ_MSIX_HW_CAUSE + 4U)
 
 static void
 log_boot_state(volatile uint32_t *bar, const struct iwl_context *ctx)
@@ -123,7 +121,7 @@ log_boot_state(volatile uint32_t *bar, const struct iwl_context *ctx)
 	klog(" MSIX_HW=");
 	uint32_t hw = bar[BZ_MSIX_HW_CAUSE / 4];
 	log_register(hw);
-	if (hw != UINT32_MAX && (hw & (1U << 5)))
+	if (hw != UINT32_MAX && (hw & BZ_SW_ERROR))
 		klog(" BZ_SW_ERR");
 	uint32_t stage, ipc;
 	iwl_context_progress(ctx, &stage, &ipc);
@@ -233,13 +231,13 @@ try_selfload(const struct pci_device_info *pci, const struct iwl_stage *stage,
 	uint16_t disabled = (pci->command & ~PCI_BUS_MASTER) | PCI_INTX_DISABLE;
 	if (!setup_controller(pci, disabled, address, ctx))
 		goto shutdown;
-	if (!iwl_boot_kick(&boot, address, IWL_BOOT_BAR_BYTES, stage, queues, ctx)) {
+	if (!iwl_boot_kick(&boot, address, BZ_DIAG_BYTES, stage, queues, ctx)) {
 		klog("iwlprobe: self-load kick failed\n");
 		log_boot_state(address, ctx);
 	} else {
 		struct iwl_alive alive;
 		enum iwl_rx_result result = iwl_boot_wait_alive(&boot, address,
-		    IWL_BOOT_BAR_BYTES, version, &alive);
+		    BZ_DIAG_BYTES, version, &alive);
 		log_alive(result, &alive);
 		if (result != IWL_RX_OK)
 			log_boot_state(address, ctx);

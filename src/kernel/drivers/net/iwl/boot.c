@@ -263,6 +263,9 @@ iwl_boot_kick(struct iwl_boot *boot, volatile uint32_t *bar, size_t bytes,
 	bar[UCODE_GP1_CLEAR / 4] = SW_RFKILL;
 	bar[UCODE_GP1_CLEAR / 4] = COMMAND_BLOCKED;
 	bar[INT_CAUSE / 4] = UINT32_MAX;
+	/* Clear just the stale BZ software-error latch before this attempt. */
+	if (bytes >= BZ_DIAG_BYTES)
+		bar[BZ_MSIX_HW_CAUSE / 4] = BZ_SW_ERROR;
 	bar[MAC_SHADOW_CTRL / 4] |= GEN2_SHADOW_ENABLE;
 	write_address(bar, CONTEXT_ADDR, ctx->address);
 	write_address(bar, IML_ADDR, stage->iml_address);
@@ -291,6 +294,10 @@ iwl_boot_wait_alive(struct iwl_boot *boot, volatile uint32_t *bar,
 	for (unsigned int poll = 0; poll < ALIVE_MAX_POLLS; poll++) {
 		uint32_t cause = bar[INT_CAUSE / 4];
 		if (cause == UINT32_MAX || (cause & (INT_SW_ERROR | INT_HW_ERROR)))
+			return IWL_RX_ERROR;
+		/* MSI-X cause bits are latched even during legacy polling.
+		 * Leave the error pending for the pre-shutdown snapshot. */
+		if (bytes >= BZ_DIAG_BYTES && (bar[BZ_MSIX_HW_CAUSE / 4] & BZ_SW_ERROR))
 			return IWL_RX_ERROR;
 		/* The ALIVE cause signals RFH setup. The RX payload carries status. */
 		if (!boot->rx_published && (cause & INT_ALIVE)) {
