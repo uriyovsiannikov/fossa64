@@ -1,7 +1,7 @@
 #include "kernel/driver_api.h"
 #include "kernel/iwl_profile.h"
 #include "kernel/sysinfo.h"
-#include "boot.h"
+#include "scan.h"
 
 /* Intel iwlwifi/iwl-csr.h. These CSRs are accessible without waking the MAC. */
 #define CSR_GP_CNTRL 0x024U
@@ -19,7 +19,7 @@ struct probe_result {
 
 struct firmware_target {
 	const struct pci_device_info *pci;
-	uint16_t mac_id;
+	uint16_t mac_id, rf;
 };
 
 static struct iwl_boot boot;
@@ -34,13 +34,13 @@ module_prepare_unload(void)
 }
 
 static bool
-selfload_requested(void)
+requested(const char *name)
 {
 	const char *arg = kernel_info_bootargs();
 	while (*arg) {
 		while (*arg == ' ' || *arg == '\t')
 			arg++;
-		const char *option = "iwl-selfload";
+		const char *option = name;
 		while (*option && *arg == *option) {
 			arg++;
 			option++;
@@ -102,7 +102,8 @@ log_echo(enum iwl_rx_result result)
 
 static void
 try_selfload(const struct pci_device_info *pci, const struct iwl_stage *stage,
-    const struct iwl_queues *queues, const struct iwl_context *ctx, uint8_t version)
+    const struct iwl_queues *queues, const struct iwl_context *ctx, uint8_t version,
+    const struct iwl_radio_config *scan)
 {
 	struct pci_bar_resource bar;
 	volatile void *address;
@@ -135,7 +136,9 @@ try_selfload(const struct pci_device_info *pci, const struct iwl_stage *stage,
 		if (result == IWL_RX_OK) {
 			volatile uint32_t *csr = address;
 			uint32_t control = csr[CSR_GP_CNTRL / 4];
-			if (control == UINT32_MAX)
+			if (scan)
+				iwl_scan_once(&boot, csr, ctx, &alive, scan);
+			else if (control == UINT32_MAX)
 				log_echo(IWL_RX_ERROR);
 			else if (alive.rfkill || !(control & CSR_RF_ENABLED))
 				klog("iwlprobe: ECHO_CMD skipped because RF kill is active\n");
@@ -189,7 +192,7 @@ log_register(uint32_t value)
 }
 
 static bool
-read_identity(const volatile uint32_t *csr, uint16_t *mac_id)
+read_identity(const volatile uint32_t *csr, struct firmware_target *target)
 {
 	uint32_t revision = csr[CSR_HW_REV / 4];
 	uint32_t radio = csr[CSR_HW_RF_ID / 4];
@@ -200,7 +203,8 @@ read_identity(const volatile uint32_t *csr, uint16_t *mac_id)
 		klog("iwlprobe: invalid CSR response\n");
 		return false;
 	}
-	*mac_id = (uint16_t)revision;
+	target->mac_id = (uint16_t)revision;
+	target->rf = (radio >> 12) & 0xfff;
 	klog("iwlprobe: HW_REV=");
 	log_register(revision);
 	klog(" HW_RF_ID=");
@@ -212,7 +216,7 @@ read_identity(const volatile uint32_t *csr, uint16_t *mac_id)
 }
 
 static bool
-probe_bar(const struct pci_device_lease *device, uint16_t *mac_id)
+probe_bar(const struct pci_device_lease *device, struct firmware_target *target)
 {
 	struct pci_bar_resource bar;
 	struct pci_mmio_lease mapping;
@@ -227,7 +231,7 @@ probe_bar(const struct pci_device_lease *device, uint16_t *mac_id)
 	}
 	bool ok = pci_mmio_lease_address(&mapping, &address);
 	if (ok)
-		ok = read_identity(address, mac_id);
+		ok = read_identity(address, target);
 	else
 		klog("iwlprobe: BAR0 address unavailable\n");
 	if (!pci_mmio_release(&mapping)) {
@@ -235,6 +239,20 @@ probe_bar(const struct pci_device_lease *device, uint16_t *mac_id)
 		return false;
 	}
 	return ok;
+}
+
+struct pnvm_target {
+	const struct firmware_target *device;
+	struct iwl_context *ctx;
+};
+
+static bool
+stage_pnvm(const uint8_t *image, size_t size, void *context)
+{
+	const struct pnvm_target *target = context;
+	struct iwl_pnvm pnvm;
+	return iwl_parse_pnvm(image, size, target->device->mac_id >> 4,
+	    target->device->rf, &pnvm) && iwl_context_pnvm(target->ctx, &pnvm);
 }
 
 static bool
@@ -273,16 +291,27 @@ inspect_firmware(const uint8_t *image, size_t size, void *context)
 	struct iwl_context ctx = {0};
 	bool ready = iwl_stage_prepare(&stage, &fw) &&
 	    iwl_queues_init(&queues) && iwl_context_init(&ctx, target->mac_id, &stage, &queues);
-	if (ready && selfload_requested()) {
+	if (ready && requested("iwl-scan")) {
+		if (!iwl_radio_supported(&fw.radio) || target->rf != 0x10a ||
+		    (target->mac_id >> 4) != 0x46) {
+			klog("iwlprobe: unsupported radio or firmware scan API\n");
+		} else {
+			struct pnvm_target pnvm = {target, &ctx};
+			if (fw.radio.fragmented_pnvm)
+				(void)kernel_driver_firmware(IWL_PNVM_NAME, stage_pnvm, &pnvm);
+			try_selfload(target->pci, &stage, &queues, &ctx,
+			    fw.alive_version, &fw.radio);
+		}
+	} else if (ready && requested("iwl-selfload")) {
 		const uint32_t echo = IWL_ECHO_VALUE;
 		if (iwl_prepare_first_command(&queues, IWL_LONG_GROUP, IWL_ECHO_CMD, 0,
 		    &echo, sizeof(echo)))
-			try_selfload(target->pci, &stage, &queues, &ctx, fw.alive_version);
+			try_selfload(target->pci, &stage, &queues, &ctx, fw.alive_version, NULL);
 		else
 			klog("iwlprobe: cannot prepare firmware echo command\n");
-		if (boot.owned)
-			return true;
 	}
+	if (boot.owned)
+		return true;
 	bool released = iwl_context_release(&ctx);
 	released &= iwl_queues_release(&queues);
 	released &= iwl_stage_release(&stage);
@@ -317,7 +346,7 @@ module_init(void)
 		return -1;
 	}
 	struct firmware_target target = {.pci = &result.pci};
-	bool ok = probe_bar(&device, &target.mac_id);
+	bool ok = probe_bar(&device, &target);
 	if (!pci_device_release(&device)) {
 		klog("iwlprobe: cannot release PCI function\n");
 		return -1;

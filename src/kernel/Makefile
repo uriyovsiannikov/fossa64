@@ -575,6 +575,7 @@ $(BUILD_DIR)/opensillicon.iso $(BUILD_DIR)/opensillicon-live.iso: \
 		{ printf 'timeout: 10\n'; entry 'OpenSillicon Live' ''; \
 		  if [ -n '$(IWL_FW_FILES)' ]; then \
 		      entry 'OpenSillicon Live (Intel Wi-Fi firmware test)' iwl-selfload; \
+		      entry 'OpenSillicon Live (Intel AX201 passive scan)' iwl-scan; \
 		  fi; \
 		  entry 'OpenSillicon Dual Boot (prepared partitions)' installer-dual; \
 		  entry 'OpenSillicon Installer (erase whole disk)' installer; } > "$$tree/limine.conf"; \
