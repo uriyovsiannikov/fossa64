@@ -234,3 +234,259 @@ static bool transmit_mpdu(unsigned int index, size_t len)
 	state=WLAN_FAULT;
 	return false;
 }
+
+static void header(unsigned int type, unsigned int flags, const uint8_t *dst)
+{
+	frame[0]=type;
+	frame[1]=flags;
+	put16(frame+2,0);
+	memcpy(frame+4,ap.bssid,6);
+	memcpy(frame+10,dev.mac_address,6);
+	memcpy(frame+16,dst,6);
+	put16(frame+22,sequence++<<4);
+}
+
+static bool send_data(const uint8_t *dst, const uint8_t *type,
+    const uint8_t *body, size_t length, bool encrypt)
+{
+	if (length>1500) return false;
+	header(8,encrypt ? 0x41 : 1,dst);
+	memcpy(payload,snap,6);
+	memcpy(payload+6,type,2);
+	memcpy(payload+8,body,length);
+	if (encrypt) {
+		if (!wpa_encrypt(&keys,frame,payload,length+8,frame+24)) return false;
+	} else memcpy(frame+24,payload,length+8);
+	return transmit_mpdu(DATA,length+32+(encrypt ? 16 : 0));
+}
+
+static bool management(bool assoc)
+{
+	static const uint8_t rates24[]={1,8,130,132,139,150,12,18,24,36,50,4,48,72,96,108};
+	static const uint8_t rates5[]={1,8,140,18,152,36,176,72,96,108};
+	header(assoc ? 0 : 0xb0,0,ap.bssid);
+	size_t len=30;
+	if (!assoc) {
+		put16(frame+24,0);
+		put16(frame+26,1);
+		put16(frame+28,0);
+	} else {
+		put16(frame+24,1 | (ap.capabilities & 0x430));
+		put16(frame+26,10);
+		frame[28]=0;
+		frame[29]=ap.length;
+		memcpy(frame+30,ap.ssid,ap.length);
+		len+=ap.length;
+		bool low=ap.channel<=14;
+		size_t n=low ? sizeof(rates24) : sizeof(rates5);
+		memcpy(frame+len,low ? rates24 : rates5,n);
+		len+=n;
+		if (ap.security==WLAN_PSK) {
+			memcpy(frame+len,iwl_client_rsn,sizeof(iwl_client_rsn));
+			len+=sizeof(iwl_client_rsn);
+		}
+	}
+	if (!transmit_mpdu(MGMT,len)) return false;
+	uint64_t start=timer_monotonic_ns();
+	while (!lost && !rejected && timer_monotonic_ns()-start<1500000000ULL) {
+		if (assoc ? aid!=0 : authenticated) return true;
+		if (poll_event()<0) break;
+		__asm__ volatile("pause");
+	}
+	return false;
+}
+
+static bool respond_key(const uint8_t *pmk, const uint8_t *nonce)
+{
+	static const uint8_t type[]={0x88,0x8e};
+	bool encrypt=keys.installed;
+	size_t n=wpa_key(&keys,&ap,dev.mac_address,pmk,nonce,eapol,eapol_size,reply);
+	eapol_size=0;
+	return n && send_data(ap.bssid,type,reply,n,encrypt);
+}
+
+static void leave(void)
+{
+	if (state!=WLAN_FAULT && ap.channel) {
+		state=WLAN_IDLE;
+		if (authenticated && !lost) {
+			header(0xc0,0,ap.bssid);
+			put16(frame+24,3);
+			(void)transmit_mpdu(MGMT,26);
+		}
+		uint32_t peer=0;
+		if (!queue_cmd(DATA,true) || !queue_cmd(MGMT,true) ||
+		    !command(REMOVE_STA,&peer,sizeof(peer)) ||
+		    !link_cmd(MODIFY,1,false) || !link_cmd(REMOVE,0,false) ||
+		    !phy_cmd(REMOVE) || !mac_cmd(REMOVE)) state=WLAN_FAULT;
+	}
+	wpa_clear(&keys);
+	memset(&ap,0,sizeof(ap));
+	aid=queued=eapol_size=0;
+	authenticated=rejected=lost=false;
+}
+
+static unsigned int join(const struct wlan_request *r)
+{
+	const struct iwl_network *best=NULL;
+	bool restricted=false;
+	for (unsigned int i=0;i<scan->count;i++) {
+		const struct iwl_network *a=&scan->networks[i];
+		if (!a->length || a->length!=r->length || a->security!=r->security ||
+		    memcmp(a->ssid,r->ssid,r->length) || (a->capabilities&3)!=1 || !a->interval)
+			continue;
+		unsigned int j=0;
+		while (j<nvm->count && nvm->channels[j]!=a->channel) j++;
+		if (j==nvm->count || !nvm->transmit[j]) { restricted=true; continue; }
+		if (!best || (a->energy && (!best->energy || a->energy<best->energy))) best=a;
+	}
+	if (!best) return restricted ? WLAN_RESTRICTED : WLAN_NOT_FOUND;
+	uint8_t nonce[32];
+	if (r->security==WLAN_PSK && kernel_rdseed_bytes(nonce,sizeof(nonce))!=KERNEL_RDSEED_OK)
+		return WLAN_NO_ENTROPY;
+	ap=*best;
+	if (!configure()) { state=WLAN_FAULT; return WLAN_CONFIG_ERROR; }
+	if (!management(false)) return WLAN_AUTH_ERROR;
+	if (!management(true)) return WLAN_ASSOC_ERROR;
+	if (!mac_cmd(MODIFY) || !link_cmd(MODIFY,0x1e,true) || !peer_cmd())
+		return WLAN_CONFIG_ERROR;
+	uint64_t start=timer_monotonic_ns();
+	while (ap.security==WLAN_PSK && !keys.installed) {
+		if (lost || timer_monotonic_ns()-start>5000000000ULL ||
+		    poll_event()<0 || (eapol_size && !respond_key(r->pmk,nonce)))
+			return WLAN_KEY_ERROR;
+	}
+	if (lost) return WLAN_ASSOC_ERROR;
+	state=WLAN_JOINED;
+	last_seen=timer_monotonic_ns();
+	return WLAN_OK;
+}
+
+static void report(struct wlan_ap *dst, const struct iwl_network *src)
+{
+	memcpy(dst->bssid,src->bssid,6);
+	memcpy(dst->ssid,src->ssid,src->length);
+	dst->length=src->length;
+	dst->channel=src->channel;
+	dst->energy=src->energy;
+	dst->security=src->security;
+}
+
+static void control(const struct wlan_request *r, struct wlan_status *out)
+{
+	if (__atomic_test_and_set(&busy,__ATOMIC_ACQUIRE)) { out->result=WLAN_BUSY; return; }
+	if (state==WLAN_FAULT) out->result=WLAN_RADIO_ERROR;
+	else if (r->action==WLAN_DISCONNECT) leave();
+	else if (r->action && state==WLAN_JOINED) out->result=WLAN_BUSY;
+	else if (r->action==WLAN_SCAN) {
+		last_cmd=0x10d;
+		if (!iwl_rescan()) {
+			out->result=WLAN_SCAN_ERROR;
+			if (io->outstanding) state=WLAN_FAULT;
+		}
+	} else if (r->action==WLAN_CONNECT) {
+		out->result=join(r);
+		if (out->result) {
+			out->last_command=last_cmd;
+			leave();
+		}
+	}
+	if (!out->last_command) out->last_command=last_cmd;
+	out->state=state;
+	out->tx=tx_count;
+	out->rx=rx_count;
+	memcpy(out->mac,dev.mac_address,6);
+	out->count=scan->count;
+	for (unsigned int i=0;i<scan->count;i++) report(&out->aps[i],&scan->networks[i]);
+	report(&out->current,&ap);
+	__atomic_clear(&busy,__ATOMIC_RELEASE);
+}
+
+static int init(struct net_device *d)
+{
+	return d==&dev ? NET_DEVICE_OK : NET_DEVICE_INVALID;
+}
+
+static void stop(struct net_device *d)
+{
+	(void)d;
+	leave();
+}
+
+static bool link_up(const struct net_device *d)
+{
+	return d==&dev && state==WLAN_JOINED && !lost;
+}
+
+static int transmit(struct net_device *d, struct netbuf_ref packet)
+{
+	if (__atomic_test_and_set(&busy,__ATOMIC_ACQUIRE)) return NET_DEVICE_UNAVAILABLE;
+	uint8_t *data=netbuf_data(packet,NETBUF_OWNER_CORE);
+	size_t len=netbuf_length(packet,NETBUF_OWNER_CORE);
+	bool ok=link_up(d) && data && len>=14 && !memcmp(data+6,d->mac_address,6) &&
+	    send_data(data,data+12,data+14,len-14,keys.installed) &&
+	    netbuf_transfer(packet,NETBUF_OWNER_CORE,NETBUF_OWNER_DEVICE);
+	if (ok) tx_count++;
+	__atomic_clear(&busy,__ATOMIC_RELEASE);
+	return ok ? NET_DEVICE_OK : NET_DEVICE_IO_ERROR;
+}
+
+static int wait_tx(struct net_device *d, struct netbuf_ref packet, size_t limit)
+{
+	return d==&dev && limit && netbuf_transfer(packet,NETBUF_OWNER_DEVICE,NETBUF_OWNER_CORE)
+	    ? NET_DEVICE_OK : NET_DEVICE_IO_ERROR;
+}
+
+static int receive(struct net_device *d, size_t budget, struct netbuf_ref *packets,
+    size_t capacity, size_t *count)
+{
+	(void)d;
+	*count=0;
+	if (__atomic_test_and_set(&busy,__ATOMIC_ACQUIRE)) return NET_DEVICE_OK;
+	for (size_t i=0;i<budget && poll_event()>0;i++) {}
+	if ((state==WLAN_FAULT && ap.channel) || (state==WLAN_JOINED &&
+	    (lost || timer_monotonic_ns()-last_seen>30000000000ULL ||
+	    (eapol_size && !respond_key(NULL,NULL))))) leave();
+	while (queued && *count<budget && *count<capacity) {
+		struct netbuf_ref ref;
+		if (!netbuf_alloc(NETBUF_OWNER_DEVICE,&ref)) break;
+		size_t len=fifo[read_pos].length;
+		memcpy(netbuf_data(ref,NETBUF_OWNER_DEVICE),fifo[read_pos].bytes,len);
+		if (!netbuf_set_length(ref,NETBUF_OWNER_DEVICE,len) ||
+		    !netbuf_transfer(ref,NETBUF_OWNER_DEVICE,NETBUF_OWNER_CORE)) {
+			netbuf_release(ref,NETBUF_OWNER_DEVICE);
+			break;
+		}
+		packets[(*count)++]=ref;
+		read_pos=(read_pos+1)%16;
+		queued--;
+	}
+	__atomic_clear(&busy,__ATOMIC_RELEASE);
+	return NET_DEVICE_OK;
+}
+
+bool iwl_station_start(struct iwl_transport *t, struct iwl_scan *results,
+    const struct iwl_nvm *profile)
+{
+	static const struct net_device_ops ops={init,stop,link_up,transmit,wait_tx,receive};
+	io=t;
+	scan=results;
+	nvm=profile;
+	dev.name="wlan0";
+	dev.operations=&ops;
+	dev.mtu=1500;
+	/* BZ prefers the OEM strap address and falls back to OTP. */
+	for (int offset=0x38;offset>=0x30;offset-=8) {
+		uint32_t a=t->bar[offset/4], b=t->bar[offset/4+1];
+		if ((a&0x01000000) || !(a|(b&65535)) || b==UINT32_MAX) continue;
+		for (int i=0;i<4;i++) dev.mac_address[i]=a>>(24-8*i);
+		dev.mac_address[4]=b>>8;
+		dev.mac_address[5]=b;
+		if (!netbuf_pool_init() || net_device_start(&dev)!=NET_DEVICE_OK) break;
+		if (kernel_driver_wlan_attach(&dev,control)) return true;
+		net_device_stop(&dev);
+		break;
+	}
+	klog("iwlprobe: wlan0 attach failed (MAC or network stack)\n");
+	return false;
+}
