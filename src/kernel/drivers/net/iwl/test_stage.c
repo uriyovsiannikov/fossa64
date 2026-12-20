@@ -132,7 +132,7 @@ test_context(const struct iwl_stage *stage)
 	bar[0x0a8/4] = 1U << 20;
 	assert(iwl_boot_kick(&boot, bar, sizeof(bar), stage, &queues, &ctx));
 	assert(bar[0x05c/4] == 4 && bar[0x0a8/4] == 0x801fffff);
-	assert(bar[0x008/4] == UINT32_MAX);
+	assert(bar[0x008/4] == UINT32_MAX && bar[0x00c/4] == 0x80000001U);
 	bar[0x008/4] = 0; /* W1C */
 	assert(boot.owned == 6 && bar[0] == 0x102);
 	assert(bar[0x02c / 4] == 0x01010101 && bar[0x024 / 4] == 0x093000c0);
@@ -151,7 +151,7 @@ test_context(const struct iwl_stage *stage)
 	rx_doorbell = &bar[0x460 / 4];
 	boot_rx = queues.cpu;
 	assert(iwl_boot_wait_alive(&boot, bar, sizeof(bar), 7, &alive) == IWL_RX_OK);
-	assert(alive.major == 100 && boot.owned == 6);
+	assert(alive.major == 100 && boot.owned == 6 && !bar[0x00c/4]);
 	boot_cause = NULL;
 	for (unsigned int i = 0; i < boot.owned; i++) {
 		struct dma_buffer_info info;

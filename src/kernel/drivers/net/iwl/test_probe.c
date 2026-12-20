@@ -142,6 +142,7 @@ uint64_t timer_monotonic_ns(void)
 		csr[0x024 / 4] = 0x19000000;
 	} else if (simulate_boot) {
 		if (csr[0x024 / 4] & (1U << 29)) {
+			assert(!csr[0x00c / 4]);
 			csr[0x024 / 4] |= 1U << 28;
 		} else if (!(csr[0] & 2)) {
 			if (command & 4) {
@@ -153,7 +154,7 @@ uint64_t timer_monotonic_ns(void)
 				csr[0x024 / 4] |= (1U << 20) | (1U << 27);
 			csr[0x008 / 4] = 0;
 		} else if (!csr[0x460 / 4]) {
-			assert(command & 4);
+			assert(command == 0x406 && csr[0x00c / 4] == 0x80000001U);
 			assert(csr[0x05c/4] == 4 && csr[0x0a8/4] == 0x800fffff);
 			assert(csr[0x448/4] == 0x03a200b0);
 			assert(csr[0x444/4] == 0x03d03030 && (csr[0x44c/4] >> 31));
@@ -264,7 +265,8 @@ bool pci_config_write(uint16_t segment, uint8_t bus, uint8_t device,
 	if (command & 4)
 		master_delay = 3;
 	else
-		csr[0x024 / 4] |= 1U << 28;
+		assert(!csr[0x00c / 4]);
+			csr[0x024 / 4] |= 1U << 28;
 	return true;
 }
 

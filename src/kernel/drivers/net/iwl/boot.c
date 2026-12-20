@@ -30,6 +30,7 @@
 #define MAC_INIT (1U << 6)
 #define MAC_STATUS (1U << 20)
 #define MAC_ACCESS (1U << 21)
+#define INT_FH_RX (1U << 31)
 #define INT_ALIVE (1U << 0)
 #define INT_SW_ERROR (1U << 25)
 #define INT_HW_ERROR (1U << 29)
@@ -186,6 +187,7 @@ iwl_boot_stop(struct iwl_boot *boot, volatile uint32_t *bar, size_t bytes)
 		return false;
 	if (!boot->owned)
 		return true;
+	bar[INT_MASK / 4] = 0;
 	uint32_t control = bar[GP_CNTRL / 4];
 	if (control == UINT32_MAX || (control & SOFTWARE_RESET))
 		return false;
@@ -267,6 +269,9 @@ iwl_boot_kick(struct iwl_boot *boot, volatile uint32_t *bar, size_t bytes,
 	if (bytes >= BZ_DIAG_BYTES)
 		bar[BZ_MSIX_HW_CAUSE / 4] = BZ_SW_ERROR;
 	bar[MAC_SHADOW_CTRL / 4] |= GEN2_SHADOW_ENABLE;
+	/* Intel context-v2 boot enables ALIVE and RX causes. PCI INTx
+	 * delivery remains disabled by the caller while we poll. */
+	bar[INT_MASK / 4] = INT_ALIVE | INT_FH_RX;
 	write_address(bar, CONTEXT_ADDR, ctx->address);
 	write_address(bar, IML_ADDR, stage->iml_address);
 	bar[IML_SIZE / 4] = stage->iml_size;
@@ -301,6 +306,8 @@ iwl_boot_wait_alive(struct iwl_boot *boot, volatile uint32_t *bar,
 			return IWL_RX_ERROR;
 		/* The ALIVE cause signals RFH setup. The RX payload carries status. */
 		if (!boot->rx_published && (cause & INT_ALIVE)) {
+			bar[INT_MASK / 4] = 0;
+			bar[INT_CAUSE / 4] = INT_ALIVE;
 			bar[HBUS_WRITE_POINTER / 4] = HBUS_RX_QUEUE_0 | IWL_RX_INITIAL;
 			boot->rx_published = true;
 		}

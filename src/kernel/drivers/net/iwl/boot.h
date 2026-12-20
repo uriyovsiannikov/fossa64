@@ -26,13 +26,13 @@ enum iwl_setup iwl_boot_prepare(volatile uint32_t *bar, size_t bytes);
 
 bool iwl_boot_wait_master(volatile uint32_t *bar, size_t bytes);
 
-/* Requires an idle, initialized controller with load interrupts configured,
+/* Requires an idle, initialized controller with PCI INTx delivery disabled,
  * and a writable BAR0. Keep the boot object and allocations until DMA stops. */
 bool iwl_boot_kick(struct iwl_boot *boot, volatile uint32_t *bar, size_t bytes,
     const struct iwl_stage *stage, const struct iwl_queues *queues,
     const struct iwl_context *ctx);
 
-/* Poll BZ legacy causes after kick. Requires fresh causes and masked IRQs.
+/* Poll BZ legacy causes after kick. Requires fresh causes and disabled PCI INTx.
  * The controller retains ownership of DMA buffers on every return path. */
 enum iwl_rx_result iwl_boot_wait_alive(struct iwl_boot *boot,
     volatile uint32_t *bar, size_t bytes, uint8_t version,
