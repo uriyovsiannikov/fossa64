@@ -17,7 +17,14 @@ struct iwl_section {
 };
 
 /* Section views borrow the caller's image and are valid only on success. */
+struct iwl_radio_config {
+	uint32_t phy, flow, event;
+	uint8_t nvm, phy_cmd, scan_cfg, scan_req, mpdu, complete;
+	bool calibrated, fragmented_pnvm;
+};
+
 struct iwl_firmware {
+	struct iwl_radio_config radio;
 	uint32_t major, minor, patch;
 	uint8_t alive_version;
 	const uint8_t *iml;

@@ -4,6 +4,9 @@
 #define IWL_MAGIC 0x0a4c5749U
 #define IWL_HEADER_SIZE 88U
 #define TLV_SEC_RT 19U
+#define TLV_DEF_CALIB 22U
+#define TLV_PHY_SKU 23U
+#define TLV_CAPABILITIES 30U
 #define TLV_FW_VERSION 36U
 #define TLV_CMD_VERSIONS 48U
 #define TLV_IML 52U
@@ -27,6 +30,8 @@ iwl_parse_firmware(const uint8_t *image, size_t size, struct iwl_firmware *fw)
 		fw->count[i] = 0;
 	enum iwl_region region = IWL_LMAC;
 	bool version = false;
+	struct iwl_radio_config *radio = &fw->radio;
+	*radio = (struct iwl_radio_config){0};
 	fw->iml = NULL;
 	fw->alive_version = 0;
 	fw->iml_size = 0;
@@ -50,12 +55,39 @@ iwl_parse_firmware(const uint8_t *image, size_t size, struct iwl_firmware *fw)
 			fw->patch = le32(p + 8);
 			version = true;
 		}
+		if (type == TLV_PHY_SKU) {
+			if (len != 4 || radio->phy)
+				return false;
+			radio->phy = le32(p);
+		}
+		if (type == TLV_DEF_CALIB) {
+			if (len != 12)
+				return false;
+			if (le32(p) == 0) {
+				if (radio->calibrated)
+					return false;
+				radio->flow = le32(p + 4);
+				radio->event = le32(p + 8);
+				radio->calibrated = true;
+			}
+		}
+		if (type == TLV_CAPABILITIES && len == 8 && le32(p) == 1)
+			radio->fragmented_pnvm = (le32(p + 4) & 1U) != 0;
 		if (type == TLV_CMD_VERSIONS) {
 			if (len % 4)
 				return false;
 			/* Each entry is opcode, group, command version, notification version. */
 			for (size_t j = 0; j < len; j += 4) {
-				if (p[j] == 1 && p[j + 1] == 0) {
+				unsigned int id = p[j] | p[j + 1] << 8;
+				switch (id) {
+				case 0xc02: radio->nvm = p[j + 3]; break;
+				case 0x16a: radio->phy_cmd = p[j + 2]; break;
+				case 0x10c: radio->scan_cfg = p[j + 2]; break;
+				case 0x10d: radio->scan_req = p[j + 2]; break;
+				case 0x0c1: radio->mpdu = p[j + 3]; break;
+				case 0x00f: radio->complete = p[j + 3]; break;
+				}
+				if (id == 1) {
 					if (fw->alive_version || !p[j + 3])
 						return false;
 					fw->alive_version = p[j + 3];
