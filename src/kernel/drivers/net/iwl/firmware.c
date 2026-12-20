@@ -20,6 +20,23 @@ le32(const uint8_t *p)
 	    (uint32_t)p[3] << 24;
 }
 
+/* API 100 special device memory regions. Only permit known error
+ * table locations, never arbitrary peripheral addresses from the file. */
+static void
+error_region(struct iwl_firmware *fw, const uint8_t *p, size_t length)
+{
+	static const uint8_t subtype[IWL_CORES] = {5, 7, 14, 18, 20};
+	static const uint32_t address[IWL_CORES] = {
+		0x24d570, 0x2f6f00, 0x301000, 0x302000, 0x30f000
+	};
+	if (length != 64 || le32(p) != 3 || p[12] != 17 || le32(p + 56) < 40)
+		return;
+	uint64_t start = (uint64_t)le32(p + 52) + le32(p + 60);
+	for (unsigned int i = 0; i < IWL_CORES; i++)
+		if (p[13] == subtype[i] && start == address[i])
+			fw->error_table[i] = address[i];
+}
+
 bool
 iwl_parse_firmware(const uint8_t *image, size_t size, struct iwl_firmware *fw)
 {
@@ -32,6 +49,8 @@ iwl_parse_firmware(const uint8_t *image, size_t size, struct iwl_firmware *fw)
 	bool version = false;
 	struct iwl_radio_config *radio = &fw->radio;
 	*radio = (struct iwl_radio_config){0};
+	for (unsigned int i = 0; i < IWL_CORES; i++)
+		fw->error_table[i] = 0;
 	fw->iml = NULL;
 	fw->alive_version = 0;
 	fw->iml_size = 0;
@@ -47,6 +66,8 @@ iwl_parse_firmware(const uint8_t *image, size_t size, struct iwl_firmware *fw)
 			return false;
 		const uint8_t *p = image + pos;
 		pos += (size_t)len + padding;
+		if (type == 0x1000008U)
+			error_region(fw, p, len);
 		if (type == TLV_FW_VERSION) {
 			if (version || len != 12 || le32(p) != 100)
 				return false;

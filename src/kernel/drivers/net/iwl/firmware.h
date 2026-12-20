@@ -24,7 +24,10 @@ struct iwl_radio_config {
 	bool calibrated, fragmented_pnvm;
 };
 
+enum iwl_core { IWL_ERR_UMAC, IWL_ERR_LMAC, IWL_ERR_TCM, IWL_ERR_RCM, IWL_ERR_RCM2, IWL_CORES };
+
 struct iwl_firmware {
+	uint32_t error_table[IWL_CORES];
 	struct iwl_radio_config radio;
 	uint32_t major, minor, patch;
 	uint8_t alive_version;

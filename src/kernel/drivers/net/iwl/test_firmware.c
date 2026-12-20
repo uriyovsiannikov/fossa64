@@ -19,6 +19,11 @@ main(int argc, char **argv)
 	struct iwl_firmware fw;
 	assert(iwl_parse_firmware(image, size, &fw));
 	assert(fw.alive_version != 0);
+	assert(fw.error_table[IWL_ERR_UMAC] == 0x24d570);
+	assert(fw.error_table[IWL_ERR_LMAC] == 0x2f6f00);
+	assert(fw.error_table[IWL_ERR_TCM] == 0x301000);
+	assert(fw.error_table[IWL_ERR_RCM] == 0x302000);
+	assert(fw.error_table[IWL_ERR_RCM2] == 0x30f000);
 	assert(fw.radio.phy && fw.radio.calibrated && fw.radio.fragmented_pnvm);
 	assert(fw.radio.phy_cmd == 3 && fw.radio.nvm == 4 && fw.radio.scan_cfg == 5);
 	assert(fw.radio.scan_req == 17 && fw.radio.mpdu == 5 && fw.radio.complete == 1);
