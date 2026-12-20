@@ -1,4 +1,4 @@
-# Intel AX201 probe
+# Intel AX201 probe and passive scan
 
 Build with `make root`. After mounting the root filesystem the kernel loads
 `/boot/modules/iwlprobe.ko` for PCI 8086:7740 with subsystem 8086:0074.
@@ -11,7 +11,7 @@ releases the mapping and device claim after probing.
 On the development machine Linux identified an AX201 160 MHz with
 revision 0x461 and RF ID 0x10a100 and loaded
 `iwlwifi-bz-b0-hr-b0-100.ucode`. These are reference observations.
-The probe reads the optional image into host memory after releasing PCI
+By default the probe reads the optional image into host memory after releasing PCI
 resources and logs the version and runtime section counts. This checks
 structure only. It does not authenticate the firmware, upload it to the
 radio or create an interface.
@@ -20,13 +20,15 @@ radio or create an interface.
 
 Set `IWL_FW_DIR` to a directory with the uncompressed Intel firmware and
 its license. Use the same variable for `make live-iso` or `make run`.
-A plain `make root` omits both files. Example for Arch Linux with
+A plain `make root` omits the firmware files. Example for Arch Linux with
 linux-firmware-intel and zstd installed
 
 ```sh
 mkdir -p src/build/iwl-fw
 fw=iwlwifi-bz-b0-hr-b0-100.ucode
 zstd -dc "/usr/lib/firmware/intel/iwlwifi/$fw.zst" > "src/build/iwl-fw/$fw"
+pnvm=iwlwifi-bz-b0-hr-b0.pnvm
+zstd -dc "/usr/lib/firmware/intel/iwlwifi/$pnvm.zst" > "src/build/iwl-fw/$pnvm"
 cp /usr/share/licenses/linux-firmware-intel/LICENCE.iwlwifi_firmware src/build/iwl-fw/
 make root IWL_FW_DIR=src/build/iwl-fw
 ```
@@ -80,3 +82,37 @@ line. A regular boot runs the read-only probe. The self-load diagnostic uses pol
 causes, stops DMA after the test and disables PCI bus mastering. It keeps
 unconfirmed DMA allocations reserved until reboot. This diagnostic ends
 before network interface setup.
+
+## One-shot passive scan
+
+Build `make live-iso IWL_FW_DIR=src/build/iwl-fw` with the files above.
+Select **OpenSillicon Live (Intel AX201 passive scan)** or pass `iwl-scan`
+on the installed kernel command line. This takes precedence over
+`iwl-selfload`. Use trusted firmware on the matching BZ-HR machine.
+This mode enables PCI bus mastering and records nearby network names
+and BSSIDs in the kernel log.
+
+After ALIVE, a nonzero SKU requires matching PNVM. The driver checks
+the hardware type and SKU, publishes the two fragments and waits for
+the PNVM notification. It sends extended initialization and PHY
+configuration, waits for INIT_COMPLETE, then requests NVM_GET_INFO.
+Look for `iwlprobe: NVM version=` with the antenna masks and channel count.
+Only valid 2.4 and 5 GHz channels from the NVM profile are requested.
+The UMAC request forces passive operation without probe requests.
+
+A matching successful completion produces `iwlprobe: passive scan complete`
+and up to 64 distinct BSSIDs with channel, available RSSI and SSID.
+Non-printable and non-ASCII bytes appear as question marks.
+The driver stops the controller after the scan or a failure.
+Association, authentication and packet service are outside this mode.
+
+The host tests simulate the controller, including early notifications,
+RX wraparound, bad NVM, RF kill, SKU mismatch, abort and timeout.
+They cannot verify reception on the physical adapter. Compare the boot
+log with a known nearby access point when testing on hardware.
+
+Firmware ABI references include Intel's
+[initialization sequence](https://github.com/torvalds/linux/blob/v6.16/drivers/net/wireless/intel/iwlwifi/mld/fw.c),
+[NVM formats](https://github.com/torvalds/linux/blob/v6.16/drivers/net/wireless/intel/iwlwifi/fw/api/nvm-reg.h),
+[scan commands](https://github.com/torvalds/linux/blob/v6.16/drivers/net/wireless/intel/iwlwifi/fw/api/scan.h)
+and [receive descriptors](https://github.com/torvalds/linux/blob/v6.16/drivers/net/wireless/intel/iwlwifi/fw/api/rx.h).
