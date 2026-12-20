@@ -41,12 +41,12 @@ $(BUILD_DIR)/modules/iwl_%.o: src/kernel/drivers/net/iwl/%.c src/kernel/module/M
 	mkdir -p $(dir $@)
 	$(CC) $(MODULE_CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/modules/iwlprobe.ko: $(BUILD_DIR)/modules/iwl_probe.o $(BUILD_DIR)/modules/iwl_firmware.o $(BUILD_DIR)/modules/iwl_stage.o $(BUILD_DIR)/modules/iwl_queues.o $(BUILD_DIR)/modules/iwl_context.o $(BUILD_DIR)/modules/iwl_boot.o $(BUILD_DIR)/modules/iwl_radio.o
+$(BUILD_DIR)/modules/iwlprobe.ko: $(BUILD_DIR)/modules/iwl_probe.o $(BUILD_DIR)/modules/iwl_firmware.o $(BUILD_DIR)/modules/iwl_stage.o $(BUILD_DIR)/modules/iwl_queues.o $(BUILD_DIR)/modules/iwl_context.o $(BUILD_DIR)/modules/iwl_boot.o $(BUILD_DIR)/modules/iwl_radio.o $(BUILD_DIR)/modules/iwl_transport.o
 	$(LD) -r $^ -o $@
 	$(OBJCOPY) --remove-section=.note.gnu.property $@
 
 -include $(E1000_MODULE_OBJECTS:.o=.d)
--include $(addprefix $(BUILD_DIR)/modules/,i219_entry.d i219probe.d iwl_probe.d iwl_firmware.d iwl_stage.d iwl_queues.d iwl_context.d iwl_boot.d iwl_radio.d)
+-include $(addprefix $(BUILD_DIR)/modules/,i219_entry.d i219probe.d iwl_probe.d iwl_firmware.d iwl_stage.d iwl_queues.d iwl_context.d iwl_boot.d iwl_radio.d iwl_transport.d)
 
 IWL_DIR := src/kernel/drivers/net/iwl
 IWL_TEST_CC := $(CC) -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine
@@ -54,7 +54,7 @@ IWL_TEST_CC := $(CC) -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine
 .PHONY: iwl-check
 iwl-check: $(if $(IWL_FW_DIR),root)
 	@test -n "$(IWL_FW_DIR)" || { echo "Set IWL_FW_DIR to the firmware directory"; exit 1; }
-	$(IWL_TEST_CC) -DKERNEL_SPINLOCK_HOST_TEST $(IWL_DIR)/probe.c $(IWL_DIR)/radio.c $(IWL_DIR)/firmware.c \
+	$(IWL_TEST_CC) -DKERNEL_SPINLOCK_HOST_TEST $(IWL_DIR)/transport.c $(IWL_DIR)/probe.c $(IWL_DIR)/radio.c $(IWL_DIR)/firmware.c \
 		$(IWL_DIR)/test_probe.c $(IWL_DIR)/stage.c $(IWL_DIR)/queues.c $(IWL_DIR)/context.c \
 		$(IWL_DIR)/boot.c src/kernel/mm/dma.c -o $(BUILD_DIR)/test_iwl
 	$(BUILD_DIR)/test_iwl $(firstword $(IWL_FW_FILES))
@@ -65,7 +65,7 @@ iwl-check: $(if $(IWL_FW_DIR),root)
 	$(IWL_TEST_CC) -DKERNEL_SPINLOCK_HOST_TEST $(IWL_DIR)/test_stage.c $(IWL_DIR)/stage.c \
 		$(IWL_DIR)/firmware.c $(IWL_DIR)/queues.c $(IWL_DIR)/context.c $(IWL_DIR)/boot.c src/kernel/mm/dma.c -o $(BUILD_DIR)/test_iwl_stage
 	$(BUILD_DIR)/test_iwl_stage $(firstword $(IWL_FW_FILES))
-	$(IWL_TEST_CC) -DKERNEL_SPINLOCK_HOST_TEST $(IWL_DIR)/test_queues.c $(IWL_DIR)/queues.c \
+	$(IWL_TEST_CC) -DKERNEL_SPINLOCK_HOST_TEST $(IWL_DIR)/transport.c $(IWL_DIR)/test_queues.c $(IWL_DIR)/queues.c \
 		src/kernel/mm/dma.c -o $(BUILD_DIR)/test_iwl_queues
 	$(BUILD_DIR)/test_iwl_queues
 	$(IWL_TEST_CC) -DKERNEL_SPINLOCK_HOST_TEST -ffunction-sections -fdata-sections -Wl,--gc-sections \

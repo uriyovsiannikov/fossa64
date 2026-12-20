@@ -7,7 +7,8 @@
 
 struct iwl_boot {
 	struct dma_buffer buffers[IWL_REGION_COUNT + 3];
-	const struct iwl_queue_memory *rx;
+	struct iwl_queue_memory *rx;
+	uint64_t base;
 	unsigned int owned;
 	bool rx_published;
 	bool command_ready;

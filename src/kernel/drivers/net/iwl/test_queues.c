@@ -1,3 +1,4 @@
+#include "transport.h"
 #include "queues.h"
 #include "test_memory.h"
 
@@ -82,6 +83,28 @@ main(void)
 	p[0] = 4;
 	assert(iwl_poll_echo(q.cpu, 1) == IWL_RX_INVALID);
 	assert(iwl_poll_echo(q.cpu, 3) == IWL_RX_INVALID);
+	static struct iwl_transport t;
+	uint32_t bar[IWL_BOOT_BAR_BYTES / 4] = {[0x24/4] = (1U<<20) | (1U<<27)};
+	struct iwl_boot boot = {.rx = q.cpu, .base = q.base, .command_ready = true};
+	assert(iwl_transport_open(&t, &boot, bar));
+	assert(!iwl_transport_open(&t, &boot, bar));
+	for (unsigned int i = 0; i < 1024; i++) {
+		unsigned int slot = i % IWL_RX_COUNT;
+		unsigned int id = i % IWL_RX_INITIAL + 1;
+		assert(q.cpu->free_rx[slot].id == id);
+		assert(memory + q.cpu->free_rx[slot].address == q.cpu->data[id-1]);
+		q.cpu->data[id-1][0] = 4;
+		q.cpu->data[id-1][1] = 0;
+		q.cpu->used_rx[slot] = (struct iwl_rx_done){.id = id};
+		q.cpu->rx_head = (slot + 1) % IWL_RX_COUNT;
+		assert(iwl_receive(&t) == IWL_RX_OK);
+		assert(iwl_receive(&t) == IWL_RX_PENDING);
+	}
+	assert(bar[0x460/4] == ((512U << 16) | IWL_RX_INITIAL));
+	q.cpu->rx_head = 2;
+	q.cpu->used_rx[0].id = q.cpu->used_rx[1].id = 1;
+	assert(iwl_receive(&t) == IWL_RX_OK);
+	assert(iwl_receive(&t) == IWL_RX_INVALID);
 	assert(iwl_queues_release(&q) && !live && !q.cpu);
 	assert(iwl_queues_release(&q));
 }

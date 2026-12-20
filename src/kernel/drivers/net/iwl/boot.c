@@ -172,6 +172,7 @@ iwl_boot_kick(struct iwl_boot *boot, volatile uint32_t *bar, size_t bytes,
 	bar[IML_SIZE / 4] = stage->iml_size;
 	bar[BOOT_CTRL / 4] = control | AUTO_BOOT;
 	boot->rx = queues->cpu;
+	boot->base = queues->base;
 	return true;
 }
 

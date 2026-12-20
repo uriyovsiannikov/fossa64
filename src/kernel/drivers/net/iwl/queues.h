@@ -52,6 +52,7 @@ struct iwl_queue_memory {
 	_Alignas(4096) struct iwl_cmd_desc commands[IWL_CMD_COUNT];
 	_Alignas(4096) uint8_t data[IWL_RX_COUNT][IWL_RX_BYTES];
 	_Alignas(64) uint8_t first_command[64];
+	_Alignas(4096) uint8_t radio_commands[6][2048];
 };
 
 struct iwl_queues {
