@@ -1,6 +1,7 @@
 #ifndef IWL_RADIO_H
 #define IWL_RADIO_H
 #include "firmware.h"
+#include "abi/wlan.h"
 
 #define IWL_SCAN_CHANNELS 51U
 #define IWL_SCAN_RESULTS 64U
@@ -11,11 +12,13 @@
 struct iwl_nvm {
 	uint16_t version;
 	uint8_t tx, rx, count, channels[IWL_SCAN_CHANNELS];
-	bool lar;
+	bool lar, transmit[IWL_SCAN_CHANNELS];
 };
 
 struct iwl_network {
-	uint8_t bssid[6], ssid[32], length, channel, energy;
+	uint8_t bssid[6], ssid[32], length, channel, energy, security;
+	uint16_t interval, capabilities;
+	uint8_t dtim, rsn_len, rsn[96];
 };
 
 struct iwl_scan {

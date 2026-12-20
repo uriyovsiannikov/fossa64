@@ -36,8 +36,11 @@ iwl_decode_nvm(const struct iwl_radio_config *cfg, const uint8_t *p,
 	n->count = 0;
 	for (unsigned int i = 0; i < word(p + 24) && i < IWL_SCAN_CHANNELS; i++) {
 		uint32_t band = i < 14 ? 1 : 2;
-		if ((word(p + 8) & band) && (word(p + 28 + 4*i) & 1U))
+		if ((word(p + 8) & band) && (word(p + 28 + 4*i) & 1U)) {
+			uint32_t flags = word(p + 28 + 4*i);
+			n->transmit[n->count] = (flags & 0x18U) == 8 && channels[i] != 14;
 			n->channels[n->count++] = channels[i];
+		}
 	}
 	return n->rx && n->tx && n->count;
 }
@@ -71,6 +74,26 @@ iwl_passive_request(const struct iwl_nvm *n, uint8_t *out, size_t size)
 	return true;
 }
 
+/* Only infrastructure WPA2-Personal with CCMP-128 and optional PMF. */
+static bool supports_psk(const uint8_t *p, size_t n)
+{
+	if (n < 18 || p[0] != 1 || p[1] || word(p+2) != 0x04ac0f00)
+		return false;
+	size_t pos = 6;
+	for (unsigned int list = 0; list < 2; list++) {
+		if (n - pos < 2) return false;
+		unsigned int count = p[pos] | p[pos+1] << 8;
+		pos += 2;
+		if (count > (n-pos)/4) return false;
+		bool match = false;
+		for (unsigned int i = 0; i < count; i++, pos += 4)
+			if (word(p+pos) == (list ? 0x02ac0f00U : 0x04ac0f00U))
+				match = true;
+		if (!match) return false;
+	}
+	return pos == n || (n-pos >= 2 && !(p[pos] & 0x40));
+}
+
 void
 iwl_collect_mpdu(struct iwl_scan *s, const struct iwl_nvm *n,
     const uint8_t *p, size_t len)
@@ -95,7 +118,8 @@ iwl_collect_mpdu(struct iwl_scan *s, const struct iwl_nvm *n,
 	if (i == n->count)
 		return;
 	const uint8_t *ssid = NULL;
-	uint8_t size = 0;
+	uint8_t size = 0, dtim = 1, rsn_len = 0;
+	const uint8_t *rsn = NULL;
 	for (size_t pos = 36; pos < bytes;) {
 		if (bytes - pos < 2 || frame[pos + 1] > bytes - pos - 2)
 			return;
@@ -105,6 +129,13 @@ iwl_collect_mpdu(struct iwl_scan *s, const struct iwl_nvm *n,
 			ssid = frame + pos + 2;
 			size = frame[pos + 1];
 		}
+		if (frame[pos] == 48) {
+			if (rsn) return;
+			rsn = frame + pos + 2;
+			rsn_len = frame[pos+1];
+		}
+		if (frame[pos] == 5 && frame[pos+1] >= 2 && frame[pos+3])
+			dtim = frame[pos+3];
 		pos += 2 + frame[pos + 1];
 	}
 	if (!ssid)
@@ -126,6 +157,16 @@ iwl_collect_mpdu(struct iwl_scan *s, const struct iwl_nvm *n,
 			ap->bssid[j] = bssid[j];
 	}
 	ap->channel = p[42];
+	ap->interval = frame[32] | frame[33] << 8;
+	ap->capabilities = frame[34] | frame[35] << 8;
+	ap->dtim = dtim;
+	ap->security = (ap->capabilities & 16) || rsn ? WLAN_UNSUPPORTED : WLAN_OPEN;
+	ap->rsn_len = 0;
+	if (rsn && rsn_len <= sizeof(ap->rsn) && supports_psk(rsn, rsn_len)) {
+		ap->security = WLAN_PSK;
+		ap->rsn_len = rsn_len;
+		for (unsigned int j = 0; j < rsn_len; j++) ap->rsn[j] = rsn[j];
+	}
 	ap->energy = p[40] && (!p[41] || p[40] < p[41]) ? p[40] : p[41];
 	if (size) {
 		ap->length = size;
