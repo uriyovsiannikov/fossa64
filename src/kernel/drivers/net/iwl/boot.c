@@ -139,6 +139,26 @@ iwl_boot_prepare(volatile uint32_t *bar, size_t bytes)
 	return IWL_MAC_TIMEOUT;
 }
 
+/* PCI command readback can precede the corresponding BZ status change. */
+bool
+iwl_boot_wait_master(volatile uint32_t *bar, size_t bytes)
+{
+	if (!bar || bytes < GP_CNTRL + sizeof(uint32_t))
+		return false;
+	uint64_t start = timer_monotonic_ns();
+	for (unsigned int i = 0; i < MAC_MAX_POLLS; i++) {
+		uint32_t gp = bar[GP_CNTRL / 4];
+		if (!(gp & MAC_STATUS) || (gp & (SOFTWARE_RESET | DMA_STOP_REQUEST | ROM_START)))
+			return false;
+		if (!(gp & DMA_STOPPED))
+			return true;
+		if (timer_monotonic_ns() - start >= MAC_TIMEOUT_NS)
+			break;
+		__asm__ volatile ("pause" : : : "memory");
+	}
+	return false;
+}
+
 static bool
 reclaim_buffers(struct iwl_boot *boot)
 {

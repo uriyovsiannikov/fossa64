@@ -130,9 +130,13 @@ setup_controller(const struct pci_device_info *pci, uint16_t disabled,
 		case IWL_RECLAIM_FAILED: reason = "ownership after reset"; break;
 		case IWL_MAC_TIMEOUT: reason = "MAC ready timeout"; break;
 		case IWL_READY:
-			if (write_command(pci, disabled | PCI_BUS_MASTER))
+			if (!write_command(pci, disabled | PCI_BUS_MASTER)) {
+				reason = "PCI enable";
+				break;
+			}
+			if (iwl_boot_wait_master(bar, IWL_BOOT_BAR_BYTES))
 				return true;
-			reason = "PCI enable";
+			reason = "DMA readiness after PCI enable";
 			break;
 		}
 	}

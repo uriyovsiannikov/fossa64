@@ -27,6 +27,7 @@ static const char *bootargs = "";
 static uint16_t command;
 static unsigned int writable_maps, command_writes;
 static bool simulate_boot;
+static unsigned int master_delay;
 static bool omit_echo_reply;
 static unsigned int claims, releases, unmaps;
 static bool duplicate, map_failed;
@@ -137,12 +138,17 @@ uint64_t timer_monotonic_ns(void)
 	if (csr[0x024 / 4] & (1U << 31)) {
 		assert(!(command & 4) && (csr[0] & (1U << 22)));
 		csr[0] &= ~(1U << 22);
+		csr[0x118 / 4] = 0;
 		csr[0x024 / 4] = 0x19000000;
 	} else if (simulate_boot) {
 		if (csr[0x024 / 4] & (1U << 29)) {
 			csr[0x024 / 4] |= 1U << 28;
 		} else if (!(csr[0] & 2)) {
-			assert(!(command & 4));
+			if (command & 4) {
+				assert(master_delay && !csr[0x118 / 4]);
+				if (!--master_delay)
+					csr[0x024 / 4] &= ~(1U << 28);
+			}
 			if (csr[0x024 / 4] & (1U << 6))
 				csr[0x024 / 4] |= (1U << 20) | (1U << 27);
 			csr[0x008 / 4] = 0;
@@ -242,7 +248,7 @@ bool pci_config_write(uint16_t segment, uint8_t bus, uint8_t device,
 	command = value;
 	/* On the laptop GP_CNTRL bit 28 follows PCI bus master disable. */
 	if (command & 4)
-		csr[0x024 / 4] &= ~(1U << 28);
+		master_delay = 3;
 	else
 		csr[0x024 / 4] |= 1U << 28;
 	return true;

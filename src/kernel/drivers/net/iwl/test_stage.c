@@ -118,9 +118,11 @@ test_context(const struct iwl_stage *stage)
 	assert(!iwl_boot_kick(&boot, bar, 0x128, stage, &queues, &ctx));
 	assert(!iwl_boot_kick(&boot, bar, sizeof(bar), stage, &queues, &ctx));
 	bar[0x024 / 4] = 0x19300040;
+	assert(!iwl_boot_wait_master(bar, sizeof(bar)));
 	assert(!iwl_boot_kick(&boot, bar, sizeof(bar), stage, &queues, &ctx));
 	assert(!boot.owned && !bar[0x118 / 4] && !bar[0x120 / 4]);
 	bar[0x024 / 4] = 0x09300040;
+	assert(iwl_boot_wait_master(bar, sizeof(bar)));
 	struct iwl_context stale = ctx;
 	stale.buffer.generation++;
 	assert(!iwl_boot_kick(&boot, bar, sizeof(bar), stage, &queues, &stale));

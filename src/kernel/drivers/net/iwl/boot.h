@@ -21,6 +21,8 @@ enum iwl_setup { IWL_READY, IWL_INVALID_CSR, IWL_BUSY, IWL_NO_OWNER,
     IWL_RESET_FAILED, IWL_RECLAIM_FAILED, IWL_MAC_TIMEOUT };
 enum iwl_setup iwl_boot_prepare(volatile uint32_t *bar, size_t bytes);
 
+bool iwl_boot_wait_master(volatile uint32_t *bar, size_t bytes);
+
 /* Requires an idle, initialized controller with load interrupts configured,
  * and a writable BAR0. Keep the boot object and allocations until DMA stops. */
 bool iwl_boot_kick(struct iwl_boot *boot, volatile uint32_t *bar, size_t bytes,
