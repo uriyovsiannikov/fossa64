@@ -56,7 +56,8 @@ iwl-check: $(if $(IWL_FW_DIR),root)
 	@test -n "$(IWL_FW_DIR)" || { echo "Set IWL_FW_DIR to the firmware directory"; exit 1; }
 	$(IWL_TEST_CC) -DKERNEL_SPINLOCK_HOST_TEST $(IWL_DIR)/transport.c $(IWL_DIR)/scan.c $(IWL_DIR)/probe.c $(IWL_DIR)/radio.c $(IWL_DIR)/firmware.c \
 		$(IWL_DIR)/test_probe.c $(IWL_DIR)/stage.c $(IWL_DIR)/queues.c $(IWL_DIR)/context.c \
-		$(IWL_DIR)/boot.c src/kernel/mm/dma.c -o $(BUILD_DIR)/test_iwl
+		$(IWL_DIR)/boot.c src/kernel/mm/dma.c $(IWL_DIR)/station.c src/kernel/net/core/netdev.c src/kernel/net/core/netbuf.c \
+		$(IWL_TEST_CRYPTO) -o $(BUILD_DIR)/test_iwl
 	$(BUILD_DIR)/test_iwl $(firstword $(IWL_FW_FILES))
 	$(IWL_TEST_CC) $(IWL_DIR)/radio.c $(IWL_DIR)/test_radio.c -o $(BUILD_DIR)/test_iwl_radio
 	$(BUILD_DIR)/test_iwl_radio
@@ -86,3 +87,5 @@ $(BUILD_DIR)/modules/iwl_tls_%.o: $(IWL_TLS)/library/%.c $(IWL_DIR)/iwl_crypto_c
 $(BUILD_DIR)/modules/iwl_wpa.o: MODULE_CFLAGS += $(IWL_CRYPTO_FLAGS)
 $(BUILD_DIR)/modules/iwlprobe.ko: $(BUILD_DIR)/modules/iwl_station.o $(BUILD_DIR)/modules/iwl_wpa.o $(IWL_CRYPTO_OBJS)
 -include $(IWL_CRYPTO_OBJS:.o=.d) $(BUILD_DIR)/modules/iwl_station.d $(BUILD_DIR)/modules/iwl_wpa.d
+
+IWL_TEST_CRYPTO = $(IWL_CRYPTO_FLAGS) $(IWL_DIR)/wpa.c $(addprefix $(IWL_TLS)/library/,$(addsuffix .c,$(IWL_PRIMITIVES)))

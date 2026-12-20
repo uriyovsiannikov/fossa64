@@ -1,4 +1,5 @@
 #include "stage.h"
+#include "kernel/rdseed.h"
 #include "radio.h"
 #include "boot.h"
 #include <assert.h>
@@ -38,6 +39,22 @@ const char *kernel_info_bootargs(void) { return bootargs; }
 enum scenario { ECHO, SCAN, BAD_NVM, BAD_UID, KILLED, NO_DONE, WRONG_SKU, ABORTED, NO_ALIVE, FW_ASSERT };
 static enum scenario mode;
 static unsigned int submitted;
+static struct net_device *wlan;
+static wlan_control_fn control;
+int module_prepare_unload(void);
+
+bool kernel_driver_wlan_attach(struct net_device *device, wlan_control_fn fn)
+{
+	wlan=device;
+	control=fn;
+	return true;
+}
+
+enum kernel_rdseed_result kernel_rdseed_bytes(void *buf, size_t n)
+{
+	(void)buf; (void)n;
+	return KERNEL_RDSEED_NOT_READY;
+}
 
 static uint8_t *
 reply(struct iwl_queue_memory *q, unsigned int id, unsigned int seq, size_t length)
@@ -77,7 +94,49 @@ respond(struct iwl_queue_memory *q)
 	}
 	if (door == submitted)
 		return;
-	assert(door == submitted + 1 && submitted < 6);
+	if (door>>16) {
+		static unsigned int last[3];
+		unsigned int num=door>>16;
+		assert(num==1 || num==2);
+		if (last[num]==(door&65535)) return;
+		last[num]=door&65535;
+		const uint8_t *frame=q->tx[num-1].frame+32;
+		uint8_t *tx=reply(q,0x1c,0x8000,48);
+		tx[0]=1; tx[36]=num; tx[40]=1; tx[44]=door;
+		if (num==1 && frame[0]!=0xc0) {
+			uint8_t *r=reply(q,0xc1,0x8000,94);
+			r[0]=30; r[12]=3; r[42]=6;
+			r+=64;
+			r[0]=frame[0] ? 0xb0 : 0x10;
+			memcpy(r+4,wlan->mac_address,6);
+			r[10]=r[16]=2;
+			if (frame[0]) r[26]=2;
+			else r[28]=7;
+		} else if (num==2) {
+			assert(frame[0]==8 && frame[1]==1 && frame[30]==8);
+			uint8_t *r=reply(q,0xc1,0x8000,100);
+			r[0]=36; r[12]=3; r[42]=6;
+			r+=64;
+			r[0]=8; r[1]=2; r[10]=r[16]=2;
+			memcpy(r+4,wlan->mac_address,6);
+			memcpy(r+24,frame+24,12);
+		}
+		return;
+	}
+	assert(door == submitted + 1);
+	if (submitted>=6) {
+		const uint8_t *c=q->radio_commands[submitted];
+		unsigned int op=c[0] | c[1]<<8;
+		if (op==0x10d) {
+			uint8_t *done=reply(q,15,0x8000,16);
+			done[0]=done[6]=1;
+		}
+		if (op==0x517 && !c[8]) {
+			uint8_t *rsp=reply(q,op,submitted++,8);
+			rsp[0]=c[16]==15 ? 1 : 2;
+		} else reply(q,op,submitted++,0);
+		return;
+	}
 	unsigned int slot = submitted++, id = ids[slot];
 	const struct iwl_cmd_desc *d = &q->commands[slot];
 	const uint8_t *p = memory + d->tb[0].address;
@@ -105,7 +164,7 @@ respond(struct iwl_queue_memory *q)
 		n[12] = mode == BAD_NVM ? 0 : 1;
 		n[16] = 3;
 		n[24] = 51;
-		n[28 + 5*4] = 1;
+		n[28 + 5*4] = 9;
 		return;
 	}
 	if (slot == 3)
@@ -120,7 +179,7 @@ respond(struct iwl_queue_memory *q)
 		b[40] = 54;
 		b[42] = 6;
 		b[64] = 0x80;
-		b[80] = 2;
+		b[80] = 2; b[96]=100; b[98]=1;
 		b[101] = 4;
 		memcpy(b + 102, "lab\n", 4);
 		if (mode != NO_DONE) {
@@ -436,5 +495,36 @@ int main(int argc, char **argv)
 		assert(command_writes == writes + 2 && command == 0x402);
 		assert(!live && next == 4096 && releases == claims);
 	}
+	bootargs="iwl-wlan";
+	mode=SCAN;
+	submitted=0;
+	csr[0]=csr[0x024/4]=csr[0x460/4]=csr[0x444/4]=csr[0x44c/4]=0;
+	csr[0x450/4]=0x80930;
+	csr[0x38/4]=0x02112233;
+	csr[0x3c/4]=0x4455;
+	assert(module_init()==0 && control && live==6 && command==0x406);
+	assert(module_prepare_unload()!=0 && !net_device_link_up(wlan));
+	assert(!strcmp(wlan->name,"wlan0") && wlan->mac_address[5]==0x55);
+	struct wlan_request req={.action=WLAN_CONNECT,.length=4,.ssid="lab\n"};
+	struct wlan_status out={0};
+	control(&req,&out);
+	assert(!out.result && out.state==WLAN_JOINED && net_device_link_up(wlan));
+	struct netbuf_ref ref;
+	assert(netbuf_alloc(NETBUF_OWNER_CORE,&ref));
+	uint8_t *eth=netbuf_data(ref,NETBUF_OWNER_CORE);
+	memcpy(eth+6,wlan->mac_address,6);
+	eth[12]=8; eth[14]=42;
+	assert(netbuf_set_length(ref,NETBUF_OWNER_CORE,18));
+	assert(net_device_transmit(wlan,ref)==0 && net_device_wait_transmit(wlan,ref,1)==0);
+	assert(netbuf_release(ref,NETBUF_OWNER_CORE));
+	size_t count;
+	assert(!net_device_receive(wlan,1,&ref,1,&count) && count==1);
+	assert(netbuf_data(ref,NETBUF_OWNER_CORE)[14]==42 && netbuf_release(ref,NETBUF_OWNER_CORE));
+	req.action=WLAN_DISCONNECT;
+	control(&req,&out);
+	assert(!out.result && out.state==WLAN_IDLE && !net_device_link_up(wlan));
+	req.action=WLAN_SCAN;
+	control(&req,&out);
+	assert(!out.result && !out.count && out.tx==1 && out.rx==1);
 	free(image);
 }
