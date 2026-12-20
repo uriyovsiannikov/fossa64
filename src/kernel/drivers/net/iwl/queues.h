@@ -52,7 +52,13 @@ struct iwl_queue_memory {
 	_Alignas(4096) struct iwl_cmd_desc commands[IWL_CMD_COUNT];
 	_Alignas(4096) uint8_t data[IWL_RX_COUNT][IWL_RX_BYTES];
 	_Alignas(64) uint8_t first_command[64];
-	_Alignas(4096) uint8_t radio_commands[6][2048];
+	_Alignas(4096) uint8_t radio_commands[IWL_CMD_COUNT][2048];
+	/* One outstanding MPDU at a time, separate management and data queues. */
+	struct iwl_tx_ring {
+		_Alignas(4096) struct iwl_cmd_desc tfd[256];
+		_Alignas(4096) uint16_t bytes[2048];
+		_Alignas(4096) uint8_t frame[4096];
+	} tx[2];
 };
 
 struct iwl_queues {

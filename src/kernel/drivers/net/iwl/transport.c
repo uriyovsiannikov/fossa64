@@ -22,6 +22,7 @@ iwl_transport_open(struct iwl_transport *t, struct iwl_boot *boot,
 	boot->command_sent = true; /* exclusive with the one-shot ECHO path */
 	t->boot = boot;
 	t->bar = bar;
+	t->outstanding = false;
 	t->read = t->next = t->pending = 0;
 	t->write = IWL_RX_INITIAL;
 	for (unsigned int i = 0; i < IWL_RX_COUNT; i++)
@@ -34,13 +35,13 @@ iwl_send(struct iwl_transport *t, uint8_t group, uint8_t opcode,
     const void *payload, size_t length)
 {
 	struct iwl_queue_memory *q = t->boot->rx;
-	unsigned int slot = t->next;
+	unsigned int slot = t->next % IWL_CMD_COUNT;
 	struct iwl_cmd_header header = {
-		.group = group, .opcode = opcode, .sequence = slot, .length = length
+		.group = group, .opcode = opcode, .sequence = t->next & 255U, .length = length
 	};
 	size_t stride = sizeof(q->radio_commands[0]);
 	if (!payload || length > stride - sizeof(header) ||
-	    slot >= sizeof(q->radio_commands) / stride || q->commands[slot].count ||
+	    t->outstanding ||
 	    !running(t->bar))
 		return false;
 	uint8_t *out = q->radio_commands[slot];
@@ -60,7 +61,23 @@ iwl_send(struct iwl_transport *t, uint8_t group, uint8_t opcode,
 		d->tb[1] = (struct iwl_cmd_tb){ total - first, addr + first };
 	d->count = first < total ? 2 : 1;
 	__atomic_thread_fence(__ATOMIC_RELEASE);
-	t->bar[HBUS_WRITE_POINTER] = ++t->next;
+	t->outstanding = true;
+	t->next = (t->next + 1U) & 0xffffU;
+	t->bar[HBUS_WRITE_POINTER] = t->next;
+	return true;
+}
+
+/* The firmware may send notifications before returning its command buffer. */
+bool
+iwl_ack(struct iwl_transport *t, unsigned int id, unsigned int seq)
+{
+	if (!t->outstanding || seq != ((t->next - 1U) & 255U))
+		return false;
+	const uint8_t *cmd = t->boot->rx->radio_commands[seq % IWL_CMD_COUNT];
+	if (id != (cmd[0] | (unsigned int)cmd[1] << 8) &&
+	    !(cmd[1] == IWL_LONG_GROUP && id == cmd[0]))
+		return false;
+	t->outstanding = false;
 	return true;
 }
 
