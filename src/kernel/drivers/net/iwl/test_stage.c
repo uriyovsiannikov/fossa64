@@ -47,16 +47,16 @@ static void
 test_prepare(void)
 {
 	uint32_t bar[IWL_BOOT_BAR_BYTES / 4] = {0x102};
-	assert(!iwl_boot_prepare(bar, sizeof(bar)) && bar[0] == 0x102);
+	assert(iwl_boot_prepare(bar, sizeof(bar)) == IWL_BUSY && bar[0] == 0x102);
 	bar[0] = 0x100;
 	bar[0x024 / 4] = UINT32_MAX;
-	assert(!iwl_boot_prepare(bar, sizeof(bar)) && bar[0] == 0x100);
+	assert(iwl_boot_prepare(bar, sizeof(bar)) == IWL_INVALID_CSR && bar[0] == 0x100);
 	bar[0x024 / 4] = 0x08000000;
-	assert(!iwl_boot_prepare(bar, sizeof(bar) - 4));
-	assert(!iwl_boot_prepare(bar, sizeof(bar)));
+	assert(iwl_boot_prepare(bar, sizeof(bar) - 4) == IWL_INVALID_CSR);
+	assert(iwl_boot_prepare(bar, sizeof(bar)) == IWL_MAC_TIMEOUT);
 	assert(!bar[0x118 / 4] && !bar[0x120 / 4] && !(bar[0] & 2));
 	mac_control = &bar[0x024 / 4];
-	assert(iwl_boot_prepare(bar, sizeof(bar)));
+	assert(iwl_boot_prepare(bar, sizeof(bar)) == IWL_READY);
 	assert(bar[0] == ((1U << 22) | 0x100));
 	assert(bar[0x088 / 4] == (1U << 5));
 	assert(bar[0x008 / 4] == UINT32_MAX && bar[0x00c / 4] == 0);

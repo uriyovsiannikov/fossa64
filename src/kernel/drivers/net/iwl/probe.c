@@ -100,6 +100,42 @@ log_echo(enum iwl_rx_result result)
 	}
 }
 
+static void log_register(uint32_t value);
+
+static bool
+setup_controller(const struct pci_device_info *pci, uint16_t disabled,
+    volatile uint32_t *bar)
+{
+	const char *reason = "PCI disable";
+	if (write_command(pci, disabled)) {
+		switch (iwl_boot_prepare(bar, IWL_BOOT_BAR_BYTES)) {
+		case IWL_INVALID_CSR: reason = "invalid CSR"; break;
+		case IWL_BUSY: reason = "controller busy"; break;
+		case IWL_NO_OWNER: reason = "PCI ownership"; break;
+		case IWL_MAC_TIMEOUT: reason = "MAC ready timeout"; break;
+		case IWL_READY:
+			if (write_command(pci, disabled | PCI_BUS_MASTER))
+				return true;
+			reason = "PCI enable";
+			break;
+		}
+	}
+	klog("iwlprobe: controller setup failed at ");
+	klog(reason);
+	klog(" HW_IF=");
+	log_register(bar[0]);
+	klog(" GP_CNTRL=");
+	log_register(bar[CSR_GP_CNTRL / 4]);
+	uint32_t command;
+	if (pci_config_read(pci->segment, pci->bus, pci->device, pci->function,
+	    PCI_COMMAND, 16, &command)) {
+		klog(" PCI_COMMAND=");
+		log_register(command);
+	}
+	klog("\n");
+	return false;
+}
+
 static void
 try_selfload(const struct pci_device_info *pci, const struct iwl_stage *stage,
     const struct iwl_queues *queues, const struct iwl_context *ctx, uint8_t version,
@@ -122,11 +158,11 @@ try_selfload(const struct pci_device_info *pci, const struct iwl_stage *stage,
 		goto release_mapping;
 	}
 
+	bool stopped;
 	uint16_t disabled = (pci->command & ~PCI_BUS_MASTER) | PCI_INTX_DISABLE;
-	if (!write_command(pci, disabled) || !iwl_boot_prepare(address, IWL_BOOT_BAR_BYTES) ||
-	    !write_command(pci, disabled | PCI_BUS_MASTER)) {
-		klog("iwlprobe: self-load controller setup failed\n");
-	} else if (!iwl_boot_kick(&boot, address, IWL_BOOT_BAR_BYTES, stage, queues, ctx)) {
+	if (!setup_controller(pci, disabled, address))
+		goto shutdown;
+	if (!iwl_boot_kick(&boot, address, IWL_BOOT_BAR_BYTES, stage, queues, ctx)) {
 		klog("iwlprobe: self-load kick failed\n");
 	} else {
 		struct iwl_alive alive;
@@ -147,7 +183,8 @@ try_selfload(const struct pci_device_info *pci, const struct iwl_stage *stage,
 		}
 	}
 
-	bool stopped = iwl_boot_stop(&boot, address, IWL_BOOT_BAR_BYTES);
+shutdown:
+	stopped = iwl_boot_stop(&boot, address, IWL_BOOT_BAR_BYTES);
 	bool disabled_ok = write_command(pci, disabled);
 	if (!stopped || !disabled_ok) {
 		klog("iwlprobe: controller shutdown incomplete, retaining device resources\n");

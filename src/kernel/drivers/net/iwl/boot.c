@@ -35,21 +35,23 @@
 #define MAC_TIMEOUT_NS 25000000ULL
 #define MAC_MAX_POLLS 2000000U
 
-bool
+enum iwl_setup
 iwl_boot_prepare(volatile uint32_t *bar, size_t bytes)
 {
 	if (!bar || bytes < IWL_BOOT_BAR_BYTES)
-		return false;
+		return IWL_INVALID_CSR;
 	uint32_t config = bar[BOOT_CTRL / 4];
 	uint32_t control = bar[GP_CNTRL / 4];
-	if (config == UINT32_MAX || (config & AUTO_BOOT) || control == UINT32_MAX ||
+	if (config == UINT32_MAX || control == UINT32_MAX)
+		return IWL_INVALID_CSR;
+	if ((config & AUTO_BOOT) ||
 	    (control & (SOFTWARE_RESET | DMA_STOP_REQUEST | DMA_STOPPED)))
-		return false;
+		return IWL_BUSY;
 
 	bar[BOOT_CTRL / 4] = config | PCI_OWNER;
 	config = bar[BOOT_CTRL / 4];
 	if (config == UINT32_MAX || !(config & PCI_OWNER))
-		return false;
+		return IWL_NO_OWNER;
 	bar[MBOX_SET / 4] = OS_ALIVE;
 	bar[INT_MASK / 4] = 0;
 	bar[INT_CAUSE / 4] = UINT32_MAX;
@@ -57,7 +59,7 @@ iwl_boot_prepare(volatile uint32_t *bar, size_t bytes)
 	control = bar[GP_CNTRL / 4];
 	if (control == UINT32_MAX ||
 	    (control & (SOFTWARE_RESET | DMA_STOP_REQUEST | DMA_STOPPED)))
-		return false;
+		return IWL_INVALID_CSR;
 	bar[GP_CNTRL / 4] = control | MAC_ACCESS | MAC_INIT;
 
 	uint64_t start = timer_monotonic_ns();
@@ -65,14 +67,14 @@ iwl_boot_prepare(volatile uint32_t *bar, size_t bytes)
 		control = bar[GP_CNTRL / 4];
 		if (control == UINT32_MAX ||
 		    (control & (SOFTWARE_RESET | DMA_STOP_REQUEST | DMA_STOPPED)))
-			return false;
+			return IWL_INVALID_CSR;
 		if (control & MAC_STATUS)
-			return true;
+			return IWL_READY;
 		if (timer_monotonic_ns() - start >= MAC_TIMEOUT_NS)
-			return false;
+			return IWL_MAC_TIMEOUT;
 		__asm__ volatile ("pause" : : : "memory");
 	}
-	return false;
+	return IWL_MAC_TIMEOUT;
 }
 
 static bool

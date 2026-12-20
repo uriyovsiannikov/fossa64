@@ -341,7 +341,7 @@ int main(int argc, char **argv)
 	bootargs = "no-iwl-selfload iwl-selfload-extra";
 	assert(module_init() == 0 && !writable_maps && !command_writes);
 	bootargs = "quiet\tiwl-selfload debug";
-	assert(module_init() == 0 && strstr(log_text, "controller setup failed"));
+	assert(module_init() == 0 && strstr(log_text, "controller setup failed at MAC ready timeout HW_IF="));
 	assert(writable_maps == 1 && command_writes == 2 && command == 0x402);
 	assert(!csr[0x118 / 4] && !live && releases == claims);
 	simulate_boot = true;
