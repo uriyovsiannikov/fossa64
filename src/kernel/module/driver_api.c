@@ -1,4 +1,5 @@
 #include "kernel/module.h"
+#include "kernel/rdseed.h"
 #include "kernel/heap.h"
 #include "kernel/driver_api.h"
 #include "kernel/sysinfo.h"
@@ -42,6 +43,26 @@ kernel_driver_network_attach(struct net_device *device)
 	return true;
 }
 
+static wlan_control_fn wlan_driver;
+
+bool
+kernel_driver_wlan_attach(struct net_device *device, wlan_control_fn control)
+{
+	if (!control || wlan_driver || !kernel_driver_network_attach(device))
+		return false;
+	wlan_driver = control;
+	return true;
+}
+
+bool
+kernel_wlan_control(const struct wlan_request *request, struct wlan_status *status)
+{
+	if (!wlan_driver)
+		return false;
+	wlan_driver(request, status);
+	return true;
+}
+
 /* This list is the complete symbol boundary visible to loaded drivers.
  * Register once during single-threaded boot, before loading any module. */
 bool
@@ -57,6 +78,8 @@ kernel_driver_api_export(void)
 		{"timer_wait_for_interrupt", (const void *)(uintptr_t)timer_wait_for_interrupt},
 		{"timer_jiffies", (const void *)(uintptr_t)timer_jiffies},
 		{"timer_monotonic_ns", (const void *)(uintptr_t)timer_monotonic_ns},
+		{"kernel_driver_wlan_attach", (const void *)(uintptr_t)kernel_driver_wlan_attach},
+		{"kernel_rdseed_bytes", (const void *)(uintptr_t)kernel_rdseed_bytes},
 		{"kernel_driver_network_attach", (const void *)(uintptr_t)kernel_driver_network_attach},
 		{"kernel_driver_firmware", (const void *)(uintptr_t)kernel_driver_firmware},
 		{"kernel_driver_api_version", (const void *)(uintptr_t)kernel_driver_api_version},

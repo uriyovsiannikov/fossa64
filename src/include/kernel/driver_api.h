@@ -4,7 +4,7 @@
 /* Public kernel interface for in-tree and loadable device drivers. Bump the
  * major version when an exported structure or function contract changes. */
 #define KERNEL_DRIVER_API_MAJOR 2U
-#define KERNEL_DRIVER_API_MINOR 26U
+#define KERNEL_DRIVER_API_MINOR 27U
 #define KERNEL_DRIVER_API_VERSION \
 	((KERNEL_DRIVER_API_MAJOR << 16) | KERNEL_DRIVER_API_MINOR)
 
@@ -15,6 +15,12 @@
 #include "kernel/log.h"
 #include "kernel/netbuf.h"
 #include "kernel/netdev.h"
+#include "abi/wlan.h"
+
+/* Registration pins the device and control callback for this boot. */
+typedef void (*wlan_control_fn)(const struct wlan_request *, struct wlan_status *);
+bool kernel_driver_wlan_attach(struct net_device *device, wlan_control_fn control);
+bool kernel_wlan_control(const struct wlan_request *request, struct wlan_status *status);
 
 uint32_t kernel_driver_api_version(void);
 /* Synchronous callback. The image is valid only during the call. */

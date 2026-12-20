@@ -234,6 +234,48 @@ static struct interrupt_frame *syscall_sysctl(struct interrupt_frame *frame)
 		syscall_error(frame, EFAULT);
 		return frame;
 	}
+	if (name[0] == CTL_NET && name[1] == NET_WLAN) {
+		struct wlan_request req = {0};
+		struct address_space *space = vmm_active_address_space();
+		int error = 0;
+		if (frame->r8 || frame->r9) {
+			struct os_credentials cred;
+			uint64_t capacity;
+			if (!process_current_credentials(&cred) || cred.effective_uid)
+				error = EPERM;
+			else if (frame->r9 != sizeof(req))
+				error = EINVAL;
+			else if (!vmm_copy_from_user(space, &req, frame->r8, sizeof(req)) ||
+			    !vmm_copy_from_user(space, &capacity, frame->r10, sizeof(capacity)) ||
+			    !vmm_validate_user_write(space, frame->r10, sizeof(capacity)) ||
+			    !vmm_validate_user_write(space, frame->rdx, sizeof(struct wlan_status)))
+				error = EFAULT;
+			else if (capacity < sizeof(struct wlan_status) ||
+			    req.action > WLAN_DISCONNECT || req.length > sizeof(req.ssid) ||
+			    (req.action == WLAN_CONNECT && (!req.length || req.security > WLAN_PSK)))
+				error = EINVAL;
+		}
+		struct wlan_status *out = error ? NULL : kheap_alloc(sizeof(*out));
+		if (!error && !out)
+			error = ENOMEM;
+		if (out) {
+			memset(out, 0, sizeof(*out));
+			if (!kernel_wlan_control(&req, out))
+				error = ENXIO;
+		}
+		for (size_t i = 0; i < sizeof(req); i++)
+			((volatile uint8_t *)&req)[i] = 0;
+		if (error)
+			syscall_error(frame, error);
+		else {
+			value.data = out;
+			value.size = sizeof(*out);
+			frame = sysctl_copy_result(frame, &value);
+		}
+		if (out)
+			kheap_free(out);
+		return frame;
+	}
 	/* Writes must not cause even a read-only snapshot to enumerate
 	 * hardware. */
 	if (frame->r8 != 0 || frame->r9 != 0) {
