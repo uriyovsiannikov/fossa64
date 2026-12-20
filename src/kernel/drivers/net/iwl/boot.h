@@ -17,7 +17,8 @@ struct iwl_boot {
 
 /* Activate an idle BZ MAC under exclusive BAR0 access. Prepare legacy polling
  * with interrupts masked. This does not publish any DMA addresses. */
-enum iwl_setup { IWL_READY, IWL_INVALID_CSR, IWL_BUSY, IWL_NO_OWNER, IWL_MAC_TIMEOUT };
+enum iwl_setup { IWL_READY, IWL_INVALID_CSR, IWL_BUSY, IWL_NO_OWNER,
+    IWL_RESET_FAILED, IWL_RECLAIM_FAILED, IWL_MAC_TIMEOUT };
 enum iwl_setup iwl_boot_prepare(volatile uint32_t *bar, size_t bytes);
 
 /* Requires an idle, initialized controller with load interrupts configured,

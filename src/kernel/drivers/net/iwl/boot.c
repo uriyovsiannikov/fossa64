@@ -7,6 +7,10 @@
 #define INT_MASK 0x00cU
 #define FH_INT_CAUSE 0x010U
 #define GP_CNTRL 0x024U
+#define GIO_CHICKEN 0x100U
+#define DBG_HPET 0x240U
+#define HAP_WAKE (1U << 19)
+#define NO_L0S_RX (1U << 23)
 #define MBOX_SET 0x088U
 #define CONTEXT_ADDR 0x118U
 #define IML_ADDR 0x120U
@@ -35,6 +39,53 @@
 #define MAC_TIMEOUT_NS 25000000ULL
 #define MAC_MAX_POLLS 2000000U
 
+/* A PCI ownership request need not be acknowledged by the first read.
+ * Poll only while the device is idle. Never start DMA during a reset. */
+static bool
+take_ownership(volatile uint32_t *bar, uint32_t config)
+{
+	if (config == UINT32_MAX || (config & AUTO_BOOT))
+		return false;
+	bar[BOOT_CTRL / 4] = config | PCI_OWNER;
+	uint64_t start = timer_monotonic_ns();
+	for (unsigned int i = 0; i < 50000; i++) {
+		config = bar[BOOT_CTRL / 4];
+		if (config == UINT32_MAX || (config & AUTO_BOOT))
+			return false;
+		if (config & PCI_OWNER) {
+			bar[MBOX_SET / 4] = OS_ALIVE;
+			return true;
+		}
+		if (timer_monotonic_ns() - start >= 50000ULL)
+			break;
+		__asm__ volatile ("pause" : : : "memory");
+	}
+	return false;
+}
+
+static bool
+reset_bz(volatile uint32_t *bar)
+{
+	uint32_t gp = bar[GP_CNTRL / 4];
+	if (gp & (SOFTWARE_RESET | DMA_STOP_REQUEST | DMA_STOPPED))
+		return false;
+	bar[GP_CNTRL / 4] = gp | SOFTWARE_RESET;
+	(void)bar[GP_CNTRL / 4]; /* flush posted reset before timing the delay */
+	uint64_t start = timer_monotonic_ns();
+	for (unsigned int i = 0; i < MAC_MAX_POLLS; i++) {
+		uint64_t elapsed = timer_monotonic_ns() - start;
+		if (elapsed >= 10000000ULL) {
+			gp = bar[GP_CNTRL / 4];
+			if (!(gp & (SOFTWARE_RESET | DMA_STOP_REQUEST | DMA_STOPPED)))
+				return true;
+			if (elapsed >= MAC_TIMEOUT_NS)
+				break;
+		}
+		__asm__ volatile ("pause" : : : "memory");
+	}
+	return false;
+}
+
 enum iwl_setup
 iwl_boot_prepare(volatile uint32_t *bar, size_t bytes)
 {
@@ -48,11 +99,16 @@ iwl_boot_prepare(volatile uint32_t *bar, size_t bytes)
 	    (control & (SOFTWARE_RESET | DMA_STOP_REQUEST | DMA_STOPPED)))
 		return IWL_BUSY;
 
-	bar[BOOT_CTRL / 4] = config | PCI_OWNER;
-	config = bar[BOOT_CTRL / 4];
-	if (config == UINT32_MAX || !(config & PCI_OWNER))
+	if (!take_ownership(bar, config))
 		return IWL_NO_OWNER;
-	bar[MBOX_SET / 4] = OS_ALIVE;
+	if (!reset_bz(bar))
+		return IWL_RESET_FAILED;
+	if (!take_ownership(bar, bar[BOOT_CTRL / 4]))
+		return IWL_RECLAIM_FAILED;
+	/* Gen2 APM setup before requesting the MAC clock. */
+	bar[GIO_CHICKEN / 4] |= NO_L0S_RX;
+	bar[DBG_HPET / 4] |= 0xffff0000U;
+	bar[BOOT_CTRL / 4] |= HAP_WAKE;
 	bar[INT_MASK / 4] = 0;
 	bar[INT_CAUSE / 4] = UINT32_MAX;
 	bar[FH_INT_CAUSE / 4] = UINT32_MAX;

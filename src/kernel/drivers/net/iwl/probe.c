@@ -112,6 +112,8 @@ setup_controller(const struct pci_device_info *pci, uint16_t disabled,
 		case IWL_INVALID_CSR: reason = "invalid CSR"; break;
 		case IWL_BUSY: reason = "controller busy"; break;
 		case IWL_NO_OWNER: reason = "PCI ownership"; break;
+		case IWL_RESET_FAILED: reason = "BZ reset"; break;
+		case IWL_RECLAIM_FAILED: reason = "ownership after reset"; break;
 		case IWL_MAC_TIMEOUT: reason = "MAC ready timeout"; break;
 		case IWL_READY:
 			if (write_command(pci, disabled | PCI_BUS_MASTER))

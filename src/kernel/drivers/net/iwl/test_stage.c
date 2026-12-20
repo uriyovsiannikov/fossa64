@@ -11,13 +11,18 @@ static uint64_t stop_ack_after;
 static volatile uint32_t *boot_cause;
 static volatile uint32_t *rx_doorbell;
 static struct iwl_queue_memory *boot_rx;
-static volatile uint32_t *mac_control;
+static volatile uint32_t *mac_control, *reset_bar;
 
 uint64_t
 timer_monotonic_ns(void)
 {
 	stop_time += 1000000;
-	if (mac_control) {
+	if (reset_bar && (reset_bar[0x024 / 4] & (1U << 31))) {
+		assert(reset_bar[0] & (1U << 22));
+		reset_bar[0] &= ~(1U << 22);
+		reset_bar[0x024 / 4] &= ~(1U << 31);
+	}
+	if (mac_control && (*mac_control & (1U << 6))) {
 		assert((*mac_control & ((1U << 21) | (1U << 6))) ==
 		    ((1U << 21) | (1U << 6)));
 		*mac_control |= 1U << 20;
@@ -51,18 +56,23 @@ test_prepare(void)
 	bar[0] = 0x100;
 	bar[0x024 / 4] = UINT32_MAX;
 	assert(iwl_boot_prepare(bar, sizeof(bar)) == IWL_INVALID_CSR && bar[0] == 0x100);
-	bar[0x024 / 4] = 0x08000000;
+	bar[0x024 / 4] = 0x09000000;
 	assert(iwl_boot_prepare(bar, sizeof(bar) - 4) == IWL_INVALID_CSR);
+	assert(iwl_boot_prepare(bar, sizeof(bar)) == IWL_RESET_FAILED);
+	bar[0x024 / 4] = 0x09000000;
+	reset_bar = bar;
 	assert(iwl_boot_prepare(bar, sizeof(bar)) == IWL_MAC_TIMEOUT);
 	assert(!bar[0x118 / 4] && !bar[0x120 / 4] && !(bar[0] & 2));
 	mac_control = &bar[0x024 / 4];
 	assert(iwl_boot_prepare(bar, sizeof(bar)) == IWL_READY);
-	assert(bar[0] == ((1U << 22) | 0x100));
+	assert(bar[0] == ((1U << 22) | (1U << 19) | 0x100));
 	assert(bar[0x088 / 4] == (1U << 5));
 	assert(bar[0x008 / 4] == UINT32_MAX && bar[0x00c / 4] == 0);
 	assert(bar[0x010 / 4] == UINT32_MAX);
 	assert(*mac_control & 0x08000000);
-	mac_control = NULL;
+	assert(bar[0x100 / 4] == (1U << 23));
+	assert(bar[0x240 / 4] == 0xffff0000U);
+	reset_bar = mac_control = NULL;
 }
 
 static uint64_t

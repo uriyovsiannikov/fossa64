@@ -134,12 +134,17 @@ respond(struct iwl_queue_memory *q)
 uint64_t timer_monotonic_ns(void)
 {
 	static uint64_t now;
-	if (simulate_boot) {
+	if (csr[0x024 / 4] & (1U << 31)) {
+		assert(!(command & 4) && (csr[0] & (1U << 22)));
+		csr[0] &= ~(1U << 22);
+		csr[0x024 / 4] = 0x09000000;
+	} else if (simulate_boot) {
 		if (csr[0x024 / 4] & (1U << 29)) {
 			csr[0x024 / 4] |= 1U << 28;
 		} else if (!(csr[0] & 2)) {
 			assert(!(command & 4));
-			csr[0x024 / 4] |= (1U << 20) | (1U << 27);
+			if (csr[0x024 / 4] & (1U << 6))
+				csr[0x024 / 4] |= (1U << 20) | (1U << 27);
 			csr[0x008 / 4] = 0;
 		} else if (!csr[0x460 / 4]) {
 			assert(command & 4);
