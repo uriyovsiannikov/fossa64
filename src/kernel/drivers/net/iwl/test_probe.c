@@ -40,6 +40,7 @@ enum scenario { ECHO, SCAN, BAD_NVM, BAD_UID, KILLED, NO_DONE, WRONG_SKU, ABORTE
 static enum scenario mode;
 static unsigned int submitted;
 static struct net_device *wlan;
+static bool secure;
 static wlan_control_fn control;
 int module_prepare_unload(void);
 
@@ -52,7 +53,7 @@ bool kernel_driver_wlan_attach(struct net_device *device, wlan_control_fn fn)
 
 enum kernel_rdseed_result kernel_rdseed_bytes(void *buf, size_t n)
 {
-	(void)buf; (void)n;
+	if (secure) { memset(buf,'S',n); return KERNEL_RDSEED_OK; }
 	return KERNEL_RDSEED_NOT_READY;
 }
 
@@ -72,6 +73,7 @@ reply(struct iwl_queue_memory *q, unsigned int id, unsigned int seq, size_t leng
 	return p + 8;
 }
 
+#include "test_ap.h"
 #include "test_dhcp.h"
 
 static void
@@ -113,9 +115,16 @@ respond(struct iwl_queue_memory *q)
 			memcpy(r+4,wlan->mac_address,6);
 			r[10]=r[16]=2;
 			if (frame[0]) r[26]=2;
-			else r[28]=7;
+			else {
+				r[28]=7;
+				if (secure) start_keys(q);
+			}
 		} else if (num==2) {
-			assert(frame[0]==8 && frame[1]==1 && frame[30]==8);
+			if (secure && !serve_dhcp) {
+				check_key(q, frame, q->tx[1].bytes[(door-1)&255]);
+				return;
+			}
+			assert(frame[0]==8);
 			if (serve_dhcp) {
 				dhcp_reply(q, frame, q->tx[1].bytes[(door-1)&255]);
 				return;
@@ -179,13 +188,14 @@ respond(struct iwl_queue_memory *q)
 		assert(p[4] == 1 && p[8] == 3);
 	if (slot == 5) {
 		assert(p[0] == 1 && p[9] == 8 && p[45] == 1 && p[52] == 6);
-		uint8_t *b = reply(q, 0xc1, 0x8000, 106);
-		b[0] = 42;
+		uint8_t *b = reply(q, 0xc1, 0x8000, secure ? 128 : 106);
+		b[0] = secure ? 64 : 42;
+		if (secure) memcpy(b+106,iwl_client_rsn,22);
 		b[12] = 3;
 		b[40] = 54;
 		b[42] = 6;
 		b[64] = 0x80;
-		b[80] = 2; b[96]=100; b[98]=1;
+		b[80] = 2; b[96]=100; b[98]=secure ? 17 : 1;
 		b[101] = 4;
 		memcpy(b + 102, "lab\n", 4);
 		if (mode != NO_DONE) {
@@ -395,7 +405,7 @@ bool pci_device_release(struct pci_device_lease *d)
 
 int main(int argc, char **argv)
 {
-	assert(argc == 2);
+	assert(argc == 2 || argc == 3);
 	subsystem++;
 	assert(module_init() != 0);
 	subsystem--;
@@ -501,6 +511,7 @@ int main(int argc, char **argv)
 		assert(command_writes == writes + 2 && command == 0x402);
 		assert(!live && next == 4096 && releases == claims);
 	}
+	secure = argc == 3;
 	bootargs="iwl-wlan";
 	mode=SCAN;
 	submitted=0;
@@ -513,19 +524,26 @@ int main(int argc, char **argv)
 	assert(!strcmp(wlan->name,"wlan0") && wlan->mac_address[5]==0x55);
 	struct wlan_request req={.action=WLAN_CONNECT,.length=4,.ssid="lab\n"};
 	struct wlan_status out={0};
+	if (secure) {
+		req.security=WLAN_PSK;
+		assert(PKCS5_PBKDF2_HMAC_SHA1("password",8,req.ssid,4,4096,32,pmk));
+		memcpy(req.pmk,pmk,32);
+	}
 	control(&req,&out);
 	assert(!out.result && out.state==WLAN_JOINED && net_device_link_up(wlan));
-	struct netbuf_ref ref;
-	assert(netbuf_alloc(NETBUF_OWNER_CORE,&ref));
-	uint8_t *eth=netbuf_data(ref,NETBUF_OWNER_CORE);
-	memcpy(eth+6,wlan->mac_address,6);
-	eth[12]=8; eth[14]=42;
-	assert(netbuf_set_length(ref,NETBUF_OWNER_CORE,18));
-	assert(net_device_transmit(wlan,ref)==0 && net_device_wait_transmit(wlan,ref,1)==0);
-	assert(netbuf_release(ref,NETBUF_OWNER_CORE));
-	size_t count;
-	assert(!net_device_receive(wlan,1,&ref,1,&count) && count==1);
-	assert(netbuf_data(ref,NETBUF_OWNER_CORE)[14]==42 && netbuf_release(ref,NETBUF_OWNER_CORE));
+	if (!secure) {
+		struct netbuf_ref ref;
+		assert(netbuf_alloc(NETBUF_OWNER_CORE,&ref));
+		uint8_t *eth=netbuf_data(ref,NETBUF_OWNER_CORE);
+		memcpy(eth+6,wlan->mac_address,6);
+		eth[12]=8; eth[14]=42;
+		assert(netbuf_set_length(ref,NETBUF_OWNER_CORE,18));
+		assert(net_device_transmit(wlan,ref)==0 && net_device_wait_transmit(wlan,ref,1)==0);
+		assert(netbuf_release(ref,NETBUF_OWNER_CORE));
+		size_t count;
+		assert(!net_device_receive(wlan,1,&ref,1,&count) && count==1);
+		assert(netbuf_data(ref,NETBUF_OWNER_CORE)[14]==42 && netbuf_release(ref,NETBUF_OWNER_CORE));
+	}
 	check_dhcp();
 	req.action=WLAN_DISCONNECT;
 	control(&req,&out);

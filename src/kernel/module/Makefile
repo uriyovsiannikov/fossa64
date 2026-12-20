@@ -61,8 +61,9 @@ iwl-check: $(CYCLONE_STACK_OBJECTS) $(if $(IWL_FW_DIR),root)
 		$(IWL_DIR)/boot.c src/kernel/mm/dma.c $(IWL_DIR)/station.c src/kernel/net/core/netdev.c src/kernel/net/core/netbuf.c \
 		$(IWL_TEST_CRYPTO) -DCYCLONE_HOST_TEST -ffunction-sections -fdata-sections -Wl,--gc-sections -no-pie \
 		-I$(CYCLONE_PORT_ROOT) -I$(CYCLONE_TCP_ROOT) -I$(CYCLONE_COMMON_ROOT) \
-		$(CYCLONE_PORT_ROOT)/cyclone_net.c $(CYCLONE_STACK_OBJECTS) -o $(BUILD_DIR)/test_iwl
+		$(CYCLONE_PORT_ROOT)/cyclone_net.c $(CYCLONE_STACK_OBJECTS) -lcrypto -o $(BUILD_DIR)/test_iwl
 	$(BUILD_DIR)/test_iwl $(firstword $(IWL_FW_FILES))
+	$(BUILD_DIR)/test_iwl $(firstword $(IWL_FW_FILES)) wpa2
 	$(IWL_TEST_CC) $(IWL_DIR)/radio.c $(IWL_DIR)/test_radio.c -o $(BUILD_DIR)/test_iwl_radio
 	$(BUILD_DIR)/test_iwl_radio
 	$(IWL_TEST_CC) $(IWL_DIR)/firmware.c $(IWL_DIR)/test_firmware.c -o $(BUILD_DIR)/test_iwl_fw

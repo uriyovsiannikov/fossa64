@@ -11,6 +11,13 @@ static unsigned int offers, acks;
 
 static void dhcp_reply(struct iwl_queue_memory *q, const uint8_t *frame, size_t size)
 {
+	uint8_t decoded[2048];
+	if (secure) {
+		assert(size >= 48 && size <= sizeof(decoded));
+		peer_ccmp(decoded,frame,size-40,false);
+		frame = decoded;
+		size -= 16;
+	}
 	if (size < 32 || frame[31] != 0) return; /* Skip ARP probes. */
 	const uint8_t *ip = frame + 32;
 	assert(size >= 32 + 28 + 243 && ip[0] == 0x45 && ip[9] == 17);
@@ -25,8 +32,8 @@ static void dhcp_reply(struct iwl_queue_memory *q, const uint8_t *frame, size_t 
 		acks++;
 	}
 	/* Deliver BOOTREPLY as a FromDS broadcast, no UDP checksum on IPv4. */
-	uint8_t *desc = reply(q, 0xc1, 0x8000, 64 + 32 + 28 + 300);
-	desc[0] = 360 & 255;
+	uint8_t *desc = reply(q, 0xc1, 0x8000, 64 + 360 + (secure ? 16 : 0));
+	desc[0] = (secure ? 376 : 360) & 255;
 	desc[1] = 360 >> 8;
 	desc[12] = 3;
 	desc[42] = 6;
@@ -52,6 +59,11 @@ static void dhcp_reply(struct iwl_queue_memory *q, const uint8_t *frame, size_t 
 	    51,4,0,0,14,16, 1,4,255,255,255,0, 3,4,192,0,2,1,
 	    6,4,192,0,2,53, 255};
 	memcpy(response + 240, options, sizeof(options));
+	if (secure) {
+		uint8_t raw[360];
+		memcpy(raw,h,360);
+		peer_ccmp(h,raw,336,true);
+	}
 }
 
 static void check_dhcp(void)
@@ -70,5 +82,7 @@ static void check_dhcp(void)
 	assert(!memcmp(mask, (uint8_t[]){255,255,255,0}, 4));
 	assert(!memcmp(router, (uint8_t[]){192,0,2,1}, 4));
 	assert(cyclone_net_dns_server(dns) && !memcmp(dns, (uint8_t[]){192,0,2,53}, 4));
-	puts("wlan0: CycloneTCP DHCP lease, netmask, gateway and DNS verified");
+	if (secure) assert(key_step==4 && sta_pn>=2 && ap_pn>=2);
+	printf("wlan0 (%s): ",secure ? "WPA2-CCMP" : "open");
+	puts(" CycloneTCP DHCP lease, netmask, gateway and DNS verified");
 }
