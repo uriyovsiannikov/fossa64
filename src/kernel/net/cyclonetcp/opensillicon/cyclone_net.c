@@ -49,6 +49,12 @@ struct cyclone_mutex_hold {
 static struct cyclone_mutex_hold mutex_holds[SMP_MAX_CPUS][CYCLONE_MUTEX_NESTING];
 static size_t mutex_hold_depth[SMP_MAX_CPUS];
 
+#ifdef CYCLONE_HOST_TEST
+/* The single-threaded host harness has no kernel per-CPU state or IRQs. */
+static size_t cyclone_cpu_index(void) { return 0; }
+static uint64_t cyclone_interrupt_disable(void) { return 0; }
+static void cyclone_interrupt_restore(uint64_t flags) { (void)flags; }
+#else
 static size_t
 cyclone_cpu_index(void)
 {
@@ -69,6 +75,8 @@ cyclone_interrupt_restore(uint64_t flags)
 {
 	__asm__ volatile ("pushq %0; popfq" : : "r" (flags) : "memory", "cc");
 }
+
+#endif
 
 static void
 cyclone_udp_dispatch(NetInterface *interface,
