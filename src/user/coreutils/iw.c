@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <termios.h>
@@ -23,7 +24,13 @@ static int password(struct wlan_request *r)
 	if (tcsetattr(0, TCSANOW, &raw))
 		return -1;
 	fputs("WPA2 passphrase: ", stderr);
-	while (read(0, &c, 1) == 1) {
+	for (;;) {
+		/* Native raw console reads periodically return EAGAIN while idle. */
+		ssize_t got = read(STDIN_FILENO, &c, 1);
+		if (got < 0 && (errno == EAGAIN || errno == EINTR))
+			continue;
+		if (got != 1)
+			break;
 		if (c == '\r' || c == '\n') {
 			if (n >= 8 && n <= 63)
 				result = mbedtls_pkcs5_pbkdf2_hmac_ext(MBEDTLS_MD_SHA1,
