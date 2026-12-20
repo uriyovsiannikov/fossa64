@@ -424,6 +424,8 @@ main(int argc, char **argv)
 		static const char pkg_conf[] = "https://packages.chipset.bond\n";
 		static const char doas_conf[] =
 		    "permit nopass 1000 as root cmd /bin/pkg\n"
+		    "permit nopass 1000 as root cmd /bin/reboot args\n"
+		    "permit nopass 1000 as root cmd /bin/poweroff args\n"
 		    "permit nopass 1000 as root cmd /bin/sysupgrade\n";
 		static const char resolv_conf[] = "# musl uses DHCP DNS when no nameserver is configured.\n";
 		if (add_data("/etc/passwd", passwd, sizeof(passwd) - 1, 0644) != 0 ||
