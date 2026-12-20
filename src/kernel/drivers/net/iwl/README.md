@@ -116,3 +116,42 @@ Firmware ABI references include Intel's
 [NVM formats](https://github.com/torvalds/linux/blob/v6.16/drivers/net/wireless/intel/iwlwifi/fw/api/nvm-reg.h),
 [scan commands](https://github.com/torvalds/linux/blob/v6.16/drivers/net/wireless/intel/iwlwifi/fw/api/scan.h)
 and [receive descriptors](https://github.com/torvalds/linux/blob/v6.16/drivers/net/wireless/intel/iwlwifi/fw/api/rx.h).
+
+## Persistent station (experimental)
+
+Select **OpenSillicon Live (Intel AX201 wlan0)** or use `iwl-wlan` on
+the kernel command line. This profile takes the single CycloneTCP network
+slot before wired NICs and pins the PCI and DMA resources until reboot.
+Wait for `iwlprobe: wlan0 ready, radio online`. The two diagnostic modes
+above still stop DMA and cannot serve interactive requests.
+
+```sh
+iw status
+iw list
+doas iw scan
+doas iw connect "My SSID"
+ifconfig
+doas iw disconnect
+```
+
+Use the exact SSID from the scan. Enter the 8–63 printable ASCII character
+WPA2 passphrase at the hidden terminal prompt. For an open network, use
+`doas iw connect "My SSID" open`. The live image allows user 1000 to invoke
+/bin/iw through doas. Read-only queries use the cached results. Disconnect
+before scanning again or selecting another AP. Association starts DHCP via
+the existing network service. Check the lease with ifconfig and ping the
+reported gateway to test both directions. A DHCP timeout leaves the station
+associated while the client continues trying.
+
+The initial implementation uses legacy 20 MHz rates, three-address frames,
+and open or WPA2-Personal CCMP-128 networks without required PMF. It skips
+radar and passive-only channels. Hidden SSIDs, roaming, WPA3, enterprise
+authentication and pairwise rekey are unsupported. A fatal controller or
+queue error requires reboot. Record the command and register line together
+with the failing iw command, omitting credentials.
+
+The host suite requires OpenSSL development headers for the independent
+WPA2 authenticator. It simulates an open association and Ethernet packet
+exchange and checks the WPA2 handshake and CCMP separately. Successful
+host tests do not establish firmware compatibility or a working DHCP
+lease on the laptop.
