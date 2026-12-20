@@ -1,3 +1,4 @@
+#include <string.h>
 #include "kernel/module.h"
 #include "kernel/rdseed.h"
 #include "kernel/heap.h"
@@ -72,6 +73,9 @@ kernel_driver_api_export(void)
 		const char *name;
 		const void *address;
 	} exports[] = {
+		{"memset", (const void *)(uintptr_t)memset},
+		{"memcpy", (const void *)(uintptr_t)memcpy},
+		{"memcmp", (const void *)(uintptr_t)memcmp},
 		{"klog", (const void *)(uintptr_t)klog},
 		{"thread_yield", (const void *)(uintptr_t)thread_yield},
 		{"scheduler_has_work", (const void *)(uintptr_t)scheduler_has_work},
