@@ -72,6 +72,8 @@ reply(struct iwl_queue_memory *q, unsigned int id, unsigned int seq, size_t leng
 	return p + 8;
 }
 
+#include "test_dhcp.h"
+
 static void
 respond(struct iwl_queue_memory *q)
 {
@@ -114,6 +116,10 @@ respond(struct iwl_queue_memory *q)
 			else r[28]=7;
 		} else if (num==2) {
 			assert(frame[0]==8 && frame[1]==1 && frame[30]==8);
+			if (serve_dhcp) {
+				dhcp_reply(q, frame, q->tx[1].bytes[(door-1)&255]);
+				return;
+			}
 			uint8_t *r=reply(q,0xc1,0x8000,100);
 			r[0]=36; r[12]=3; r[42]=6;
 			r+=64;
@@ -520,11 +526,12 @@ int main(int argc, char **argv)
 	size_t count;
 	assert(!net_device_receive(wlan,1,&ref,1,&count) && count==1);
 	assert(netbuf_data(ref,NETBUF_OWNER_CORE)[14]==42 && netbuf_release(ref,NETBUF_OWNER_CORE));
+	check_dhcp();
 	req.action=WLAN_DISCONNECT;
 	control(&req,&out);
 	assert(!out.result && out.state==WLAN_IDLE && !net_device_link_up(wlan));
 	req.action=WLAN_SCAN;
 	control(&req,&out);
-	assert(!out.result && !out.count && out.tx==1 && out.rx==1);
+	assert(!out.result && !out.count && out.tx>=3 && out.rx>=3);
 	free(image);
 }

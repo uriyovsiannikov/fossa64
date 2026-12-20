@@ -52,14 +52,16 @@ IWL_DIR := src/kernel/drivers/net/iwl
 IWL_TEST_CC := $(CC) -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine
 
 .PHONY: iwl-check
-iwl-check: $(if $(IWL_FW_DIR),root)
+iwl-check: $(CYCLONE_STACK_OBJECTS) $(if $(IWL_FW_DIR),root)
 	$(IWL_TEST_CC) $(IWL_TEST_CRYPTO) $(IWL_DIR)/test_wpa.c -lcrypto -o $(BUILD_DIR)/test_iwl_wpa
 	$(BUILD_DIR)/test_iwl_wpa
 	@test -n "$(IWL_FW_DIR)" || { echo "Set IWL_FW_DIR to the firmware directory"; exit 1; }
 	$(IWL_TEST_CC) -DKERNEL_SPINLOCK_HOST_TEST $(IWL_DIR)/transport.c $(IWL_DIR)/scan.c $(IWL_DIR)/probe.c $(IWL_DIR)/radio.c $(IWL_DIR)/firmware.c \
 		$(IWL_DIR)/test_probe.c $(IWL_DIR)/stage.c $(IWL_DIR)/queues.c $(IWL_DIR)/context.c \
 		$(IWL_DIR)/boot.c src/kernel/mm/dma.c $(IWL_DIR)/station.c src/kernel/net/core/netdev.c src/kernel/net/core/netbuf.c \
-		$(IWL_TEST_CRYPTO) -o $(BUILD_DIR)/test_iwl
+		$(IWL_TEST_CRYPTO) -DCYCLONE_HOST_TEST -ffunction-sections -fdata-sections -Wl,--gc-sections -no-pie \
+		-I$(CYCLONE_PORT_ROOT) -I$(CYCLONE_TCP_ROOT) -I$(CYCLONE_COMMON_ROOT) \
+		$(CYCLONE_PORT_ROOT)/cyclone_net.c $(CYCLONE_STACK_OBJECTS) -o $(BUILD_DIR)/test_iwl
 	$(BUILD_DIR)/test_iwl $(firstword $(IWL_FW_FILES))
 	$(IWL_TEST_CC) $(IWL_DIR)/radio.c $(IWL_DIR)/test_radio.c -o $(BUILD_DIR)/test_iwl_radio
 	$(BUILD_DIR)/test_iwl_radio
