@@ -22,10 +22,22 @@ check_image(const uint8_t *image, size_t size, void *context)
 	return true;
 }
 
+static bool
+check_pnvm(const uint8_t *image, size_t size, void *unused)
+{
+	(void)unused;
+	struct iwl_pnvm pnvm;
+	assert(!iwl_parse_pnvm(image, size - 1, 0x46, 0x10a, &pnvm));
+	assert(!iwl_parse_pnvm(image, size, 0x46, 0x123, &pnvm));
+	assert(iwl_parse_pnvm(image, size, 0x46, 0x10a, &pnvm));
+	assert(pnvm.length[0] && pnvm.length[1]);
+	return true;
+}
+
 int
 main(int argc, char **argv)
 {
-	assert(argc == 3);
+	assert(argc == 3 || argc == 4);
 	struct image_context context = { .file = fopen(argv[1], "rb") };
 	assert(context.file && fseek(context.file, 0, SEEK_END) == 0);
 	struct silliconfs_device device = {
@@ -40,6 +52,8 @@ main(int argc, char **argv)
 	assert(!kernel_driver_firmware("../kernel.elf", check_image, argv[2]));
 	assert(!kernel_driver_firmware("missing", check_image, argv[2]));
 	assert(kernel_driver_firmware(IWL_FW_NAME, check_image, argv[2]));
+	if (argc == 4)
+		assert(kernel_driver_firmware(IWL_PNVM_NAME, check_pnvm, NULL));
 	fclose(context.file);
 	return 0;
 }

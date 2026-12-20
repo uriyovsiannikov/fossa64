@@ -108,13 +108,14 @@ PKG_CA_CERT ?=
 
 # Optional local directory with the uncompressed Intel image and its notice.
 IWL_FW_DIR ?=
+IWL_PNVM = $(if $(IWL_FW_DIR),$(wildcard $(IWL_FW_DIR)/iwlwifi-bz-b0-hr-b0.pnvm))
 IWL_FW_FILES = $(if $(IWL_FW_DIR),$(addprefix $(IWL_FW_DIR)/,iwlwifi-bz-b0-hr-b0-100.ucode LICENCE.iwlwifi_firmware))
 
 SERVICE_CONFIGS ?= $(wildcard src/user/init/*.conf)
 
 ROOT_PAYLOAD = $(RUNTIME_FILES) $(BUILD_DIR)/kernel-boot.elf $(BUILD_DIR)/initramfs.cpio \
 		src/limine/BOOTX64.EFI $(BUILD_DIR)/init.elf $(BUILD_DIR)/shell.elf \
-		$(MODULE_OBJECTS) $(IWL_FW_FILES) \
+		$(MODULE_OBJECTS) $(IWL_FW_FILES) $(IWL_PNVM) \
 		$(SERVICE_CONFIGS) $(PKG_CA_CERT) $(BUILD_DIR)/coreutils/svctl.elf $(BUILD_DIR)/scinstall/scinstall.elf \
 		src/user/thirdparty/mbedtls/opensillicon/ca-certificates.crt \
 		$(COREUTILS_ELFS)
@@ -127,7 +128,7 @@ ROOT_INODES ?= 1024
 check-iwl-config:
 
 $(BUILD_DIR)/iwl-config: check-iwl-config | $(BUILD_DIR)
-	@printf '%s\n' '$(IWL_FW_DIR)' | cmp -s - $@ || printf '%s\n' '$(IWL_FW_DIR)' > $@
+	@printf '%s\n' '$(IWL_FW_DIR) $(IWL_PNVM)' | cmp -s - $@ || printf '%s\n' '$(IWL_FW_DIR)' > $@
 
 $(sort $(ROOT_IMAGE) $(LIVE_ROOT_IMAGE)): $(BUILD_DIR)/iwl-config $(ROOT_PAYLOAD) $(BUILD_DIR)/populate_root \
 		src/user/Makefile src/tools/packers/mksilliconfs.py | $(BUILD_DIR)
@@ -140,7 +141,7 @@ $(sort $(ROOT_IMAGE) $(LIVE_ROOT_IMAGE)): $(BUILD_DIR)/iwl-config $(ROOT_PAYLOAD
 		$(BUILD_DIR)/shell.elf --runtime $(RUNTIME_FILES) \
 		$(if $(PKG_CA_CERT),--pkg-ca '$(PKG_CA_CERT)') \
 		--boot-files src/limine/BOOTX64.EFI $(BUILD_DIR)/kernel-boot.elf $(BUILD_DIR)/initramfs.cpio \
-		$(if $(IWL_FW_FILES),--iwl-firmware $(IWL_FW_FILES)) \
+		$(if $(IWL_FW_FILES),--iwl-firmware $(IWL_FW_FILES)) $(if $(IWL_PNVM),--iwl-pnvm $(IWL_PNVM)) \
 		$(foreach module,$(MODULE_OBJECTS),--module $(module)) \
 		--svctl $(BUILD_DIR)/coreutils/svctl.elf --scinstall $(BUILD_DIR)/scinstall/scinstall.elf \
 		$(foreach config,$(SERVICE_CONFIGS),--service '$(config)') --coreutils $(COREUTILS_ELFS); \

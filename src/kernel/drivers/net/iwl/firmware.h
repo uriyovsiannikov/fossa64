@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define IWL_PNVM_NAME "iwlwifi-bz-b0-hr-b0.pnvm"
 #define IWL_FW_NAME "iwlwifi-bz-b0-hr-b0-100.ucode"
 #define IWL_SECTION_LIMIT 32U
 
@@ -32,6 +33,15 @@ struct iwl_firmware {
 	unsigned int count[IWL_REGION_COUNT];
 	struct iwl_section sections[IWL_REGION_COUNT][IWL_SECTION_LIMIT];
 };
+
+struct iwl_pnvm {
+	uint32_t sku[3];
+	const uint8_t *chunk[2];
+	size_t length[2];
+};
+
+bool iwl_parse_pnvm(const uint8_t *image, size_t size, uint16_t mac,
+    uint16_t rf, struct iwl_pnvm *pnvm);
 
 bool iwl_parse_firmware(const uint8_t *image, size_t size, struct iwl_firmware *fw);
 

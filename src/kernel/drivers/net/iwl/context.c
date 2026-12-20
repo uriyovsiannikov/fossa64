@@ -17,7 +17,9 @@ struct context_v2 {
 struct scratch_v2 {
 	uint16_t mac_id, version, dwords, reserved;
 	uint32_t flags, extended_flags;
-	uint8_t pnvm[16], monitor[16];
+	uint64_t pnvm_base;
+	uint32_t pnvm_size, pnvm_reserved;
+	uint8_t monitor[16];
 	uint64_t free_rx;
 	uint8_t reserved_rx[4], power[16], step[8], analog[8], padding[32];
 	struct iwl_dram_map map;
@@ -28,6 +30,8 @@ struct boot_pages {
 	struct context_v2 context;
 	_Alignas(4096) struct scratch_v2 scratch;
 	_Alignas(4096) uint8_t info[4096];
+	uint64_t fragments[64];
+	_Alignas(4096) uint8_t chunks[2][4096];
 };
 
 _Static_assert(sizeof(struct context_v2) == 104, "IPC context v2");
@@ -35,7 +39,7 @@ _Static_assert(offsetof(struct context_v2, commands) == 52, "MTR offset");
 _Static_assert(offsetof(struct context_v2, scratch) == 88, "scratch address");
 _Static_assert(offsetof(struct scratch_v2, map) == 124, "DRAM map");
 _Static_assert(sizeof(struct scratch_v2) == 1724, "peripheral scratch");
-_Static_assert(sizeof(struct boot_pages) == 12288, "boot DMA size");
+_Static_assert(sizeof(struct boot_pages) == 24576, "boot DMA size");
 
 bool
 iwl_context_init(struct iwl_context *ctx, uint16_t mac_id,
@@ -52,6 +56,7 @@ iwl_context_init(struct iwl_context *ctx, uint16_t mac_id,
 		return false;
 	}
 	ctx->address = info.device_address;
+	ctx->pages = info.cpu_virtual_address;
 	struct boot_pages *pages = info.cpu_virtual_address;
 	struct context_v2 *c = &pages->context;
 	struct scratch_v2 *s = &pages->scratch;
@@ -85,5 +90,44 @@ iwl_context_release(struct iwl_context *ctx)
 	if (!ctx || (ctx->buffer.generation && !dma_free(ctx->buffer)))
 		return false;
 	*ctx = (struct iwl_context){0};
+	return true;
+}
+
+bool
+iwl_context_pnvm(struct iwl_context *ctx, const struct iwl_pnvm *image)
+{
+	struct dma_buffer_info info;
+	if (!ctx || !image || !ctx->pages || ctx->pnvm_bytes ||
+	    !dma_buffer_query(ctx->buffer, &info) || info.cpu_virtual_address != ctx->pages)
+		return false;
+	struct boot_pages *pages = ctx->pages;
+	for (unsigned int i = 0; i < 2; i++)
+		if (!image->chunk[i] || !image->length[i] || image->length[i] > 4096)
+			return false;
+	for (unsigned int i = 0; i < 3; i++)
+		ctx->sku[i] = image->sku[i];
+	for (unsigned int i = 0; i < 2; i++) {
+		for (size_t j = 0; j < image->length[i]; j++)
+			pages->chunks[i][j] = image->chunk[i][j];
+		pages->fragments[i] = ctx->address + offsetof(struct boot_pages, chunks) + 4096*i;
+		ctx->pnvm_bytes += image->length[i];
+	}
+	return true;
+}
+
+/* The firmware waits for the PNVM doorbell after ALIVE. Only the PNVM
+ * mailbox is host-writable at this point. */
+bool
+iwl_publish_pnvm(const struct iwl_context *ctx, const uint32_t sku[3])
+{
+	if (!ctx || !ctx->pnvm_bytes || !sku)
+		return false;
+	for (unsigned int i = 0; i < 3; i++)
+		if (ctx->sku[i] != sku[i])
+			return false;
+	volatile struct boot_pages *pages = ctx->pages;
+	pages->scratch.pnvm_base = ctx->address + offsetof(struct boot_pages, fragments);
+	pages->scratch.pnvm_size = ctx->pnvm_bytes;
+	__atomic_thread_fence(__ATOMIC_RELEASE);
 	return true;
 }

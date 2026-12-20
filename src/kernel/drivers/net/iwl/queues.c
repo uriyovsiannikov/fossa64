@@ -139,6 +139,8 @@ find_alive(const volatile struct iwl_queue_memory *m, unsigned int last,
 	alive->rfkill = (status & (1U << 16)) != 0;
 	alive->major = read32(payload + 4);
 	alive->minor = read32(payload + 8);
+	for (unsigned int i = 0; i < 3; i++)
+		alive->sku[i] = read32(payload + 116 + 4*i);
 	return IWL_RX_OK;
 }
 

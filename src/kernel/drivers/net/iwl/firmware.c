@@ -123,3 +123,46 @@ iwl_parse_firmware(const uint8_t *image, size_t size, struct iwl_firmware *fw)
 	}
 	return version && fw->iml && region == IWL_PAGING && fw->count[IWL_PAGING] != 0;
 }
+
+/* The BZ-HR file contains a single SKU, hardware aliases and two
+ * SEC_RT payloads. Refuse ambiguous files instead of mixing SKUs. */
+bool
+iwl_parse_pnvm(const uint8_t *image, size_t size, uint16_t mac,
+    uint16_t rf, struct iwl_pnvm *out)
+{
+	if (!image || !out)
+		return false;
+	bool match = false, sku = false;
+	unsigned int chunks = 0;
+	for (size_t pos = 0; pos < size;) {
+		if (size - pos < 8)
+			return false;
+		uint32_t type = le32(image + pos);
+		size_t length = le32(image + pos + 4);
+		pos += 8;
+		size_t span = (length + 3) & ~(size_t)3;
+		if (span > size - pos)
+			return false;
+		const uint8_t *v = image + pos;
+		pos += span;
+		if (type == 64) {
+			if (sku || length != 12)
+				return false;
+			for (unsigned int i = 0; i < 3; i++)
+				out->sku[i] = le32(v + 4*i);
+			sku = true;
+		} else if (type == 58) {
+			if (!sku || length < 4)
+				return false;
+			match |= le32(v) == (mac | (uint32_t)rf << 16);
+		} else if (type == TLV_SEC_RT) {
+			if (!sku || chunks >= 2 || length <= 4 || length > 4100)
+				return false;
+			out->chunk[chunks] = v + 4;
+			out->length[chunks++] = length - 4;
+		} else if (type != 62 || length != 4) {
+			return false;
+		}
+	}
+	return match && chunks == 2;
+}

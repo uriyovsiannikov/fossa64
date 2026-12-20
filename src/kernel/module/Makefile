@@ -72,4 +72,4 @@ iwl-check: $(if $(IWL_FW_DIR),root)
 		$(IWL_DIR)/test_root.c $(IWL_DIR)/firmware.c src/kernel/fs/vfs/vfs.c \
 		src/kernel/fs/silliconfs/silliconfs.c src/kernel/proc/fd.c src/kernel/module/loader.c \
 		-o $(BUILD_DIR)/test_iwl_root
-	$(BUILD_DIR)/test_iwl_root $(ROOT_IMAGE) $(firstword $(IWL_FW_FILES))
+	$(BUILD_DIR)/test_iwl_root $(ROOT_IMAGE) $(firstword $(IWL_FW_FILES)) $(IWL_PNVM)

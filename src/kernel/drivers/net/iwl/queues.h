@@ -74,7 +74,7 @@ enum iwl_rx_result {
 };
 
 struct iwl_alive {
-	uint32_t major, minor;
+	uint32_t major, minor, sku[3];
 	bool rfkill;
 };
 

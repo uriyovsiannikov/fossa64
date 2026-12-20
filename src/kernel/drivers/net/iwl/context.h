@@ -7,10 +7,14 @@
 struct iwl_context {
 	struct dma_buffer buffer;
 	uint64_t address;
+	void *pages;
+	uint32_t sku[3], pnvm_bytes;
 };
 
 bool iwl_context_init(struct iwl_context *ctx, uint16_t mac_id,
     const struct iwl_stage *stage, const struct iwl_queues *queues);
+bool iwl_context_pnvm(struct iwl_context *ctx, const struct iwl_pnvm *image);
+bool iwl_publish_pnvm(const struct iwl_context *ctx, const uint32_t sku[3]);
 bool iwl_context_release(struct iwl_context *ctx);
 
 #endif
