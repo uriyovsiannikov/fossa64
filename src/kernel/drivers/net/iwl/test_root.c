@@ -4,6 +4,7 @@
 #undef main
 #include <assert.h>
 #include "kernel/driver_api.h"
+#include "kernel/fd.h"
 #include "firmware.h"
 
 static bool
