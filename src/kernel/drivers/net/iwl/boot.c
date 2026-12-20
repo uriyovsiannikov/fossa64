@@ -13,6 +13,11 @@
 #define NO_L0S_RX (1U << 23)
 #define FUNC_SCRATCH 0x02cU
 #define ROM_START (1U << 7)
+#define UCODE_GP1_CLEAR 0x05cU
+#define SW_RFKILL (1U << 1)
+#define COMMAND_BLOCKED (1U << 2)
+#define MAC_SHADOW_CTRL 0x0a8U
+#define GEN2_SHADOW_ENABLE 0x800fffffU
 #define MBOX_SET 0x088U
 #define CONTEXT_ADDR 0x118U
 #define IML_ADDR 0x120U
@@ -253,6 +258,12 @@ iwl_boot_kick(struct iwl_boot *boot, volatile uint32_t *bar, size_t bytes,
 		reclaim_buffers(boot);
 		return false;
 	}
+	/* Drop stale host handshake flags, leaving the physical RF switch
+	 * untouched. BZ requires shadow registers before ROM takes over. */
+	bar[UCODE_GP1_CLEAR / 4] = SW_RFKILL;
+	bar[UCODE_GP1_CLEAR / 4] = COMMAND_BLOCKED;
+	bar[INT_CAUSE / 4] = UINT32_MAX;
+	bar[MAC_SHADOW_CTRL / 4] |= GEN2_SHADOW_ENABLE;
 	write_address(bar, CONTEXT_ADDR, ctx->address);
 	write_address(bar, IML_ADDR, stage->iml_address);
 	bar[IML_SIZE / 4] = stage->iml_size;

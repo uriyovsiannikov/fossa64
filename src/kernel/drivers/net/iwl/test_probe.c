@@ -154,6 +154,7 @@ uint64_t timer_monotonic_ns(void)
 			csr[0x008 / 4] = 0;
 		} else if (!csr[0x460 / 4]) {
 			assert(command & 4);
+			assert(csr[0x05c/4] == 4 && csr[0x0a8/4] == 0x800fffff);
 			assert(csr[0x448/4] == 0x03a200b0);
 			assert(csr[0x444/4] == 0x03d03030 && (csr[0x44c/4] >> 31));
 			assert(memory[csr[0x118/4] + 4096] == 0x61);

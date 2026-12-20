@@ -128,7 +128,12 @@ test_context(const struct iwl_stage *stage)
 	assert(!iwl_boot_kick(&boot, bar, sizeof(bar), stage, &queues, &stale));
 	assert(!boot.owned && bar[0] == 0x100 && !bar[0x118 / 4]);
 	assert(!bar[0x02c / 4] && !(bar[0x024 / 4] & (1U << 7)));
+	assert(!bar[0x05c/4] && !bar[0x0a8/4]);
+	bar[0x0a8/4] = 1U << 20;
 	assert(iwl_boot_kick(&boot, bar, sizeof(bar), stage, &queues, &ctx));
+	assert(bar[0x05c/4] == 4 && bar[0x0a8/4] == 0x801fffff);
+	assert(bar[0x008/4] == UINT32_MAX);
+	bar[0x008/4] = 0; /* W1C */
 	assert(boot.owned == 6 && bar[0] == 0x102);
 	assert(bar[0x02c / 4] == 0x01010101 && bar[0x024 / 4] == 0x093000c0);
 	assert(bar[0x118 / 4] == ctx.address && !bar[0x11c / 4]);
