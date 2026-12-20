@@ -1,4 +1,5 @@
 #include "stage.h"
+#include "radio.h"
 #include "boot.h"
 #include <assert.h>
 #include <string.h>
@@ -29,10 +30,107 @@ static bool simulate_boot;
 static bool omit_echo_reply;
 static unsigned int claims, releases, unmaps;
 static bool duplicate, map_failed;
-static char log_text[512];
+static char log_text[2048];
 
 uint32_t kernel_driver_api_version(void) { return KERNEL_DRIVER_API_VERSION; }
 const char *kernel_info_bootargs(void) { return bootargs; }
+enum scenario { ECHO, SCAN, BAD_NVM, BAD_UID, KILLED, NO_DONE, WRONG_SKU, ABORTED };
+static enum scenario mode;
+static unsigned int submitted;
+
+static uint8_t *
+reply(struct iwl_queue_memory *q, unsigned int id, unsigned int seq, size_t length)
+{
+	unsigned int i = q->rx_head++;
+	assert(i < IWL_RX_INITIAL);
+	q->used_rx[i].id = i + 1;
+	uint8_t *p = q->data[i];
+	p[0] = length + 4;
+	p[1] = (length + 4) >> 8;
+	p[4] = id;
+	p[5] = id >> 8;
+	p[6] = seq;
+	p[7] = seq >> 8;
+	return p + 8;
+}
+
+static void
+respond(struct iwl_queue_memory *q)
+{
+	static const unsigned int ids[] = {0x203, 0x16a, 0xc02, 0x198, 0x10c, 0x10d};
+	static const size_t sizes[] = {4, 28, 4, 4, 12, IWL_SCAN_BYTES};
+	unsigned int door = csr[0x460/4];
+	if (door & (512U << 16)) {
+		if (!q->rx_head) {
+			uint8_t *alive = reply(q, 1, 0x8000, 152);
+			alive[0] = 0xfe;
+			alive[1] = 0xca;
+			alive[2] = mode == KILLED;
+			alive[4] = 100;
+			alive[116] = mode == WRONG_SKU ? 2 : 1;
+		} else if (q->rx_head == 1 && csr[0x44c/4]) {
+			assert(csr[0x444/4] == 0x03d05c04 && csr[0x44c/4] == (1U<<20));
+			reply(q, 0xcfe, 0x8000, 4);
+		}
+		return;
+	}
+	if (door == submitted)
+		return;
+	assert(door == submitted + 1 && submitted < 6);
+	unsigned int slot = submitted++, id = ids[slot];
+	const struct iwl_cmd_desc *d = &q->commands[slot];
+	const uint8_t *p = memory + d->tb[0].address;
+	assert(p == q->radio_commands[slot] && (p[0] | p[1]<<8) == (int)id);
+	assert(p[2] == slot && !p[3] && !p[6] && !p[7]);
+	assert((unsigned int)(p[4] | p[5]<<8) == sizes[slot]);
+	if (sizes[slot] > 12) {
+		assert(d->count == 2 && d->tb[0].length == 20);
+		assert(d->tb[1].address == d->tb[0].address + 20);
+		assert(d->tb[1].length == sizes[slot] - 12);
+	} else {
+		assert(d->count == 1 && d->tb[0].length == sizes[slot] + 8);
+	}
+	p += 8;
+	if (!slot)
+		assert(p[0] == 4);
+	if (slot == 1) {
+		assert(p[2] == 0x33);
+		reply(q, 4, 0x8000, 0); /* INIT_COMPLETE before PHY response */
+	}
+	if (slot == 2) {
+		uint8_t *n = reply(q, id, slot, IWL_NVM_BYTES);
+		n[4] = 42;
+		n[8] = 3;
+		n[12] = mode == BAD_NVM ? 0 : 1;
+		n[16] = 3;
+		n[24] = 51;
+		n[28 + 5*4] = 1;
+		return;
+	}
+	if (slot == 3)
+		assert(p[0] == 1);
+	if (slot == 4)
+		assert(p[4] == 1 && p[8] == 3);
+	if (slot == 5) {
+		assert(p[0] == 1 && p[9] == 8 && p[45] == 1 && p[52] == 6);
+		uint8_t *b = reply(q, 0xc1, 0x8000, 106);
+		b[0] = 42;
+		b[12] = 3;
+		b[40] = 54;
+		b[42] = 6;
+		b[64] = 0x80;
+		b[80] = 2;
+		b[101] = 4;
+		memcpy(b + 102, "lab\n", 4);
+		if (mode != NO_DONE) {
+			uint8_t *done = reply(q, 15, 0x8000, 16);
+			done[0] = mode == BAD_UID ? 2 : 1;
+			done[6] = mode == ABORTED ? 2 : 1;
+		}
+	}
+	reply(q, id, slot, 0);
+}
+
 uint64_t timer_monotonic_ns(void)
 {
 	static uint64_t now;
@@ -51,7 +149,9 @@ uint64_t timer_monotonic_ns(void)
 			memcpy(&rx_head, memory + csr[0x118 / 4] + 16, sizeof(rx_head));
 			struct iwl_queue_memory *q = (void *)(memory + rx_head -
 			    offsetof(struct iwl_queue_memory, rx_head));
-			if (csr[0x460 / 4] == ((512U << 16) | IWL_RX_INITIAL)) {
+			if (mode != ECHO) {
+				respond(q);
+			} else if (csr[0x460 / 4] == ((512U << 16) | IWL_RX_INITIAL)) {
 				q->data[0][0] = 148;
 				q->data[0][4] = 1;
 				q->data[0][8] = 0xfe;
@@ -76,11 +176,22 @@ uint64_t timer_monotonic_ns(void)
 	return now += 1000000;
 }
 static unsigned int requests;
-void klog_u64(uint64_t value) { (void)value; }
+void klog_u64(uint64_t value)
+{
+	char text[32];
+	snprintf(text, sizeof(text), "%llu", (unsigned long long)value);
+	klog(text);
+}
 
 bool kernel_driver_firmware(const char *name, driver_firmware_consumer consume,
     void *context)
 {
+	if (!strcmp(name, IWL_PNVM_NAME)) {
+		static const uint32_t tlvs[] = {
+			64,12,1,0,0, 58,4,0x010a0046, 19,8,0,7, 19,8,4,8
+		};
+		return consume((const uint8_t *)tlvs, sizeof(tlvs), context);
+	}
 	assert(strcmp(name, IWL_FW_NAME) == 0 && releases == claims);
 	requests++;
 	if (image)
@@ -245,5 +356,26 @@ int main(int argc, char **argv)
 	assert(module_init() == 0 && strstr(log_text, "ECHO_CMD response timeout"));
 	assert(writable_maps == 3 && command_writes == 8 && command == 0x402);
 	assert(!live && next == 4096 && releases == claims);
+	bootargs = "quiet iwl-scan";
+	for (mode = SCAN; mode <= ABORTED; mode++) {
+		csr[0] = csr[0x024/4] = csr[0x460/4] = csr[0x44c/4] = 0;
+		submitted = 0;
+		assert(module_init() == 0);
+		assert(!live && next == 4096 && releases == claims && command == 0x402);
+		assert(!!strstr(log_text, "passive scan complete") == (mode == SCAN));
+		if (mode == SCAN) {
+			assert(submitted == 6 && strstr(log_text, "NVM version=42"));
+			assert(strstr(log_text, "BSSIDs=1"));
+			assert(strstr(log_text, "02:00:00:00:00:00 ch=6 RSSI=-54 dBm SSID=lab?"));
+		} else if (mode == BAD_NVM) {
+			assert(submitted == 3 && strstr(log_text, "NVM read or validation failed"));
+		} else if (mode == KILLED || mode == WRONG_SKU) {
+			assert(!submitted && !csr[0x44c/4]);
+			assert(strstr(log_text, mode == KILLED ? "RF kill" : "incompatible PNVM"));
+		} else {
+			assert(submitted == 6 && strstr(log_text, "passive scan failed"));
+			assert(!!strstr(log_text, "timeout") == (mode == NO_DONE));
+		}
+	}
 	free(image);
 }
