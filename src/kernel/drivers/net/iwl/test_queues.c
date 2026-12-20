@@ -101,6 +101,15 @@ main(void)
 		assert(iwl_receive(&t) == IWL_RX_PENDING);
 	}
 	assert(bar[0x460/4] == ((512U << 16) | IWL_RX_INITIAL));
+	for (unsigned int i = 0; i <= 65536; i++) {
+		assert(iwl_send(&t, 3, 8, payload, sizeof(payload)));
+		assert(bar[0x460/4] == ((i+1) & 65535));
+		assert(q.cpu->radio_commands[i % IWL_CMD_COUNT][2] == (i & 255));
+		assert(!iwl_send(&t, 3, 8, payload, sizeof(payload)));
+		assert(!iwl_ack(&t, 0x308, (i & 255) | 0x8000));
+		assert(!iwl_ack(&t, 0x309, i & 255));
+		assert(iwl_ack(&t, 0x308, i & 255));
+	}
 	q.cpu->rx_head = 2;
 	q.cpu->used_rx[0].id = q.cpu->used_rx[1].id = 1;
 	assert(iwl_receive(&t) == IWL_RX_OK);
