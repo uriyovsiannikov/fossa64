@@ -255,3 +255,8 @@ $(BUILD_DIR)/scinstall/scinstall.elf: $(SCINSTALL_OBJECTS) \
 $(addprefix $(BUILD_DIR)/coreutils/,$(addsuffix .o,mount umount sync)): $(LIBC_ARCHIVE) src/mk/common.mk
 
 include src/user/rtld/check.mk
+
+$(BUILD_DIR)/coreutils/iw.elf: src/user/coreutils/iw.c src/include/abi/wlan.h $(DYNAMIC_CRT) $(SHARED_LIBC) $(BUILD_DIR)/mbedtls/.pkg-ready
+	mkdir -p $(@D)
+	$(CC) $(LIBC_CFLAGS) $(PKG_TLS_FLAGS) -c $< -o $(@:.elf=.o)
+	$(CC) $(DYNAMIC_FLAGS) $(DYNAMIC_CRT) $(@:.elf=.o) $(BUILD_DIR)/mbedtls/libmbedcrypto.a $(SHARED_LIBC) -lgcc -o $@

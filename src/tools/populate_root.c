@@ -389,7 +389,7 @@ main(int argc, char **argv)
 		    "true", "false", "clear", "uname", "head", "tail",
 		    "wc", "seq", "mkdir", "rm", "touch", "stat", "basename",
 		    "dirname", "kill", "sleep", "which", "ps",
-		    "ping", "poweroff", "reboot", "host", "ifconfig", "kldstat",
+		    "ping", "poweroff", "reboot", "host", "ifconfig", "iw", "kldstat",
 		    "kldload", "kldunload", "pkg", "sysupgrade", "pciconf", "netconf",
 		    "usbconf", "cpuconf", "blkconf", "newfs_silliconfs", "gpart",
 		    "installboot", "mount", "umount", "sync", "doas"};
@@ -423,6 +423,7 @@ main(int argc, char **argv)
 		static const char hosts[] = "127.0.0.1 localhost\n";
 		static const char pkg_conf[] = "https://packages.chipset.bond\n";
 		static const char doas_conf[] =
+		    "permit nopass 1000 as root cmd /bin/iw\n"
 		    "permit nopass 1000 as root cmd /bin/pkg\n"
 		    "permit nopass 1000 as root cmd /bin/reboot args\n"
 		    "permit nopass 1000 as root cmd /bin/poweroff args\n"
