@@ -157,7 +157,7 @@ uint64_t timer_monotonic_ns(void)
 			assert(command == 0x406 && csr[0x00c / 4] == 0x80000001U);
 			assert(csr[0x05c/4] == 4 && csr[0x0a8/4] == 0x800fffff);
 			assert(csr[0x448/4] == 0x03a200b0);
-			assert(csr[0x444/4] == 0x03d03030 && (csr[0x44c/4] >> 31));
+			assert(!csr[0x444/4] && !csr[0x44c/4]);
 			assert(memory[csr[0x118/4] + 4096] == 0x61);
 			assert(!(csr[0x024 / 4] & (1U << 28)));
 			assert(csr[0x024 / 4] & (1U << 7));
@@ -169,7 +169,7 @@ uint64_t timer_monotonic_ns(void)
 				csr[0x008 / 4] = 0x22;
 				csr[0x12c / 4] = 1;
 				csr[0x2808 / 4] = 0x22;
-				csr[0x41c / 4] = mode == FW_ASSERT ? 0x1234 : 0;
+				csr[0x41c / 4] = mode == FW_ASSERT ? 0x20000088 : 0;
 				memory[csr[0x118 / 4] + 8192] = 7;
 			} else {
 				csr[0x008 / 4] = 1;
@@ -396,21 +396,22 @@ int main(int argc, char **argv)
 	assert(!live && next == 4096 && releases == claims);
 	bootargs = "quiet iwl-scan";
 	for (mode = SCAN; mode <= FW_ASSERT; mode++) {
-		csr[0] = csr[0x024/4] = csr[0x460/4] = csr[0x44c/4] = 0;
+		csr[0] = csr[0x024/4] = csr[0x460/4] = 0;
+		csr[0x444/4] = csr[0x44c/4] = 0;
 		submitted = 0;
 		assert(module_init() == 0);
 		assert(!live && next == 4096 && releases == claims && command == 0x402);
 		assert(!!strstr(log_text, "passive scan complete") == (mode == SCAN));
 		if (mode == SCAN) {
 			assert(submitted == 6 && strstr(log_text, "NVM version=42"));
-			assert(strstr(log_text, "CNVI=0x00080930 scratch MAC=0x00000461"));
+			assert(strstr(log_text, "direct CNVI=0x00080930 scratch MAC=0x00000461"));
 			assert(strstr(log_text, "BSSIDs=1"));
 			assert(strstr(log_text, "02:00:00:00:00:00 ch=6 RSSI=-54 dBm SSID=lab?"));
 		} else if (mode == NO_ALIVE || mode == FW_ASSERT) {
 			assert(!submitted && strstr(log_text, "controller or firmware reported an error"));
 			assert(strstr(log_text, "ROM_STATE=") && strstr(log_text, "FSEQ_ERR="));
 			assert(strstr(log_text, mode == FW_ASSERT ?
-			    "UMAC error_id=0x00001234" : "no valid firmware error table"));
+			    "UMAC error_id=0x20000088 NMI_INTERRUPT_PREG" : "no valid firmware error table"));
 			assert(strstr(log_text, "INT=0x00000022 IML_RESP=0x00000001"));
 			assert(strstr(log_text, "MSIX_HW=0x00000022 BZ_SW_ERR stage=0x00000007"));
 			assert(strstr(log_text, "RX posted=0 head=0") && !csr[0x460/4]);
@@ -423,6 +424,17 @@ int main(int argc, char **argv)
 			assert(submitted == 6 && strstr(log_text, "passive scan failed"));
 			assert(!!strstr(log_text, "timeout") == (mode == NO_DONE));
 		}
+	}
+	/* A failed direct read must never fall back to taking WFPM ownership. */
+	const uint32_t invalid[] = {0, UINT32_MAX, 0xa5a5a5a1U, 0x00df10ffU};
+	for (unsigned int i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+		csr[0] = csr[0x024/4] = csr[0x444/4] = csr[0x44c/4] = 0;
+		csr[0x450/4] = invalid[i];
+		unsigned int writes = command_writes;
+		assert(module_init() == 0 && strstr(log_text, "failed at CNVi stepping"));
+		assert(!csr[0x444/4] && !csr[0x44c/4] && !csr[0x118/4]);
+		assert(command_writes == writes + 2 && command == 0x402);
+		assert(!live && next == 4096 && releases == claims);
 	}
 	free(image);
 }

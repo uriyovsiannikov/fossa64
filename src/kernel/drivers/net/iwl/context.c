@@ -139,6 +139,7 @@ iwl_context_bz_revision(const struct iwl_context *ctx, uint32_t cnvi)
 {
 	struct dma_buffer_info info;
 	if (!ctx || !ctx->pages || !cnvi || cnvi == UINT32_MAX ||
+	    (cnvi & 0xfffffff0U) == 0xa5a5a5a0U || cnvi == 0x00df10ffU ||
 	    !dma_buffer_query(ctx->buffer, &info) || info.cpu_virtual_address != ctx->pages)
 		return 0;
 	struct boot_pages *pages = ctx->pages;

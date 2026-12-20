@@ -133,7 +133,9 @@ log_firmware_error(volatile uint32_t *bar, const struct iwl_firmware *fw)
 	log_register(read_peripheral(bar, 0xa340f0));
 	klog("\niwlprobe: UMAC_PC=");
 	log_register(read_peripheral(bar, 0xd05c18));
-	klog(" LMAC_PC=");
+	klog(" LMAC1_PC=");
+	log_register(read_peripheral(bar, 0xd05c1c));
+	klog(" LMAC2_PC=");
 	log_register(read_peripheral(bar, 0xd05c20));
 	klog("\n");
 
@@ -159,6 +161,11 @@ log_firmware_error(volatile uint32_t *bar, const struct iwl_firmware *fw)
 		klog(names[i]);
 		klog(" error_id=");
 		log_register(id);
+		if (i == IWL_ERR_UMAC && id == 0x20000088U) {
+			klog(" NMI_INTERRUPT_PREG");
+			if (values[2] == 0x00d03030U)
+				klog(" WFPM_CTRL");
+		}
 		klog(" data=");
 		for (unsigned int j = 0; j < 3; j++) {
 			if (j)
@@ -205,22 +212,15 @@ log_boot_state(volatile uint32_t *bar, const struct iwl_context *ctx)
 	klog("\n");
 }
 
-/* The BZ MAC is awake and exclusively held. Select the UMAC WFPM
- * interface before reading CNVi through the unshifted peripheral window. */
+/* Read the unshifted CNVi ID directly. Taking WFPM AUX ownership here
+ * leaves a host write to 0xd03030 between reset and ROM start, the
+ * address reported by the BZ-HR UMAC PREG assertion. */
 static bool
 configure_bz_revision(volatile uint32_t *bar, const struct iwl_context *ctx)
 {
-	const uint32_t wfpm = (3U << 24) | (0xa03030U + 0x300000U);
-	bar[0x448 / 4] = wfpm;
-	uint32_t control = bar[0x450 / 4];
-	if (control == UINT32_MAX)
-		return false;
-	bar[0x444 / 4] = wfpm;
-	bar[0x44c / 4] = control | (1U << 31);
-	bar[0x448 / 4] = (3U << 24) | 0xa200b0U;
-	uint32_t cnvi = bar[0x450 / 4];
+	uint32_t cnvi = read_peripheral(bar, 0xa200b0U);
 	uint16_t revision = iwl_context_bz_revision(ctx, cnvi);
-	klog("iwlprobe: CNVI=");
+	klog("iwlprobe: direct CNVI=");
 	log_register(cnvi);
 	klog(" scratch MAC=");
 	log_register(revision);
