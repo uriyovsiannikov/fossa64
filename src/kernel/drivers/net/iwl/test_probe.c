@@ -137,7 +137,7 @@ uint64_t timer_monotonic_ns(void)
 	if (csr[0x024 / 4] & (1U << 31)) {
 		assert(!(command & 4) && (csr[0] & (1U << 22)));
 		csr[0] &= ~(1U << 22);
-		csr[0x024 / 4] = 0x09000000;
+		csr[0x024 / 4] = 0x19000000;
 	} else if (simulate_boot) {
 		if (csr[0x024 / 4] & (1U << 29)) {
 			csr[0x024 / 4] |= 1U << 28;
@@ -148,6 +148,7 @@ uint64_t timer_monotonic_ns(void)
 			csr[0x008 / 4] = 0;
 		} else if (!csr[0x460 / 4]) {
 			assert(command & 4);
+			assert(!(csr[0x024 / 4] & (1U << 28)));
 			assert(csr[0x024 / 4] & (1U << 7));
 			assert(csr[0x02c / 4] == 0x01010101);
 			assert(csr[0x118 / 4] && csr[0x120 / 4] && csr[0x128 / 4]);
@@ -239,6 +240,11 @@ bool pci_config_write(uint16_t segment, uint8_t bus, uint8_t device,
 	assert(offset == 4 && width == 16 && releases < claims);
 	command_writes++;
 	command = value;
+	/* On the laptop GP_CNTRL bit 28 follows PCI bus master disable. */
+	if (command & 4)
+		csr[0x024 / 4] &= ~(1U << 28);
+	else
+		csr[0x024 / 4] |= 1U << 28;
 	return true;
 }
 
@@ -348,6 +354,8 @@ int main(int argc, char **argv)
 	assert(!live && next == 4096 && releases == claims);
 	bootargs = "no-iwl-selfload iwl-selfload-extra";
 	assert(module_init() == 0 && !writable_maps && !command_writes);
+	csr[0] = 0x00880000;
+	csr[0x024 / 4] = 0x09000000;
 	bootargs = "quiet\tiwl-selfload debug";
 	assert(module_init() == 0 && strstr(log_text, "controller setup failed at MAC ready timeout HW_IF="));
 	assert(writable_maps == 1 && command_writes == 2 && command == 0x402);

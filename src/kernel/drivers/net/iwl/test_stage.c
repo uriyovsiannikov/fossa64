@@ -56,7 +56,9 @@ test_prepare(void)
 	bar[0] = 0x100;
 	bar[0x024 / 4] = UINT32_MAX;
 	assert(iwl_boot_prepare(bar, sizeof(bar)) == IWL_INVALID_CSR && bar[0] == 0x100);
-	bar[0x024 / 4] = 0x09000000;
+	bar[0x024 / 4] = 0x39000000; /* stop request still pending */
+	assert(iwl_boot_prepare(bar, sizeof(bar)) == IWL_BUSY && bar[0] == 0x100);
+	bar[0x024 / 4] = 0x19000000;
 	assert(iwl_boot_prepare(bar, sizeof(bar) - 4) == IWL_INVALID_CSR);
 	assert(iwl_boot_prepare(bar, sizeof(bar)) == IWL_RESET_FAILED);
 	bar[0x024 / 4] = 0x09000000;
@@ -115,6 +117,9 @@ test_context(const struct iwl_stage *stage)
 	assert(iwl_boot_wait_alive(&boot, bar, sizeof(bar), 7, &alive) == IWL_RX_INVALID);
 	assert(!iwl_boot_kick(&boot, bar, 0x128, stage, &queues, &ctx));
 	assert(!iwl_boot_kick(&boot, bar, sizeof(bar), stage, &queues, &ctx));
+	bar[0x024 / 4] = 0x19300040;
+	assert(!iwl_boot_kick(&boot, bar, sizeof(bar), stage, &queues, &ctx));
+	assert(!boot.owned && !bar[0x118 / 4] && !bar[0x120 / 4]);
 	bar[0x024 / 4] = 0x09300040;
 	struct iwl_context stale = ctx;
 	stale.buffer.generation++;

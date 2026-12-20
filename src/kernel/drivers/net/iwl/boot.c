@@ -65,11 +65,15 @@ take_ownership(volatile uint32_t *bar, uint32_t config)
 	return false;
 }
 
+/* PCI bus mastering stays disabled throughout reset and MAC preparation.
+ * BZ may report DMA_STOPPED (status) for that entire interval. Only an
+ * outstanding stop request or reset conflicts with this phase. The kick
+ * still requires DMA_STOPPED to clear before publishing any addresses. */
 static bool
 reset_bz(volatile uint32_t *bar)
 {
 	uint32_t gp = bar[GP_CNTRL / 4];
-	if (gp & (SOFTWARE_RESET | DMA_STOP_REQUEST | DMA_STOPPED))
+	if (gp & (SOFTWARE_RESET | DMA_STOP_REQUEST))
 		return false;
 	bar[GP_CNTRL / 4] = gp | SOFTWARE_RESET;
 	(void)bar[GP_CNTRL / 4]; /* flush posted reset before timing the delay */
@@ -78,7 +82,7 @@ reset_bz(volatile uint32_t *bar)
 		uint64_t elapsed = timer_monotonic_ns() - start;
 		if (elapsed >= 10000000ULL) {
 			gp = bar[GP_CNTRL / 4];
-			if (!(gp & (SOFTWARE_RESET | DMA_STOP_REQUEST | DMA_STOPPED)))
+			if (!(gp & (SOFTWARE_RESET | DMA_STOP_REQUEST)))
 				return true;
 			if (elapsed >= MAC_TIMEOUT_NS)
 				break;
@@ -98,7 +102,7 @@ iwl_boot_prepare(volatile uint32_t *bar, size_t bytes)
 	if (config == UINT32_MAX || control == UINT32_MAX)
 		return IWL_INVALID_CSR;
 	if ((config & AUTO_BOOT) ||
-	    (control & (SOFTWARE_RESET | DMA_STOP_REQUEST | DMA_STOPPED)))
+	    (control & (SOFTWARE_RESET | DMA_STOP_REQUEST)))
 		return IWL_BUSY;
 
 	if (!take_ownership(bar, config))
@@ -116,7 +120,7 @@ iwl_boot_prepare(volatile uint32_t *bar, size_t bytes)
 	bar[FH_INT_CAUSE / 4] = UINT32_MAX;
 	control = bar[GP_CNTRL / 4];
 	if (control == UINT32_MAX ||
-	    (control & (SOFTWARE_RESET | DMA_STOP_REQUEST | DMA_STOPPED)))
+	    (control & (SOFTWARE_RESET | DMA_STOP_REQUEST)))
 		return IWL_INVALID_CSR;
 	bar[GP_CNTRL / 4] = control | MAC_ACCESS | MAC_INIT;
 
@@ -124,7 +128,7 @@ iwl_boot_prepare(volatile uint32_t *bar, size_t bytes)
 	for (unsigned int poll = 0; poll < MAC_MAX_POLLS; poll++) {
 		control = bar[GP_CNTRL / 4];
 		if (control == UINT32_MAX ||
-		    (control & (SOFTWARE_RESET | DMA_STOP_REQUEST | DMA_STOPPED)))
+		    (control & (SOFTWARE_RESET | DMA_STOP_REQUEST)))
 			return IWL_INVALID_CSR;
 		if (control & MAC_STATUS)
 			return IWL_READY;
