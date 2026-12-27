@@ -147,9 +147,13 @@ i915_flip_show(struct i915_flip *f, uint64_t stream,
 		goto fail;
 	if (f->stream != stream || f->previous.pitch != update->pitch)
 		f->initialized = 0;
-	if (!i915_buffer_upload(&f->buffers[next], f->width, source, update,
-	    f->initialized == 2 ? &f->previous : NULL))
+	const struct os_framebuffer_present *history = f->initialized == 2 ? &f->previous : NULL;
+	if (f->copy) {
+		if (!intact(f, next) || !f->copy(next, source, update, history))
+			goto fail;
+	} else if (!i915_buffer_upload(&f->buffers[next], f->width, source, update, history)) {
 		return false;
+	}
 	if (!intact(f, next) || !matches(f, current))
 		goto fail;
 	f->stream = stream;

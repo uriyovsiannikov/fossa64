@@ -185,6 +185,13 @@ uint64_t timer_monotonic_ns(void)
 	return time;
 }
 
+static bool stalled_copy(unsigned target, const struct shm_object *source,
+    const struct os_framebuffer_present *update, const struct os_framebuffer_present *previous)
+{
+	assert(target == 1 && source && update && !previous);
+	return false;
+}
+
 static void test_flip(void)
 {
 	enum { W = 128, H = 16, PITCH = W * 4 };
@@ -221,7 +228,14 @@ static void test_flip(void)
 	*pixel(src, PITCH, 101, 2) = 77;
 	assert(i915_flip_show(&f, 2, src, &req));
 	assert(*pixel(f.buffers[f.front].object, PITCH, 101, 2) == 77);
-	assert(i915_flip_restore(&f) && regs[0x1ac / 4] == f.boot);
+	f.copy = stalled_copy;
+	*pixel(f.buffers[1].object, PITCH, 101, 2) = 123;
+	assert(!i915_flip_show(&f, 2, src, &req));
+	assert(f.failed && i915_flip_at_boot(&f) && regs[0x1ac / 4] == f.boot);
+	assert(*pixel(f.buffers[1].object, PITCH, 101, 2) == 123);
+	f.copy = NULL;
+	f.failed = false;
+	assert(i915_flip_prepare(&f));
 	entries[0][1] ^= 1;
 	assert(!i915_flip_show(&f, 2, src, &req) && f.failed && !f.armed);
 	entries[0][1] ^= 1;

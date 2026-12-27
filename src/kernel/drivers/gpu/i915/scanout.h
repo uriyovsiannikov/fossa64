@@ -42,6 +42,10 @@ bool i915_buffer_upload(struct i915_buffer *buffer, uint32_t width,
 /* The display owner serializes presentation and console handoff. A
  * surface remains pinned even if completion or recovery times out. */
 struct i915_flip {
+	/* On an uncertain DMA completion, retire both surfaces. Never retry
+	 * a CPU upload into a buffer the engine may still be writing. */
+	bool (*copy)(unsigned target, const struct shm_object *,
+	    const struct os_framebuffer_present *, const struct os_framebuffer_present *);
 	struct i915_buffer buffers[2];
 	struct i915_binding windows[2];
 	volatile uint32_t *pipe; /* TRANS_A_CONF through PLANE_COLOR_CTL */
