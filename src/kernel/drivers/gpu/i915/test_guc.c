@@ -72,10 +72,45 @@ static void test_prepare(void)
 	assert(!i915_guc_prepare(&p, &gt, log, ads) && !p.writes[16].value);
 }
 
+static uint32_t word(const uint8_t *data, size_t offset)
+{
+	uint32_t n;
+	memcpy(&n, data + offset, sizeof(n));
+	return n;
+}
+
+static void test_ads(void)
+{
+	struct i915_gt_info gt = {.major=12, .release=71, .doorbells_per_sqidi=64};
+	size_t len;
+	assert(i915_guc_ads_pages(0) == 9 && i915_guc_ads_pages(4097) == 11);
+	assert(i915_guc_ads_pages(8U << 20) == 2057 && !i915_guc_ads_pages(UINT32_MAX));
+	const uint8_t *p = i915_guc_ads_build(&gt, 4097, &len);
+	assert(p && len == 21692);
+	const uint32_t base = 0x12000000;
+	assert(word(p, 4100) == base + 4572 && word(p, 4104) == base + 4668);
+	assert(word(p, 4116 + 12) == base + 0x6000 && word(p, 4180 + 12) == 3712);
+	assert(word(p, 4244) == base + 0x9000);
+	for (unsigned off = 4252; off < 4516; off += 4)
+		assert(word(p, off) == base + 0x8000);
+	assert(word(p, 4636) == 500000 && word(p, 4640) == 1);
+	assert(word(p, 4644) == 15 && word(p, 4648) == 1);
+	for (unsigned i = 0; i < 512; i++)
+		assert(p[4668 + i] == (i == 96 ? 0 : 32));
+	for (unsigned i = 0; i < 16; i++)
+		assert(word(p, 5180 + 4*i) == (i == 3));
+	assert(word(p, 5252) == 64);
+	p = i915_guc_ads_build(&gt, 0, &len);
+	assert(p && !word(p, 4244));
+	gt.doorbells_per_sqidi = 0;
+	assert(!i915_guc_ads_build(&gt, 0, &len) && !len);
+}
+
 int main(int argc, char **argv)
 {
 	test_modules();
 	test_prepare();
+	test_ads();
 	struct i915_guc_info info;
 	uint32_t image[226] = {
 		[0]=6, [1]=225, [2]=0x10000, [4]=0x8086, [6]=226,

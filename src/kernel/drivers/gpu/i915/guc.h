@@ -4,6 +4,12 @@
 #include "kernel/i915.h"
 #include <stddef.h>
 
+#define I915_GUC_ADS_BASE 0x12000000U
+unsigned i915_guc_ads_pages(uint32_t private_bytes);
+/* Returned storage is valid until the next boot-time build. */
+const void *i915_guc_ads_build(const struct i915_gt_info *, uint32_t private_bytes,
+    size_t *length);
+
 enum { I915_GUC_LOG_PAGES = 275 };
 struct i915_guc_prepare {
 	struct { uint32_t reg, value; } writes[17];
