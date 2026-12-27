@@ -166,19 +166,23 @@ weston-check: check-ovmf weston-iso
 	python3 src/user/weston/check.py
 
 # Keep the test-only card wrapper out of both distributable ISO trees.
-.PHONY: weston-drm-check
-WESTON_DRM_TEST := $(WESTON_DIR)/drm-test
-weston-drm-check: check-ovmf weston-iso
+.PHONY: weston-drm-check weston-flip-check
+weston-drm-check: WESTON_TEST_KIND := drm
+weston-flip-check: WESTON_TEST_KIND := flip
+weston-flip-check: WESTON_TEST_CFLAGS := -DTEST_FLIP_EVENTS
+weston-flip-check: WESTON_TEST_WRAP := --wrap=i915_boot_snapshot --wrap=i915_page_flip
+WESTON_DRM_TEST = $(WESTON_DIR)/$(WESTON_TEST_KIND)-test
+weston-drm-check weston-flip-check: check-ovmf weston-iso
 	mkdir -p $(WESTON_DRM_TEST)/iso
 	cp -r $(WESTON_DIR)/iso/. $(WESTON_DRM_TEST)/iso/
-	$(CC) $(KERNEL_CFLAGS) -c $(I915_DIR)/test_card_qemu.c -o $(WESTON_DRM_TEST)/card.o
-	$(LD) $(KERNEL_LDFLAGS) --wrap=drm_card_available $(WESTON_DRM_TEST)/card.o \
+	$(CC) $(KERNEL_CFLAGS) $(WESTON_TEST_CFLAGS) -c $(I915_DIR)/test_card_qemu.c -o $(WESTON_DRM_TEST)/card.o
+	$(LD) $(KERNEL_LDFLAGS) --wrap=drm_card_available $(WESTON_TEST_WRAP) $(WESTON_DRM_TEST)/card.o \
 		$(KERNEL_OBJECTS) $(USBX_KERNEL_OBJECTS) $(BUILD_DIR)/usbx/libusbx.a \
 		-o $(WESTON_DRM_TEST)/iso/boot/kernel.elf
 	$(XORRISO) -as mkisofs -R -r -J --efi-boot boot/limine-uefi-cd.bin \
 		-efi-boot-part --efi-boot-image --protective-msdos-label \
 		$(WESTON_DRM_TEST)/iso -o $(WESTON_DRM_TEST)/check.iso
-	python3 src/user/weston/check.py --drm
+	python3 src/user/weston/check.py --$(WESTON_TEST_KIND)
 
 run-weston: check-ovmf weston-iso
 	$(QEMU) -cpu $(QEMU_CPU) -m 1024 -smp 2 -nic none -serial stdio \

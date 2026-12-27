@@ -7,8 +7,9 @@ import time
 
 base = Path('src/build/weston')
 drm = '--drm' in sys.argv
-if drm:
-    base /= 'drm-test'
+flip = '--flip' in sys.argv
+if drm or flip:
+    base /= 'flip-test' if flip else 'drm-test'
 log = base / 'serial.log'
 shot = base / 'frame.ppm'
 log.write_bytes(b'')
@@ -87,6 +88,11 @@ try:
              'F12 did not return to sh')
     run_command('weston --check')
     wait_for(lambda: b'WESTON_PASS' in log.read_bytes(), 'Second session failed')
+    if flip:
+        serial = log.read_bytes()
+        if serial.count(b'weston: DRM flip event sequence ') != 2 or b'missing DRM flip event' in serial:
+            raise RuntimeError('Expected matched flip events in both sessions')
+        print('FLIP_PASS: PAGE_FLIP, poll, read and matching cookie in both sessions')
     if drm:
         serial = log.read_bytes()
         if serial.count(b'weston: DRM DIRTYFB active') != 2 or b'DRM DIRTYFB:' in serial:
