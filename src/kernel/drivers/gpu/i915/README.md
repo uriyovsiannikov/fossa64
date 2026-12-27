@@ -61,10 +61,35 @@ unmapped, so they can outlive the handle limits and the card descriptor.
 Weston logs `weston: DRM dumb buffer active` when Pixman can draw into
 a tightly packed mapping. It falls back to anonymous shared memory if
 the card is absent or allocation, pitch or mapping is unsuitable.
-Presentation still copies damaged rectangles via `OS_TIOCPRESENT`.
-The card exposes no KMS resources, render node or GPU execution ioctls.
+Weston registers one full-size linear XRGB8888 buffer per open description
+with `ADDFB2`. The framebuffer keeps its own reference after `GEM_CLOSE`.
+`DIRTYFB` copies up to 64 damage rectangles to the firmware surface. Zero
+clips and a null pointer request a full update. The caller must own the
+graphics console or run as root. `RMFB` and final descriptor close release
+the registration. The first successful update logs
+`weston: DRM DIRTYFB active`. Weston can still use `OS_TIOCPRESENT` if
+registration or DRM presentation fails.
+
+## KMS discovery
+
+`GETRESOURCES` reports the caller's registered framebuffer and, when
+the pipe timing and measured refresh agree with a DisplayID mode, a single
+eDP connector, DDI A encoder and pipe A CRTC. Query counts first and then
+provide storage for the returned IDs. Use `GETCONNECTOR` the same way
+to retrieve the active timing and encoder ID. `GETENCODER` links to the
+CRTC. `GETCRTC` reports the verified timing with framebuffer ID zero,
+because firmware still owns the actual scanout surface. The timing comes
+from the boot snapshot. No alternate modes, modeset operations, render
+node or GPU execution ioctls are exposed.
 
 ## Testing
+
+`make weston-drm-check` links a separate kernel for QEMU under
+`src/build/weston/drm-test`. Only card publication is forced. The test
+checks actual desktop and terminal pixels and requires successful
+`DIRTYFB` calls before and after the compositor restart. It cannot verify
+Intel register access or hardware scanout. `make weston-check` covers the
+ordinary QEMU boot without the card.
 
 Run `make check-i915` for the host tests with synthetic PCI and display
 registers. The PCI test covers missing EDID and synthetic 3120×2080
@@ -198,7 +223,7 @@ the transcoder is inactive or interlaced, the plane is disabled, or
 either surface register differs from the verified boot address. These
 checks do not detect a change that was reversed between samples.
 
-Weston submits its Pixman buffer with `OS_TIOCPRESENT`. The console checks
+Weston submits damage through `DIRTYFB` or `OS_TIOCPRESENT`. The console checks
 the entire damage list before drawing, retains the shared memory object
 during the CPU copy and fences the stores before returning. Weston samples
 the frame count after the copy and checks again on its completion timer.
