@@ -23,12 +23,13 @@ files = {
                          (2599, 2613), (2621, 2621), (2887, 2889)),
     i915 + 'gt/uc/intel_uc_fw_abi.h': (),
     i915 + 'gt/uc/intel_uc_fw.c': ((1, 4), (582, 588)),
+    i915 + 'gt/uc/intel_guc.h': ((1, 4), (408, 409)),
     i915 + 'gt/gen8_ppgtt.c': ((1, 4), (19, 30), (61, 86)),
     i915 + 'gt/intel_gtt.h': ((1, 14), (62, 62), (91, 95), (135, 136),
                               (152, 153), (315, 316)),
     i915 + 'gt/intel_gt_regs.h': ((1, 4), (63, 63), (65, 65), (862, 862), (1501, 1501)),
     i915 + 'gt/intel_wopcm.c': ((1, 4), (43, 46), (50, 53), (60, 61), (200, 213)),
-    i915 + 'gt/uc/intel_guc_reg.h': ((1, 4), (16, 22), (28, 29), (56, 61),
+    i915 + 'gt/uc/intel_guc_reg.h': ((1, 4), (16, 22), (28, 29), (42, 42), (45, 61),
                                        (70, 73), (98, 99)),
     i915 + 'gt/intel_gpu_commands.h': ((1, 4), (21, 22), (32, 45), (59, 62),
                                        (136, 136), (139, 139), (155, 155), (157, 157),
@@ -57,6 +58,12 @@ with tarfile.open(archive) as source:
         if spans:
             lines = data.splitlines(keepends=True)
             data = b'\n'.join(b''.join(lines[a-1:b]) for a, b in spans)
+            if name == i915 + 'gt/uc/intel_uc_fw.c':
+                # Keep the DMA setup body separate from the CSS decoder.
+                dma = out / (name + '.dma.inc')
+                dma.parent.mkdir(parents=True, exist_ok=True)
+                dma.write_bytes(b''.join(lines[:4] + lines[1101:1121]))
+                checks.append(f'{sha256(dma.read_bytes()).hexdigest()}  {name}.dma.inc\n')
             if name == i915 + 'gt/uc/intel_guc_reg.h':
                 # Both WOPCM masks reach bit 31.
                 data = data.replace(b'ffff <<', b'ffffU <<')
