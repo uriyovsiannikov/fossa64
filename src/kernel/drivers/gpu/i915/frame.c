@@ -160,12 +160,20 @@ i915_frame_counter(uint32_t *sequence)
 	return pipe_a && sequence && read_sequence(pipe_a, sequence);
 }
 
+static struct pci_device_lease owner;
+static struct pci_bar_resource display_bar;
+
+bool
+i915_vblank_attach(void)
+{
+	return flips.pipe && !flips.failed && i915_irq_start(&owner, &display_bar);
+}
+
 /* Acquired once, before the read-only counter attaches. Keep the claim,
  * both guarded GSM leases and every pinned page until shutdown. */
 bool
 i915_flip_attach(const struct pci_device_info *device, const struct boot_info *boot)
 {
-	static struct pci_device_lease owner;
 	static struct pci_mmio_lease mappings[3];
 	const struct i915_snapshot *s = i915_boot_snapshot();
 	const uint32_t *start = s->memory.candidate;
@@ -204,6 +212,7 @@ i915_flip_attach(const struct pci_device_info *device, const struct boot_info *b
 	flips.pipe = ptr;
 	if (!i915_bind_pair(flips.buffers, flips.windows) || !i915_flip_prepare(&flips))
 		goto fail;
+	display_bar = bar;
 	pipe_a = flips.pipe;
 	return true;
 fail:

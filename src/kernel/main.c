@@ -764,6 +764,12 @@ virtio_rng_probe_done:
 	}
 	klog_status("scheduler", true, NULL);
 	__asm__ volatile ("sti" : : : "memory");
+	if (boot_has_option("i915_irq=msi")) {
+		if (i915_vblank_attach())
+			klog("i915: pipe A vblank MSI verified\n");
+		else
+			klog("i915: vblank MSI unavailable, retaining polling\n");
+	}
 	if (!scheduler_start_secondary_cpus()) {
 		klog("panic: secondary cpu scheduler initialization failed\n");
 		kernel_halt();

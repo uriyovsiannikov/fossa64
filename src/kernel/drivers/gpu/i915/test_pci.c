@@ -7,6 +7,8 @@
 #include <string.h>
 #include <sys/mman.h>
 #include "kernel/i915.h"
+#include "arch/x86_64/interrupts.h"
+#include "arch/x86_64/lapic.h"
 #include "arch/x86_64/pci_resource.h"
 #include "kernel/framebuffer_device.h"
 #include "kernel/log.h"
@@ -26,6 +28,33 @@ static _Alignas(PAGE) uint32_t ecam[(1 << 20) / 4];
 static _Alignas(PAGE) uint64_t window[32 * PAGE / 8];
 static uint64_t pages[32];
 static bool writable_gsm, written[32], fail_second;
+static interrupt_handler handler;
+static uint32_t *tile, *de;
+static bool timeout_irq, injecting;
+static unsigned eois;
+uint32_t lapic_id(void) { return 3; }
+void lapic_eoi(void) { eois++; }
+bool interrupt_register_handler(uint8_t vector, interrupt_handler fn)
+{
+	assert(vector == PCI_ARL_DISPLAY_VECTOR && !handler);
+	handler = fn;
+	return true;
+}
+
+static void inject_irq(uint32_t cause)
+{
+	struct interrupt_frame frame = {.vector = PCI_ARL_DISPLAY_VECTOR};
+	assert(tile[2] == 0x80000000 && de[0x200 / 4] == 0x80000000);
+	assert(de[0x40c / 4] == 1 && !(de[0x404 / 4] & 1));
+	tile[2] |= 1;
+	tile[4] = 1U << 16;
+	de[0x200 / 4] |= 1U << 16;
+	de[0x408 / 4] = cause;
+	injecting = true;
+	assert(handler(&frame) == &frame);
+	injecting = false;
+}
+
 static unsigned write_maps;
 static unsigned mapped, aux_maps, sends;
 static uint32_t published;
@@ -98,6 +127,9 @@ uint64_t timer_monotonic_ns(void)
 		*frame_counter = UINT32_MAX - 1U + frame_step * (frame_time / period);
 		if (mode == I915_FLIP && old != *frame_counter)
 			frame_counter[(0x1ac - 0x40) / 4] = frame_counter[(0x19c - 0x40) / 4];
+		if (handler && !injecting && !timeout_irq && old != *frame_counter &&
+		    tile && (tile[2] & 0x80000000))
+			inject_irq(1);
 		return time += 50000;
 	}
 	volatile uint32_t *r = aux_regs;
@@ -234,7 +266,8 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		return true;
 	}
 	bool writable = (flags & VMM_WRITE) && pa != REG_BASE + 0x64000;
-	if (writable && pa == REG_BASE + 0x70000) {
+	if (writable && (pa == REG_BASE + 0x70000 || pa == REG_BASE + 0x190000 ||
+	    pa == REG_BASE + 0x44000)) {
 		assert(mode == I915_FLIP && have_edid);
 	} else if (writable) {
 		assert(writable_gsm || ((mode == I915_BIND || mode == I915_FLIP) && have_edid));
@@ -252,7 +285,12 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	mapped++;
 	uint32_t *r = (uint32_t *)(uintptr_t)va;
 	memset(r, 0, PAGE);
-	if (pa == REG_BASE + 0x64000) {
+	if (pa == REG_BASE + 0x190000) {
+		tile = r;
+	} else if (pa == REG_BASE + 0x44000) {
+		de = r;
+		de[0x404 / 4] = UINT32_MAX;
+	} else if (pa == REG_BASE + 0x64000) {
 		aux_maps++;
 		aux_regs = r + 4;
 	} else if (pa == REG_BASE + 0x70000) {
@@ -328,6 +366,10 @@ bool vmm_unmap_page(struct address_space *space, uint64_t va, uint64_t *pa)
 			    (occupied && *pa == GSM_BASE + 0x80000 && !j ? 2U : 0U));
 		written[n] = false;
 	}
+	if (*pa == REG_BASE + 0x190000)
+		tile = NULL;
+	if (*pa == REG_BASE + 0x44000)
+		de = NULL;
 	if (*pa == REG_BASE + 0x70000)
 		frame_counter = NULL;
 	if (*pa == REG_BASE + 0x64000) {
@@ -502,6 +544,26 @@ static void test_persistent_flip(void)
 	assert(pipe[0x19c / 4] == s->surface && pipe[0x1ac / 4] == s->surface);
 	assert(pins == 2 * FRAME_PAGES && allocations == 2);
 	free(src);
+	uint32_t *cfg = ecam + (2U << 15) / 4;
+	cfg[1] |= 1U << 20;
+	cfg[0x34 / 4] = 0x50;
+	cfg[0x50 / 4] = 0x800005;
+	bool enabled;
+	assert(i915_vblank_attach() == !timeout_irq);
+	uint64_t n = i915_vblank_count(&enabled);
+	if (timeout_irq) {
+		assert(!enabled && !n && !tile && !de && cfg[0x50 / 4] == 0x800005);
+		struct interrupt_frame late = {0};
+		assert(handler(&late) == &late && eois == 1);
+	} else {
+		assert(enabled && n >= 2 && n == eois);
+		assert(!tile[4] && !de[0x408 / 4]);
+		inject_irq(2);
+		assert(i915_vblank_count(&enabled) == n && !enabled && eois == n + 1);
+		assert(!(tile[2] & 0x80000000) && !de[0x40c / 4]);
+		assert(de[0x404 / 4] == UINT32_MAX && de[0x408 / 4] == 2);
+	}
+	assert(i915_frame_counter(&sequence));
 }
 
 int main(int argc, char **argv)
@@ -514,7 +576,8 @@ int main(int argc, char **argv)
 	struct limine_memmap_entry *entries[] = {&e, &gsm};
 	struct limine_memmap_response map = {.entry_count=2, .entries=entries};
 	struct limine_framebuffer fb = {.edid=edid, .edid_size=sizeof(edid)};
-	bool flip_test = argc == 2 && !strcmp(argv[1], "--flip");
+	timeout_irq = argc == 2 && !strcmp(argv[1], "--irq-timeout");
+	bool flip_test = timeout_irq || (argc == 2 && !strcmp(argv[1], "--flip"));
 	if (argc == 2) {
 		if (flip_test || !strcmp(argv[1], "--synthetic")) {
 			test_edid(edid);

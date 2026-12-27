@@ -395,6 +395,14 @@ info_i915(struct kernel_info_report *node)
 	if (!append_text(node, "i915: ") || !append_text(node, s->status) ||
 	    !append_text(node, "\n"))
 		return -EINVAL;
+	bool enabled;
+	uint64_t vblanks = i915_vblank_count(&enabled);
+	if ((enabled || vblanks || s->memory.flip_gsm) &&
+	    (!append_text(node, "pipe A vblank MSI: ") ||
+	    !append_text(node, enabled ? "enabled" : "off") ||
+	    !append_text(node, " interrupts=") || !append_u64(node, vblanks) ||
+	    !append_text(node, "\n")))
+		return -EINVAL;
 	struct i915_flip_stats stats;
 	if (i915_flip_stats(&stats) &&
 	    (!append_text(node, "pipe A flips: ") ||

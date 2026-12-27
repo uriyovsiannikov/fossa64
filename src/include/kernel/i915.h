@@ -79,6 +79,7 @@ struct i915_flip_stats {
 };
 bool i915_flip_stats(struct i915_flip_stats *);
 bool i915_flip_leave(const struct shm_object *);
+bool i915_vblank_attach(void);
 bool i915_irq_start(const struct pci_device_lease *, const struct pci_bar_resource *);
 uint64_t i915_vblank_count(bool *enabled);
 bool i915_flip_attach(const struct pci_device_info *, const struct boot_info *);
