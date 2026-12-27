@@ -24,7 +24,9 @@ struct pci_claim_record {
 	struct pci_device_info device;
 	struct pci_bar_resource bars[6];
 	bool bar_probed[6];
-	bool arl_display;
+	bool arl_display, msi_active;
+	uint16_t msi_control, msi_data, msi_offset;
+	uint32_t msi_low, msi_high;
 	uint32_t mmio_references;
 	bool active;
 };
@@ -144,7 +146,7 @@ pci_device_release(struct pci_device_lease *lease)
 	flags = spinlock_lock_irqsave(&pci_config_lock);
 	record = pci_claim_lookup_unlocked(lease);
 	if (record != NULL) {
-		if (record->mmio_references != 0) {
+		if (record->msi_active || record->mmio_references != 0) {
 			spinlock_unlock_irqrestore(&pci_config_lock, flags);
 			return false;
 		}
@@ -691,6 +693,121 @@ pci_arl_p_display_current(const struct pci_device_lease *lease)
 	struct pci_claim_record *claim = pci_claim_lookup_unlocked(lease);
 	bool ok = claim && claim->arl_display && (claim->device.command & 4U) &&
 	    pci_snapshot_current_unlocked(&claim->device);
+	spinlock_unlock_irqrestore(&pci_config_lock, flags);
+	return ok;
+}
+
+/* Only the verified 00:02.0 display owner can change MSI. Keep the
+ * public configuration write allowlist unchanged. All ECAM accesses,
+ * including the capability walk, are under pci_config_lock. */
+static volatile uint8_t *
+display_msi_cap(struct pci_claim_record *claim)
+{
+	const struct acpi_mcfg_region *region = find_region(0, 0);
+	if (!claim || !claim->arl_display || !(claim->device.command & 4U) ||
+	    !pci_snapshot_current_unlocked(&claim->device) || !region ||
+	    !map_ecam_bus(region, 0))
+		return NULL;
+	volatile uint8_t *cfg = (volatile uint8_t *)(uintptr_t)
+	    (vmm_vmalloc_start() + ECAM_VIRTUAL_OFFSET + (2U << 15));
+	if (!(cfg[6] & 0x10))
+		return NULL;
+	uint64_t seen = 0;
+	unsigned msi = 0;
+	for (unsigned p = cfg[0x34]; p; p = cfg[p + 1]) {
+		if (p < 0x40 || (p & 3) || (seen & (1ULL << (p / 4))))
+			return NULL;
+		seen |= 1ULL << (p / 4);
+		if (cfg[p] == 0x11) /* MSI-X devices need a different owner. */
+			return NULL;
+		if (cfg[p] == 5) {
+			if (msi)
+				return NULL;
+			msi = p;
+		}
+	}
+	if (!msi)
+		return NULL;
+	uint16_t control = *(volatile uint16_t *)(cfg + msi + 2);
+	unsigned words = (control & 0x80) ? 4 : 3;
+	/* Single message, no per-vector masking or extended data. */
+	if ((control & ~0x8fU) || msi + words * 4 > 256 ||
+	    ((seen >> (msi / 4)) & ((1U << words) - 1)) != 1)
+		return NULL;
+	return cfg + msi;
+}
+
+static bool
+msi_restore(struct pci_claim_record *claim, volatile uint8_t *cap)
+{
+	volatile uint16_t *control = (volatile uint16_t *)(cap + 2);
+	volatile uint32_t *address = (volatile uint32_t *)(cap + 4);
+	bool wide = claim->msi_control & 0x80;
+	volatile uint16_t *data = (volatile uint16_t *)(cap + (wide ? 12 : 8));
+	*control = claim->msi_control;
+	if (*control != claim->msi_control)
+		return false;
+	*data = claim->msi_data;
+	if (wide)
+		address[1] = claim->msi_high;
+	address[0] = claim->msi_low;
+	if (*data != claim->msi_data || address[0] != claim->msi_low ||
+	    (wide && address[1] != claim->msi_high))
+		return false;
+	claim->msi_active = false;
+	return true;
+}
+
+bool
+pci_arl_p_msi_enable(const struct pci_device_lease *lease, uint32_t apic_id)
+{
+	if (apic_id >= 255)
+		return false;
+	uint64_t flags = spinlock_lock_irqsave(&pci_config_lock);
+	struct pci_claim_record *claim = pci_claim_lookup_unlocked(lease);
+	volatile uint8_t *cap = display_msi_cap(claim);
+	bool ok = false;
+	if (cap && !claim->msi_active) {
+		volatile uint16_t *control = (volatile uint16_t *)(cap + 2);
+		volatile uint32_t *address = (volatile uint32_t *)(cap + 4);
+		uint16_t original = *control;
+		if (original & 1)
+			goto out;
+		bool wide = original & 0x80;
+		volatile uint16_t *data = (volatile uint16_t *)(cap + (wide ? 12 : 8));
+		claim->msi_control = original;
+		claim->msi_low = address[0];
+		claim->msi_high = wide ? address[1] : 0;
+		claim->msi_data = *data;
+		claim->msi_offset = (uintptr_t)cap & 4095;
+		claim->msi_active = true;
+		uint32_t target = 0xfee00000U | (apic_id << 12);
+		address[0] = target;
+		if (wide)
+			address[1] = 0;
+		*data = PCI_ARL_DISPLAY_VECTOR;
+		if (address[0] == target && (!wide || !address[1]) &&
+		    *data == PCI_ARL_DISPLAY_VECTOR) {
+			*control = original | 1;
+			ok = *control == (original | 1);
+		}
+		if (!ok)
+			(void)msi_restore(claim, cap);
+	}
+out:
+	spinlock_unlock_irqrestore(&pci_config_lock, flags);
+	return ok;
+}
+
+bool
+pci_arl_p_msi_disable(const struct pci_device_lease *lease)
+{
+	uint64_t flags = spinlock_lock_irqsave(&pci_config_lock);
+	struct pci_claim_record *claim = pci_claim_lookup_unlocked(lease);
+	volatile uint8_t *cap = display_msi_cap(claim);
+	bool ok = cap && claim->msi_active && ((uintptr_t)cap & 4095) == claim->msi_offset &&
+	    (*(volatile uint16_t *)(cap + 2) & ~1U) == claim->msi_control &&
+	    msi_restore(claim, cap);
 	spinlock_unlock_irqrestore(&pci_config_lock, flags);
 	return ok;
 }

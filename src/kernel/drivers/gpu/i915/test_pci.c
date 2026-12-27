@@ -384,6 +384,44 @@ static void probe(bool accepted)
 	assert(pci_device_release(&lease));
 }
 
+static void test_msi(uint32_t *cfg)
+{
+	struct pci_device_lease lease;
+	struct pci_bar_resource bar;
+	assert(pci_device_claim(&device, &lease));
+	cfg[1] |= 1U << 20;
+	cfg[0x34 / 4] = 0x50;
+	uint32_t *cap = cfg + 0x50 / 4;
+	cap[0] = 5;
+	assert(!pci_arl_p_msi_enable(&lease, 0));
+	assert(pci_arl_p_display_bar(&lease, &bar));
+	assert(!pci_arl_p_msi_enable(&lease, 255));
+	cap[0] = 0x5005;
+	assert(!pci_arl_p_msi_enable(&lease, 0));
+	cap[0] = 0x5405;
+	assert(!pci_arl_p_msi_enable(&lease, 0));
+	cap[0] = 0x10005;
+	assert(!pci_arl_p_msi_enable(&lease, 0));
+	for (unsigned wide = 0; wide < 2; wide++) {
+		cap[0] = 5 | (wide << 23);
+		cap[1] = 0x1000;
+		cap[2] = 0xaaff0011;
+		cap[3] = 0x12340055;
+		assert(pci_arl_p_msi_enable(&lease, 3));
+		assert(!pci_device_release(&lease) && !pci_arl_p_msi_enable(&lease, 0));
+		assert(cap[1] == 0xfee03000 && cap[0] == (0x10005 | (wide << 23)));
+		assert(!wide || !cap[2]);
+		assert((cap[2 + wide] & 65535) == PCI_ARL_DISPLAY_VECTOR);
+		assert(pci_arl_p_msi_disable(&lease));
+		assert(cap[1] == 0x1000 && cap[2] == 0xaaff0011 && cap[3] == 0x12340055);
+	}
+	assert(pci_device_release(&lease));
+	assert(!pci_arl_p_msi_enable(&lease, 0));
+	memset(cap, 0, 16);
+	cfg[1] = 6;
+	cfg[0x34 / 4] = 0;
+}
+
 static void test_gsm_window(void)
 {
 	struct limine_memmap_entry e = {.base=GSM_BASE, .length=0x800000,
@@ -503,6 +541,7 @@ int main(int argc, char **argv)
 	cfg[0xfc / 4] = 0x90000000;
 	assert(pci_enumerate(found, NULL));
 	test_firmware();
+	test_msi(cfg);
 	test_gsm_window();
 	if (flip_test) {
 		test_persistent_flip();
