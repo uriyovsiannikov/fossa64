@@ -76,15 +76,15 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	klog("\n");
 	if (!i915_layout_matches(&plane, fb))
 		return "plane 1A layout differs from boot framebuffer";
-	uint64_t dsm_bytes;
+	uint64_t dsm_bytes, gsm;
 	uint32_t verified;
 	const char *status = i915_check_ggtt(claim, &mmio, &plane, offset,
-	    &dsm_bytes, &snapshot.reserved_bytes, &verified);
+	    &dsm_bytes, &snapshot.reserved_bytes, &verified, &gsm);
 	snapshot.stolen_bytes = dsm_bytes;
 	snapshot.verified_pages = verified;
 	bool complete = verified && (uint64_t)verified * 4096 >= (uint64_t)plane.pitch * plane.height;
 	if (mode == I915_MEMORY && complete) {
-		i915_memory_scan(claim, &mmio, offset, &snapshot);
+		i915_memory_scan(claim, &mmio, gsm, offset, &snapshot);
 		if (snapshot.memory.error) {
 			snapshot.verified_pages = 0;
 			return "memory scan incomplete";

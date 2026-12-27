@@ -43,7 +43,16 @@ static uint32_t regs[0x50 / 4] = {
 	[0] = 0x84000000, [2] = 196, [4] = (2079U << 16) | 3119,
 	[7] = 0x200000, [11] = 0x200000,
 };
-static uint32_t config[0x280 / 4 + 1] = {0x02c0};
+static _Alignas(8) uint32_t config[0x280 / 4 + 1] = {
+	0x02c0, [0x80 / 4] = 0x80800000, [0xc0 / 4] = 0x80000000
+};
+static uint32_t allowed = 1;
+static bool safe = true;
+bool vmm_physical_range_mmio_safe(uint64_t pa, uint64_t length)
+{
+	assert(pa == 0x80000000 && length == 0x800000);
+	return safe;
+}
 #define ggc config[0]
 #define reservation config[0x280 / 4]
 static uint64_t entries[(12544 * 2080 + 4095) / 4096];
@@ -133,9 +142,21 @@ bool pci_mmio_map_readonly(const struct pci_device_lease *lease,
 	else if (offset == 0x108040 && length == sizeof(config))
 		window = &ggc;
 	else {
-		assert(offset == 0x801000 && length == sizeof(entries));
-		window = entries;
+		assert(offset == 0x138914 && length == 4);
+		window = &allowed;
 	}
+	mapping->generation = 2;
+	maps++;
+	return mapped = true;
+}
+
+bool pci_firmware_map_readonly(const struct pci_device_lease *lease,
+	const struct pci_bar_resource *bar, uint64_t address, size_t length,
+	struct pci_mmio_lease *mapping)
+{
+	assert(claimed && lease->generation == 1 && !mapped && bar->index == 0);
+	assert(address == 0x80001000 && length == sizeof(entries) && safe && allowed == 1);
+	window = entries;
 	mapping->generation = 2;
 	maps++;
 	return mapped = true;
@@ -255,6 +276,18 @@ int main(int argc, char **argv)
 	unsigned count = sizeof(entries) / sizeof(*entries);
 	for (unsigned i = 0; i < count; i++)
 		entries[i] = (3ULL << 52) | (0x800003ULL + i * 4096);
+	allowed = 0;
+	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
+	assert(strstr(i915_boot_snapshot()->status, "access unavailable") && !claimed && !mapped);
+	allowed = 1;
+	config[0x80 / 4] += 0x100000;
+	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
+	assert(strstr(i915_boot_snapshot()->status, "invalid direct") && !claimed && !mapped);
+	config[0x80 / 4] -= 0x100000;
+	safe = false;
+	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
+	assert(strstr(i915_boot_snapshot()->status, "invalid direct") && !claimed && !mapped);
+	safe = true;
 	ggc = 0x0200;
 	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
 	assert(!matched && !claimed && !mapped);

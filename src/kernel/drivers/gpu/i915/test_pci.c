@@ -16,6 +16,7 @@
 #include "kernel/vmm.h"
 
 #define ECAM_BASE 0xe0000000U
+#define GSM_BASE 0x80000000ULL
 #define REG_BASE 0x4018000000ULL
 #define PAGE 4096U
 
@@ -170,7 +171,8 @@ struct address_space *vmm_kernel_address_space(void) { return NULL; }
 
 bool vmm_physical_range_mmio_safe(uint64_t pa, uint64_t size)
 {
-	return (pa == ECAM_BASE && size == sizeof(ecam)) ||
+	return (pa >= GSM_BASE && pa < GSM_BASE + 0x800000 && size <= GSM_BASE + 0x800000 - pa) ||
+	    (pa == ECAM_BASE && size == sizeof(ecam)) ||
 	    (pa >= REG_BASE && pa < REG_BASE + (16U << 20) &&
 	    size <= REG_BASE + (16U << 20) - pa);
 }
@@ -179,7 +181,7 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	unsigned flags)
 {
 	(void)space;
-	if (pa < REG_BASE) {
+	if (pa >= ECAM_BASE && pa < REG_BASE) {
 		assert(va == (uintptr_t)ecam + (pa - ECAM_BASE));
 		return true;
 	}
@@ -221,9 +223,13 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		r[0x280 / 4] = scalers[1];
 	} else if (pa == REG_BASE + 0x108000) {
 		r[0x40 / 4] = 0x02c0;
+		r[0xc0 / 4] = GSM_BASE + 0x800000;
+		r[0x100 / 4] = GSM_BASE;
+	} else if (pa == REG_BASE + 0x138000) {
+		r[0x914 / 4] = 1;
 	} else {
-		assert(pa >= REG_BASE + 0x800000);
-		unsigned first = (pa - REG_BASE - 0x800000) / 8;
+		assert(pa >= GSM_BASE && pa < GSM_BASE + 0x800000);
+		unsigned first = (pa - GSM_BASE) / 8;
 		if (mode == I915_MEMORY && (!first || scan_pages))
 			scan_pages++;
 		for (unsigned i = 0; i < PAGE / 8; i++) {

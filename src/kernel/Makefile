@@ -294,7 +294,7 @@ I915_DIR := src/kernel/drivers/gpu/i915
 $(BUILD_DIR)/i915_%.o: $(I915_DIR)/%.c $(I915_DIR)/display.h $(I915_DIR)/scanout.h src/include/kernel/i915.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
-I915_CHECK_FLAGS := -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine
+I915_CHECK_FLAGS := -DI915_TEST_MMIO -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine
 I915_CHECK_SRC := $(addprefix $(I915_DIR)/,display.c link.c panel.c ggtt.c pci.c)
 .PHONY: check-i915
 check-i915: | $(BUILD_DIR)

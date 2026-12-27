@@ -2,17 +2,39 @@
 /* Arrow Lake-P. Register and PTE layout references in README.md. */
 #include "display.h"
 #include "kernel/i915.h"
+#include "kernel/vmm.h"
 #include "arch/x86_64/pci_resource.h"
 
 #define GGC 0x108040U
 #define STOLEN_RESERVED 0x1082c0U
-#define GGTT_BASE (8ULL << 20)
+#define PCODE_STOLEN_ACCESS 0x138914U
+#define GSMBASE 0x108100U
+#define DSMBASE 0x1080c0U
+#define BASE_MASK 0xfffffffffff00000ULL
 #define DSM_BASE (8ULL << 20)
 #define PAGE_BYTES 4096ULL
 #define PTE_PRESENT 1ULL
 #define PTE_LOCAL 2ULL
 #define PTE_PAT (3ULL << 52)
 #define PTE_ADDR ((1ULL << 46) - PAGE_BYTES)
+
+/* Wa_22018444074. Never fall back to the BAR0 GGTT aperture. */
+static bool
+direct_allowed(const struct pci_device_lease *claim, const struct pci_bar_resource *bar)
+{
+#ifndef I915_TEST_MMIO
+	uint32_t a = 1, b, c, d;
+	__asm__ volatile ("cpuid" : "+a"(a), "=b"(b), "=c"(c), "=d"(d));
+	if (c & (1U << 31))
+		return false;
+#endif
+	struct pci_mmio_lease map = {0};
+	volatile void *ptr;
+	if (!pci_mmio_map_readonly(claim, bar, PCODE_STOLEN_ACCESS, 4, &map))
+		return false;
+	bool ok = pci_mmio_lease_address(&map, &ptr) && *(const volatile uint32_t *)ptr == 1;
+	return pci_mmio_release(&map) && ok;
+}
 
 static uint64_t
 stolen_bytes(uint16_t ggc)
@@ -29,27 +51,34 @@ stolen_bytes(uint16_t ggc)
 
 /* The firmware linear plane uses a GGTT virtual address. Only accept
  * local PTEs pointing at consecutive GSM-relative offsets in BAR2.
- * Never turn a GPU-provided address into a CPU pointer. */
+ * Never follow addresses from individual PTEs. */
 const char *
 i915_check_ggtt(const struct pci_device_lease *claim,
 	const struct pci_bar_resource *mmio, const struct i915_plane *plane,
-	uint64_t offset, uint64_t *dsm_bytes, uint64_t *reserved, uint32_t *verified)
+	uint64_t offset, uint64_t *dsm_bytes, uint64_t *reserved, uint32_t *verified, uint64_t *gsm)
 {
 	struct pci_mmio_lease mapping = {0};
 	volatile void *ptr;
 	uint64_t bytes = (uint64_t)plane->pitch * plane->height;
 	uint64_t pages = (bytes + PAGE_BYTES - 1) / PAGE_BYTES;
 	uint64_t first = plane->surface / PAGE_BYTES;
+	uint64_t dsm = 0;
+	*gsm = 0;
 	*dsm_bytes = 0;
 	*reserved = 0;
 	*verified = 0;
 	if (!bytes || (plane->surface | offset) & (PAGE_BYTES - 1) ||
 	    offset < DSM_BASE || pages > (1ULL << 20) - first)
 		return "invalid GGTT range";
+	if (!direct_allowed(claim, mmio))
+		return "firmware direct GGTT access unavailable";
 	if (!pci_mmio_map_readonly(claim, mmio, GGC, STOLEN_RESERVED - GGC + 4, &mapping))
 		return "GGC map failed";
 	if (pci_mmio_lease_address(&mapping, &ptr)) {
 		const volatile uint32_t *regs = ptr;
+		const volatile uint64_t *bases = ptr;
+		*gsm = bases[(GSMBASE - GGC) / 8] & BASE_MASK;
+		dsm = bases[(DSMBASE - GGC) / 8] & BASE_MASK;
 		*dsm_bytes = stolen_bytes(*(volatile const uint16_t *)ptr);
 		/* Size encoding in bits 8:7. This is a minimum exclusion
 		 * at the top of DSM, not an inventory of firmware users. */
@@ -59,6 +88,11 @@ i915_check_ggtt(const struct pci_device_lease *claim,
 	}
 	if (!pci_mmio_release(&mapping))
 		return "GGC unmap failed";
+	if (*gsm < 0x100000 || *gsm >= (1ULL << 46) - DSM_BASE ||
+	    dsm != *gsm + DSM_BASE ||
+	    (*gsm < mmio->base + mmio->aperture_size && dsm > mmio->base) ||
+	    !vmm_physical_range_mmio_safe(*gsm, DSM_BASE))
+		return "invalid direct GGTT region";
 	if (!*dsm_bytes || offset - DSM_BASE >= *dsm_bytes ||
 	    pages * PAGE_BYTES > *dsm_bytes - (offset - DSM_BASE))
 		return "unsupported GGC or framebuffer outside stolen memory";
@@ -68,7 +102,7 @@ i915_check_ggtt(const struct pci_device_lease *claim,
 	if (offset - DSM_BASE + pages * PAGE_BYTES > *dsm_bytes - *reserved)
 		return "boot framebuffer overlaps reserved stolen memory";
 
-	if (!pci_mmio_map_readonly(claim, mmio, GGTT_BASE + first * 8,
+	if (!pci_firmware_map_readonly(claim, mmio, *gsm + first * 8,
 	    pages * 8, &mapping))
 		return "GGTT map failed";
 	const char *status = "GGTT address unavailable";
@@ -115,7 +149,7 @@ count_run(bool empty, uint32_t *run, uint32_t *largest)
  * ownership. Never use these counts to allocate or access firmware data. */
 static const char *
 scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource *bar,
-	uint64_t offset, const struct i915_snapshot *s, struct i915_memory *result)
+	uint64_t gsm, uint64_t offset, const struct i915_snapshot *s, struct i915_memory *result)
 {
 	static uint64_t used[MAX_DSM_PAGES / 64];
 	uint32_t run = 0;
@@ -129,7 +163,7 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 	for (unsigned base = 0; base < GGTT_ENTRIES; base += CHUNK_ENTRIES) {
 		struct pci_mmio_lease map = {0};
 		volatile void *ptr;
-		if (!pci_mmio_map_readonly(claim, bar, GGTT_BASE + base * 8,
+		if (!pci_firmware_map_readonly(claim, bar, gsm + base * 8,
 		    CHUNK_ENTRIES * 8, &map))
 			return "GGTT scan mapping failed";
 		const char *error = NULL;
@@ -178,9 +212,9 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 
 void
 i915_memory_scan(const struct pci_device_lease *claim, const struct pci_bar_resource *bar,
-	uint64_t offset, struct i915_snapshot *s)
+	uint64_t gsm, uint64_t offset, struct i915_snapshot *s)
 {
 	struct i915_memory result = {0};
-	const char *error = scan_entries(claim, bar, offset, s, &result);
+	const char *error = scan_entries(claim, bar, gsm, offset, s, &result);
 	s->memory = error ? (struct i915_memory){.error = error} : result;
 }
