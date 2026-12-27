@@ -286,6 +286,41 @@ the previous and current damage from the latest complete source image.
 The first upload to each buffer copies the entire image. Cache lines are
 flushed after CPU writes.
 
+## GT identification and offline BCS0 trial
+
+The display probe reads the always-on GMD_ID_GRAPHICS register through a
+temporary read-only BAR0 lease. `pciconf -g` reports the graphics IP and
+step. A zero major version gets the MTL fallback estimate from workaround
+22012778468. Only a measured IP in the 12.70–12.74 range selects the MTL
+uncached MOCS index 9 and enables the offline command builder.
+
+Select **Intel 7d51 memory scan** (the fourth entry in the Weston i915
+image) or boot with `i915=memory`. If both trial buffers bind in the
+private GGTT copies, `pciconf -g` reports a separate `BCS0 trial` result.
+The successful result is `clear/copy batch and PPGTT verified in RAM`.
+The driver leaves `BCS0 submission=off` throughout.
+
+* `blt.c` uses the drm-kmod intel_migrate emit_copy and emit_clear
+  functions. The importer adds an unsigned cast before shifting the
+  system-memory flag into bit 31. Copy commands use checked linear
+  XRGB8888 rectangles and independent byte pitches. The clear command
+  covers the entire private destination allocation including padding.
+  The 4 KiB command page reserves space for MI_BATCH_BUFFER_END and MI_NOOP.
+* `ppgtt.c` builds four levels of GPU page tables in pinned system RAM
+  using the upstream gen8_pde_encode and gen12_pte_encode functions.
+  The batch at 2 MiB and source at 64 MiB use read-only entries. Only
+  the destination at 128 MiB uses writable entries. These are private
+  GPU virtual addresses. The trial verifies the entries, command bytes
+  and unmapped boundaries before releasing the pages.
+* `make check-i915` runs an independent packet decoder against 3120×2080
+  host buffers with 12480 and 12544 byte pitches. A separate walker
+  checks noncontiguous pages, access bits, guard holes and pin rollback.
+
+No context points to this page table root. The trial never starts a
+command streamer or writes engine registers. Hardware submission still
+requires GT initialization, cache policy and coherency setup, an engine
+context, scheduling, completion fences and recovery. Weston uses Pixman.
+
 ## Experimental fixed-mode flips
 
 Only `i915=flip` attempts to retain both guarded GGTT windows and the
