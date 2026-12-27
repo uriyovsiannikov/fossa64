@@ -112,4 +112,122 @@ struct drm_mode_destroy_dumb {
 #define DRM_IOCTL_MODE_MAP_DUMB 0xc01064b3U
 #define DRM_IOCTL_MODE_DESTROY_DUMB 0xc00464b4U
 
+#define DRM_DISPLAY_MODE_LEN 32
+#define DRM_MODE_TYPE_PREFERRED (1U << 3)
+#define DRM_MODE_TYPE_DRIVER (1U << 6)
+#define DRM_MODE_FLAG_PHSYNC 1U
+#define DRM_MODE_FLAG_NHSYNC 2U
+#define DRM_MODE_FLAG_PVSYNC 4U
+#define DRM_MODE_FLAG_NVSYNC 8U
+#define DRM_MODE_ENCODER_TMDS 2U
+#define DRM_MODE_CONNECTOR_eDP 14U
+#define DRM_FORMAT_XRGB8888 0x34325258U
+
+struct drm_clip_rect {
+	unsigned short x1;
+	unsigned short y1;
+	unsigned short x2;
+	unsigned short y2;
+};
+
+struct drm_mode_fb_cmd2 {
+	uint32_t fb_id;
+	uint32_t width;
+	uint32_t height;
+	uint32_t pixel_format;
+	uint32_t flags;
+	uint32_t handles[4];
+	uint32_t pitches[4];
+	uint32_t offsets[4];
+	uint64_t modifier[4];
+};
+
+struct drm_mode_fb_dirty_cmd {
+	uint32_t fb_id;
+	uint32_t flags;
+	uint32_t color;
+	uint32_t num_clips;
+	uint64_t clips_ptr;
+};
+
+struct drm_mode_modeinfo {
+	uint32_t clock;
+	uint16_t hdisplay;
+	uint16_t hsync_start;
+	uint16_t hsync_end;
+	uint16_t htotal;
+	uint16_t hskew;
+	uint16_t vdisplay;
+	uint16_t vsync_start;
+	uint16_t vsync_end;
+	uint16_t vtotal;
+	uint16_t vscan;
+	uint32_t vrefresh;
+	uint32_t flags;
+	uint32_t type;
+	char name[DRM_DISPLAY_MODE_LEN];
+};
+
+struct drm_mode_card_res {
+	uint64_t fb_id_ptr;
+	uint64_t crtc_id_ptr;
+	uint64_t connector_id_ptr;
+	uint64_t encoder_id_ptr;
+	uint32_t count_fbs;
+	uint32_t count_crtcs;
+	uint32_t count_connectors;
+	uint32_t count_encoders;
+	uint32_t min_width;
+	uint32_t max_width;
+	uint32_t min_height;
+	uint32_t max_height;
+};
+
+struct drm_mode_crtc {
+	uint64_t set_connectors_ptr;
+	uint32_t count_connectors;
+	uint32_t crtc_id;
+	uint32_t fb_id;
+	uint32_t x;
+	uint32_t y;
+	uint32_t gamma_size;
+	uint32_t mode_valid;
+	struct drm_mode_modeinfo mode;
+};
+
+struct drm_mode_get_encoder {
+	uint32_t encoder_id;
+	uint32_t encoder_type;
+	uint32_t crtc_id;
+	uint32_t possible_crtcs;
+	uint32_t possible_clones;
+};
+
+struct drm_mode_get_connector {
+	uint64_t encoders_ptr;
+	uint64_t modes_ptr;
+	uint64_t props_ptr;
+	uint64_t prop_values_ptr;
+	uint32_t count_modes;
+	uint32_t count_props;
+	uint32_t count_encoders;
+	uint32_t encoder_id;
+	uint32_t connector_id;
+	uint32_t connector_type;
+	uint32_t connector_type_id;
+	uint32_t connection;
+	uint32_t mm_width;
+	uint32_t mm_height;
+	uint32_t subpixel;
+	uint32_t pad;
+};
+
+#define DRM_IOCTL_MODE_GETRESOURCES 0xc04064a0U
+#define DRM_IOCTL_MODE_GETCRTC 0xc06864a1U
+#define DRM_IOCTL_MODE_GETENCODER 0xc01464a6U
+#define DRM_IOCTL_MODE_GETCONNECTOR 0xc05064a7U
+#define DRM_IOCTL_MODE_RMFB 0xc00464afU
+#define DRM_IOCTL_MODE_DIRTYFB 0xc01864b1U
+#define DRM_IOCTL_MODE_ADDFB2 0xc06864b8U
+
 #endif
