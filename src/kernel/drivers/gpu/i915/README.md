@@ -103,11 +103,18 @@ scan failure the kernel suppresses partial counts and refresh feedback.
 
 The memory entry looks for two nonoverlapping all-zero GGTT ranges
 between 256 MiB and 2 GiB with an extra entry on both sides. When it
-finds both, the kernel attempts two simultaneous allocations of private
-zeroed system pages at the boot pitch and height. It pins the pages under
-the identity DMA contract, checks the 46-bit address and PTE encoding,
-then unpins and frees both objects. See `scanout trial` in `pciconf -g`.
-Neither the trial nor the report grants userspace direct memory access.
+finds both, the kernel reads both ranges again, including their guards,
+and rejects any changed entry. The read-only mappings are released before
+the kernel allocates two zeroed system buffers at the boot pitch and
+height and pins their pages under the identity DMA contract.
+
+The trial writes 46-bit system-memory translations into **private copies**
+of those ranges, reads back every entry and clears the bindings in reverse
+order before returning the pages. A conflicting translation stops cleanup
+of that object and keeps its pages pinned. See `scanout trial` in
+`pciconf -g`. A successful trial tests the kernel allocation and binding
+logic. It does not demonstrate GPU access or change the live display.
+The hardware GGTT remains read-only throughout.
 
 The host test also exercises copying damage to alternating buffers with
 different source and destination strides. The inactive buffer receives
