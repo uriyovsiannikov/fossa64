@@ -115,6 +115,7 @@ i915_flip_stats(struct i915_flip_stats *out)
 	*out = stats;
 	out->active = flips.armed;
 	out->disabled = flips.failed;
+	out->bcs = flips.copy != NULL;
 	return true;
 }
 
@@ -194,9 +195,14 @@ copy_frame(unsigned target, const struct shm_object *source,
 	if (!i915_buffer_upload(&staging, s->width, source, update, history ? update : NULL) ||
 	    !i915_blt_begin(&batch, &s->gt, src, dst) ||
 	    !i915_blt_present(&batch, &normalized, history) || !i915_blt_end(&batch) ||
-	    !i915_present_batch(&tables, &batch))
+	    !i915_present_batch(&tables, &batch) ||
+	    !i915_bcs_submit_frame(tables.object->pages[0])) {
+		stats.bcs_failed = true;
 		return false;
-	return i915_bcs_submit_frame(tables.object->pages[0]);
+	}
+	/* Completion and the subsequent display latch are independent. */
+	stats.bcs_completed++;
+	return true;
 }
 
 bool
@@ -299,7 +305,10 @@ i915_flip_present(const struct shm_object *source, const struct os_framebuffer_p
 	if (!flips.failed)
 		return -EINVAL;
 	stats.failures++;
-	klog("i915: flips disabled after surface or timing mismatch\n");
+	if (stats.bcs_failed)
+		klog("i915: flips disabled after BCS0 copy failure\n");
+	else
+		klog("i915: flips disabled after surface or timing mismatch\n");
 	/* The firmware buffer missed earlier damage. Request a full repaint
 	 * only when its address is confirmed live again. */
 	return i915_flip_at_boot(&flips) ? -EAGAIN : -EIO;

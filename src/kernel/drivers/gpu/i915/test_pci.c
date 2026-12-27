@@ -846,7 +846,7 @@ static void test_persistent_flip(void)
 	occupied = false;
 	assert(i915_flip_attach(&device, &boot));
 	struct i915_flip_stats stats;
-	assert(i915_flip_stats(&stats) && !stats.presented && !stats.active);
+	assert(i915_flip_stats(&stats) && !stats.presented && !stats.active && !stats.bcs);
 	assert(!i915_frame_attach(&device) && pins == 2 * FRAME_PAGES && allocations == 2);
 	volatile uint32_t *pipe = frame_counter - 0x40 / 4;
 	assert(pipe[0x19c / 4] == s->surface && pipe[0x1ac / 4] == s->surface);
@@ -1108,6 +1108,10 @@ static void test_present_frames(void)
 		int result = i915_flip_present(src, &damage);
 		assert(result == (hang_frame ? -EAGAIN : 0));
 		assert(frame_jobs == i + 1);
+		struct i915_flip_stats stats;
+		assert(i915_flip_stats(&stats) && stats.bcs && stats.bcs_failed == hang_frame);
+		assert(stats.disabled == hang_frame && stats.failures == hang_frame);
+		assert(stats.bcs_completed == i + 1 - hang_frame && stats.presented == stats.bcs_completed);
 		const void *front = test_ram + (1 + i % 2) * FRAME_PAGES * PAGE;
 		assert(!memcmp(front, pixels, (i + 1) * 4));
 	}

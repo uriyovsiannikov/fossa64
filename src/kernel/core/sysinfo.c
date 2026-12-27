@@ -474,6 +474,9 @@ info_i915(struct kernel_info_report *node)
 	    !append_text(node, " page_flips=") || !append_u64(node, stats.page_flips) ||
 	    !append_text(node, " last_sequence=") || !append_u64(node, stats.last_sequence) ||
 	    !append_text(node, " failures=") || !append_u64(node, stats.failures) ||
+	    (stats.bcs && (!append_text(node, " BCS0 completed=") ||
+	    !append_u64(node, stats.bcs_completed) ||
+	    !append_text(node, stats.bcs_failed ? " copy_failed=1" : " copy_failed=0"))) ||
 	    !append_text(node, "\n")))
 		return -EINVAL;
 	if (s->vbt.version) {
