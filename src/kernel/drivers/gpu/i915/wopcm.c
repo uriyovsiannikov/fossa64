@@ -38,7 +38,8 @@ struct intel_uncore {
 	struct i915_buffer *pool;
 	struct i915_binding *windows;
 	const struct pci_device_lease *owner;
-	volatile u32 *reset_request;
+	volatile u32 *reset_request, *write_regs, *pm;
+	const struct i915_guc_upload *upload;
 	const volatile u32 *regs, *reset;
 	bool invalid, reset_seen;
 };
@@ -103,19 +104,20 @@ intel_uncore_read(struct intel_uncore *uc, i915_reg_t reg)
 #include "upstream/drivers/gpu/drm/i915/gt/uc/abi/guc_errors_abi.h"
 #include "upstream/drivers/gpu/drm/i915/gt/uc/intel_guc_fw.c.inc"
 
-/* Observe only. The loader, if present, owns START_DMA and UOS_MOVE.
- * Never attribute firmware already running to the staged Limine file. */
+/* Only wait for boot after our own DMA has finished. */
 static const char *
-observe_load(struct intel_uncore *uc, const struct primary_wake *w, struct i915_guc_info *g)
+observe_load(struct intel_uncore *uc, const struct primary_wake *w, struct i915_guc_info *g, bool boot)
 {
 	uint64_t start = timer_monotonic_ns();
 	bool transferring = false;
-	for (unsigned i = 0; i < 2000000; i++) {
+	for (unsigned i = 0; i < (boot ? 20000000U : 2000000U); i++) {
 		if (!wake_matches(w, true))
 			return "forcewake lost";
 		u32 ctrl = intel_uncore_read(uc, DMA_CTRL);
 		if (uc->invalid)
 			return "invalid DMA read";
+		if (boot && ctrl)
+			return "DMA state changed";
 		if (ctrl & START_DMA) {
 			if (!(ctrl & UOS_MOVE) || (ctrl & HUC_UKERNEL))
 				return "other DMA active";
@@ -143,6 +145,12 @@ observe_load(struct intel_uncore *uc, const struct primary_wake *w, struct i915_
 			return "authentication failed";
 		if (done && !success)
 			return "boot failure";
+		if (boot && (!done || (status & GS_MIA_IN_RESET))) {
+			if (timer_monotonic_ns() - start >= 3000000000ULL)
+				return "boot timeout";
+			__asm__ volatile ("pause");
+			continue;
+		}
 		if (status & GS_MIA_IN_RESET)
 			return "in reset";
 		if (!done)
@@ -150,7 +158,7 @@ observe_load(struct intel_uncore *uc, const struct primary_wake *w, struct i915_
 		return (status & GS_AUTH_STATUS_MASK) == GS_AUTH_STATUS_GOOD ?
 		    "ready, authentication good" : "ready, authentication unconfirmed";
 	}
-	return "DMA poll limit";
+	return boot ? "boot poll limit" : "DMA poll limit";
 }
 
 static const char *
@@ -160,7 +168,7 @@ check_layout(struct intel_uncore *uc, const struct primary_wake *w, struct i915_
 	bool locked = __wopcm_regs_locked(uc, &base, &size);
 	u32 shim = intel_uncore_read(uc, GUC_SHIM_CONTROL2);
 	if (!uc->invalid)
-		g->observed_load = observe_load(uc, w, g);
+		g->observed_load = observe_load(uc, w, g, false);
 	if (uc->invalid)
 		return "invalid GT read";
 	if (!locked)
@@ -223,7 +231,7 @@ reset_idle_guc(struct intel_uncore *uc, struct i915_guc_info *g)
 	status = intel_uncore_read(uc, GUC_STATUS);
 	if (uc->invalid || !(status & GS_MIA_IN_RESET))
 		return "MIA reset unconfirmed";
-	g->observed_load = observe_load(uc, uc->wake, g);
+	g->observed_load = observe_load(uc, uc->wake, g, false);
 	status = intel_uncore_read(uc, GUC_STATUS);
 	if (uc->invalid || *uc->reset || intel_uncore_read(uc, DMA_CTRL) ||
 	    !(status & GS_MIA_IN_RESET)) {
@@ -232,6 +240,65 @@ reset_idle_guc(struct intel_uncore *uc, struct i915_guc_info *g)
 	}
 	uc->reset_confirmed = true;
 	return "MIA reset confirmed";
+}
+
+static bool
+upload_idle(struct intel_uncore *uc)
+{
+	return pci_arl_p_display_current(uc->owner) && !*uc->reset &&
+	    intel_uncore_read(uc, GUC_STATUS) == GS_MIA_IN_RESET &&
+	    !intel_uncore_read(uc, DMA_CTRL);
+}
+
+/* intel_guc_write_params, guc_prepare_xfer and uc_fw_xfer. Only use
+ * fixed MMIO destinations, independent of the staged firmware bytes. */
+static const char *
+upload_guc(struct intel_uncore *uc, struct i915_guc_info *g)
+{
+	const struct i915_guc_prepare *prep = &uc->upload->prep;
+	const struct i915_guc_dma *dma = &uc->upload->dma;
+	const i915_reg_t regs[] = { UOS_RSA_SCRATCH(0), DMA_ADDR_0_LOW,
+	    DMA_ADDR_0_HIGH, DMA_ADDR_1_LOW, DMA_ADDR_1_HIGH, DMA_COPY_SIZE };
+	if (!upload_idle(uc))
+		return "skipped, GT changed";
+
+	volatile u32 *base = uc->write_regs;
+	for (unsigned i = 0; i < 15; i++)
+		base[(SOFT_SCRATCH(i).reg - GUC_STATUS.reg) / 4] = prep->writes[i].value;
+	base[(GUC_SHIM_CONTROL.reg - GUC_STATUS.reg) / 4] = prep->writes[15].value;
+	*uc->pm = prep->writes[16].value;
+	for (unsigned i = 0; i < sizeof(regs) / sizeof(regs[0]); i++)
+		base[(regs[i].reg - GUC_STATUS.reg) / 4] = dma->writes[i].value;
+	if (!upload_idle(uc))
+		return "aborted before DMA, GT changed";
+
+	g->status = "firmware staged, DMA issued";
+	g->pin_status = "GGTT pinned";
+	g->observed_load = NULL;
+	volatile u32 *ctrl = base + (DMA_CTRL.reg - GUC_STATUS.reg) / 4;
+	*ctrl = dma->writes[6].value;
+	uint64_t start = timer_monotonic_ns();
+	bool complete = false;
+	for (unsigned i = 0; i < 2000000; i++) {
+		u32 value = intel_uncore_read(uc, DMA_CTRL);
+		if (uc->invalid || (value & HUC_UKERNEL))
+			return "DMA ownership lost";
+		if (!(value & START_DMA)) {
+			complete = true;
+			break;
+		}
+		if (timer_monotonic_ns() - start >= 100000000ULL)
+			break;
+		__asm__ volatile ("pause");
+	}
+	/* Mask off only UOS_MOVE, even on timeout. Never retry or unpin. */
+	if (*uc->reset || !wake_matches(uc->wake, true))
+		return "GT changed during DMA";
+	*ctrl = __MASKED_FIELD(UOS_MOVE, 0);
+	if (!complete)
+		return "DMA timeout";
+	g->observed_load = observe_load(uc, uc->wake, g, true);
+	return "DMA complete";
 }
 
 static const char *
@@ -264,6 +331,8 @@ sample(struct intel_uncore *uc, struct i915_guc_info *g)
 					if (bound && (intel_uncore_read(uc, DMA_CTRL) ||
 					    intel_uncore_read(uc, GUC_STATUS) != GS_MIA_IN_RESET))
 						g->pin_status = "GT changed, pins retained";
+					else if (bound && uc->upload)
+						g->upload_status = upload_guc(uc, g);
 				}
 			}
 		}
@@ -282,10 +351,13 @@ sample(struct intel_uncore *uc, struct i915_guc_info *g)
 void
 i915_wopcm_probe(const struct pci_device_lease *owner, const struct pci_bar_resource *bar,
     struct i915_snapshot *s, bool request_reset, struct i915_buffer *pool,
-    struct i915_binding *windows)
+    struct i915_binding *windows, const struct i915_guc_upload *upload)
 {
 	struct i915_guc_info *g = &s->guc;
-	struct pci_mmio_lease ack = {0}, req = {0}, regs = {0}, reset = {0};
+	struct pci_mmio_lease ack = {0}, req = {0}, regs = {0}, reset = {0}, pm = {0};
+	volatile void *doorbell = NULL;
+	if (upload && (!request_reset || !pool || !windows))
+		return;
 	volatile void *a, *r, *p, *rst;
 	if (request_reset)
 		g->reset_status = "skipped, probe incomplete";
@@ -299,8 +371,10 @@ i915_wopcm_probe(const struct pci_device_lease *owner, const struct pci_bar_reso
 	if (pci_mmio_map_readonly(owner, bar, FORCEWAKE_ACK_RENDER_GEN9.reg,
 	        FORCEWAKE_ACK_GT_MTL.reg - FORCEWAKE_ACK_RENDER_GEN9.reg + 4, &ack) &&
 	    (request_reset ? pci_mmio_map : pci_mmio_map_readonly)(owner, bar, GEN6_GDRST.reg, 4, &reset) &&
-	    pci_mmio_map_readonly(owner, bar, GUC_STATUS.reg,
+	    (upload ? pci_mmio_map : pci_mmio_map_readonly)(owner, bar, GUC_STATUS.reg,
 	        DMA_GUC_WOPCM_OFFSET.reg - GUC_STATUS.reg + 4, &regs) &&
+	    (!upload || (pci_mmio_map(owner, bar, GEN9_GT_PM_CONFIG.reg, 4, &pm) &&
+	        pci_mmio_lease_address(&pm, &doorbell))) &&
 	    pci_mmio_map(owner, bar, FORCEWAKE_GT_GEN9.reg,
 	        FORCEWAKE_RENDER_GEN9.reg - FORCEWAKE_GT_GEN9.reg + 4, &req) &&
 	    pci_mmio_lease_address(&ack, &a) && pci_mmio_lease_address(&regs, &p) &&
@@ -315,10 +389,13 @@ i915_wopcm_probe(const struct pci_device_lease *owner, const struct pci_bar_reso
 		};
 		struct intel_uncore uc = {.regs = p, .reset = rst, .wake = &wake,
 		    .owner = owner, .reset_request = request_reset ? rst : NULL,
+		    .upload = upload, .write_regs = upload ? p : NULL, .pm = doorbell,
 		    .pool = pool, .windows = windows};
 		g->wopcm_status = sample(&uc, g);
 	}
 	bool ok = !req.generation || pci_mmio_release(&req);
+	if (pm.generation && !pci_mmio_release(&pm))
+		ok = false;
 	if (regs.generation && !pci_mmio_release(&regs))
 		ok = false;
 	if (reset.generation && !pci_mmio_release(&reset))

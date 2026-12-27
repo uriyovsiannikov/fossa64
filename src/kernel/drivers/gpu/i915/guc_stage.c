@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Single-owner firmware staging. Only the explicit pin mode keeps GGTT mappings. */
+/* Single-owner firmware staging. Only the pin and load modes keep GGTT mappings. */
 #include <string.h>
 #include "kernel/boot.h"
 #include "arch/x86_64/pci_resource.h"
@@ -14,23 +14,25 @@
 #define LOG_BASE (I915_GUC_ADS_BASE - I915_GUC_LOG_PAGES * SHM_PAGE_SIZE)
 #define RSA_BASE (LOG_BASE - SHM_PAGE_SIZE)
 
+static struct i915_guc_upload plan;
+
 static bool
 stage_image(const struct i915_buffer *pool, const struct i915_guc_info *g,
     const uint8_t *src, const struct i915_gt_info *gt, const uint8_t *ads, size_t length)
 {
-	struct i915_guc_prepare prep;
-	if (!i915_guc_prepare(&prep, gt, LOG_BASE, I915_GUC_ADS_BASE) ||
-	    prep.writes[5].value != (I915_GUC_ADS_BASE >> 11))
+	struct i915_guc_prepare *prep = &plan.prep;
+	if (!i915_guc_prepare(prep, gt, LOG_BASE, I915_GUC_ADS_BASE) ||
+	    prep->writes[5].value != (I915_GUC_ADS_BASE >> 11))
 		return false;
-	struct i915_guc_dma dma;
-	if (!i915_guc_dma_build(&dma, g, FW_BASE, RSA_BASE))
+	struct i915_guc_dma *dma = &plan.dma;
+	if (!i915_guc_dma_build(dma, g, FW_BASE, RSA_BASE))
 		return false;
 	size_t bytes = g->dma_bytes + g->signature_bytes;
 	unsigned pages = (bytes + SHM_PAGE_SIZE - 1) / SHM_PAGE_SIZE;
 	unsigned first_ads = pages + 1 + I915_GUC_LOG_PAGES;
-	if (pool->pinned != first_ads + i915_guc_ads_pages(g->private_bytes) || dma.writes[0].value != RSA_BASE ||
-	    dma.writes[1].value != FW_BASE || dma.writes[2].value ||
-	    dma.writes[5].value != g->dma_bytes)
+	if (pool->pinned != first_ads + i915_guc_ads_pages(g->private_bytes) || dma->writes[0].value != RSA_BASE ||
+	    dma->writes[1].value != FW_BASE || dma->writes[2].value ||
+	    dma->writes[5].value != g->dma_bytes)
 		return false;
 
 	for (unsigned i = 0; i < pool->pinned; i++) {
@@ -130,10 +132,12 @@ static struct {
 
 void
 i915_guc_pin_trial(const struct pci_device_lease *owner, const struct pci_bar_resource *bar,
-    const struct boot_info *boot, uint64_t gsm, struct i915_snapshot *s)
+    const struct boot_info *boot, uint64_t gsm, struct i915_snapshot *s, bool load)
 {
 	struct i915_guc_info *g = &s->guc;
 	stage(boot, s, true);
+	if (load)
+		g->upload_status = "skipped, prerequisites unavailable";
 	g->pin_status = "skipped, staging failed";
 	if (!g->staged)
 		return;
@@ -157,7 +161,7 @@ i915_guc_pin_trial(const struct pci_device_lease *owner, const struct pci_bar_re
 		}
 	}
 	g->pin_status = "skipped, reset unconfirmed";
-	i915_wopcm_probe(owner, bar, s, true, &pool, resident.windows);
+	i915_wopcm_probe(owner, bar, s, true, &pool, resident.windows, load ? &plan : NULL);
 out:
 	if (pool.bound) {
 		if (resident.windows[0].installed != fw ||

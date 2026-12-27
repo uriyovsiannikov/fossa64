@@ -12,18 +12,21 @@
 #include "scanout.h"
 #include "test_edid.h"
 #include "aux.h"
+#include "guc.h"
 
 void i915_guc_pin_trial(const struct pci_device_lease *owner, const struct pci_bar_resource *bar,
-    const struct boot_info *boot, uint64_t gsm, struct i915_snapshot *s)
+    const struct boot_info *boot, uint64_t gsm, struct i915_snapshot *s, bool load)
 {
+	(void)load;
 	(void)owner; (void)bar; (void)boot; (void)gsm; (void)s;
 	abort();
 }
 
 void i915_wopcm_probe(const struct pci_device_lease *owner,
     const struct pci_bar_resource *bar, struct i915_snapshot *s, bool request_reset,
-    struct i915_buffer *pool, struct i915_binding *windows)
+    struct i915_buffer *pool, struct i915_binding *windows, const struct i915_guc_upload *upload)
 {
+	(void)upload;
 	(void)pool; (void)windows;
 	(void)request_reset;
 	(void)owner;
