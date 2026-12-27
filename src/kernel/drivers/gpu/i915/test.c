@@ -13,6 +13,13 @@
 #include "test_edid.h"
 #include "aux.h"
 
+void i915_guc_trial(const struct boot_info *boot, struct i915_snapshot *s)
+{
+	(void)boot;
+	(void)s;
+	abort();
+}
+
 const char *i915_buffer_test(uint32_t pitch, uint32_t height, struct i915_binding windows[2],
 	bool live, struct i915_snapshot *trial)
 {

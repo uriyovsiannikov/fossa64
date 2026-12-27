@@ -6,6 +6,7 @@
 #include "display.h"
 #include "scanout.h"
 #include "aux.h"
+#include "guc.h"
 #include <drm/intel/i915_pciids.h>
 
 static struct i915_snapshot snapshot = {.status = "absent or disabled"};
@@ -120,8 +121,10 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 		snapshot.memory.flip_gsm = gsm;
 	if (mode == I915_BIND && complete)
 		snapshot.memory.buffer_status = i915_live_trial(claim, &mmio, boot, gsm, &snapshot);
-	if (mode == I915_MEMORY && complete)
+	if (mode == I915_MEMORY && complete) {
 		snapshot.memory.buffer_status = i915_memory_trial(claim, &mmio, gsm, &snapshot);
+		i915_guc_trial(boot, &snapshot);
+	}
 	klog("i915: stolen bytes=");
 	klog_u64(dsm_bytes);
 	klog(" verified GGTT pages=");

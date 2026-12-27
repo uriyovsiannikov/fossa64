@@ -4,5 +4,6 @@
 #include "kernel/i915.h"
 #include <stddef.h>
 
+void i915_guc_trial(const struct boot_info *, struct i915_snapshot *);
 bool i915_guc_parse(const void *, size_t, struct i915_guc_info *);
 #endif

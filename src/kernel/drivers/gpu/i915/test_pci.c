@@ -70,11 +70,11 @@ static unsigned mapped, aux_maps, sends;
 static uint32_t published;
 static bool have_edid;
 static bool changed_entry, invalid_local, fragmented, occupied;
-static unsigned allocations, pins;
+static unsigned allocations, pins, guc_pages;
 bool dma_identity_addressing_available(void) { return true; }
 bool shm_object_create(size_t count, struct shm_object **out)
 {
-	assert((count == 6370 && allocations < 2) || (count == 37 && allocations == 2));
+	assert((count && count == guc_pages && !allocations) || (count == 6370 && allocations < 2) || (count == 37 && allocations == 2));
 	struct shm_object *o = calloc(1, sizeof(*o) + count * sizeof(uint64_t));
 	assert(o);
 	o->page_count = count;
@@ -599,7 +599,7 @@ int main(int argc, char **argv)
 	timeout_irq = argc == 2 && !strcmp(argv[1], "--irq-timeout");
 	silent_irq = argc == 2 && !strcmp(argv[1], "--irq-loss");
 	bool flip_test = timeout_irq || silent_irq || (argc == 2 && !strcmp(argv[1], "--flip"));
-	if (argc == 2) {
+	if (argc >= 2) {
 		if (flip_test || !strcmp(argv[1], "--synthetic")) {
 			test_edid(edid);
 		} else {
@@ -651,6 +651,36 @@ int main(int argc, char **argv)
 	assert(s->memory.candidate[1] == 65537 + 13 * 512);
 	assert(strstr(s->memory.buffer_status, "GGTT copies, restored and released"));
 	assert(s->memory.blt_status && strstr(s->memory.blt_status, "PPGTT and BCS0 ring verified in RAM"));
+	assert(!strcmp(s->guc.status, "no module"));
+	static uint32_t image[1250] = {
+		[0]=6, [1]=225, [2]=0x10000, [4]=0x8086, [6]=1250,
+		[7]=96, [8]=96, [9]=1, [16]=0x460c01, [17]=0x010200,
+		[1024]=0x1234, [1152]=0x5678, [1153]=0xdeadbeef
+	};
+	struct limine_file guc = {.address=image, .size=sizeof(image)};
+	boot.i915_guc = &guc;
+	guc_pages = 2;
+	probe(true);
+	assert(!strcmp(s->guc.status, "staged in RAM, upload off"));
+	assert(!memcmp(test_ram, image, 4612) && !test_ram[4612]);
+	guc.size = 4611;
+	probe(true);
+	assert(!strcmp(s->guc.status, "invalid CSS layout"));
+	if (argc == 3) {
+		static unsigned char blob[(2U << 20) + 1];
+		FILE *file = fopen(argv[2], "rb");
+		assert(file);
+		guc.address = blob;
+		guc.size = fread(blob, 1, sizeof(blob), file);
+		assert(!ferror(file) && feof(file));
+		fclose(file);
+		guc_pages = (guc.size + PAGE - 1) / PAGE;
+		probe(true);
+		assert(!strcmp(s->guc.status, "staged in RAM, upload off"));
+		assert(!memcmp(test_ram, blob, s->guc.dma_bytes + s->guc.signature_bytes));
+	}
+	boot.i915_guc = NULL;
+	guc_pages = 0;
 	occupied = true;
 	probe(true);
 	assert(strstr(s->memory.buffer_status, "candidate changed"));

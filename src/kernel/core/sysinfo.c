@@ -388,6 +388,13 @@ info_modules(struct kernel_info_report *node)
 	return 0;
 }
 
+static bool
+append_uc_version(struct kernel_info_report *node, struct intel_uc_fw_ver ver)
+{
+	return append_u64(node, ver.major) && append_text(node, ".") &&
+	    append_u64(node, ver.minor) && append_text(node, ".") && append_u64(node, ver.patch);
+}
+
 static int
 info_i915(struct kernel_info_report *node)
 {
@@ -401,6 +408,14 @@ info_i915(struct kernel_info_report *node)
 	    !append_u64(node, s->gt.step) ||
 	    !append_text(node, s->gt.estimated ? " (estimated)" : "") ||
 	    !append_text(node, " BCS0 submission=off\n")))
+		return -EINVAL;
+	const struct i915_guc_info *g = &s->guc;
+	if (g->status && (!append_text(node, "GuC: ") || !append_text(node, g->status) ||
+	    (g->fw.major && (!append_text(node, " firmware=") || !append_uc_version(node, g->fw) ||
+	    !append_text(node, " API=") || !append_uc_version(node, g->api))) ||
+	    (g->dma_bytes && (!append_text(node, " DMA bytes=") || !append_u64(node, g->dma_bytes) ||
+	    !append_text(node, " signature bytes=") || !append_u64(node, g->signature_bytes))) ||
+	    !append_text(node, "\n")))
 		return -EINVAL;
 	bool enabled;
 	uint64_t vblanks = i915_vblank_count(&enabled);
