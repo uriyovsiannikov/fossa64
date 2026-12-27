@@ -95,11 +95,44 @@ static int finish_delay_ms = 16;
 static bool track_frames, waiting_frame;
 static uint32_t presented_sequence;
 static unsigned retries_left;
+static int drm_fd = -1, vblank_fd = -1;
+static bool waiting_vblank, vblank_unavailable;
+static uint64_t vblank_cookie;
+
+static void stop_vblank(void)
+{
+	if (vblank_fd >= 0)
+		close(vblank_fd);
+	vblank_fd = -1;
+	waiting_vblank = false;
+	vblank_unavailable = true;
+}
+
+/* Keep asynchronous notifications separate from PAGE_FLIP completions. */
+static bool request_vblank(void)
+{
+	if (drm_fd < 0 || vblank_unavailable)
+		return false;
+	if (vblank_fd < 0)
+		vblank_fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC | O_NONBLOCK);
+	union drm_wait_vblank arg = { .request = {
+		.type = _DRM_VBLANK_RELATIVE | _DRM_VBLANK_EVENT,
+		.sequence = 1, .signal = ++vblank_cookie
+	}};
+	if (vblank_fd < 0 || ioctl(vblank_fd, DRM_IOCTL_WAIT_VBLANK, &arg)) {
+		stop_vblank();
+		return false;
+	}
+	waiting_vblank = true;
+	retries_left = fb.refresh_millihz ?
+	    (2000000U + fb.refresh_millihz - 1) / fb.refresh_millihz : 40;
+	return true;
+}
 
 static void track_present(void)
 {
 	static bool reported;
-	if (!track_frames)
+	if (request_vblank() || !track_frames)
 		return;
 	if (ioctl(1, OS_TIOCGFRAME, &presented_sequence) < 0) {
 		track_frames = false;
@@ -117,6 +150,24 @@ static void track_present(void)
 int os_frame_pending(void)
 {
 	uint32_t current;
+	if (waiting_vblank) {
+		struct drm_event_vblank event;
+		ssize_t n = read(vblank_fd, &event, sizeof(event));
+		if (n < 0 && (errno == EAGAIN || errno == EINTR) && retries_left) {
+			retries_left--;
+			return 1;
+		}
+		if (n == sizeof(event) && event.base.type == DRM_EVENT_VBLANK &&
+		    event.base.length == sizeof(event) && event.user_data == vblank_cookie) {
+			static bool reported;
+			if (!reported)
+				fprintf(stderr, "weston: DRM vblank event sequence %u\n", event.sequence);
+			reported = true;
+			waiting_vblank = false;
+			return 0;
+		}
+		stop_vblank();
+	}
 	if (!waiting_frame)
 		return 0;
 	if (ioctl(1, OS_TIOCGFRAME, &current) < 0) {
@@ -143,13 +194,13 @@ int os_finish_delay_ms(void)
 static void *shared_output;
 static bool batch_enabled;
 static size_t shared_length;
-static int drm_fd = -1;
 static uint32_t drm_fb, drm_crtc;
 static bool flip_complete, first_frame;
 static uint64_t flip_cookie;
 
 static void drm_output_release(void)
 {
+	stop_vblank();
 	if (drm_fd >= 0) {
 		ioctl(drm_fd, DRM_IOCTL_MODE_RMFB, &drm_fb);
 		close(drm_fd);
@@ -185,6 +236,7 @@ static void *drm_output_alloc(void)
 				.handles = { create.handle }, .pitches = { create.pitch },
 			};
 			if (!ioctl(fd, DRM_IOCTL_MODE_ADDFB2, &cmd)) {
+				vblank_unavailable = false;
 				drm_fd = fd;
 				drm_fb = cmd.fb_id;
 				first_frame = true;
