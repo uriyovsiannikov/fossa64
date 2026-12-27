@@ -7,6 +7,11 @@
 
 #define GMD_ID_GRAPHICS				_MMIO(0xd8c)
 
+#define GEN6_GDRST				_MMIO(0x941c)
+#define   GEN6_GRDOM_FULL			(1 << 0)
+
+#define   GEN11_GRDOM_GUC			REG_BIT(3)
+
 #define FORCEWAKE_GT_GEN9			_MMIO(0xa188)
 
 #define   FORCEWAKE_KERNEL			BIT(0)
