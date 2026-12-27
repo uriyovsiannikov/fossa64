@@ -76,6 +76,7 @@ static uint32_t source = (3119U << 16) | 2079;
 static uint32_t scalers[2];
 static bool indexed, slow, zero_n, psr, psr2, vrr;
 static bool dsc_nack;
+static uint32_t lane_status = 0x00777701;
 static volatile uint32_t *aux_regs, *frame_counter;
 static uint64_t frame_time;
 static unsigned frame_step = 1;
@@ -112,6 +113,10 @@ uint64_t timer_monotonic_ns(void)
 			break;
 		case 0x90010001:
 			r[1] = indexed ? 0x00008400 : 0x00148400;
+			break;
+		case 0x90020205:
+			r[1] = lane_status;
+			r[2] = 0;
 			break;
 		case 0x90006000: r[1] = 0x00010000; break;
 		case 0x90016000:
@@ -527,7 +532,8 @@ int main(int argc, char **argv)
 	assert(s->link.psr2 && !aux_maps && !published && !s->sink.revision);
 	psr2 = false;
 	probe(true);
-	assert(aux_maps == 1 && sends == 5 && s->sink.revision == 0x14);
+	assert(aux_maps == 1 && sends == 6 && s->sink.revision == 0x14);
+	assert(s->sink.status_valid && s->sink.clock_recovered && s->sink.channel_eq);
 	assert(s->sink.dsc == I915_DSC_ON && s->sink.payload_kbps == 17280000);
 	assert(s->link.bpc == 8);
 	assert(s->sink.max_lanes == 4 && s->sink.lane_kbps == 5400000);
@@ -537,10 +543,20 @@ int main(int argc, char **argv)
 	probe(true);
 	assert(s->link.bpc == 10 && s->sink.dsc == I915_DSC_OFF);
 	assert(s->sink.payload_kbps == 19200000);
-	assert(aux_maps == 2 && sends == 12 && s->sink.lane_kbps == 6000000);
+	assert(aux_maps == 2 && sends == 14 && s->sink.lane_kbps == 6000000);
 	assert(s->link.clock_khz == 900864 && s->link.millihz == 60000);
 	assert(s->measured_millihz == 60000);
 	assert(published == (have_edid ? 60000U : 0U));
+	lane_status = 0x00777700;
+	probe(true);
+	assert(s->sink.clock_recovered && !s->sink.channel_eq);
+	lane_status = 0x00776701;
+	probe(true);
+	assert(!s->sink.clock_recovered && !s->sink.channel_eq);
+	lane_status = 0x10000000;
+	probe(true);
+	assert(!s->sink.status_valid && s->sink.lane_kbps && strstr(s->aux_status, "NACK"));
+	lane_status = 0x00777701;
 	dsc_nack = true;
 	probe(true);
 	assert(s->sink.dsc == I915_DSC_UNKNOWN && s->link.millihz == 60000);
@@ -571,7 +587,7 @@ int main(int argc, char **argv)
 	probe(false);
 	cfg[4] = device.bars[0] = 0x1800100c;
 	probe(false);
-	assert(aux_maps == 4 && sends == 26);
+	assert(aux_maps == 7 && sends == 52);
 	uint32_t sequence;
 	assert(!i915_frame_attach(&device) && !i915_frame_counter(&sequence));
 	cfg[4] = device.bars[0] = 0x1800000c;

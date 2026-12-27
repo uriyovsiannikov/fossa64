@@ -35,6 +35,7 @@ enum i915_dsc_state {
 	I915_DSC_UNKNOWN, I915_DSC_UNSUPPORTED, I915_DSC_OFF, I915_DSC_ON
 };
 struct i915_sink {
+	bool status_valid, clock_recovered, channel_eq;
 	enum i915_dsc_state dsc;
 	uint32_t payload_kbps;
 	uint8_t revision, max_lanes;

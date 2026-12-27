@@ -441,6 +441,11 @@ info_i915(struct kernel_info_report *node)
 	    !append_text(node, " lane_kbps=") || !append_u64(node, s->sink.lane_kbps) ||
 	    !append_text(node, "\n")))
 		return -EINVAL;
+	if (s->sink.status_valid && (!append_text(node, "eDP clock recovery=") ||
+	    !append_text(node, s->sink.clock_recovered ? "ok" : "failed") ||
+	    !append_text(node, " channel equalization=") ||
+	    !append_text(node, s->sink.channel_eq ? "ok\n" : "failed\n")))
+		return -EINVAL;
 	if (s->sink.payload_kbps) {
 		static const char *const dsc[] = {
 			[I915_DSC_UNKNOWN] = "unknown", [I915_DSC_UNSUPPORTED] = "unsupported",
