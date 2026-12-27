@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/socket.h>
+#include <sys/mman.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -95,10 +96,82 @@ int os_finish_delay_ms(void)
 	return finish_delay_ms;
 }
 
+/* This frontend owns a single output. Pixman draws directly into its
+ * persistent system-memory buffer. The descriptor can close after mmap. */
+static void *shared_output;
+static bool batch_enabled;
+
+void *os_output_alloc(size_t bytes)
+{
+	if (!shared_output && bytes <= 64U * 1024 * 1024 &&
+	    bytes == fb.width * fb.height * 4) {
+		int fd = shm_open(SHM_ANON, O_RDWR, 0600);
+		if (fd >= 0) {
+			void *p = MAP_FAILED;
+			if (ftruncate(fd, bytes) == 0)
+				p = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+			close(fd);
+			if (p != MAP_FAILED) {
+				shared_output = p;
+				batch_enabled = true;
+				return p;
+			}
+		}
+	}
+	return calloc(1, bytes);
+}
+
+void os_output_free(void *pixels)
+{
+	if (pixels && pixels == shared_output) {
+		munmap(pixels, fb.width * fb.height * 4);
+		shared_output = NULL;
+		batch_enabled = false;
+	} else {
+		free(pixels);
+	}
+}
+
+static int present_shared(uint32_t *pixels, const pixman_box32_t *boxes, int n)
+{
+	struct os_framebuffer_present req = {
+		.base = (uintptr_t)pixels, .pitch = fb.width * 4,
+	};
+	if (n > (int)OS_FB_MAX_DAMAGE) {
+		req.count = 1;
+		req.damage[0] = (struct os_framebuffer_damage){0, 0, fb.width, fb.height};
+	} else {
+		req.count = n;
+		for (int i = 0; i < n; i++) {
+			pixman_box32_t b = boxes[i];
+			req.damage[i] = (struct os_framebuffer_damage){
+				b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1,
+			};
+		}
+	}
+	return ioctl(1, OS_TIOCPRESENT, &req);
+}
+
 int present_frame(uint32_t *pixels, pixman_region32_t *damage)
 {
 	int n;
 	pixman_box32_t *boxes = pixman_region32_rectangles(damage, &n);
+	if (n && batch_enabled && pixels == shared_output) {
+		if (present_shared(pixels, boxes, n) == 0) {
+			static bool reported;
+			if (!reported) {
+				fprintf(stderr, "weston: shared framebuffer active\n");
+				reported = true;
+			}
+			n = 0;
+		} else if (errno == ENOTTY || errno == ENOSYS || errno == EOPNOTSUPP) {
+			batch_enabled = false;
+		} else {
+			perror("weston: shared present");
+			failed = stopping = 1;
+			return -1;
+		}
+	}
 	for (int i = 0; i < n; i++) {
 		pixman_box32_t b = boxes[i];
 		struct os_framebuffer_rect rect = {

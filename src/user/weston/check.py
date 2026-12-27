@@ -59,6 +59,8 @@ try:
     wait_for(lambda: b'/% ' in log.read_bytes(), 'No console prompt')
     run_command('weston')
     wait_for(lambda: b'weston: desktop ready' in log.read_bytes(), 'Panel failed')
+    wait_for(lambda: b'weston: shared framebuffer active' in log.read_bytes(),
+             'No successful shared framebuffer presentation')
     wait_for(frame_visible, 'Desktop missing from framebuffer')
     monitor('mouse_move 20 15')
     time.sleep(0.5)
