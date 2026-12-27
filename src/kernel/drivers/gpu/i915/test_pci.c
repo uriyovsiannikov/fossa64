@@ -1165,6 +1165,13 @@ static void test_guc_resident(unsigned fw)
 	}
 	guc_initial = dma_initial = reset_commands = 0;
 	reset_reply = RESET_ACK;
+	if (presenting) {
+		psr = true;
+		probe(true);
+		assert(!reset_commands && !starts && !write_maps && !g->retained);
+		assert(g->status && strstr(g->status, "skipped before reset"));
+		psr = false;
+	}
 	fail_second = true;
 	probe(true);
 	assert(!reset_commands && !g->retained && !strcmp(g->pin_status, "GGTT mapping unavailable"));

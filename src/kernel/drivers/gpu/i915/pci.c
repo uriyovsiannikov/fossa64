@@ -125,7 +125,18 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 		snapshot.memory.flip_gsm = gsm;
 	if (mode == I915_BIND && complete)
 		snapshot.memory.buffer_status = i915_live_trial(claim, &mmio, boot, gsm, &snapshot);
-	if ((mode == I915_MEMORY || inspect_guc) && complete) {
+	if (mode == I915_BCS_PRESENT && complete) {
+		/* Do not reset a controller for a display we cannot drive.
+		 * The live path allocates its own pair and runs a real copy
+		 * test, so skip the separate 50 MiB offline buffer exercise. */
+		if (!snapshot.refresh_millihz || plane.width != 3120 || plane.height != 2080 ||
+		    !snapshot.memory.candidate[1] || !pci_arl_p_display_current(claim)) {
+			snapshot.memory.flip_gsm = 0;
+			snapshot.guc.status = "skipped before reset, display or DMA unavailable";
+			return snapshot.guc.status;
+		}
+		i915_guc_pin_trial(claim, &mmio, boot, gsm, &snapshot, mode);
+	} else if ((mode == I915_MEMORY || inspect_guc) && complete) {
 		snapshot.memory.buffer_status = i915_memory_trial(claim, &mmio, gsm, &snapshot);
 		if (pin) {
 			i915_guc_pin_trial(claim, &mmio, boot, gsm, &snapshot, mode);
