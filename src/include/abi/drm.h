@@ -233,6 +233,24 @@ struct drm_mode_get_connector {
 #define DRM_CAP_TIMESTAMP_MONOTONIC 0x06U
 #define DRM_CAP_CRTC_IN_VBLANK_EVENT 0x12U
 #define DRM_MODE_PAGE_FLIP_EVENT 0x01U
+#define DRM_IOCTL_WAIT_VBLANK 0xc018643aU
+#define _DRM_VBLANK_RELATIVE 0x01U
+#define _DRM_VBLANK_EVENT 0x04000000U
+#define DRM_EVENT_VBLANK 0x01U
+
+struct drm_wait_vblank_request {
+	uint32_t type, sequence;
+	uint64_t signal;
+};
+struct drm_wait_vblank_reply {
+	uint32_t type, sequence;
+	int64_t tval_sec, tval_usec;
+};
+union drm_wait_vblank {
+	struct drm_wait_vblank_request request;
+	struct drm_wait_vblank_reply reply;
+};
+
 #define DRM_EVENT_FLIP_COMPLETE 0x02U
 #define DRM_IOCTL_MODE_PAGE_FLIP 0xc01864b0U
 
