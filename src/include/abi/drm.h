@@ -230,4 +230,32 @@ struct drm_mode_get_connector {
 #define DRM_IOCTL_MODE_DIRTYFB 0xc01864b1U
 #define DRM_IOCTL_MODE_ADDFB2 0xc06864b8U
 
+#define DRM_CAP_TIMESTAMP_MONOTONIC 0x06U
+#define DRM_CAP_CRTC_IN_VBLANK_EVENT 0x12U
+#define DRM_MODE_PAGE_FLIP_EVENT 0x01U
+#define DRM_EVENT_FLIP_COMPLETE 0x02U
+#define DRM_IOCTL_MODE_PAGE_FLIP 0xc01864b0U
+
+struct drm_mode_crtc_page_flip {
+	uint32_t crtc_id;
+	uint32_t fb_id;
+	uint32_t flags;
+	uint32_t reserved;
+	uint64_t user_data;
+};
+
+struct drm_event {
+	uint32_t type;
+	uint32_t length;
+};
+
+struct drm_event_vblank {
+	struct drm_event base;
+	uint64_t user_data;
+	uint32_t tv_sec;
+	uint32_t tv_usec;
+	uint32_t sequence;
+	uint32_t crtc_id;
+};
+
 #endif
