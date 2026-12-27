@@ -288,6 +288,8 @@ I915_CHECK_FLAGS := -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine
 I915_CHECK_SRC := $(addprefix $(I915_DIR)/,display.c link.c panel.c ggtt.c pci.c)
 .PHONY: check-i915
 check-i915: | $(BUILD_DIR)
+	$(CC) $(I915_CHECK_FLAGS) $(I915_DIR)/test_aux.c $(I915_DIR)/aux.c -o $(BUILD_DIR)/test-i915-aux
+	$(BUILD_DIR)/test-i915-aux
 	$(CC) $(I915_CHECK_FLAGS) $(I915_DIR)/test.c $(I915_CHECK_SRC) -o $(BUILD_DIR)/test-i915
 	$(BUILD_DIR)/test-i915
 	$(CC) $(I915_CHECK_FLAGS) -DKERNEL_SPINLOCK_HOST_TEST $(I915_DIR)/test_pci.c \
@@ -513,7 +515,7 @@ KERNEL_OBJECTS := $(BUILD_DIR)/main.o $(BUILD_DIR)/boot.o $(BUILD_DIR)/boot_entr
 	$(BUILD_DIR)/ioapic.o $(BUILD_DIR)/reset.o $(BUILD_DIR)/ahci.o $(BUILD_DIR)/nvme.o $(BUILD_DIR)/block.o \
 	$(BUILD_DIR)/block_silliconfs.o $(BUILD_DIR)/gpt.o $(BUILD_DIR)/root_device.o $(BUILD_DIR)/mount.o \
 	$(BUILD_DIR)/pci.o $(BUILD_DIR)/pci_resource.o $(BUILD_DIR)/dma.o \
-	$(BUILD_DIR)/i915_display.o $(BUILD_DIR)/i915_vbt.o $(BUILD_DIR)/i915_link.o $(BUILD_DIR)/i915_panel.o $(BUILD_DIR)/i915_ggtt.o $(BUILD_DIR)/i915_pci.o \
+	$(BUILD_DIR)/i915_aux.o $(BUILD_DIR)/i915_display.o $(BUILD_DIR)/i915_vbt.o $(BUILD_DIR)/i915_link.o $(BUILD_DIR)/i915_panel.o $(BUILD_DIR)/i915_ggtt.o $(BUILD_DIR)/i915_pci.o \
 	$(BUILD_DIR)/nouveau_device.o $(BUILD_DIR)/nouveau_pci.o \
 	$(BUILD_DIR)/nouveau_bios.o $(BUILD_DIR)/nouveau_bios_shadow.o \
 	$(BUILD_DIR)/nouveau_edid.o $(BUILD_DIR)/nouveau_ddc.o $(BUILD_DIR)/nouveau_ddc_pci.o \
