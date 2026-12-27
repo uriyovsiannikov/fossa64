@@ -7,6 +7,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include "kernel/i915.h"
+#include "guc.h"
 #include "arch/x86_64/interrupts.h"
 #include "arch/x86_64/lapic.h"
 #include "arch/x86_64/pci_resource.h"
@@ -71,10 +72,12 @@ static uint32_t published;
 static bool have_edid;
 static bool changed_entry, invalid_local, fragmented, occupied;
 static unsigned allocations, pins, guc_pages;
+static bool fail_signature_pin, pinning_guc;
 bool dma_identity_addressing_available(void) { return true; }
 bool shm_object_create(size_t count, struct shm_object **out)
 {
 	assert((count && count == guc_pages && !allocations) || (count == 6370 && allocations < 2) || (count == 37 && allocations == 2));
+	pinning_guc = count == guc_pages;
 	struct shm_object *o = calloc(1, sizeof(*o) + count * sizeof(uint64_t));
 	assert(o);
 	o->page_count = count;
@@ -94,6 +97,8 @@ bool shm_object_release(struct shm_object *o)
 bool pmm_dma_pin_contiguous(uint64_t address, size_t count)
 {
 	assert(count == 1 && address >= 0x100000000ULL);
+	if (fail_signature_pin && pinning_guc && pins + 1 == guc_pages)
+		return false;
 	pins++;
 	return true;
 }
@@ -695,12 +700,20 @@ int main(int argc, char **argv)
 	};
 	struct limine_file guc = {.address=image, .size=sizeof(image)};
 	boot.i915_guc = &guc;
-	guc_pages = 2;
+	guc_pages = 3;
+	memset(test_ram + 2 * PAGE, 0xff, PAGE);
 	probe(true);
-	assert(!strcmp(s->guc.status, "staged in RAM, upload off"));
+	assert(!strcmp(s->guc.status, "DMA setup verified in RAM, upload off"));
 	assert(!memcmp(test_ram, image, 4612) && !test_ram[4612]);
+	assert(!memcmp(test_ram + 2 * PAGE, (uint8_t *)image + 4228, 384));
+	for (unsigned i = 384; i < PAGE; i++)
+		assert(!test_ram[2 * PAGE + i]);
 	assert(!wake_maps && !s->guc.wopcm_status);
 	mode = I915_WOPCM;
+	fail_signature_pin = true;
+	probe(true);
+	assert(!strcmp(s->guc.status, "firmware pin failed") && !wake_maps && !s->guc.staged);
+	fail_signature_pin = false;
 	const char *results[] = {
 		[WAKE_OK]="locked, firmware fits", [BUSY]="forcewake busy",
 		[NO_ACK]="forcewake timeout", [STUCK]="forcewake release timeout",
@@ -730,11 +743,15 @@ int main(int argc, char **argv)
 		guc.size = fread(blob, 1, sizeof(blob), file);
 		assert(!ferror(file) && feof(file));
 		fclose(file);
-		guc_pages = (guc.size + PAGE - 1) / PAGE;
+		struct i915_guc_info parsed;
+		assert(i915_guc_parse(blob, guc.size, &parsed));
+		guc_pages = (parsed.dma_bytes + parsed.signature_bytes + PAGE - 1) / PAGE + 1;
 		probe(true);
-		assert(!strcmp(s->guc.status, "staged in RAM, upload off"));
+		assert(!strcmp(s->guc.status, "DMA setup verified in RAM, upload off"));
 		assert(!strcmp(s->guc.wopcm_status, "locked, firmware fits"));
 		assert(!memcmp(test_ram, blob, s->guc.dma_bytes + s->guc.signature_bytes));
+		assert(!memcmp(test_ram + (guc_pages - 1) * PAGE,
+		    blob + s->guc.dma_bytes, s->guc.signature_bytes));
 	}
 	mode = I915_MEMORY;
 	boot.i915_guc = NULL;

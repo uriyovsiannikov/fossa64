@@ -343,6 +343,13 @@ Each of entries four and seven passes the decompressed binary through Limine as
 and signature size. The trial accepts GuC 70.12.1 or later in the 70
 series with API major 1 and the MTL CSS layout. It stages the CSS header,
 microcode and signature in pinned pages and releases them immediately.
+The transfer model reserves the primary firmware slot at 0xfee00000 and
+a separate signature page at 0x10000000 in a simulated 4 GiB GGTT. It
+copies the 384-byte signature into this page and clears its padding.
+The imported DMA setup records seven writes in RAM including the
+signature pointer, WOPCM destination 0x2000 and the masked start command.
+The DMA byte count excludes the signature. These addresses are never
+installed in the hardware GGTT and the model has no MMIO access.
 Private data size is metadata only. The driver neither authenticates the
 binary nor starts GuC. No firmware is stored in the repository.
 
