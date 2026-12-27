@@ -15,6 +15,7 @@
 #include "kernel/pmm.h"
 #include "kernel/vmm.h"
 #include "scanout.h"
+#include "blt.h"
 #include "display.h"
 #include "test_edid.h"
 #include <drm/drm_rect.h>
@@ -247,6 +248,61 @@ static void test_flip(void)
 	for (unsigned i = 0; i < 2; i++)
 		assert(i915_buffer_release(&f.buffers[i]));
 	assert(shm_object_release(src) && !allocs && !pins && !objects);
+}
+
+/* Independent four-level walker. Reject any pointer outside the pinned
+ * test RAM before translating it to a host pointer. */
+static uint64_t walk(const struct i915_buffer *pool, uint32_t address)
+{
+	uint64_t page = pool->object->pages[0];
+	for (unsigned level = 4; level; level--) {
+		assert(!(page & 4095) && page / 4096 < PAGE_COUNT && pinned[page / 4096]);
+		unsigned slot = ((uint64_t)address >> (12 + 9 * (level - 1))) & 511;
+		uint64_t entry;
+		memcpy(&entry, &ram[page / 4096][slot * 8], sizeof(entry));
+		if (!entry || level == 1)
+			return entry;
+		assert((entry & 4095) == 0x1b);
+		page = entry & ~4095ULL;
+	}
+	abort();
+}
+
+static void test_ppgtt(void)
+{
+	struct i915_buffer pair[2] = {0}, pool = {0};
+	struct i915_blt_batch batch;
+	struct i915_gt_info gt = {.major = 12, .release = 71, .uc_index = 9};
+	struct i915_blt_surface src = {I915_BLT_SRC, 6338, 12480, 3120, 2080};
+	struct i915_blt_surface dst = {I915_BLT_DST, 6370, 12544, 3120, 2080};
+	assert(i915_buffer_create(&pair[0], src.pitch, src.height));
+	assert(i915_buffer_create(&pair[1], dst.pitch, dst.height));
+	assert(i915_blt_begin(&batch, &gt, src, dst));
+	assert(i915_blt_clear(&batch, 0));
+	assert(i915_blt_copy(&batch, (struct os_framebuffer_damage){0, 0, 3120, 2080}));
+	assert(!i915_blt_stage(&pool, pair, &batch));
+	assert(i915_blt_end(&batch));
+	pin_limit = pins + 4;
+	assert(!i915_blt_stage(&pool, pair, &batch) && !pool.object);
+	assert(pins == src.pages + dst.pages && allocs == pins);
+	pin_limit = PAGE_COUNT;
+	assert(i915_blt_stage(&pool, pair, &batch));
+	assert(pool.pinned == 31 && !walk(&pool, 0));
+	for (unsigned i = 0; i < 2; i++) {
+		uint32_t base = i ? dst.address : src.address;
+		assert(!walk(&pool, base - 4096));
+		for (unsigned j = 0; j < pair[i].pinned; j++)
+			assert(walk(&pool, base + j * 4096) ==
+			    (pair[i].object->pages[j] | (i ? 0x13 : 0x11)));
+		assert(!walk(&pool, base + pair[i].pinned * 4096));
+	}
+	uint64_t cmd = walk(&pool, I915_BLT_BATCH);
+	assert((cmd & 4095) == 0x11 && cmd / 4096 < PAGE_COUNT);
+	assert(!memcmp(ram[cmd / 4096], batch.words, batch.used * 4));
+	assert(!walk(&pool, I915_BLT_BATCH + 4096));
+	assert(i915_buffer_release(&pool));
+	assert(i915_buffer_release(&pair[0]) && i915_buffer_release(&pair[1]));
+	assert(!pins && !allocs && !objects);
 }
 
 static void test_binding(void)
@@ -574,6 +630,7 @@ int main(void)
 	test_damage();
 	test_binding();
 	test_flip();
+	test_ppgtt();
 	enum { COUNT = 12544 * 2080 / 4096 + 2 };
 	static uint64_t copies[2][COUNT];
 	struct i915_binding windows[2] = {{copies[0], COUNT, 0}, {copies[1], COUNT, 0}};

@@ -19,6 +19,14 @@ struct i915_blt_batch {
 	struct i915_blt_surface src, dst;
 };
 
+#define I915_BLT_BATCH 0x00200000U
+#define I915_BLT_SRC   0x04000000U
+#define I915_BLT_DST   0x08000000U
+
+struct i915_buffer;
+bool i915_blt_stage(struct i915_buffer *pool, const struct i915_buffer *pair,
+    const struct i915_blt_batch *);
+
 bool i915_blt_begin(struct i915_blt_batch *, const struct i915_gt_info *,
     struct i915_blt_surface src, struct i915_blt_surface dst);
 bool i915_blt_clear(struct i915_blt_batch *, uint32_t color);
