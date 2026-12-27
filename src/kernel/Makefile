@@ -582,7 +582,7 @@ $(BUILD_DIR)/opensillicon.iso $(BUILD_DIR)/opensillicon-live.iso: \
 	cp $(BUILD_DIR)/kernel.elf "$$tree/boot/kernel.elf"; \
 	cp $(BUILD_DIR)/initramfs.cpio "$$tree/boot/initramfs.cpio"; \
 	entry() { \
-		printf '/ %s\n    protocol: limine\n    path: boot():/boot/kernel.elf\n    module_path: boot():/boot/initramfs.cpio\n    module_string: initramfs\n    resolution: 1920x1080x32\n' "$$1"; \
+		printf '/ %s\n    protocol: limine\n    path: boot():/boot/kernel.elf\n    module_path: boot():/boot/initramfs.cpio\n    module_string: initramfs\n    resolution: %s\n' "$$1" "$${3:-1920x1080x32}"; \
 		if [ '$(@F)' = opensillicon-live.iso ]; then \
 			printf '    module_path: boot():/boot/root.img\n    module_string: live-root\n'; \
 		fi; \
@@ -596,8 +596,8 @@ $(BUILD_DIR)/opensillicon.iso $(BUILD_DIR)/opensillicon-live.iso: \
 		      entry 'OpenSillicon Live (Intel Wi-Fi firmware test)' iwl-selfload; \
 		      entry 'OpenSillicon Live (Intel AX201 passive scan)' iwl-scan; \
 		  fi; \
-	  entry 'OpenSillicon Live (Intel 7d51 display probe)' i915=probe; \
-	  entry 'OpenSillicon Live (Intel 7d51 AUX probe)' i915=aux; \
+		  entry 'OpenSillicon Live (Intel 7d51 display probe)' i915=probe; \
+		  entry 'OpenSillicon Live (Intel 7d51 AUX probe)' i915=aux 3120x2080x32; \
 		  entry 'OpenSillicon Dual Boot (prepared partitions)' installer-dual; \
 		  entry 'OpenSillicon Installer (erase whole disk)' installer; } > "$$tree/limine.conf"; \
 	else \

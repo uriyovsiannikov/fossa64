@@ -2,8 +2,10 @@
 
 The initial target is PCI 8086:7d51 at 0000:00:02.0 with 64-bit BAR0
 (16 MiB registers) and BAR2 (256 MiB graphics aperture). The host has an
-eDP panel supporting 3120×2080. Limine requests 1920×1080, so the actual
-firmware mode may differ. The driver uses the dimensions supplied at boot.
+eDP panel supporting 3120×2080. The Live AUX entry requests 3120×2080
+from Limine. Other entries still request 1920×1080. The firmware may
+select a fallback. The kernel uses the dimensions actually supplied at boot.
+Passing `i915=aux` alone leaves resolution selection to the bootloader.
 
 ## Testing
 
