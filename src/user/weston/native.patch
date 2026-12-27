@@ -991,14 +991,6 @@
  	return fd;
  }
  
---- weston-10.0.1/kiosk-shell/kiosk-shell.c
-+++ weston-10.0.1/kiosk-shell/kiosk-shell.c
-@@ -1246,5 +1246,3 @@
- 	wl_signal_add(&ec->output_moved_signal, &shell->output_moved_listener);
- 
--	screenshooter_create(ec);
--
- 	kiosk_shell_add_bindings(shell);
 --- wayland-1.21.0/src/wayland-server.c
 +++ wayland-1.21.0/src/wayland-server.c
 @@ -107,7 +107,7 @@
@@ -1084,3 +1076,52 @@
  	wl_signal_init(&renderer->destroy_signal);
  
  	return 0;
+--- weston-10.0.1/kiosk-shell/kiosk-shell.c
++++ weston-10.0.1/kiosk-shell/kiosk-shell.c
+@@ -1181,7 +1181,7 @@
+ }
+ 
+ WL_EXPORT int
+-wet_shell_init(struct weston_compositor *ec,
++kiosk_shell_init(struct weston_compositor *ec,
+ 	       int *argc, char *argv[])
+ {
+ 	struct kiosk_shell *shell;
+@@ -1245,8 +1245,6 @@
+ 	shell->output_moved_listener.notify = kiosk_shell_handle_output_moved;
+ 	wl_signal_add(&ec->output_moved_signal, &shell->output_moved_listener);
+ 
+-	screenshooter_create(ec);
+-
+ 	kiosk_shell_add_bindings(shell);
+ 
+ 	return 0;
+--- weston-10.0.1/desktop-shell/shell.c
++++ weston-10.0.1/desktop-shell/shell.c
+@@ -510,7 +510,7 @@
+ 	shell->win_close_animation_type = get_animation_type(s);
+ 	free(s);
+ 	weston_config_section_get_string(section,
+-					 "startup-animation", &s, "fade");
++					 "startup-animation", &s, "none");
+ 	shell->startup_animation_type = get_animation_type(s);
+ 	free(s);
+ 	if (shell->startup_animation_type == ANIMATION_ZOOM)
+@@ -4352,6 +4352,8 @@
+ 
+ 	wl_list_remove(&shell->child.client_destroy_listener.link);
+ 	shell->child.client = NULL;
++	if (shell->compositor->state == WESTON_COMPOSITOR_OFFSCREEN)
++		return;
+ 	/*
+ 	 * unbind_desktop_shell() will reset shell->child.desktop_shell
+ 	 * before the respawned process has a chance to create a new
+@@ -5251,8 +5253,6 @@
+ 	shell->resized_listener.notify = handle_output_resized;
+ 	wl_signal_add(&ec->output_resized_signal, &shell->resized_listener);
+ 
+-	screenshooter_create(ec);
+-
+ 	shell_add_bindings(ec, shell);
+ 
+ 	shell_fade_init(shell);

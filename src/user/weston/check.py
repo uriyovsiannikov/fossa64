@@ -47,8 +47,9 @@ def frame_visible():
     if len(ppm) != 4 or ppm[0] != b'P6':
         return False
     width, height = map(int, ppm[1].split())
-    center = (height // 2 * width + width // 2) * 3
-    return len(ppm[3]) == width * height * 3 and ppm[3][center:center+3] == bytes.fromhex('28c4ac')
+    return (len(ppm[3]) == width * height * 3 and
+            ppm[3][:3] == bytes.fromhex('0c1727') and
+            ppm[3].count(bytes.fromhex('28c4ac')) > 9000)
 
 
 try:

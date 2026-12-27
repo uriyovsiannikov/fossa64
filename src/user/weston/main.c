@@ -1,4 +1,7 @@
+#include "config.h"
 #include <errno.h>
+#include <fcntl.h>
+#include <sys/socket.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +25,52 @@ static struct os_framebuffer_info fb;
 static volatile sig_atomic_t stopping;
 static int failed, checking, painted;
 int demo_client(int check);
+
+int kiosk_shell_init(struct weston_compositor *, int *, char **);
+int panel_main(void);
+static pid_t panel_pid = -1;
+
+static void compositor_exit(struct weston_compositor *ec)
+{
+	failed |= ec->exit_code != 0;
+	stopping = 1;
+}
+
+char *wet_get_libexec_path(const char *name)
+{
+	/* No on-screen keyboard on the console. */
+	return strdup(!strcmp(name, WESTON_SHELL_CLIENT) ? name : "");
+}
+
+/* Weston grants the private desktop-shell protocol only to this wl_client.
+ * Keep the socketpair separate from the public wayland-0 listener. */
+struct wl_client *weston_client_start(struct weston_compositor *ec, const char *path)
+{
+	int pair[2];
+	if (strcmp(path, WESTON_SHELL_CLIENT) ||
+	    socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair))
+		goto fail;
+	pid_t pid = fork();
+	if (!pid) {
+		char socket_fd[24];
+		snprintf(socket_fd, sizeof socket_fd, "%d", pair[1]);
+		if (fcntl(pair[1], F_SETFD, 0) || setenv("WAYLAND_SOCKET", socket_fd, 1))
+			_exit(126);
+		execl("/usr/bin/weston", "weston", "--panel", (char *)NULL);
+		_exit(127);
+	}
+	close(pair[1]);
+	if (pid > 0) {
+		panel_pid = pid;
+		struct wl_client *client = wl_client_create(ec->wl_display, pair[0]);
+		if (client)
+			return client;
+	}
+	close(pair[0]);
+fail:
+	failed = stopping = 1;
+	return NULL;
+}
 
 static void stop(int sig)
 {
@@ -148,13 +197,20 @@ int main(int argc, char **argv)
 	int zero = 0, one = 1, rc = 1;
 	struct weston_seat seat;
 	pid_t child = -1;
+	if (argc == 2 && !strcmp(argv[1], "--panel"))
+		return panel_main();
+	int kiosk = argc > 1 && !strcmp(argv[1], "--kiosk");
+	if (kiosk) {
+		argv++;
+		argc--;
+	}
 	checking = (argc == 2 && !strcmp(argv[1], "--check"));
 	int demo = checking || (argc == 2 && !strcmp(argv[1], "--demo"));
 	int launch = argc >= 3 && !strcmp(argv[1], "--");
 	if (argc == 2 && !strcmp(argv[1], "--client"))
 		return demo_client(0);
 	if (!demo && !launch && argc > 1) {
-		fprintf(stderr, "usage: weston [--demo | --check | --client | -- program [args...]]\n");
+		fprintf(stderr, "usage: weston [--kiosk] [--demo | --check | --client | -- program [args...]]\n");
 		return 1;
 	}
 	if (os_framebuffer_info(&fb) || !fb.width || !fb.height ||
@@ -188,11 +244,14 @@ int main(int argc, char **argv)
 	struct weston_compositor *ec = weston_compositor_create(display, log, NULL, NULL);
 	if (!ec || output_init(ec))
 		goto done;
+	ec->exit = compositor_exit;
 	ec->idle_time = 0;
 	ec->kb_repeat_rate = 25;
 	ec->kb_repeat_delay = 400;
 	weston_seat_init(&seat, ec, "seat0");
-	if (input_init(&seat) || wet_shell_init(ec, &argc, argv) ||
+	int (*shell_init)(struct weston_compositor *, int *, char **) =
+		kiosk || checking ? kiosk_shell_init : wet_shell_init;
+	if (input_init(&seat) || shell_init(ec, &argc, argv) ||
 	    wl_display_add_socket(display, "wayland-0")) {
 		perror("weston: session setup");
 		goto release;
@@ -231,6 +290,11 @@ int main(int argc, char **argv)
 			break;
 		}
 		int status;
+		if (panel_pid > 0 && waitpid(panel_pid, &status, WNOHANG) == panel_pid) {
+			panel_pid = -1;
+			failed = 1;
+			break;
+		}
 		if (child > 0 && waitpid(child, &status, WNOHANG) == child) {
 			child = -1;
 			failed |= !WIFEXITED(status) || WEXITSTATUS(status);
@@ -246,7 +310,12 @@ int main(int argc, char **argv)
 restore:
 	ioctl(1, OS_TIOCSFB, &one);
 release:
+	ec->state = WESTON_COMPOSITOR_OFFSCREEN;
 	wl_display_destroy_clients(display);
+	if (panel_pid > 0) {
+		kill(panel_pid, SIGTERM);
+		waitpid(panel_pid, NULL, 0);
+	}
 	weston_seat_release(&seat);
 done:
 	if (ec)

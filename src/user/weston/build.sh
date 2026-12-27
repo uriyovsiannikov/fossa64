@@ -28,6 +28,7 @@ cat >gen/config.h <<'CONFIG'
 #define PACKAGE_VERSION "10.0.1"
 #define PACKAGE_STRING "weston 10.0.1"
 #define BUILD_ID "OpenSillicon"
+#define WESTON_SHELL_CLIENT "weston-desktop-shell"
 CONFIG
 cp gen/config.h "$wl/config.h"
 echo '#include "config.h"' >gen/git-version.h
@@ -44,6 +45,7 @@ scan() {
  wayland-scanner public-code "$1" gen/"$2"-protocol.c
 }
 scan "$wl/protocol/wayland.xml" wayland
+scan "$w/protocol/weston-desktop-shell.xml" weston-desktop-shell
 for name in $(sed -n 's/^[[:space:]]*\([a-z0-9_]*\)_protocol_c,$/\1/p' "$w"/{libweston,libweston-desktop}/meson.build | tr _ -); do
  xml=$(find "$w/protocol" /usr/share/wayland-protocols -name "$name.xml" -print -quit)
  scan "${xml:?missing protocol $name}" "$name"
