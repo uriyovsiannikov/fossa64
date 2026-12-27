@@ -3,6 +3,7 @@
 
 #include "arch/x86_64/pci_resource.h"
 #include "kernel/log.h"
+#include "kernel/boot.h"
 #include "kernel/spinlock.h"
 #include "kernel/vmm.h"
 
@@ -242,6 +243,52 @@ pci_firmware_map_readonly(const struct pci_device_lease *device,
 	};
 	return range.page_count <= PCI_MMIO_MAX_PAGES &&
 	    map_device_range(device, resource, range, length, lease, 0);
+}
+
+/* Only the fixed display profile may request a writable GSM lease.
+ * Require explicit firmware reservation even when the ordinary MMIO
+ * policy would accept a hole in the boot memory map. */
+bool
+pci_arl_p_gsm_window(const struct pci_device_lease *device,
+	const struct pci_bar_resource *bar, const struct boot_info *boot,
+	uint64_t gsm, uint32_t first, size_t count, struct pci_mmio_lease *lease)
+{
+	const uint64_t bytes = 8ULL << 20;
+	if (!boot || !boot->memmap || !bar || bar->index || !lease ||
+	    gsm < 0x100000 || gsm >= (1ULL << 46) - bytes || (gsm & 0xfffff) ||
+	    first < 65536 || (first & 511) || count < 3 || count > 8194 ||
+	    first + count > 524288 || !pci_arl_p_display_current(device))
+		return false;
+	bool reserved = false;
+	for (uint64_t i = 0; i < boot->memmap->entry_count; i++) {
+		const struct limine_memmap_entry *e = boot->memmap->entries[i];
+		if (e && e->type == LIMINE_MEMMAP_RESERVED && e->base <= gsm &&
+		    e->length >= bytes && gsm - e->base <= e->length - bytes)
+			reserved = true;
+	}
+	if (!reserved || !vmm_physical_range_mmio_safe(gsm, bytes))
+		return false;
+	struct pci_mmio_lease regs = {0};
+	volatile void *ptr;
+	if (!pci_mmio_map_readonly(device, bar, 0x1080c0, 0x48, &regs))
+		return false;
+	bool ok = pci_mmio_lease_address(&regs, &ptr);
+	if (ok) {
+		const volatile uint64_t *base = ptr;
+		ok = (base[0] & ~0xfffffULL) == gsm + bytes &&
+		    (base[8] & ~0xfffffULL) == gsm;
+	}
+	if (!pci_mmio_release(&regs) || !ok ||
+	    !pci_mmio_map_readonly(device, bar, 0x138914, 4, &regs))
+		return false;
+	ok = pci_mmio_lease_address(&regs, &ptr) && *(const volatile uint32_t *)ptr == 1;
+	if (!pci_mmio_release(&regs) || !ok)
+		return false;
+	struct pci_mmio_range range = {
+		.physical_page_base = gsm + (uint64_t)first * 8,
+		.page_count = (count + 511) / 512
+	};
+	return map_device_range(device, bar, range, count * 8, lease, VMM_WRITE);
 }
 
 bool

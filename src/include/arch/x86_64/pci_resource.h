@@ -41,6 +41,11 @@ bool pci_mmio_map_readonly(const struct pci_device_lease *device,
 bool pci_firmware_map_readonly(const struct pci_device_lease *device,
 	const struct pci_bar_resource *resource, uint64_t address, size_t length,
 	struct pci_mmio_lease *lease);
+struct boot_info;
+/* Only guarded GGTT windows on the claimed Arrow Lake-P display. */
+bool pci_arl_p_gsm_window(const struct pci_device_lease *device,
+	const struct pci_bar_resource *bar, const struct boot_info *boot,
+	uint64_t gsm, uint32_t first, size_t count, struct pci_mmio_lease *lease);
 bool pci_mmio_lease_address(const struct pci_mmio_lease *lease,
 	volatile void **address);
 bool pci_mmio_release(struct pci_mmio_lease *lease);

@@ -7,6 +7,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include "kernel/i915.h"
+#include "arch/x86_64/pci_resource.h"
 #include "kernel/framebuffer_device.h"
 #include "kernel/log.h"
 #include "kernel/heap.h"
@@ -24,6 +25,7 @@
 static _Alignas(PAGE) uint32_t ecam[(1 << 20) / 4];
 static _Alignas(PAGE) uint64_t window[16 * PAGE / 8];
 static uint64_t pages[16];
+static bool writable_gsm;
 static unsigned mapped, aux_maps, sends;
 static uint32_t published;
 static bool have_edid;
@@ -192,7 +194,7 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		assert(va == (uintptr_t)ecam + (pa - ECAM_BASE));
 		return true;
 	}
-	assert(flags == (pa == REG_BASE + 0x64000 ?
+	assert(flags == (pa == REG_BASE + 0x64000 || (writable_gsm && pa == GSM_BASE + 0x80000) ?
 	    (VMM_UNCACHED | VMM_WRITE) : VMM_UNCACHED));
 	unsigned n = (va - (uintptr_t)window) / PAGE;
 	assert(n < 16 && !pages[n]);
@@ -326,6 +328,37 @@ static void probe(bool accepted)
 	assert(pci_device_release(&lease));
 }
 
+static void test_gsm_window(void)
+{
+	struct limine_memmap_entry e = {.base=GSM_BASE, .length=0x800000,
+	    .type=LIMINE_MEMMAP_RESERVED};
+	struct limine_memmap_entry *entry = &e;
+	struct limine_memmap_response map = {.entry_count=1, .entries=&entry};
+	struct boot_info info = {.memmap=&map};
+	struct pci_device_lease lease;
+	struct pci_bar_resource bar;
+	struct pci_mmio_lease mm;
+	assert(pci_device_claim(&device, &lease));
+	assert(!pci_arl_p_display_current(&lease));
+	assert(pci_arl_p_display_bar(&lease, &bar));
+	assert(pci_arl_p_display_current(&lease));
+	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 65537, 512, &mm));
+	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 65536, 8195, &mm));
+	e.type = LIMINE_MEMMAP_USABLE;
+	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 65536, 512, &mm));
+	e.type = LIMINE_MEMMAP_RESERVED;
+	e.length--;
+	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 65536, 512, &mm));
+	e.length++;
+	writable_gsm = true;
+	assert(pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 65536, 512, &mm));
+	assert(!pci_device_release(&lease));
+	assert(pci_mmio_release(&mm));
+	assert(pci_device_release(&lease));
+	assert(!pci_arl_p_display_current(&lease));
+	writable_gsm = false;
+}
+
 int main(int argc, char **argv)
 {
 	uint8_t edid[256];
@@ -360,6 +393,7 @@ int main(int argc, char **argv)
 	cfg[0xfc / 4] = 0x90000000;
 	assert(pci_enumerate(found, NULL));
 	test_firmware();
+	test_gsm_window();
 	probe(true);
 	const struct i915_snapshot *s = i915_boot_snapshot();
 	assert(s->link.lanes == 4 && s->link.h.active == 3120 && s->link.v.total == 2208);

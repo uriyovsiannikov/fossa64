@@ -77,6 +77,7 @@ bool pci_bar_decode(const struct pci_device_info *device, unsigned int index,
 	struct pci_bar_resource *resource);
 /* Only for the known Arrow Lake-P board. Validates fixed BAR geometry
  * under the claim without writing config space on a live display. */
+bool pci_arl_p_display_current(const struct pci_device_lease *lease);
 bool pci_arl_p_display_bar(const struct pci_device_lease *lease,
 	struct pci_bar_resource *mmio);
 /* Sizes an assigned memory BAR only for a claimed device. Decode, bus

@@ -24,6 +24,7 @@ struct pci_claim_record {
 	struct pci_device_info device;
 	struct pci_bar_resource bars[6];
 	bool bar_probed[6];
+	bool arl_display;
 	uint32_t mmio_references;
 	bool active;
 };
@@ -119,6 +120,7 @@ pci_device_claim(const struct pci_device_info *device,
 	if (record->generation == 0)
 		record->generation++;
 	record->device = *device;
+	record->arl_display = false;
 	memset(record->bars, 0, sizeof(record->bars));
 	memset(record->bar_probed, 0, sizeof(record->bar_probed));
 	record->active = true;
@@ -674,9 +676,21 @@ pci_arl_p_display_bar(const struct pci_device_lease *lease,
 		goto out;
 	claim->bars[0] = regs;
 	claim->bar_probed[0] = true;
+	claim->arl_display = true;
 	*mmio = regs;
 	ok = true;
 out:
+	spinlock_unlock_irqrestore(&pci_config_lock, flags);
+	return ok;
+}
+
+bool
+pci_arl_p_display_current(const struct pci_device_lease *lease)
+{
+	uint64_t flags = spinlock_lock_irqsave(&pci_config_lock);
+	struct pci_claim_record *claim = pci_claim_lookup_unlocked(lease);
+	bool ok = claim && claim->arl_display && (claim->device.command & 4U) &&
+	    pci_snapshot_current_unlocked(&claim->device);
 	spinlock_unlock_irqrestore(&pci_config_lock, flags);
 	return ok;
 }
