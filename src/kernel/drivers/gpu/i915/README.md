@@ -106,12 +106,52 @@ after exiting Weston to see `pipe A flips` when the persistent buffers
 were attached. `presented` counts all confirmed user frames, including
 `page_flips`. Console restoration does not change `last_sequence`.
 
+## Experimental pipe A vblank MSI
+
+The sixth Weston Live entry selects `i915=flip i915_irq=msi`. The extra
+option takes effect only after persistent scanout attachment. This mode
+changes PCI MSI routing and display interrupt registers on the verified
+board. A fault can hang the system. Hardware verification is outstanding.
+Keep the default entry for read-only inspection or select the fifth
+entry to test flips with polling alone.
+
+After enabling CPU interrupts the BSP registers vector 0x51 and attempts
+one physical-destination MSI message. The PCI claim must have ECAM, bus
+mastering, a disabled conventional MSI capability and an APIC ID below
+255. MSI-X, per-vector masking and interrupt remapping are unsupported.
+The driver requires idle tile and display gates and a clear pipe A IER
+and IIR. It uses the drm-kmod DG1 master enable and disable functions
+and handles only tile 0, display, pipe A and vblank indications.
+
+Startup requires two interrupts with distinct frame numbers within
+100 ms. A failed trial masks the source and attempts to restore the
+saved MSI configuration. A foreign interrupt, repeated frame number,
+interrupts less than 1 ms apart or a 100 ms runtime stall shuts the
+display interrupt gates. The handler stays registered for late messages.
+Run `pciconf -g` twice to check that `pipe A vblank MSI` is enabled and
+its interrupt count advances. These counters do not require MMIO reads.
+
+The console graphics owner can submit one outstanding DRM_IOCTL_WAIT_VBLANK
+request with type `_DRM_VBLANK_RELATIVE | _DRM_VBLANK_EVENT` and sequence
+1. The next valid interrupt delivers DRM_EVENT_VBLANK with the request's
+signal cookie and a monotonic timestamp sampled by the handler. Poll
+and read use the same event queue as flip completions. Final close cancels
+the subscription. If the source stops, a pending reader receives EIO.
+Weston uses a separate nonblocking card descriptor for these events and
+retains frame-counter pacing when MSI is unavailable.
+
 ## Testing
+
+The synthetic PCI tests in `make check-i915` exercise both MSI address
+widths, capability validation, register acknowledgments, startup timeout,
+late delivery, foreign causes and runtime signal loss.
 
 `make weston-flip-check` builds an isolated test kernel in
 `src/build/weston/flip-test`. A synthetic CRTC and framebuffer copy stand
 in for the Intel display hardware. Both Weston sessions must receive
 matching events through the kernel ioctl, poll and read paths.
+A test-only BSP timer callback supplies asynchronous vblank events for
+partial updates. This check does not exercise physical MSI routing.
 
 `make weston-drm-check` links a separate kernel for QEMU under
 `src/build/weston/drm-test`. Only card publication is forced. The test
@@ -151,7 +191,7 @@ timings at 60 and 120 Hz. Run `make live-iso` to build `src/build/opensillicon-l
   It never switches the active plane. This option is absent from the ISO
   menus and has only been tested against simulated registers. A hardware
   fault may hang the machine. Use `i915=memory` for the read-only trial.
-* **EXPERIMENTAL Intel 7d51 hardware flips** is the last entry in
+* **EXPERIMENTAL Intel 7d51 hardware flips** is the fifth entry in
   `src/build/weston/i915.iso`. It selects `i915=flip`. This mode writes
   GGTT entries and can change the active display surface. A fault could
   blank the panel or hang the machine. Hardware testing is outstanding.
@@ -284,12 +324,13 @@ Only the graphics owner can use the console ioctl `OS_TIOCGFRAME` to read
 the 32-bit pipe A frame count. The count wraps through zero. The call
 returns immediately and reports ENODEV when no counter is attached,
 the transcoder is inactive or interlaced, the plane is disabled, or
-either surface register differs from the verified boot address. These
+either surface register differs from the expected active address. These
 checks do not detect a change that was reversed between samples.
 
 For partial updates Weston uses `DIRTYFB` or `OS_TIOCPRESENT`. The console checks
 the entire damage list before drawing, retains the shared memory object
-during the CPU copy and fences the stores before returning. Weston samples
+during the CPU copy and fences the stores before returning. When vblank
+events are unavailable, Weston samples
 the frame count after the copy and checks again on its completion timer.
 It schedules one retry per millisecond with a limit based on two frame
 periods, then disables tracking if the count stays unchanged.
@@ -334,7 +375,7 @@ See [i915 clock calculation](https://codebrowser.dev/linux/linux/drivers/gpu/drm
 [DP AUX](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_dp_aux.c)
 and [power wells](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_display_power_well.c).
 
-Native eDP modesetting, interrupt-driven vblank delivery,
+Native eDP modesetting, asynchronous page-flip submission,
 GPU command submission and a userspace rendering interface remain
 unimplemented.
 
