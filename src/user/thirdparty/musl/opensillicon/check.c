@@ -1931,6 +1931,8 @@ static int sysctl_check(void)
   size_t bytes=0;
   int query=sysctl(nodes[i].mib,2,NULL,&bytes,NULL,0);
   if(nodes[i].mib[0]==CTL_NET && query<0 && errno==EAGAIN) continue;
+  /* The QEMU guest has Ethernet but no registered WLAN driver. */
+  if(nodes[i].mib[0]==CTL_NET && nodes[i].mib[1]==NET_WLAN && query<0 && errno==ENXIO) continue;
   CHECK(query==0 && bytes>0);
   if(nodes[i].kind==OS_SYSCTL_INT32) CHECK(bytes==sizeof(int32_t));
   if(nodes[i].kind==OS_SYSCTL_UINT64) CHECK(bytes==sizeof(uint64_t));
