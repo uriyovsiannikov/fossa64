@@ -147,10 +147,10 @@ i915_buffer_upload(struct i915_buffer *buffer, uint32_t width,
 
 /* Boot-time allocation exercise. No addresses are installed in the GGTT. */
 const char *
-i915_buffer_test(uint32_t pitch, uint32_t height)
+i915_buffer_test(uint32_t pitch, uint32_t height, struct i915_binding windows[2])
 {
 	struct i915_buffer pair[2] = {0};
-	const char *result = "two system buffers pinned, checked and released";
+	const char *result = "two buffers bound in GGTT copies, restored and released";
 	if (!dma_identity_addressing_available())
 		return "identity DMA unavailable";
 	for (unsigned i = 0; i < 2; i++) {
@@ -158,16 +158,13 @@ i915_buffer_test(uint32_t pitch, uint32_t height)
 			result = "system buffer allocation or pin failed";
 			break;
 		}
-		for (size_t j = 0; j < pair[i].pinned; j++) {
-			uint64_t pte;
-			if (!i915_buffer_pte(&pair[i], j, &pte) ||
-			    (pte & ~(PAT_UC | PRESENT)) != pair[i].object->pages[j]) {
-				result = "system buffer PTE check failed";
-				goto out;
-			}
-		}
 	}
-out:
+	if (pair[0].pitch && pair[1].pitch) {
+		if (!i915_bind_pair(pair, windows))
+			result = "GGTT copy binding failed";
+		else if (!i915_unbind_pair(pair, windows))
+			result = "GGTT copy restore failed";
+	}
 	for (unsigned i = 0; i < 2; i++)
 		if (!i915_buffer_release(&pair[i]))
 			result = "system buffer release failed";

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 /* Arrow Lake-P. Register and PTE layout references in README.md. */
 #include "display.h"
+#include "scanout.h"
 #include "kernel/i915.h"
 #include "kernel/vmm.h"
 #include "arch/x86_64/pci_resource.h"
@@ -228,4 +229,46 @@ i915_memory_scan(const struct pci_device_lease *claim, const struct pci_bar_reso
 	struct i915_memory result = {0};
 	const char *error = scan_entries(claim, bar, gsm, offset, s, &result);
 	s->memory = error ? (struct i915_memory){.error = error} : result;
+}
+
+/* Only the two private copies are writable. No physical mapping survives
+ * the call to the buffer trial. The boot probe is single-threaded. */
+const char *
+i915_memory_trial(const struct pci_device_lease *claim,
+	const struct pci_bar_resource *bar, uint64_t gsm, const struct i915_snapshot *s)
+{
+	static uint64_t copy[2][8192 + 2];
+	struct i915_binding windows[2] = {0};
+	const uint32_t *start = s->memory.candidate;
+	if (!s->verified_pages || s->verified_pages > 8192 || !start[1])
+		return "insufficient zero GGTT ranges";
+	size_t count = s->verified_pages + 2;
+	if (start[0] <= 65536 || start[0] + count > start[1] ||
+	    start[1] + count - 1 > 524288 || !direct_allowed(claim, bar))
+		return "invalid GGTT trial ranges";
+	for (unsigned i = 0; i < 2; i++) {
+		uint64_t address = gsm + (start[i] - 1ULL) * 8;
+		for (size_t j = 0; j < count;) {
+			size_t n = count - j;
+			if (n > 4096)
+				n = 4096;
+			struct pci_mmio_lease map = {0};
+			volatile void *ptr;
+			if (!pci_firmware_map_readonly(claim, bar, address + j * 8, n * 8, &map))
+				return "GGTT trial mapping failed";
+			bool ok = pci_mmio_lease_address(&map, &ptr);
+			for (size_t k = 0; ok && k < n; k++) {
+				copy[i][j + k] = ((const volatile uint64_t *)ptr)[k];
+				ok = copy[i][j + k] == 0;
+			}
+			if (!pci_mmio_release(&map))
+				return "GGTT trial unmap failed";
+			if (!ok)
+				return "GGTT candidate changed or unavailable";
+			j += n;
+		}
+		windows[i].entries = copy[i];
+		windows[i].count = count;
+	}
+	return i915_buffer_test(s->pitch, s->height, windows);
 }

@@ -12,6 +12,7 @@
 #include "kernel/heap.h"
 #include "kernel/timer.h"
 #include "display.h"
+#include "scanout.h"
 #include "test_edid.h"
 #include "kernel/vmm.h"
 
@@ -26,10 +27,11 @@ static uint64_t pages[16];
 static unsigned mapped, aux_maps, sends;
 static uint32_t published;
 static bool have_edid;
-static bool changed_entry, invalid_local, fragmented;
-const char *i915_buffer_test(uint32_t pitch, uint32_t height)
+static bool changed_entry, invalid_local, fragmented, occupied;
+const char *i915_buffer_test(uint32_t pitch, uint32_t height, struct i915_binding windows[2])
 {
 	assert(pitch == 12544 && height == 2080 && !fragmented);
+	assert(windows[0].count == windows[1].count && windows[0].count == 6372);
 	return "trial";
 }
 static unsigned scan_pages;
@@ -244,6 +246,8 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 				pte = 0x800003ULL + (index - 512) * PAGE;
 			if (scan_pages && changed_entry && index == 512)
 				pte = 0;
+			if (occupied && scan_pages > 2048 && index == 65536)
+				pte = 2;
 			if (fragmented && index >= 65536 && !(index % 4096))
 				pte = 2;
 			if (index == 8191)
@@ -365,7 +369,7 @@ int main(int argc, char **argv)
 	assert(!s->memory.mapped_pages && !scan_pages);
 	mode = I915_MEMORY;
 	probe(true);
-	assert(!aux_maps && scan_pages == 2048);
+	assert(!aux_maps && scan_pages > 2048);
 	assert(!s->memory.error && s->memory.mapped_pages == FRAME_PAGES + 3);
 	assert(s->memory.unique_dsm_pages == FRAME_PAGES + 1);
 	assert(s->memory.largest_zero_run == (1U << 20) - 1 - 8194);
@@ -373,6 +377,10 @@ int main(int argc, char **argv)
 	assert(s->memory.candidate[0] == 65537);
 	assert(s->memory.candidate[1] == 65537 + FRAME_PAGES + 2);
 	assert(!strcmp(s->memory.buffer_status, "trial"));
+	occupied = true;
+	probe(true);
+	assert(strstr(s->memory.buffer_status, "candidate changed"));
+	occupied = false;
 	fragmented = true;
 	probe(true);
 	assert(!s->memory.candidate[0] && strstr(s->memory.buffer_status, "insufficient"));

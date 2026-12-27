@@ -9,11 +9,13 @@
 #include "kernel/framebuffer_device.h"
 #include "kernel/log.h"
 #include "display.h"
+#include "scanout.h"
 #include "test_edid.h"
 #include "aux.h"
 
-const char *i915_buffer_test(uint32_t pitch, uint32_t height)
+const char *i915_buffer_test(uint32_t pitch, uint32_t height, struct i915_binding windows[2])
 {
+	(void)windows;
 	(void)pitch;
 	(void)height;
 	abort();

@@ -107,8 +107,7 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 		}
 	}
 	if (mode == I915_MEMORY && complete)
-		snapshot.memory.buffer_status = snapshot.memory.candidate[1] ?
-		    i915_buffer_test(plane.pitch, plane.height) : "insufficient zero GGTT ranges";
+		snapshot.memory.buffer_status = i915_memory_trial(claim, &mmio, gsm, &snapshot);
 	klog("i915: stolen bytes=");
 	klog_u64(dsm_bytes);
 	klog(" verified GGTT pages=");

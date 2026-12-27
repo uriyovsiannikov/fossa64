@@ -26,6 +26,8 @@ const char *i915_check_ggtt(const struct pci_device_lease *claim,
 	uint64_t offset, uint64_t *dsm_bytes, uint64_t *reserved, uint32_t *verified, uint64_t *gsm);
 
 struct i915_snapshot;
+const char *i915_memory_trial(const struct pci_device_lease *claim,
+	const struct pci_bar_resource *bar, uint64_t gsm, const struct i915_snapshot *s);
 void i915_memory_scan(const struct pci_device_lease *claim,
 	const struct pci_bar_resource *bar, uint64_t gsm, uint64_t offset, struct i915_snapshot *s);
 const char *i915_frame_sample(const struct pci_device_lease *claim,
