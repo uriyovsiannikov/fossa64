@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 /* Arrow Lake-P. Register and PTE layout references in README.md. */
 #include "display.h"
+#include "kernel/i915.h"
 #include "arch/x86_64/pci_resource.h"
 
 #define GGC 0x108040U
@@ -96,4 +97,90 @@ i915_check_ggtt(const struct pci_device_lease *claim,
 		return "GGTT unmap failed";
 	}
 	return status;
+}
+
+#define GGTT_ENTRIES (1U << 20)
+#define CHUNK_ENTRIES 8192U
+#define MAX_DSM_PAGES (128U << 8)
+
+static void
+count_run(bool empty, uint32_t *run, uint32_t *largest)
+{
+	*run = empty ? *run + 1 : 0;
+	if (*run > *largest)
+		*largest = *run;
+}
+
+/* Single-threaded boot only. A missing GGTT reference is not proof of
+ * ownership. Never use these counts to allocate or access firmware data. */
+static const char *
+scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource *bar,
+	uint64_t offset, const struct i915_snapshot *s, struct i915_memory *result)
+{
+	static uint64_t used[MAX_DSM_PAGES / 64];
+	uint32_t run = 0;
+	uint32_t first = s->surface / PAGE_BYTES;
+	uint32_t pages = s->stolen_bytes / PAGE_BYTES;
+	if (!pages || pages > MAX_DSM_PAGES || s->reserved_bytes >= s->stolen_bytes)
+		return "invalid DSM bounds";
+	for (unsigned i = 0; i < MAX_DSM_PAGES / 64; i++)
+		used[i] = 0;
+
+	for (unsigned base = 0; base < GGTT_ENTRIES; base += CHUNK_ENTRIES) {
+		struct pci_mmio_lease map = {0};
+		volatile void *ptr;
+		if (!pci_mmio_map_readonly(claim, bar, GGTT_BASE + base * 8,
+		    CHUNK_ENTRIES * 8, &map))
+			return "GGTT scan mapping failed";
+		const char *error = NULL;
+		if (!pci_mmio_lease_address(&map, &ptr))
+			error = "GGTT scan address unavailable";
+		for (unsigned i = 0; !error && i < CHUNK_ENTRIES; i++) {
+			uint64_t pte = ((const volatile uint64_t *)ptr)[i];
+			unsigned index = base + i;
+			/* Exclude the null page and nonzero invalid entries. */
+			count_run(index && !pte, &run, &result->largest_zero_run);
+			if (index >= first && index - first < s->verified_pages &&
+			    (pte & ~PTE_PAT) != (offset + (index - first) * PAGE_BYTES + 3)) {
+				error = "boot GGTT mapping changed";
+				break;
+			}
+			if (!(pte & PTE_PRESENT))
+				continue;
+			result->mapped_pages++;
+			if (!(pte & PTE_LOCAL))
+				continue;
+			uint64_t addr = pte & PTE_ADDR;
+			if ((pte & ~(PTE_ADDR | PTE_PAT | 3ULL)) || addr < DSM_BASE ||
+			    addr - DSM_BASE >= s->stolen_bytes) {
+				error = "unknown local GGTT mapping";
+				break;
+			}
+			unsigned page = (addr - DSM_BASE) / PAGE_BYTES;
+			uint64_t bit = 1ULL << (page % 64);
+			if (!(used[page / 64] & bit)) {
+				used[page / 64] |= bit;
+				result->unique_dsm_pages++;
+			}
+		}
+		if (!pci_mmio_release(&map))
+			return "GGTT scan unmap failed";
+		if (error)
+			return error;
+	}
+	run = 0;
+	pages -= s->reserved_bytes / PAGE_BYTES;
+	for (unsigned page = 0; page < pages; page++)
+		count_run(!(used[page / 64] & (1ULL << (page % 64))),
+		    &run, &result->largest_unmapped_dsm_run);
+	return NULL;
+}
+
+void
+i915_memory_scan(const struct pci_device_lease *claim, const struct pci_bar_resource *bar,
+	uint64_t offset, struct i915_snapshot *s)
+{
+	struct i915_memory result = {0};
+	const char *error = scan_entries(claim, bar, offset, s, &result);
+	s->memory = error ? (struct i915_memory){.error = error} : result;
 }

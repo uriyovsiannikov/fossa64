@@ -83,6 +83,13 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	snapshot.stolen_bytes = dsm_bytes;
 	snapshot.verified_pages = verified;
 	bool complete = verified && (uint64_t)verified * 4096 >= (uint64_t)plane.pitch * plane.height;
+	if (mode == I915_MEMORY && complete) {
+		i915_memory_scan(claim, &mmio, offset, &snapshot);
+		if (snapshot.memory.error) {
+			snapshot.verified_pages = 0;
+			return "memory scan incomplete";
+		}
+	}
 	if (snapshot.link.lanes && complete &&
 	    plane.width == snapshot.link.h.active && plane.height == snapshot.link.v.active)
 		snapshot.frame_status = i915_frame_sample(claim, &mmio, &snapshot);
@@ -91,6 +98,7 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 		struct i915_plane current;
 		error = read_plane(claim, &mmio, &current);
 		if (error || plane.surface != current.surface || !i915_layout_matches(&current, fb)) {
+			snapshot.memory = (struct i915_memory){0};
 			snapshot.verified_pages = 0;
 			snapshot.refresh_millihz = snapshot.measured_millihz = 0;
 			snapshot.frame_status = NULL;

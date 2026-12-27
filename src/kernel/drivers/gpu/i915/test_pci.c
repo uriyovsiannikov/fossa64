@@ -25,6 +25,9 @@ static uint64_t pages[16];
 static unsigned mapped, aux_maps, sends;
 static uint32_t published;
 static bool have_edid;
+static bool changed_entry, invalid_local;
+static unsigned scan_pages;
+#define FRAME_PAGES ((12544U * 2080 + PAGE - 1) / PAGE)
 
 void framebuffer_device_set_refresh(uint32_t millihz)
 {
@@ -219,10 +222,27 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	} else if (pa == REG_BASE + 0x108000) {
 		r[0x40 / 4] = 0x02c0;
 	} else {
-		assert(pa >= REG_BASE + 0x801000);
-		for (unsigned i = 0; i < PAGE / 8; i++)
-			window[n * PAGE / 8 + i] = 0x800003ULL +
-			    ((pa - REG_BASE - 0x801000) / 8 + i) * PAGE;
+		assert(pa >= REG_BASE + 0x800000);
+		unsigned first = (pa - REG_BASE - 0x800000) / 8;
+		if (mode == I915_MEMORY && (!first || scan_pages))
+			scan_pages++;
+		for (unsigned i = 0; i < PAGE / 8; i++) {
+			unsigned index = first + i;
+			uint64_t pte = 0;
+			if (index >= 512 && index < 512 + FRAME_PAGES)
+				pte = 0x800003ULL + (index - 512) * PAGE;
+			if (scan_pages && changed_entry && index == 512)
+				pte = 0;
+			if (index == 8191)
+				pte = 0x800003; /* alias */
+			if (index == 8192)
+				pte = 1; /* system memory */
+			if (index == 8193)
+				pte = 2; /* invalid but nonzero */
+			if (index == (1U << 20) - 1)
+				pte = invalid_local ? UINT64_MAX : 0x800003 + 10000 * PAGE;
+			window[n * PAGE / 8 + i] = pte;
+		}
 	}
 	return true;
 }
@@ -274,14 +294,14 @@ static bool found(const struct pci_device_info *d, void *ctx)
 
 static void probe(bool accepted)
 {
-	mapped = published = 0;
+	mapped = published = scan_pages = 0;
 	assert(!mprotect(ecam, sizeof(ecam), PROT_READ));
 	i915_boot_probe(&device, mode, &boot);
 	assert(i915_boot_snapshot()->vbt.edp_count == (accepted ? 1 : 0));
 	assert(!mprotect(ecam, sizeof(ecam), PROT_READ | PROT_WRITE));
 	assert((mapped != 0) == accepted);
 	assert(i915_boot_snapshot()->verified_pages ==
-	    (accepted ? (12544U * 2080 + PAGE - 1) / PAGE : 0));
+	    (accepted && !changed_entry && !invalid_local ? FRAME_PAGES : 0));
 	for (unsigned i = 0; i < 16; i++)
 		assert(!pages[i]);
 	struct pci_device_lease lease;
@@ -329,6 +349,23 @@ int main(int argc, char **argv)
 	assert(!aux_maps && !s->aux_status);
 	assert(s->measured_millihz == 120000);
 	assert(published == (have_edid ? 120000U : 0U));
+	assert(!s->memory.mapped_pages && !scan_pages);
+	mode = I915_MEMORY;
+	probe(true);
+	assert(!aux_maps && scan_pages == 2048);
+	assert(!s->memory.error && s->memory.mapped_pages == FRAME_PAGES + 3);
+	assert(s->memory.unique_dsm_pages == FRAME_PAGES + 1);
+	assert(s->memory.largest_zero_run == (1U << 20) - 1 - 8194);
+	assert(s->memory.largest_unmapped_dsm_run == 63 * 256 - 10001);
+	changed_entry = true;
+	probe(true);
+	assert(!published && !s->memory.mapped_pages && strstr(s->memory.error, "changed"));
+	changed_entry = false;
+	invalid_local = true;
+	probe(true);
+	assert(!published && !s->memory.unique_dsm_pages && strstr(s->memory.error, "unknown"));
+	invalid_local = false;
+	mode = I915_DISPLAY;
 	source--;
 	probe(true);
 	assert(!published && !s->measured_millihz && strstr(s->frame_status, "source differs"));

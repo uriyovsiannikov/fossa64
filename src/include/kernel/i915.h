@@ -40,8 +40,14 @@ struct i915_sink {
 	uint8_t revision, max_lanes;
 	uint32_t lane_kbps;
 };
-enum i915_probe_mode { I915_IDENTIFY, I915_DISPLAY, I915_AUX };
+enum i915_probe_mode { I915_IDENTIFY, I915_DISPLAY, I915_AUX, I915_MEMORY };
+struct i915_memory {
+	const char *error;
+	uint32_t mapped_pages, unique_dsm_pages;
+	uint32_t largest_zero_run, largest_unmapped_dsm_run;
+};
 struct i915_snapshot {
+	struct i915_memory memory;
 	const char *frame_status;
 	uint32_t measured_millihz, refresh_millihz;
 	struct i915_sink sink;

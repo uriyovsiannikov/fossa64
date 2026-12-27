@@ -481,6 +481,18 @@ info_i915(struct kernel_info_report *node)
 	    !append_text(node, " verified_pages=") ||
 	    !append_u64(node, s->verified_pages) || !append_text(node, "\n")))
 		return -EINVAL;
+	const struct i915_memory *m = &s->memory;
+	if (m->error && (!append_text(node, "memory scan: ") ||
+	    !append_text(node, m->error) || !append_text(node, "\n")))
+		return -EINVAL;
+	if (m->mapped_pages && (!append_text(node, "GGTT mapped_pages=") ||
+	    !append_u64(node, m->mapped_pages) || !append_text(node, " largest_zero_run=") ||
+	    !append_u64(node, m->largest_zero_run) || !append_text(node, " pages\n") ||
+	    !append_text(node, "DSM referenced_pages=") ||
+	    !append_u64(node, m->unique_dsm_pages) ||
+	    !append_text(node, " largest_unmapped_run=") ||
+	    !append_u64(node, m->largest_unmapped_dsm_run) || !append_text(node, " pages\n")))
+		return -EINVAL;
 	return 0;
 }
 
