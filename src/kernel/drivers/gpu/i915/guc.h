@@ -4,6 +4,13 @@
 #include "kernel/i915.h"
 #include <stddef.h>
 
+struct i915_guc_dma {
+	struct { uint32_t reg, value; } writes[7];
+	unsigned used;
+};
+bool i915_guc_dma_build(struct i915_guc_dma *, const struct i915_guc_info *,
+    uint32_t fw_addr, uint32_t rsa_addr);
+
 struct pci_bar_resource;
 void i915_wopcm_probe(const struct pci_device_lease *, const struct pci_bar_resource *,
     struct i915_snapshot *);
