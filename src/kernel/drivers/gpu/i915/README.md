@@ -63,7 +63,7 @@ a tightly packed mapping. It falls back to anonymous shared memory if
 the card is absent or allocation, pitch or mapping is unsuitable.
 Weston registers one full-size linear XRGB8888 buffer per open description
 with `ADDFB2`. The framebuffer keeps its own reference after `GEM_CLOSE`.
-`DIRTYFB` copies up to 64 damage rectangles to the firmware surface. Zero
+`DIRTYFB` accepts up to 64 damage rectangles for the active output. Zero
 clips and a null pointer request a full update. The caller must own the
 graphics console or run as root. `RMFB` and final descriptor close release
 the registration. The first successful update logs
@@ -82,7 +82,36 @@ because neither the firmware surface nor private flip targets have user IDs. The
 from the boot snapshot. No alternate modes, modeset operations, render
 node or GPU execution ioctls are exposed.
 
+## Flip completion events
+
+In experimental flip mode the console graphics owner can pass the CRTC
+ID from GETRESOURCES and the file's ADDFB2 ID to DRM_IOCTL_MODE_PAGE_FLIP.
+Use zero reserved bits and either zero flags or DRM_MODE_PAGE_FLIP_EVENT.
+The ioctl synchronously uploads the whole image and waits for a verified
+latch. No event is generated on error or for a firmware copy.
+
+Each open description has 16 event slots. A full queue rejects a request
+for another event with EBUSY before modifying the plane. Use poll with
+POLLIN and read one or more complete 32-byte drm_event_vblank records.
+Each DRM_EVENT_FLIP_COMPLETE carries the original 64-bit user_data,
+CRTC ID, wrapping pipe sequence and monotonic observation time in seconds
+and microseconds. The timestamp records when the driver observed the
+latch. It does not measure the exact beginning of vblank. Empty nonblocking
+reads return EAGAIN. Dup and fork share the queue.
+
+Weston tries PAGE_FLIP on the first frame and on full repaints. It checks
+the returned event type, CRTC and cookie before skipping the extra frame
+counter wait. Partial repaints continue to use DIRTYFB. Run `pciconf -g`
+after exiting Weston to see `pipe A flips` when the persistent buffers
+were attached. `presented` counts all confirmed user frames, including
+`page_flips`. Console restoration does not change `last_sequence`.
+
 ## Testing
+
+`make weston-flip-check` builds an isolated test kernel in
+`src/build/weston/flip-test`. A synthetic CRTC and framebuffer copy stand
+in for the Intel display hardware. Both Weston sessions must receive
+matching events through the kernel ioctl, poll and read paths.
 
 `make weston-drm-check` links a separate kernel for QEMU under
 `src/build/weston/drm-test`. Only card publication is forced. The test
@@ -130,7 +159,7 @@ timings at 60 and 120 Hz. Run `make live-iso` to build `src/build/opensillicon-l
   another recognized i915 boot mode suppresses flips.
 * `i915=off` takes precedence over all probes.
 
-Run `pciconf -g` to read the boot snapshot through the read-only BSD
+Run `pciconf -g` to read boot and flip statistics through the read-only BSD
 sysctl node `hw.i915`. Reading the report never touches hardware.
 When Limine supplies a complete EDID in bootloader memory, the report also
 lists progressive DisplayID 2.0 Type VII revision 0 timings. These describe
@@ -229,7 +258,7 @@ entries alone cannot establish that firmware will never reuse them.
 
 The boot log reports `i915: persistent GGTT pair ready` on attachment.
 The firmware surface stays active until a graphics owner presents a
-registered framebuffer through DIRTYFB. The driver copies damage into
+registered framebuffer through PAGE_FLIP or DIRTYFB. The driver copies damage into
 the inactive surface, checks its translations and writes PLANE_SURF
 using the existing plane configuration. It waits synchronously for a
 frame edge and matching PLANE_SURFLIVE, for at most 50 ms or 500,000
@@ -258,14 +287,15 @@ the transcoder is inactive or interlaced, the plane is disabled, or
 either surface register differs from the verified boot address. These
 checks do not detect a change that was reversed between samples.
 
-Weston submits damage through `DIRTYFB` or `OS_TIOCPRESENT`. The console checks
+For partial updates Weston uses `DIRTYFB` or `OS_TIOCPRESENT`. The console checks
 the entire damage list before drawing, retains the shared memory object
 during the CPU copy and fences the stores before returning. Weston samples
 the frame count after the copy and checks again on its completion timer.
 It schedules one retry per millisecond with a limit based on two frame
 periods, then disables tracking if the count stays unchanged.
 The counter provides a pacing signal. Direct firmware copies can still
-tear. Synchronous hardware flips have no userspace completion event.
+tear. PAGE_FLIP completion uses bounded polling of the live surface
+and frame counter.
 
 ## Porting notes
 
@@ -304,7 +334,7 @@ See [i915 clock calculation](https://codebrowser.dev/linux/linux/drivers/gpu/drm
 [DP AUX](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_dp_aux.c)
 and [power wells](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_display_power_well.c).
 
-Native eDP modesetting, the DRM PAGE_FLIP event ABI,
+Native eDP modesetting, interrupt-driven vblank delivery,
 GPU command submission and a userspace rendering interface remain
 unimplemented.
 
