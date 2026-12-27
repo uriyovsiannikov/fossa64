@@ -27,5 +27,7 @@ _Static_assert(sizeof(struct os_winsize) == 8, "terminal window ABI size");
 #define OS_TIOCSFB 0x4f530003U
 /* Claim (1) or release (0) raw input for the active console graphics session. */
 #define OS_TIOCSINPUT 0x4f530004U
+/* Synchronous shared framebuffer presentation on a console descriptor. */
+#define OS_TIOCPRESENT 0x4f530005U
 
 #endif

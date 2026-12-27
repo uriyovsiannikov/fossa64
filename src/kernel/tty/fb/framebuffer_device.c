@@ -110,6 +110,16 @@ framebuffer_device_boot_read(uint64_t offset, uint32_t *words, size_t count)
 }
 
 int
+framebuffer_device_present_shared(const struct os_framebuffer_present *request)
+{
+	if (!may_present())
+		return -EPERM;
+	if (active_framebuffer == NULL)
+		return -ENODEV;
+	return framebuffer_blit_shared(active_framebuffer, request);
+}
+
+int
 framebuffer_device_present_rect(const struct os_framebuffer_rect *rect)
 {
 	uint32_t staging[FRAMEBUFFER_COPY_CHUNK / sizeof(uint32_t)];

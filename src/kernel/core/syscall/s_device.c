@@ -371,6 +371,24 @@ syscall_device_bsp(struct interrupt_frame *frame)
 				frame->rax = 0;
 				goto ioctl_done;
 			}
+			if (frame->rsi == OS_TIOCPRESENT) {
+				struct os_framebuffer_present request;
+				if (!fd_object_is_console(object)) {
+					syscall_error(frame, ENOTTY);
+					goto ioctl_done;
+				}
+				if (!vmm_copy_from_user(vmm_active_address_space(), &request,
+				    frame->rdx, sizeof(request))) {
+					syscall_error(frame, EFAULT);
+					goto ioctl_done;
+				}
+				int result = framebuffer_device_present_shared(&request);
+				if (result)
+					syscall_error(frame, errno_from_kernel(result));
+				else
+					frame->rax = 0;
+				goto ioctl_done;
+			}
 			if (frame->rsi == OS_TIOCSFB) {
 				int enabled;
 

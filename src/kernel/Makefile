@@ -151,6 +151,16 @@ $(BUILD_DIR)/framebuffer.o: src/kernel/tty/fb/framebuffer.c \
 		src/kernel/tty/font/font.h src/kernel/tty/font/gallant.go | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
 
+$(BUILD_DIR)/framebuffer_blit.o: src/kernel/tty/fb/framebuffer_blit.c \
+		src/include/kernel/framebuffer_device.h src/include/abi/framebuffer.h | $(BUILD_DIR)
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
+
+.PHONY: check-framebuffer
+check-framebuffer: | $(BUILD_DIR)
+	$(CC) -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine \
+		src/kernel/tty/fb/test_blit.c src/kernel/tty/fb/framebuffer_blit.c -o $(BUILD_DIR)/test-blit
+	$(BUILD_DIR)/test-blit
+
 $(BUILD_DIR)/framebuffer_device.o: src/kernel/tty/fb/framebuffer_device.c \
 		src/include/kernel/framebuffer_device.h src/include/abi/framebuffer.h \
 		src/include/kernel/vmm.h src/limine/limine.h | $(BUILD_DIR)
@@ -530,7 +540,7 @@ KERNEL_OBJECTS := $(BUILD_DIR)/main.o $(BUILD_DIR)/boot.o $(BUILD_DIR)/boot_entr
 	$(BUILD_DIR)/scheduler.o $(BUILD_DIR)/interrupts.o $(BUILD_DIR)/gdt_asm.o \
 	$(BUILD_DIR)/interrupts_asm.o $(BUILD_DIR)/context.o $(BUILD_DIR)/fd.o \
 	$(BUILD_DIR)/terminal.o $(BUILD_DIR)/keyboard.o \
-	$(BUILD_DIR)/framebuffer.o $(BUILD_DIR)/framebuffer_device.o $(BUILD_DIR)/tty.o \
+	$(BUILD_DIR)/framebuffer.o $(BUILD_DIR)/framebuffer_blit.o $(BUILD_DIR)/framebuffer_device.o $(BUILD_DIR)/tty.o \
 	$(BUILD_DIR)/ps2_keyboard.o \
 	$(SYSCALL_OBJECTS) $(BUILD_DIR)/pipe.o $(BUILD_DIR)/pipe_buffer.o \
 	$(BUILD_DIR)/unix_socket.o \

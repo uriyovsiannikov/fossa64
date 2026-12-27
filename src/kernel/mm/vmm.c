@@ -2587,6 +2587,26 @@ vmm_shm_install(struct address_space *space, struct shm_object *view, uint64_t *
 	return result;
 }
 
+struct shm_object *
+vmm_shm_acquire(struct address_space *space, uint64_t base, uint64_t bytes)
+{
+	if (!initialized || !user_access_space_valid(space) || !bytes ||
+	    base < SHM_ARENA_START || base >= SHM_ARENA_END || (base & (PAGE_SIZE - 1)))
+		return NULL;
+	struct shm_object *object = NULL;
+	uint64_t flags = spinlock_lock_irqsave(&space->user_lock);
+	for (struct shm_mapping *m = space->shared_mappings.head; m; m = m->next) {
+		if (m->base != base)
+			continue;
+		if (m->object->page_count > (bytes - 1) / PAGE_SIZE &&
+		    shm_object_retain(m->object))
+			object = m->object;
+		break;
+	}
+	spinlock_unlock_irqrestore(&space->user_lock, flags);
+	return object;
+}
+
 int
 vmm_shm_unmap(struct address_space *space, uint64_t base, uint64_t length)
 {

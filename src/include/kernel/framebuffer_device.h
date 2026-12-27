@@ -17,6 +17,9 @@ bool framebuffer_device_info(struct os_framebuffer_info *info);
 bool framebuffer_device_boot_physical(uint64_t *base, uint64_t *size);
 /* Read-only kernel sampling of the existing boot aperture, in DWORDs. */
 bool framebuffer_device_boot_read(uint64_t offset, uint32_t *words, size_t count);
+int framebuffer_blit_shared(const struct limine_framebuffer *fb,
+	const struct os_framebuffer_present *request);
+int framebuffer_device_present_shared(const struct os_framebuffer_present *request);
 int framebuffer_device_present_rect(const struct os_framebuffer_rect *rect);
 
 #endif

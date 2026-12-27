@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: BSD-2-Clause
+#include "kernel/errno.h"
+#include "kernel/framebuffer_device.h"
+#include "kernel/vmm.h"
+
+#define MAX_BUFFER_BYTES (64ULL << 20)
+
+/* Copy from a retained page list. Neither virtual address translations nor
+ * the caller's mapping lock are needed while touching the display aperture. */
+static void
+copy_row(const struct shm_object *object, uint64_t hhdm, uint64_t offset,
+	volatile uint8_t *dst, size_t remaining)
+{
+	while (remaining) {
+		size_t within = offset % SHM_PAGE_SIZE;
+		size_t bytes = SHM_PAGE_SIZE - within;
+		if (bytes > remaining)
+			bytes = remaining;
+		const uint8_t *src = (const uint8_t *)(uintptr_t)
+		    (hhdm + object->pages[offset / SHM_PAGE_SIZE] + within);
+		size_t i = 0;
+		if ((uintptr_t)dst & 4) {
+			*(volatile uint32_t *)dst = *(const uint32_t *)src;
+			i = 4;
+		}
+		for (; i + 8 <= bytes; i += 8) {
+			uint64_t pair;
+			__builtin_memcpy(&pair, src + i, sizeof(pair));
+			*(volatile uint64_t *)(dst + i) = pair;
+		}
+		if (i < bytes)
+			*(volatile uint32_t *)(dst + i) = *(const uint32_t *)(src + i);
+		dst += bytes;
+		offset += bytes;
+		remaining -= bytes;
+	}
+}
+
+int
+framebuffer_blit_shared(const struct limine_framebuffer *fb,
+	const struct os_framebuffer_present *req)
+{
+	if (!fb || !fb->address || !fb->height || !fb->width || fb->bpp != 32 ||
+	    !req || req->flags || !req->count || req->count > OS_FB_MAX_DAMAGE ||
+	    ((uintptr_t)fb->address | fb->pitch | req->pitch) & 3 ||
+	    fb->width > fb->pitch / 4 || fb->width > req->pitch / 4 ||
+	    fb->pitch > (UINTPTR_MAX - (uintptr_t)fb->address) / fb->height ||
+	    req->pitch > MAX_BUFFER_BYTES / fb->height)
+		return -EINVAL;
+
+	/* Bound work even for overlapping rectangles. The caller can always
+	 * replace a larger damage list with one full-screen rectangle. */
+	uint64_t budget = fb->width * fb->height;
+	for (unsigned i = 0; i < req->count; i++) {
+		const struct os_framebuffer_damage *r = &req->damage[i];
+		uint64_t area = (uint64_t)r->width * r->height;
+		if (!area || area > budget || r->x >= fb->width || r->y >= fb->height ||
+		    r->width > fb->width - r->x || r->height > fb->height - r->y)
+			return -EINVAL;
+		budget -= area;
+	}
+
+	struct shm_object *object = vmm_shm_acquire(vmm_active_address_space(),
+	    req->base, req->pitch * fb->height);
+	if (!object)
+		return -EFAULT;
+	uint64_t hhdm = vmm_hhdm_offset();
+	for (unsigned i = 0; i < req->count; i++) {
+		const struct os_framebuffer_damage *r = &req->damage[i];
+		for (uint64_t row = r->y; row < (uint64_t)r->y + r->height; row++) {
+			uint64_t x = (uint64_t)r->x * 4;
+			volatile uint8_t *dst = (uint8_t *)fb->address + row * fb->pitch + x;
+			copy_row(object, hhdm, row * req->pitch + x, dst, (size_t)r->width * 4);
+		}
+	}
+	__asm__ volatile ("sfence" ::: "memory");
+	return shm_object_release(object) ? 0 : -EIO;
+}

@@ -32,4 +32,21 @@ struct os_framebuffer_rect {
 	uint64_t source_pitch;
 };
 
+/* OS_TIOCPRESENT uses the current 32-bit framebuffer pixel format.
+ * base is the start of a shared mapping, pitch is in bytes. Coordinates
+ * are identical in the source and destination. Keep the pixels stable
+ * until ioctl returns. No framebuffer or MMIO mapping is exported. */
+#define OS_FB_MAX_DAMAGE 64U
+struct os_framebuffer_damage {
+	uint32_t x, y, width, height;
+};
+
+struct os_framebuffer_present {
+	uint64_t base;
+	uint64_t pitch;
+	uint32_t count;
+	uint32_t flags; /* must be zero */
+	struct os_framebuffer_damage damage[OS_FB_MAX_DAMAGE];
+};
+
 #endif

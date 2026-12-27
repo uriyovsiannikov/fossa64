@@ -103,6 +103,10 @@ bool vmm_unmap_shared_object(struct address_space *space, uint64_t base);
 int vmm_shm_create(struct address_space *space, uint64_t size,
 	uint64_t *base_out);
 int vmm_shm_install(struct address_space *space, struct shm_object *view, uint64_t *base);
+/* Retain a readable shared mapping by its exact base. The caller must
+ * release the returned object after use, including on error. */
+struct shm_object *vmm_shm_acquire(struct address_space *space, uint64_t base,
+	uint64_t bytes);
 int vmm_shm_unmap(struct address_space *space, uint64_t base, uint64_t length);
 int vmm_shm_detach(struct address_space *space, uint64_t base);
 /* Nonzero slots hold retained text frames. Ownership transfers only on success. */
