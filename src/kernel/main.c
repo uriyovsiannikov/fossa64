@@ -662,7 +662,8 @@ _start(void)
 	}
 	klog_status("PCI", true, NULL);
 	if (!boot_has_option("i915=off")) {
-		bool bcs_copy = boot_has_option("i915=bcs-copy");
+		bool bcs_damage = boot_has_option("i915=bcs-damage");
+		bool bcs_copy = bcs_damage || boot_has_option("i915=bcs-copy");
 		bool bcs_register = bcs_copy || boot_has_option("i915=bcs-register");
 		bool bcs_pin = bcs_register || boot_has_option("i915=bcs-pin");
 		bool ct_guc = bcs_pin || boot_has_option("i915=guc-ct");
@@ -670,7 +671,8 @@ _start(void)
 		bool pin_guc = load_guc || boot_has_option("i915=guc-pin");
 		bool reset_guc = pin_guc || boot_has_option("i915=guc-reset");
 		bool wopcm = reset_guc || boot_has_option("i915=wopcm");
-		bool conflict = wopcm && ((bcs_copy && boot_has_option("i915=bcs-register")) ||
+		bool conflict = wopcm && ((bcs_damage && boot_has_option("i915=bcs-copy")) ||
+		    (bcs_copy && boot_has_option("i915=bcs-register")) ||
 		    (bcs_register && boot_has_option("i915=bcs-pin")) ||
 		    (bcs_pin && boot_has_option("i915=guc-ct")) ||
 		    (ct_guc && boot_has_option("i915=guc-load")) ||
@@ -682,6 +684,7 @@ _start(void)
 		    boot_has_option("i915=bind") || boot_has_option("i915_irq=msi"));
 		if (wopcm)
 			klog(conflict ? "i915: conflicting modes, display probe only\n" :
+			    bcs_damage ? "i915: guarded BCS0 damage trial selected\n" :
 			    bcs_copy ? "i915: guarded BCS0 copy trial selected\n" :
 			    bcs_register ? "i915: guarded BCS0 registration trial selected\n" :
 			    bcs_pin ? "i915: guarded BCS0 pin trial selected\n" :
@@ -693,7 +696,8 @@ _start(void)
 		bool flip = !wopcm && boot_has_option("i915=flip") && !boot_has_option("i915=probe") &&
 		    !boot_has_option("i915=memory") && !boot_has_option("i915=aux") &&
 		    !boot_has_option("i915=bind");
-		i915_boot_probe(&intel_gpu, conflict ? I915_DISPLAY : bcs_copy ? I915_BCS_COPY :
+		i915_boot_probe(&intel_gpu, conflict ? I915_DISPLAY : bcs_damage ? I915_BCS_DAMAGE :
+		    bcs_copy ? I915_BCS_COPY :
 		    bcs_register ? I915_BCS_REGISTER :
 		    bcs_pin ? I915_BCS_PIN :
 		    ct_guc ? I915_GUC_CT :

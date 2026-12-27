@@ -455,7 +455,8 @@ info_i915(struct kernel_info_report *node)
 	    !append_u64(node, g->bcs_lrc) || !append_text(node, "\n")))
 		return -EINVAL;
 	if (g->copy_status && (!append_text(node, "BCS0 copy: ") ||
-	    !append_text(node, g->copy_status) || !append_text(node, "\n")))
+	    !append_text(node, g->copy_status) || !append_text(node, " verified batches=") ||
+	    !append_u64(node, g->copies_verified) || !append_text(node, "\n")))
 		return -EINVAL;
 	bool enabled;
 	uint64_t vblanks = i915_vblank_count(&enabled);

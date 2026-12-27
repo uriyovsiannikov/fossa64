@@ -8,6 +8,7 @@
 #include "blt.h"
 #include "scanout.h"
 #include "i915_reg_defs.h"
+#include "upstream/drivers/gpu/drm/i915/gt/intel_lrc_reg.h.inc"
 #include "upstream/drivers/gpu/drm/i915/gt/intel_gt_regs.h.inc"
 #include "upstream/drivers/gpu/drm/i915/gt/uc/intel_guc_reg.h.inc"
 
@@ -341,7 +342,7 @@ bcs_page(const struct i915_buffer *pool, unsigned index)
 }
 
 static bool
-bcs_data_matches(const struct i915_buffer *pool, bool copied)
+bcs_data_matches(const struct i915_buffer *pool, unsigned completed)
 {
 	volatile u32 *src = bcs_page(pool, I915_BCS_SRC_PAGE);
 	volatile u32 *dst = bcs_page(pool, I915_BCS_DST_PAGE);
@@ -350,8 +351,15 @@ bcs_data_matches(const struct i915_buffer *pool, bool copied)
 			ct_sync(src + i);
 			ct_sync(dst + i);
 		}
-		u32 pattern = 0x7d510000U | i;
-		if (src[i] != pattern || dst[i] != (copied ? pattern : 0))
+		u32 pattern = 0x7d510000U | i, expected = 0;
+		unsigned x = i % 64, y = i / 64;
+		for (unsigned j = 0; j < completed; j++) {
+			const struct os_framebuffer_damage *r = &i915_bcs_damage[j];
+			if (x >= r->x && x < r->x + r->width && y >= r->y && y < r->y + r->height)
+				expected = pattern | (j << 12);
+		}
+		if (src[i] != (pattern | ((completed ? completed - 1 : 0) << 12)) ||
+		    dst[i] != expected)
 			return false;
 	}
 	return true;
@@ -367,17 +375,20 @@ bcs_seqno(const struct i915_buffer *pool)
 }
 
 static const char *
-bcs_wait_copy(struct intel_uncore *uc)
+bcs_wait_copy(struct intel_uncore *uc, struct i915_guc_info *g)
 {
 	uint64_t start = timer_monotonic_ns();
 	for (unsigned poll = 0; poll < 2000000; poll++) {
 		if (!ct_ready(uc))
 			return "GT changed during copy";
 		u32 seqno = bcs_seqno(uc->pool);
-		if (seqno == 1)
-			return bcs_data_matches(uc->pool, true) ?
-			    "4096 bytes verified" : "copy data mismatch";
-		if (seqno)
+		if (seqno == g->copies_verified + 1) {
+			if (!bcs_data_matches(uc->pool, seqno))
+				return "copy data mismatch";
+			g->copies_verified++;
+			return seqno == 1 ? "4096 bytes verified" : "damage verified";
+		}
+		if (seqno != g->copies_verified)
 			return "unexpected completion value";
 		if (timer_monotonic_ns() - start >= 100000000ULL)
 			break;
@@ -386,22 +397,50 @@ bcs_wait_copy(struct intel_uncore *uc)
 	return "copy timeout";
 }
 
+/* As in guc_set_lrc_tail, publish the next tail only after the previous
+ * breadcrumb and all pixels have been checked. The ring never wraps here. */
+static bool
+bcs_advance(struct intel_uncore *uc, unsigned slot)
+{
+	const struct i915_buffer *pool = uc->pool;
+	volatile u32 *regs = bcs_page(pool, I915_BCS_DATA_PAGES + I915_LRC_REGS);
+	volatile u32 *src = bcs_page(pool, I915_BCS_SRC_PAGE);
+	if (!slot || slot >= I915_BCS_STEPS || bcs_seqno(pool) != slot)
+		return false;
+	for (unsigned i = 0; i < SZ_4K / sizeof(u32); i++) {
+		src[i] = 0x7d510000U | (slot << 12) | i;
+		if (i % 16 == 15)
+			ct_sync(src + i);
+	}
+	ct_sync(regs);
+	if (!ct_ready(uc) || regs[CTX_RING_TAIL] != I915_BCS_FIRST_TAIL +
+	    (slot - 1) * I915_BCS_RING_STRIDE)
+		return false;
+	regs[CTX_RING_TAIL] = I915_BCS_FIRST_TAIL + slot * I915_BCS_RING_STRIDE;
+	ct_sync(regs);
+	return true;
+}
+
 /* One outstanding fast request. Registration has no reply. For a single
  * LRC with a populated ring, MODE_SET(ENABLE) also submits the batch.
- * All H2G words fit in two cache lines and all G2H events fit in one. */
+ * All H2G words fit in three cache lines and all G2H events fit in one. */
 static const char *
 bcs_register_trial(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *notify,
     volatile struct guc_ct_buffer_desc *tx, volatile struct guc_ct_buffer_desc *rx,
     volatile u32 *send, volatile u32 *recv)
 {
-	enum { REGISTER, ENABLE, DISABLE, DEREGISTER };
+	enum { REGISTER, ENABLE, UPDATE1, UPDATE2, DISABLE, DEREGISTER };
+	u16 fence = 2;
 	bool copy = uc->upload->copy_bcs;
 	u32 previous = 3, cursor = 16, read = 2;
 	if (copy && (uc->pool->pinned < I915_GUC_CT_PAGES + I915_BCS_PAGES ||
-	    bcs_seqno(uc->pool) || !bcs_data_matches(uc->pool, false)))
+	    bcs_seqno(uc->pool) || !bcs_data_matches(uc->pool, 0)))
 		return "copy preflight failed";
 	for (unsigned phase = REGISTER; phase <= DEREGISTER; phase++) {
 		bool schedule = phase == ENABLE || phase == DISABLE;
+		bool update = phase == UPDATE1 || phase == UPDATE2;
+		if (update && (!uc->upload->damage_bcs || g->copies_verified != phase - ENABLE))
+			continue;
 		if (schedule && !copy)
 			continue;
 		ct_sync(tx);
@@ -412,19 +451,30 @@ bcs_register_trial(struct intel_uncore *uc, struct i915_guc_info *g, volatile u3
 			return "context queues changed";
 		if (phase != REGISTER) {
 			const u32 action[] = {
+				update ? INTEL_GUC_ACTION_SCHED_CONTEXT :
 				schedule ? INTEL_GUC_ACTION_SCHED_CONTEXT_MODE_SET :
 				    INTEL_GUC_ACTION_DEREGISTER_CONTEXT, 1,
 				phase == ENABLE ? GUC_CONTEXT_ENABLE : GUC_CONTEXT_DISABLE
 			};
-			if (!i915_ct_write(send, previous, &cursor, copy ? phase + 2 : 3,
+			if (!i915_ct_write(send, previous, &cursor, ++fence,
 			    action, schedule ? 3 : 2, true))
 				return "context encoding failed";
 			ct_sync(send + previous);
+			if (previous / 16 != (cursor - 1) / 16)
+				ct_sync(send + cursor - 1);
+			if (update && !bcs_advance(uc, g->copies_verified)) {
+				g->copy_status = "ring advance failed";
+				cursor = previous;
+				phase = UPDATE2;
+				continue;
+			}
 		}
 		if (!ct_ready(uc))
 			return "GT unavailable before context request";
 		if (phase == ENABLE)
 			g->copy_status = "enable issued, completion unknown";
+		if (update)
+			g->copy_status = "update issued, completion unknown";
 		tx->tail = cursor;
 		ct_sync(tx);
 		*notify = GUC_SEND_TRIGGER;
@@ -442,7 +492,7 @@ bcs_register_trial(struct intel_uncore *uc, struct i915_guc_info *g, volatile u3
 			if (tail != read) {
 				u32 payload = schedule ? G2H_LEN_DW_SCHED_CONTEXT_MODE_SET :
 				    G2H_LEN_DW_DEREGISTER_CONTEXT;
-				if (phase == REGISTER || tail != read + 2 + payload)
+				if (phase == REGISTER || update || tail != read + 2 + payload)
 					return "unexpected context message";
 				ct_sync(recv + read);
 				u32 header = recv[read], event = recv[read + 1];
@@ -460,19 +510,19 @@ bcs_register_trial(struct intel_uncore *uc, struct i915_guc_info *g, volatile u3
 					break;
 				}
 			}
-			if (phase == REGISTER && head == cursor)
+			if ((phase == REGISTER || update) && head == cursor)
 				break;
 			if (poll >= 2000000 || timer_monotonic_ns() - start >= 100000000ULL) {
 				static const char *const errors[] = {"registration timeout",
-				    "enable timeout", "disable timeout", "deregistration timeout"};
+				    "enable timeout", "update timeout", "update timeout", "disable timeout", "deregistration timeout"};
 				return errors[phase];
 			}
 			__asm__ volatile ("pause");
 		}
 		previous = cursor;
 		/* Even a failed copy needs disable and deregister. Never unpin. */
-		if (phase == ENABLE)
-			g->copy_status = bcs_wait_copy(uc);
+		if (phase == ENABLE || update)
+			g->copy_status = bcs_wait_copy(uc, g);
 	}
 	return "deregistration confirmed, execution off";
 }
