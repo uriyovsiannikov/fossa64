@@ -337,7 +337,7 @@ from `/usr/share/licenses/linux-firmware-intel/LICENSE.i915`. Override
 `I915_GUC_FW` and `I915_GUC_LICENSE` for other host layouts. The regular
 `weston-i915-iso` target has no firmware dependency.
 
-Each of entries four and seven passes the decompressed binary through Limine as
+Each of entries four, seven and eight passes the decompressed binary through Limine as
 `i915/mtl_guc_70.bin`. On the verified board with a complete memory probe,
 `pciconf -g` shows the CSS firmware version, submission API, DMA length
 and signature size. The trial accepts GuC 70.12.1 or later in the 70
@@ -397,6 +397,24 @@ to decode startup errors and reports authentication separately from
 readiness. No observation authenticates the file passed by Limine.
 A fit only confirms capacity. The driver leaves the BIOS partition,
 DMA controls, GuC reset state and command queues untouched.
+
+## Experimental GuC reset
+
+Entry eight in `i915-guc.iso` selects `i915=guc-reset`. This trial
+can hang physical hardware. Use entry seven for inspection without reset.
+Combining the reset option with another supported i915 probe or MSI
+disables reset. The default ISO contains no reset entry.
+
+Only this trial requests a writable four-byte GDRST lease at 0x941c.
+It requires the verified board, a staged firmware image, a locked WOPCM
+partition with sufficient space, GT and Render acknowledgements, and
+repeated idle reads of DMA_CTRL, GUC_STATUS and GDRST. A GuC already
+held in reset needs no write. The driver writes only bit 3 once, waits
+up to 2 ms for hardware to clear the request and allows 50 microseconds
+for settling. It checks GS_MIA_IN_RESET and reports the result through
+`pciconf -g`. There is no full GT reset or retry. A successful reset
+leaves GuC in reset until a subsequent boot or firmware load. This
+trial never starts firmware DMA or submits GPU commands.
 
 ## Experimental fixed-mode flips
 
