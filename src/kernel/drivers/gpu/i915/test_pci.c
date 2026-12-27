@@ -73,6 +73,7 @@ static uint32_t published;
 static bool have_edid;
 static bool changed_entry, invalid_local, fragmented, occupied;
 static unsigned allocations, pins, guc_pages;
+static enum i915_probe_mode mode = I915_DISPLAY;
 static bool pinning_guc, presenting, runtime;
 static void model_present_ct(void);
 static unsigned fail_guc_pin;
@@ -86,6 +87,12 @@ bool shm_object_create(size_t count, struct shm_object **out)
 	o->page_count = count;
 	for (size_t i = 0; i < count; i++)
 		o->pages[i] = 0x100000000ULL + (allocations * 6370U + i) * PAGE;
+	/* Scatter G2H pages 1 and 3. The boot response stays on page 0. */
+	if (presenting && pinning_guc && mode == I915_BCS_PRESENT) {
+		uint64_t last = o->pages[count - 1];
+		o->pages[count - 1] = o->pages[count - 3];
+		o->pages[count - 3] = last;
+	}
 	allocations++;
 	*out = o;
 	return true;
@@ -130,7 +137,6 @@ static uint32_t lane_status = 0x00777701;
 static volatile uint32_t *aux_regs, *frame_counter;
 static uint64_t frame_time;
 static unsigned frame_step = 1;
-static enum i915_probe_mode mode = I915_DISPLAY;
 static volatile uint32_t *wake_ack, *wake_req, *render_ack, *render_req;
 static unsigned wake_maps, wake_ticks;
 static uint32_t *dma_ctrl, dma_initial, guc_initial = 0x8000f00a;
@@ -1058,9 +1064,15 @@ static void model_frame(void)
 	frame_jobs++;
 }
 
+static uint32_t *model_g2h(unsigned cursor)
+{
+	unsigned word = cursor % 4096;
+	return model_ggtt(ct_base + (2 + word / 1024) * PAGE) + word % 1024;
+}
+
 static void model_present_ct(void)
 {
-	uint32_t *tx = ct_page(0), *rx = tx + 512, *send = ct_page(1), *recv = ct_page(2);
+	uint32_t *tx = ct_page(0), *rx = tx + 512, *send = ct_page(1);
 	static unsigned phase;
 	unsigned pos = tx[0], event = rx[0];
 	unsigned words = phase == 0 ? 13 : phase == 3 ? 3 : 4;
@@ -1078,11 +1090,11 @@ static void model_present_ct(void)
 			if (phase == 1)
 				model_frame();
 		}
-		recv[event] = phase == 3 ? 2 : 3;
-		recv[(event + 1) % 4096] = phase == 3 ? 0x90004600 : 0x90001002;
-		recv[(event + 2) % 4096] = 1;
+		*model_g2h(event) = phase == 3 ? 2 : 3;
+		*model_g2h(event + 1) = phase == 3 ? 0x90004600 : 0x90001002;
+		*model_g2h(event + 2) = 1;
 		if (phase != 3)
-			recv[(event + 3) % 4096] = phase == 1;
+			*model_g2h(event + 3) = phase == 1;
 		rx[1] = (event + (phase == 3 ? 3 : 4)) % 4096;
 	}
 	phase = (phase + 1) % 4;
@@ -1270,7 +1282,10 @@ static void test_guc_resident(unsigned fw)
 	assert(!guc_entry(rsa - 1) && !guc_entry(rsa + guc_pages - fw));
 	for (unsigned i = 0; i < guc_pages; i++) {
 		unsigned index = i < fw ? 0xfee00 + i : rsa + i - fw;
-		assert(guc_entry(index) == ((2ULL << 52) | (0x100000000ULL + i * PAGE) | 1));
+		unsigned page = i;
+		if (presenting && (i == guc_pages - 3 || i == guc_pages - 1))
+			page = i == guc_pages - 3 ? guc_pages - 1 : guc_pages - 3;
+		assert(guc_entry(index) == ((2ULL << 52) | (0x100000000ULL + page * PAGE) | 1));
 	}
 	if (presenting)
 		test_present_frames();

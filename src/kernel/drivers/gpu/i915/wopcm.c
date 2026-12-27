@@ -427,13 +427,26 @@ bcs_advance(struct intel_uncore *uc, unsigned slot)
 	return true;
 }
 
+/* G2H is contiguous in GGTT only. A single event can cross both a
+ * physical page boundary and the end of the circular buffer. */
+enum { G2H_PAGE_WORDS = SZ_4K / sizeof(u32), G2H_WORDS = 4 * G2H_PAGE_WORDS };
+
+static volatile u32 *
+g2h_word(const struct i915_buffer *pool, u32 cursor)
+{
+	cursor %= G2H_WORDS;
+	size_t page = pool->pinned - 4 + cursor / G2H_PAGE_WORDS;
+	volatile u32 *words = (void *)(uintptr_t)(vmm_hhdm_offset() + pool->object->pages[page]);
+	return words + cursor % G2H_PAGE_WORDS;
+}
+
 /* One outstanding fast request. Registration has no reply. For a single
  * LRC with a populated ring, MODE_SET(ENABLE) also submits the batch.
  * Requests and events span at most two lines each, including ring wrap. */
 static const char *
 bcs_register_trial(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *notify,
     volatile struct guc_ct_buffer_desc *tx, volatile struct guc_ct_buffer_desc *rx,
-    volatile u32 *send, volatile u32 *recv)
+    volatile u32 *send)
 {
 	enum { REGISTER, ENABLE, UPDATE1, UPDATE2, DISABLE, DEREGISTER };
 	bool frame = uc->frame_seqno != 0;
@@ -509,17 +522,19 @@ bcs_register_trial(struct intel_uncore *uc, struct i915_guc_info *g, volatile u3
 			if (tail != read) {
 				u32 payload = schedule ? G2H_LEN_DW_SCHED_CONTEXT_MODE_SET :
 				    G2H_LEN_DW_DEREGISTER_CONTEXT;
-				if (phase == REGISTER || update || tail != (read + 2 + payload) % 4096)
+				if (phase == REGISTER || update || tail != (read + 2 + payload) % G2H_WORDS)
 					return "unexpected context message";
-				ct_sync(recv + read);
-				ct_sync(recv + (read + 2) % 4096);
-				u32 header = recv[read], event = recv[(read + 1) % 4096];
+				volatile u32 *header_ptr = g2h_word(uc->pool, read);
+				volatile u32 *id = g2h_word(uc->pool, read + 2);
+				ct_sync(header_ptr);
+				ct_sync(id);
+				u32 header = *header_ptr, event = *g2h_word(uc->pool, read + 1);
 				u32 expected = schedule ? INTEL_GUC_ACTION_SCHED_CONTEXT_MODE_DONE :
 				    INTEL_GUC_ACTION_DEREGISTER_CONTEXT_DONE;
 				if ((header & ~GUC_CTB_MSG_0_FENCE) != 1 + payload ||
 				    !(event & GUC_HXG_MSG_0_ORIGIN) ||
 				    REG_FIELD_GET(GUC_HXG_MSG_0_TYPE, event) != GUC_HXG_TYPE_EVENT ||
-				    (event & GUC_HXG_EVENT_MSG_0_ACTION) != expected || recv[(read + 2) % 4096] != 1)
+				    (event & GUC_HXG_EVENT_MSG_0_ACTION) != expected || *id != 1)
 					return schedule ? "invalid scheduling event" : "invalid deregistration event";
 				if (head == cursor) {
 					read = tail;
@@ -631,7 +646,7 @@ ct_exchange(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *noti
 				    2, 1, g->bcs_lrc) && cursor == 16) {
 					ct_sync(send);
 					g->bcs_status = uc->upload->register_bcs ?
-					    bcs_register_trial(uc, g, notify, tx, rx, send, recv) :
+					    bcs_register_trial(uc, g, notify, tx, rx, send) :
 					    "pinned, registration staged, submission off";
 				} else {
 					g->bcs_status = "pinned, registration encoding failed";
@@ -860,7 +875,7 @@ i915_bcs_submit_frame(u64 root)
 		volatile u8 *desc = (void *)(base + pages[0]);
 		struct i915_guc_info result = {0};
 		bcs_register_trial(uc, &result, presenter.notify, (volatile void *)desc,
-		    (volatile void *)(desc + 2048), (void *)(base + pages[1]), (void *)(base + pages[2]));
+		    (volatile void *)(desc + 2048), (void *)(base + pages[1]));
 		ok = uc->retired && result.copies_verified == 1 && ct_ready(uc);
 	}
 	*w->render = __MASKED_FIELD(FORCEWAKE_KERNEL, 0);
