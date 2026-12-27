@@ -415,6 +415,13 @@ int i915_page_flip(const struct shm_object *src, uint32_t pitch,
 	return 0;
 }
 
+static bool irq_enabled;
+uint64_t i915_vblank_count(bool *enabled)
+{
+	*enabled = irq_enabled;
+	return 0;
+}
+
 static void test_events(struct fd_object *a, struct fd_object *b, uint32_t id)
 {
 	struct drm_mode_crtc_page_flip flip = {
@@ -456,6 +463,24 @@ static void test_events(struct fd_object *a, struct fd_object *b, uint32_t id)
 	flip.flags = 0;
 	assert(!ops->ioctl(a->context, DRM_IOCTL_MODE_PAGE_FLIP, &flip));
 	assert(submissions == 18 && wakeups == 17 && !ops->poll(a->context, FD_POLL_READ));
+	union drm_wait_vblank wait = { .request = {
+		.type = _DRM_VBLANK_EVENT | _DRM_VBLANK_RELATIVE,
+		.sequence = 1, .signal = 0xfedcba9876543210ULL
+	}};
+	assert(ops->ioctl(a->context, DRM_IOCTL_WAIT_VBLANK, &wait) == -EOPNOTSUPP);
+	irq_enabled = true;
+	assert(!ops->ioctl(a->context, DRM_IOCTL_WAIT_VBLANK, &wait));
+	assert(ops->ioctl(b->context, DRM_IOCTL_WAIT_VBLANK, &wait) == -EBUSY);
+	drm_vblank_signal(true, 99, 1234567890);
+	assert(wakeups == 18 && !ops->poll(b->context, FD_POLL_READ));
+	assert(!ops->read(a->context, 0, events, sizeof(events), &amount) && amount == 32);
+	assert(events[0].base.type == DRM_EVENT_VBLANK && events[0].sequence == 99);
+	assert(events[0].user_data == wait.request.signal && events[0].tv_usec == 234567);
+	assert(!ops->ioctl(a->context, DRM_IOCTL_WAIT_VBLANK, &wait));
+	drm_vblank_signal(false, 0, 0);
+	assert(ops->poll(a->context, FD_POLL_ERROR) == FD_POLL_ERROR);
+	assert(ops->read(a->context, 0, events, sizeof(events), &amount) == -EIO);
+	assert(!ops->ioctl(b->context, DRM_IOCTL_WAIT_VBLANK, &wait));
 	assert(ops->read(a->context, 0, events, sizeof(events), &amount) == -EAGAIN);
 }
 
@@ -533,6 +558,8 @@ static void test_gem(void)
 	assert(!req.handle && !req.size && !req.pitch);
 	a->operations->close(a->context);
 	b->operations->close(b->context);
+	drm_vblank_signal(true, 102, 1234567890);
+	assert(wakeups == 19);
 	kheap_free(a);
 	kheap_free(b);
 	assert(view->references == 1 && allocs == view->page_count);

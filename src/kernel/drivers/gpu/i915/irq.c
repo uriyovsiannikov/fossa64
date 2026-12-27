@@ -2,6 +2,7 @@
 /* Single-tile, pipe A subset of drm-kmod dg1_irq_handler and
  * gen11_display_irq_handler. This driver does not own GT or hotplug. */
 #include "kernel/i915.h"
+#include "kernel/drm.h"
 #include "kernel/timer.h"
 #include "arch/x86_64/pci_resource.h"
 #include "arch/x86_64/interrupts.h"
@@ -70,6 +71,7 @@ quiesce(void)
 	raw_reg_write(&irq, GEN8_DE_PIPE_IMR(0), irq.old_mask);
 	(void)raw_reg_read(&irq, GEN8_DE_PIPE_IMR(0));
 	__atomic_store_n(&irq.running, false, __ATOMIC_RELEASE);
+	drm_vblank_signal(false, 0, 0);
 }
 
 static struct interrupt_frame *
@@ -98,6 +100,7 @@ display_interrupt(struct interrupt_frame *frame)
 	irq.sequence = seq;
 	irq.last_ns = now;
 	__atomic_add_fetch(&irq.count, 1, __ATOMIC_RELEASE);
+	drm_vblank_signal(true, seq, now);
 	raw_reg_write(&irq, GEN11_DISPLAY_INT_CTL, ENABLE);
 	dg1_master_intr_enable(&irq);
 	(void)raw_reg_read(&irq, DG1_MSTR_TILE_INTR);
@@ -107,6 +110,15 @@ stop:
 done:
 	lapic_eoi();
 	return frame;
+}
+
+/* The BSP timer also catches a silent loss of MSI delivery after boot. */
+void
+i915_vblank_watchdog(void)
+{
+	if (__atomic_load_n(&irq.running, __ATOMIC_ACQUIRE) && irq.count >= 2 &&
+	    timer_monotonic_ns() - irq.last_ns > 100000000ULL)
+		quiesce();
 }
 
 uint64_t

@@ -2,6 +2,7 @@
 
 #include "arch/x86_64/interrupts.h"
 #include "kernel/hda_audio.h"
+#include "kernel/i915.h"
 #include "arch/x86_64/lapic.h"
 #include "kernel/process.h"
 #include "kernel/smp.h"
@@ -28,6 +29,7 @@ timer_interrupt(struct interrupt_frame *frame)
 		current = __atomic_add_fetch(&ticks, 1, __ATOMIC_RELAXED);
 	lapic_eoi();
 	hda_audio_tick();
+	i915_vblank_watchdog();
 	process_timer_wakeup(current);
 	return process_timer_preempt(frame);
 }

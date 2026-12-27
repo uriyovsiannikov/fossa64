@@ -35,7 +35,7 @@ struct drm_file {
 	uint32_t fb_serial, pitch;
 	struct drm_event_vblank events[EVENT_COUNT];
 	unsigned head, count;
-	bool pending;
+	bool pending, waiting, lost;
 };
 
 bool
@@ -271,6 +271,68 @@ drm_dirty_framebuffer(struct fd_object *fd, uint32_t id,
 _Static_assert(sizeof(struct drm_mode_crtc_page_flip) == 24, "PAGE_FLIP ABI");
 _Static_assert(sizeof(struct drm_event_vblank) == 32, "DRM event ABI");
 
+/* One outstanding next-vblank subscription for the single console.
+ * Always acquire the subscription lock before the file lock. Final
+ * close detaches the pointer under the same lock as IRQ delivery. */
+static struct spinlock subscription_lock;
+static struct drm_file *subscriber;
+static uint64_t cookie;
+
+static int
+queue_vblank(struct drm_file *file, const union drm_wait_vblank *arg)
+{
+	if (arg->request.type != (_DRM_VBLANK_RELATIVE | _DRM_VBLANK_EVENT) ||
+	    arg->request.sequence != 1)
+		return -EOPNOTSUPP;
+	if (!tty_console_graphics_owned(process_current_pid()))
+		return -EACCES;
+	uint64_t flags = spinlock_lock_irqsave(&subscription_lock);
+	uint64_t inner = spinlock_lock_irqsave(&file->lock);
+	bool running;
+	(void)i915_vblank_count(&running);
+	int error = 0;
+	if (!running)
+		error = -EOPNOTSUPP;
+	else if (subscriber || file->pending || file->count == EVENT_COUNT || file->lost)
+		error = -EBUSY;
+	else {
+		cookie = arg->request.signal;
+		subscriber = file;
+		file->waiting = true;
+	}
+	spinlock_unlock_irqrestore(&file->lock, inner);
+	spinlock_unlock_irqrestore(&subscription_lock, flags);
+	return error;
+}
+
+void
+drm_vblank_signal(bool valid, uint32_t sequence, uint64_t ns)
+{
+	uint64_t flags = spinlock_lock_irqsave(&subscription_lock);
+	struct drm_file *file = subscriber;
+	if (file) {
+		uint64_t inner = spinlock_lock_irqsave(&file->lock);
+		if (valid) {
+			unsigned tail = (file->head + file->count) % EVENT_COUNT;
+			file->events[tail] = (struct drm_event_vblank){
+				.base = {DRM_EVENT_VBLANK, sizeof(struct drm_event_vblank)},
+				.user_data = cookie, .crtc_id = DRM_PIPE_A,
+				.tv_sec = ns / 1000000000ULL, .tv_usec = ns % 1000000000ULL / 1000,
+				.sequence = sequence
+			};
+			file->count++;
+		} else {
+			file->lost = true;
+		}
+		file->waiting = false;
+		subscriber = NULL;
+		spinlock_unlock_irqrestore(&file->lock, inner);
+	}
+	spinlock_unlock_irqrestore(&subscription_lock, flags);
+	if (file)
+		fd_readiness_wake();
+}
+
 static int
 page_flip(struct drm_file *file, const struct drm_mode_crtc_page_flip *cmd)
 {
@@ -290,7 +352,7 @@ page_flip(struct drm_file *file, const struct drm_mode_crtc_page_flip *cmd)
 	int error = 0;
 	if (!object || cmd->fb_id != file->fb_serial)
 		error = -ENOENT;
-	else if (file->pending || (notify && file->count == EVENT_COUNT))
+	else if (file->pending || (notify && file->count + file->waiting >= EVENT_COUNT))
 		error = -EBUSY;
 	else if (!shm_object_retain(object))
 		error = -EOVERFLOW;
@@ -328,6 +390,8 @@ card_poll(void *context, uint32_t events)
 	struct drm_file *file = context;
 	uint64_t flags = spinlock_lock_irqsave(&file->lock);
 	uint32_t ready = file->count ? events & FD_POLL_READ : 0;
+	if (file->lost)
+		ready |= events & (FD_POLL_READ | FD_POLL_ERROR);
 	spinlock_unlock_irqrestore(&file->lock, flags);
 	return ready;
 }
@@ -344,6 +408,11 @@ card_read(void *context, uint64_t offset, void *buffer, size_t length, size_t *a
 	if (length < size)
 		return -EINVAL;
 	uint64_t flags = spinlock_lock_irqsave(&file->lock);
+	if (!file->count && file->lost) {
+		file->lost = false;
+		spinlock_unlock_irqrestore(&file->lock, flags);
+		return -EIO;
+	}
 	while (file->count && length - *amount >= size) {
 		memcpy((uint8_t *)buffer + *amount, &file->events[file->head], size);
 		file->head = (file->head + 1) % EVENT_COUNT;
@@ -358,6 +427,8 @@ static int
 card_ioctl(void *context, uint64_t request, void *arg)
 {
 	switch (request) {
+	case DRM_IOCTL_WAIT_VBLANK:
+		return queue_vblank(context, arg);
 	case DRM_IOCTL_MODE_PAGE_FLIP:
 		return page_flip(context, arg);
 	case DRM_IOCTL_MODE_ADDFB2:
@@ -415,6 +486,10 @@ static void
 card_close(void *context)
 {
 	struct drm_file *file = context;
+	uint64_t flags = spinlock_lock_irqsave(&subscription_lock);
+	if (subscriber == file)
+		subscriber = NULL;
+	spinlock_unlock_irqrestore(&subscription_lock, flags);
 	for (unsigned i = 0; i < MAX_HANDLES; i++)
 		if (file->buffers[i].pages)
 			shm_object_release(file->buffers[i].pages);

@@ -31,7 +31,17 @@ static bool writable_gsm, written[32], fail_second;
 static interrupt_handler handler;
 static uint32_t *tile, *de;
 static bool timeout_irq, injecting;
-static unsigned eois;
+static unsigned eois, vblanks, losses;
+void drm_vblank_signal(bool valid, uint32_t seq, uint64_t ns)
+{
+	(void)seq;
+	if (valid) {
+		assert(ns);
+		vblanks++;
+	} else {
+		losses++;
+	}
+}
 uint32_t lapic_id(void) { return 3; }
 void lapic_eoi(void) { eois++; }
 bool interrupt_register_handler(uint8_t vector, interrupt_handler fn)
@@ -556,13 +566,14 @@ static void test_persistent_flip(void)
 		struct interrupt_frame late = {0};
 		assert(handler(&late) == &late && eois == 1);
 	} else {
-		assert(enabled && n >= 2 && n == eois);
+		assert(enabled && n >= 2 && n == eois && n == vblanks);
 		assert(!tile[4] && !de[0x408 / 4]);
 		inject_irq(2);
 		assert(i915_vblank_count(&enabled) == n && !enabled && eois == n + 1);
 		assert(!(tile[2] & 0x80000000) && !de[0x40c / 4]);
 		assert(de[0x404 / 4] == UINT32_MAX && de[0x408 / 4] == 2);
 	}
+	assert(losses == 1);
 	assert(i915_frame_counter(&sequence));
 }
 
