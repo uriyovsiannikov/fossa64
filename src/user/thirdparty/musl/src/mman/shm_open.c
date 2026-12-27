@@ -5,6 +5,9 @@
 #include <string.h>
 #include <limits.h>
 #include <pthread.h>
+#include "abi/syscall.h"
+#include "syscall.h"
+extern long __os_native_call(long, long, long, long, long, long, long);
 
 char *__shm_mapname(const char *name, char *buf)
 {
@@ -26,6 +29,13 @@ char *__shm_mapname(const char *name, char *buf)
 
 int shm_open(const char *name, int flag, mode_t mode)
 {
+	if (name == SHM_ANON) {
+		if ((flag & ~O_CLOEXEC) != O_RDWR) {
+			errno = EINVAL;
+			return -1;
+		}
+		return __syscall_ret(__os_native_call(SYSCALL_SHM_OPEN_ANON, 0, 0, 0, 0, 0, 0));
+	}
 	int cs;
 	char buf[NAME_MAX+10];
 	if (!(name = __shm_mapname(name, buf))) return -1;

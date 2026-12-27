@@ -138,6 +138,8 @@ int madvise (void *, size_t, int);
 int mincore (void *, size_t, unsigned char *);
 #endif
 
+/* FreeBSD-style anonymous shared memory, passed by descriptor. */
+#define SHM_ANON ((const char *)1)
 int shm_open (const char *, int, mode_t);
 int shm_unlink (const char *);
 

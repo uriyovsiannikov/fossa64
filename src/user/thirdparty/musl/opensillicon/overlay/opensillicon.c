@@ -1,4 +1,4 @@
-/* Translate musl's Linux syscall vocabulary to OpenSillicon ABI v30.
+/* Translate musl's Linux syscall vocabulary to OpenSillicon ABI v33.
  * Never forward unknown numbers: the two number spaces overlap. */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -318,7 +318,9 @@ long __os_syscall(long n,long a,long b,long c,long d,long e,long f)
  case SYS_sync: s=SYSCALL_SYNC; break;
  case SYS_munmap: s=SYSCALL_MUNMAP; break;
  case SYS_mprotect: s=SYSCALL_MPROTECT; break;
+ case SYS_ftruncate: return call(SYSCALL_SHM_TRUNCATE,a,b,0,0,0,0);
  case SYS_mmap:
+  if(!a && d==MAP_SHARED) return call(SYSCALL_SHM_MAP,e,b,c,f,0,0);
   if(a || d!=(MAP_PRIVATE|MAP_ANONYMOUS) || e!=-1 || f) return -ENOTSUP;
   return call(SYSCALL_MMAP,b,c,0,0,0,0);
  case SYS_brk: return -ENOMEM; /* musl falls back to anonymous mappings. */

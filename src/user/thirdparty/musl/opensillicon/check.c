@@ -841,6 +841,30 @@ static int clear_tid_check(void)
 static int shared_mapping_check(void)
 {
  CHECK(__os_raw(SYSCALL_SHM_CREATE,0,0,0,0,0,0)==-EINVAL);
+ int fd=shm_open(SHM_ANON,O_RDWR,0600);
+ CHECK(fd>=0 && fcntl(fd,F_GETFD)==FD_CLOEXEC);
+ CHECK(ftruncate(fd,4097)==0);
+ struct stat st;
+ CHECK(fstat(fd,&st)==0 && S_ISREG(st.st_mode) && st.st_size==4097);
+ unsigned char *a=mmap(NULL,4097,PROT_READ|PROT_WRITE,MAP_SHARED,fd,0);
+ CHECK(a!=MAP_FAILED && !a[0] && !a[4096]);
+ a[4096]=42;
+ CHECK(ftruncate(fd,1)==-1 && errno==EBUSY);
+ CHECK(ftruncate(fd,12288)==0);
+ const unsigned char *b=mmap(NULL,8192,PROT_READ,MAP_SHARED,fd,4096);
+ CHECK(b!=MAP_FAILED && b[0]==42 && !b[4096]);
+ CHECK(mmap(NULL,8193,PROT_READ,MAP_SHARED,fd,4096)==MAP_FAILED && errno==EINVAL);
+ CHECK(mmap(NULL,1,PROT_EXEC,MAP_SHARED,fd,0)==MAP_FAILED && errno==EACCES);
+ CHECK(munmap(a,4096)==-1 && errno==EINVAL);
+ CHECK(close(fd)==0);
+ pid_t shared_child=fork(); CHECK(shared_child>=0);
+ if(!shared_child) {
+  a[4096]=73;
+  _exit(b[0]==73 && !munmap(a,4097) && !munmap((void *)b,8192) ? 0 : 1);
+ }
+ int shared_status;
+ CHECK(waitpid(shared_child,&shared_status,0)==shared_child && shared_status==0);
+ CHECK(b[0]==73 && munmap(a,4097)==0 && munmap((void *)b,8192)==0);
  for(int attempt=0;attempt<3;attempt++) {
   long base=__os_raw(SYSCALL_SHM_CREATE,8193,0,0,0,0,0);
   CHECK(base>0);
