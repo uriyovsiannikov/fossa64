@@ -557,8 +557,8 @@ AcpiOsFree(void *memory)
 		(void)kheap_free(memory);
 }
 
-void *
-AcpiOsMapMemory(ACPI_PHYSICAL_ADDRESS where, ACPI_SIZE length)
+static void *
+map_firmware(uint64_t where, size_t length, unsigned permissions)
 {
 	uint64_t physical_base = where & ~(PAGE_SIZE - 1);
 	uint64_t offset = where - physical_base;
@@ -589,7 +589,7 @@ AcpiOsMapMemory(ACPI_PHYSICAL_ADDRESS where, ACPI_SIZE length)
 	for (mapped = 0; mapped < page_count; mapped++) {
 		if (!vmm_map_page(vmm_kernel_address_space(),
 		    virtual_base + mapped * PAGE_SIZE,
-		    physical_base + mapped * PAGE_SIZE, VMM_WRITE))
+		    physical_base + mapped * PAGE_SIZE, permissions))
 			break;
 	}
 	if (mapped != page_count) {
@@ -611,6 +611,36 @@ AcpiOsMapMemory(ACPI_PHYSICAL_ADDRESS where, ACPI_SIZE length)
 	acpi_map_next += span;
 	spinlock_unlock_irqrestore(&acpi_mapping_lock, flags);
 	return (void *)(uintptr_t)(virtual_base + offset);
+}
+
+void *
+AcpiOsMapMemory(ACPI_PHYSICAL_ADDRESS where, ACPI_SIZE length)
+{
+	return map_firmware(where, length, VMM_WRITE);
+}
+
+bool
+acpi_nvs_read(const struct boot_info *boot, uint64_t address,
+	void *destination, size_t length)
+{
+	if (!boot || !boot->memmap || !destination || !length ||
+	    address > UINT64_MAX - length)
+		return false;
+	for (uint64_t i = 0; i < boot->memmap->entry_count; i++) {
+		const struct limine_memmap_entry *entry = boot->memmap->entries[i];
+		if (entry->type != LIMINE_MEMMAP_ACPI_NVS || address < entry->base)
+			continue;
+		uint64_t offset = address - entry->base;
+		if (offset >= entry->length || length > entry->length - offset)
+			continue;
+		void *source = map_firmware(address, length, 0);
+		if (!source)
+			return false;
+		memcpy(destination, source, length);
+		AcpiOsUnmapMemory(source, length);
+		return true;
+	}
+	return false;
 }
 
 void
