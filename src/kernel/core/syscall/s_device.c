@@ -29,6 +29,9 @@ static int
 drm_user_ioctl(struct fd_object *fd, uint64_t request, uint64_t address)
 {
 	union {
+		struct drm_mode_fb_cmd2 fb;
+		struct drm_mode_fb_dirty_cmd dirty;
+		uint32_t id;
 		struct drm_get_cap cap;
 		struct drm_mode_create_dumb create;
 		struct drm_mode_map_dumb map;
@@ -38,6 +41,9 @@ drm_user_ioctl(struct fd_object *fd, uint64_t request, uint64_t address)
 	size_t size;
 	bool output = true;
 	switch (request) {
+	case DRM_IOCTL_MODE_ADDFB2: size = sizeof(arg.fb); break;
+	case DRM_IOCTL_MODE_RMFB: size = sizeof(arg.id); output = false; break;
+	case DRM_IOCTL_MODE_DIRTYFB: size = sizeof(arg.dirty); break;
 	case DRM_IOCTL_GET_CAP: size = sizeof(arg.cap); break;
 	case DRM_IOCTL_MODE_CREATE_DUMB: size = sizeof(arg.create); break;
 	case DRM_IOCTL_MODE_MAP_DUMB: size = sizeof(arg.map); break;
@@ -55,11 +61,24 @@ drm_user_ioctl(struct fd_object *fd, uint64_t request, uint64_t address)
 	}
 	if (!vmm_copy_from_user(vmm_active_address_space(), &arg, address, size))
 		return -EFAULT;
+	if (request == DRM_IOCTL_MODE_DIRTYFB) {
+		struct drm_clip_rect clips[OS_FB_MAX_DAMAGE];
+		uint32_t n = arg.dirty.num_clips;
+		if (arg.dirty.flags || n > OS_FB_MAX_DAMAGE ||
+		    (!!n != !!arg.dirty.clips_ptr))
+			return -EINVAL;
+		if (n && !vmm_copy_from_user(vmm_active_address_space(), clips,
+		    arg.dirty.clips_ptr, n * sizeof(*clips)))
+			return -EFAULT;
+		return drm_dirty_framebuffer(fd, arg.dirty.fb_id, clips, n);
+	}
 	int error = fd->operations->ioctl(fd->context, request, &arg);
 	if (error || !output)
 		return error;
 	if (vmm_copy_to_user(vmm_active_address_space(), address, &arg, size))
 		return 0;
+	if (request == DRM_IOCTL_MODE_ADDFB2)
+		fd->operations->ioctl(fd->context, DRM_IOCTL_MODE_RMFB, &arg.fb.fb_id);
 	if (request == DRM_IOCTL_MODE_CREATE_DUMB) {
 		struct drm_mode_destroy_dumb undo = { .handle = arg.create.handle };
 		fd->operations->ioctl(fd->context, DRM_IOCTL_MODE_DESTROY_DUMB, &undo);

@@ -4,6 +4,7 @@
 #include "kernel/drm.h"
 #include "kernel/errno.h"
 #include "kernel/heap.h"
+#include "kernel/framebuffer_device.h"
 #include "kernel/i915.h"
 #include "kernel/shm.h"
 #include "kernel/vfs.h"
@@ -27,6 +28,8 @@ struct drm_file {
 	struct dumb_buffer buffers[MAX_HANDLES];
 	uint64_t bytes;
 	uint32_t serial;
+	struct shm_object *fb;
+	uint32_t fb_serial, pitch;
 };
 
 bool
@@ -149,10 +152,119 @@ static struct drm_device card = { .driver = &i915_driver };
 #include "upstream/drivers/gpu/drm/drm_dumb_buffers.c.inc"
 #undef PAGE_ALIGN
 
+/* One linear shadow framebuffer per open description. Registration owns a
+ * reference separate from both the GEM handle and userspace mappings. */
+static int
+add_framebuffer(struct drm_file *file, struct drm_mode_fb_cmd2 *cmd)
+{
+	struct os_framebuffer_info info;
+	if (!framebuffer_device_info(&info) || info.bits_per_pixel != 32 ||
+	    info.red_mask_shift != 16 || info.green_mask_shift != 8 || info.blue_mask_shift ||
+	    info.red_mask_size != 8 || info.green_mask_size != 8 || info.blue_mask_size != 8)
+		return -EOPNOTSUPP;
+	if (cmd->width != info.width || cmd->height != info.height ||
+	    cmd->pixel_format != DRM_FORMAT_XRGB8888 || cmd->flags ||
+	    !cmd->handles[0] || cmd->offsets[0] || cmd->modifier[0] ||
+	    cmd->pitches[0] % 4 || cmd->pitches[0] / 4 < cmd->width)
+		return -EINVAL;
+	for (unsigned i = 1; i < 4; i++)
+		if (cmd->handles[i] || cmd->offsets[i] || cmd->pitches[i] || cmd->modifier[i])
+			return -EINVAL;
+
+	uint64_t flags = spinlock_lock_irqsave(&file->lock);
+	int error = -ENOENT;
+	for (unsigned i = 0; i < MAX_HANDLES; i++) {
+		struct dumb_buffer *b = &file->buffers[i];
+		if (b->handle != cmd->handles[0])
+			continue;
+		if (file->fb || file->fb_serial == UINT32_MAX)
+			error = -ENOSPC;
+		else if ((uint64_t)cmd->pitches[0] * cmd->height > b->size)
+			error = -EINVAL;
+		else if (!shm_object_retain(b->pages))
+			error = -EOVERFLOW;
+		else {
+			file->fb = b->pages;
+			file->pitch = cmd->pitches[0];
+			cmd->fb_id = ++file->fb_serial;
+			error = 0;
+		}
+		break;
+	}
+	spinlock_unlock_irqrestore(&file->lock, flags);
+	return error;
+}
+
+static int
+remove_framebuffer(struct drm_file *file, uint32_t id)
+{
+	uint64_t flags = spinlock_lock_irqsave(&file->lock);
+	struct shm_object *drop = NULL;
+	if (file->fb_serial == id) {
+		drop = file->fb;
+		file->fb = NULL;
+	}
+	spinlock_unlock_irqrestore(&file->lock, flags);
+	if (!drop)
+		return -ENOENT;
+	shm_object_release(drop);
+	return 0;
+}
+
+uint32_t
+drm_framebuffer_id(struct fd_object *fd)
+{
+	struct drm_file *file = fd->context;
+	uint64_t flags = spinlock_lock_irqsave(&file->lock);
+	uint32_t id = file->fb ? file->fb_serial : 0;
+	spinlock_unlock_irqrestore(&file->lock, flags);
+	return id;
+}
+
+int
+drm_dirty_framebuffer(struct fd_object *fd, uint32_t id,
+    const struct drm_clip_rect *clips, uint32_t count)
+{
+	if (count > OS_FB_MAX_DAMAGE || (count && !clips))
+		return -EINVAL;
+	struct os_framebuffer_present req = { .count = count };
+	if (!count) {
+		struct os_framebuffer_info info;
+		if (!framebuffer_device_info(&info))
+			return -ENODEV;
+		req.count = 1;
+		req.damage[0] = (struct os_framebuffer_damage){0, 0, info.width, info.height};
+	}
+	for (unsigned i = 0; i < count; i++) {
+		const struct drm_clip_rect *r = &clips[i];
+		if (r->x1 >= r->x2 || r->y1 >= r->y2)
+			return -EINVAL;
+		req.damage[i] = (struct os_framebuffer_damage){
+			r->x1, r->y1, r->x2 - r->x1, r->y2 - r->y1
+		};
+	}
+	struct drm_file *file = fd->context;
+	uint64_t flags = spinlock_lock_irqsave(&file->lock);
+	struct shm_object *object = file->fb;
+	if (!object || file->fb_serial != id || !shm_object_retain(object))
+		object = NULL;
+	req.pitch = file->pitch;
+	spinlock_unlock_irqrestore(&file->lock, flags);
+	if (!object)
+		return -ENOENT;
+	int error = framebuffer_device_present_object(&req, object);
+	shm_object_release(object);
+	return error;
+}
+
 static int
 card_ioctl(void *context, uint64_t request, void *arg)
 {
 	switch (request) {
+	case DRM_IOCTL_MODE_ADDFB2:
+		return add_framebuffer(context, arg);
+	case DRM_IOCTL_MODE_RMFB:
+		return remove_framebuffer(context, *(uint32_t *)arg);
 	case DRM_IOCTL_GET_CAP: {
 		struct drm_get_cap *cap = arg;
 		if (cap->capability != DRM_CAP_DUMB_BUFFER)
@@ -205,6 +317,8 @@ card_close(void *context)
 	for (unsigned i = 0; i < MAX_HANDLES; i++)
 		if (file->buffers[i].pages)
 			shm_object_release(file->buffers[i].pages);
+	if (file->fb)
+		shm_object_release(file->fb);
 	kheap_free(file);
 }
 
@@ -234,6 +348,7 @@ drm_card_open(struct vnode *node, uint32_t flags, struct fd_object **out)
 	if (!file)
 		return -ENOMEM;
 	memset(file, 0, sizeof(*file));
+	file->fb_serial = 16; /* lower IDs reserved for display objects */
 	file->stat = (struct fd_metadata){
 		.inode = node->inode, .mode = node->mode, .type = node->type,
 		.uid = node->uid, .gid = node->gid

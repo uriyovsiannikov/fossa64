@@ -5,6 +5,7 @@
 #include <string.h>
 #include "abi/drm.h"
 #include "kernel/drm.h"
+#include "kernel/framebuffer_device.h"
 #include "kernel/errno.h"
 #include "kernel/i915.h"
 #include "kernel/vfs.h"
@@ -238,6 +239,24 @@ fd_object_create(const struct fd_operations *ops, void *ctx)
 static struct i915_snapshot snapshot;
 const struct i915_snapshot *i915_boot_snapshot(void) { return &snapshot; }
 
+bool framebuffer_device_info(struct os_framebuffer_info *info)
+{
+	*info = (struct os_framebuffer_info){
+		.width = 3120, .height = 2080, .bits_per_pixel = 32,
+		.red_mask_size = 8, .green_mask_size = 8, .blue_mask_size = 8,
+		.red_mask_shift = 16, .green_mask_shift = 8
+	};
+	return true;
+}
+
+static const struct shm_object *expected_fb;
+int framebuffer_device_present_object(const struct os_framebuffer_present *req,
+    const struct shm_object *object)
+{
+	assert(object == expected_fb && req->pitch == 12480);
+	return framebuffer_damage_valid(3120, 2080, req) ? 0 : -EINVAL;
+}
+
 static void test_gem(void)
 {
 	struct vnode node = { .type = VNODE_DEVICE };
@@ -273,9 +292,26 @@ static void test_gem(void)
 	assert(drm_card_view(a, req.size, rw | 4, map.offset, &invalid) == -EACCES);
 	assert(!drm_card_view(a, req.size, rw, map.offset, &view));
 	assert(!ram[view->pages[0] / SHM_PAGE_SIZE][0]);
+	struct drm_mode_fb_cmd2 fb = {
+		.width = 3120, .height = 2080, .pixel_format = DRM_FORMAT_XRGB8888,
+		.handles = {req.handle}, .pitches = {req.pitch + 64}
+	};
+	assert(cmd(a->context, DRM_IOCTL_MODE_ADDFB2, &fb) == -EINVAL);
+	fb.pitches[0] = req.pitch;
+	assert(!cmd(a->context, DRM_IOCTL_MODE_ADDFB2, &fb));
+	assert(fb.fb_id && drm_framebuffer_id(a) == fb.fb_id && !drm_framebuffer_id(b));
 	struct drm_gem_close close = { .handle = req.handle };
 	assert(!cmd(a->context, DRM_IOCTL_GEM_CLOSE, &close));
 	assert(cmd(a->context, DRM_IOCTL_GEM_CLOSE, &close) == -ENOENT);
+	expected_fb = view;
+	assert(!drm_dirty_framebuffer(a, fb.fb_id, NULL, 0));
+	assert(drm_dirty_framebuffer(b, fb.fb_id, NULL, 0) == -ENOENT);
+	struct drm_clip_rect clip = {0, 0, 3121, 10};
+	assert(drm_dirty_framebuffer(a, fb.fb_id, &clip, 1) == -EINVAL);
+	clip.x2--;
+	assert(!drm_dirty_framebuffer(a, fb.fb_id, &clip, 1));
+	assert(!cmd(a->context, DRM_IOCTL_MODE_RMFB, &fb.fb_id));
+	assert(drm_dirty_framebuffer(a, fb.fb_id, NULL, 0) == -ENOENT);
 	assert(!cmd(a->context, DRM_IOCTL_MODE_CREATE_DUMB, &req));
 	assert(req.handle != close.handle);
 	uint32_t second = req.handle;
