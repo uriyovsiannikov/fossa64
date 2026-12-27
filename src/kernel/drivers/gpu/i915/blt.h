@@ -23,6 +23,15 @@ struct i915_blt_batch {
 #define I915_BLT_SRC   0x04000000U
 #define I915_BLT_DST   0x08000000U
 
+/* Two context pages followed by indirect and per-context workaround
+ * pages, a one-page ring and a separate completion page. */
+enum {
+	I915_LRC_HWSP, I915_LRC_REGS, I915_LRC_INDIRECT, I915_LRC_PER_CTX,
+	I915_LRC_RING, I915_LRC_STATUS, I915_LRC_PAGES
+};
+bool i915_lrc_build(const struct i915_gt_info *, uint64_t root, uint32_t base,
+    uint32_t *const pages[], uint32_t seqno);
+
 struct i915_buffer;
 const char *i915_blt_trial(const struct i915_snapshot *, const struct i915_buffer *);
 bool i915_blt_stage(struct i915_buffer *pool, const struct i915_buffer *pair,

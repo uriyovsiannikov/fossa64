@@ -43,8 +43,46 @@ static void execute(void)
 	assert(end - p == 2 && p[0] == 0x05000000 && !p[1]);
 }
 
+static void test_lrc(void)
+{
+	static _Alignas(4096) uint32_t image[I915_LRC_PAGES][1024];
+	uint32_t *pages[I915_LRC_PAGES];
+	for (unsigned i = 0; i < I915_LRC_PAGES; i++)
+		pages[i] = image[i];
+	const uint64_t root = 0x12345678000ULL;
+	const uint32_t base = 0x02000000;
+	memset(image, 0xff, sizeof(image));
+	assert(!i915_lrc_build(&mtl, root + 1, base, pages, 1));
+	assert(!i915_lrc_build(&mtl, 1ULL << 46, base, pages, 1));
+	assert(!i915_lrc_build(&mtl, root, 0xffffe000, pages, 1));
+	assert(!i915_lrc_build(&mtl, root, base, pages, 0));
+	pages[4] = pages[1];
+	assert(!i915_lrc_build(&mtl, root, base, pages, 1));
+	assert(image[0][0] == UINT32_MAX);
+	pages[4] = image[4];
+	assert(i915_lrc_build(&mtl, root, base, pages, 42));
+	const uint32_t *r = pages[1], *wa = pages[2] + 512;
+	assert(!r[0] && r[1] == 0x1108101d && r[2] == 0x22244 && r[3] == 0x90009);
+	assert(r[4] == 0x22034 && !r[5] && r[6] == 0x22030 && r[7] == 88);
+	assert(r[9] == base + 0x4000 && r[11] == 1 && r[33] == 0x11081011);
+	assert(r[48] == 0x22274 && r[49] == (root >> 32));
+	assert(r[50] == 0x22270 && r[51] == (uint32_t)root && r[52] == 0x05000001);
+	assert(r[113] == 0x1000000 && !pages[5][0]);
+	assert(wa[0] == 0x10400002 && wa[1] == base + 0x2ff8 && !wa[3]);
+	assert(wa[4] == 0x05008000 && wa[5] == 0x00800000);
+	assert(wa[6] == wa[0] && wa[7] == wa[1] && wa[9] == 1 && wa[10] == 0x05000000);
+	const uint32_t ring[] = {
+		0x04000001, 0x14c80002, 0x3b8, base + 0x2ff8, 0,
+		0x18800101, 0x200000, 0, 0x18800001, base + 0x2800, 0, 0x04000000,
+		0x13000002, 0, 0, 0, 0x13004002, base + 0x5004, 0, 42,
+		0x01000000, 0x04000001, 0x02800000, 0, 0
+	};
+	assert(!memcmp(pages[4], ring, sizeof(ring)));
+}
+
 int main(void)
 {
+	test_lrc();
 	struct i915_gt_info gt = mtl;
 	gt.estimated = true;
 	assert(!i915_blt_begin(&batch, &gt, input, output));
