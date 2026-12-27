@@ -364,6 +364,13 @@ check-i915: | $(BUILD_DIR)
 	$(BUILD_DIR)/test-i915-pci --copy-disable
 	$(BUILD_DIR)/test-i915-pci --copy-stale
 	$(BUILD_DIR)/test-i915-pci --copy-auth
+	$(BUILD_DIR)/test-i915-pci --bcs-damage
+	$(BUILD_DIR)/test-i915-pci --damage-timeout
+	$(BUILD_DIR)/test-i915-pci --damage-outside
+	$(BUILD_DIR)/test-i915-pci --damage-overlap
+	$(BUILD_DIR)/test-i915-pci --damage-seqno
+	$(BUILD_DIR)/test-i915-pci --damage-tail
+	$(BUILD_DIR)/test-i915-pci --damage-stall
 	$(BUILD_DIR)/test-i915-pci --flip
 	$(BUILD_DIR)/test-i915-pci --irq-timeout
 	$(BUILD_DIR)/test-i915-pci --irq-loss

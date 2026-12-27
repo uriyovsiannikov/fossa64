@@ -138,9 +138,13 @@ static unsigned expected_dma;
 static bool bcs_trial;
 static enum { COPY_OFF, COPY_OK, COPY_TIMEOUT, COPY_CORRUPT, COPY_SEQNO,
     COPY_ENABLE, COPY_DISABLE, COPY_STALE, COPY_AUTH } copy_case;
+static enum { DAMAGE_OFF, DAMAGE_OK, DAMAGE_TIMEOUT, DAMAGE_OUTSIDE, DAMAGE_OVERLAP,
+    DAMAGE_SEQNO, DAMAGE_TAIL, DAMAGE_STALL } damage;
+static unsigned updates;
 static void test_pinned_copy(void);
+static void model_update(unsigned slot);
 static uint32_t *model_ggtt(uint32_t address);
-static bool registration_mode(void) { return mode == I915_BCS_REGISTER || mode == I915_BCS_COPY; }
+static bool registration_mode(void) { return mode == I915_BCS_REGISTER || mode == I915_BCS_COPY || mode == I915_BCS_DAMAGE; }
 static enum { REG_OFF, REG_OK, REG_STALL, REG_NO_EVENT, REG_BAD_ID, REG_BAD_TYPE,
     REG_BAD_TAIL, REG_AUTH, REG_CT_TIMEOUT } reg_case;
 static bool ct_mode(void) { return mode == I915_GUC_CT || mode == I915_BCS_PIN || registration_mode(); }
@@ -180,21 +184,36 @@ static void emulate_ring(void)
 			return;
 		}
 		if (copy_case) {
-			if (context_requests == 4) {
-				assert(tx[0] == 24 && tx[1] == 27 && rx[0] == 10);
-				assert(send[24] == 0x50002 && send[25] == 0x20004503 && send[26] == 1);
-				tx[0] = 27;
+			unsigned pos = tx[0], fence = context_requests + 1;
+			if (damage == DAMAGE_TAIL && context_requests >= 3)
+				fence++;
+			if (send[pos + 1] == 0x20001000) {
+				assert(damage && updates < 2 && pos == 20 + 3 * updates);
+				assert(rx[0] == 6 && tx[1] == pos + 3 && send[pos + 2] == 1);
+				assert(send[pos] == ((fence << 16) | 2));
+				updates++;
+				if (damage != DAMAGE_STALL) {
+					tx[0] = pos + 3;
+					model_update(updates);
+				}
+				return;
+			}
+			if (context_requests == 4 + updates) {
+				assert(pos == 24 + 3 * updates && tx[1] == pos + 3 && rx[0] == 10);
+				assert(send[pos] == ((fence << 16) | 2) &&
+				    send[pos + 1] == 0x20004503 && send[pos + 2] == 1);
+				tx[0] = pos + 3;
 				recv[10] = 2;
 				recv[11] = 0x90004600;
 				recv[12] = 1;
 				rx[1] = 13;
 				return;
 			}
-			assert(context_requests == 2 || context_requests == 3);
+			assert(context_requests == 2 || context_requests == 3 + updates);
 			bool enable = context_requests == 2;
-			unsigned pos = enable ? 16 : 20, event = enable ? 2 : 6;
-			assert(tx[0] == pos && tx[1] == pos + 4 && rx[0] == event);
-			assert(send[pos] == (enable ? 0x30003 : 0x40003));
+			unsigned event = enable ? 2 : 6;
+			assert(pos == (enable ? 16 : 20 + 3 * updates) && tx[1] == pos + 4 && rx[0] == event);
+			assert(send[pos] == ((fence << 16) | 3));
 			assert(send[pos + 1] == 0x20001001 && send[pos + 2] == 1 && send[pos + 3] == enable);
 			tx[0] = pos + 4;
 			if ((enable && copy_case == COPY_ENABLE) || (!enable && copy_case == COPY_DISABLE))
@@ -204,8 +223,11 @@ static void emulate_ring(void)
 			recv[event + 2] = 1;
 			recv[event + 3] = enable;
 			rx[1] = event + 4;
-			if (enable)
+			if (enable) {
 				test_pinned_copy();
+				if (damage == DAMAGE_TAIL)
+					model_ggtt(ct_base - 5 * PAGE)[7] = 0;
+			}
 			return;
 		}
 		assert(context_requests == 2 && tx[0] == 16 && tx[1] == 19);
@@ -920,6 +942,37 @@ static uint32_t *model_ppgtt(uint64_t root, uint32_t address, bool writable)
 	return model_page(root);
 }
 
+/* Decode the live LRC tail and XY_SRC_COPY_BLT through the modeled page
+ * tables. Apply only the rectangle expressed by the hardware packet. */
+static void model_update(unsigned slot)
+{
+	const uint32_t *regs = model_ggtt(ct_base - 5 * PAGE);
+	assert(slot && slot <= 2 && regs[7] == 88 + 96 * slot);
+	const uint32_t *ring = model_ggtt(regs[9]) + 24 * slot;
+	assert(ring[5] == 0x18800101 && ring[6] == 0x200000 + 64 * slot && !ring[7]);
+	uint64_t root = ((uint64_t)regs[49] << 32) | regs[51];
+	const uint32_t *cmd = model_ppgtt(root, ring[6] & ~4095U, false) + (ring[6] % PAGE) / 4;
+	assert(cmd[0] == 0x50800008 && cmd[1] == 0x3000100 && cmd[7] == 256);
+	assert(cmd[2] == cmd[6] && cmd[2] == (slot == 1 ? 0x20007U : 0x60019U));
+	assert(cmd[3] == (slot == 1 ? 0xb0026U : 0x100040U) && cmd[10] == 0x5000000);
+	const uint32_t *src = model_ppgtt(root, cmd[8], false);
+	uint32_t *dst = model_ppgtt(root, cmd[4], true);
+	for (unsigned i = 0; i < 1024; i++)
+		assert(src[i] == (0x7d510000U | (slot << 12) | i));
+	unsigned x = cmd[2] & 65535, width = (cmd[3] & 65535) - x;
+	for (unsigned y = cmd[2] >> 16; y < (cmd[3] >> 16); y++)
+		memcpy(dst + 64*y + x, src + 64*y + x, width * 4);
+	assert(ring[16] == 0x13004002 && ring[17] == ct_base - PAGE + 4 && ring[19] == slot + 1);
+	uint32_t *status = model_ggtt(ring[17] & ~4U);
+	assert(*status == slot);
+	if (damage == DAMAGE_OUTSIDE)
+		dst[0] ^= 1;
+	if (damage == DAMAGE_OVERLAP && slot == 2)
+		dst[6 * 64 + 25] ^= 0x3000;
+	if (damage != DAMAGE_TIMEOUT)
+		*status = damage == DAMAGE_SEQNO ? 77 : ring[19];
+}
+
 static void test_pinned_copy(void)
 {
 	const uint32_t *registration = model_ggtt(ct_base + PAGE) + 3;
@@ -959,7 +1012,7 @@ static void test_guc_resident(unsigned fw)
 	const struct i915_guc_info *g = &i915_boot_snapshot()->guc;
 	mode = upload_case == PIN_ONLY ? I915_GUC_PIN : I915_GUC_LOAD;
 	if (ct_case) {
-		mode = copy_case ? I915_BCS_COPY : reg_case ? I915_BCS_REGISTER : bcs_trial ? I915_BCS_PIN : I915_GUC_CT;
+		mode = damage ? I915_BCS_DAMAGE : copy_case ? I915_BCS_COPY : reg_case ? I915_BCS_REGISTER : bcs_trial ? I915_BCS_PIN : I915_GUC_CT;
 		if (bcs_trial) {
 			memset(test_ram + guc_pages * PAGE, 0xff, 15 * PAGE);
 			guc_pages += 15;
@@ -1038,7 +1091,23 @@ static void test_guc_resident(unsigned fw)
 		const uint32_t *ring = (void *)(test_ram + (first + 13) * PAGE);
 		assert(regs[49] == 1 && regs[51] == first * PAGE && regs[9] == lrc + 4 * PAGE);
 		assert(ring[6] == 0x200000 && ring[17] == lrc + 5 * PAGE + 4);
-		if (copy_case) {
+		if (damage) {
+			const unsigned submitted[] = {0, 2, 1, 1, 2, 1, 0, 1};
+			const unsigned verified[] = {0, 3, 1, 1, 2, 1, 1, 1};
+			const char *results[] = {NULL, "damage verified", "copy timeout",
+			    "copy data mismatch", "copy data mismatch", "unexpected completion value",
+			    "ring advance failed", "update issued, completion unknown"};
+			assert(updates == submitted[damage] && g->copies_verified == verified[damage]);
+			assert(!strcmp(g->copy_status, results[damage]));
+			if (damage == DAMAGE_STALL) {
+				assert(context_requests == 3 && ct_page(0)[1] == 23);
+				assert(!strcmp(g->bcs_status, "update timeout"));
+			} else {
+				assert(context_requests == 4 + updates && ct_page(0)[1] == 27 + 3 * updates);
+				assert(ct_page(0)[512] == 13 && !strcmp(g->bcs_status,
+				    "deregistration confirmed, execution off"));
+			}
+		} else if (copy_case) {
 			const char *outcomes[] = {NULL, "4096 bytes verified", "copy timeout",
 			    "copy data mismatch", "unexpected completion value",
 			    "enable issued, completion unknown", "4096 bytes verified", NULL, NULL};
@@ -1141,6 +1210,16 @@ int main(int argc, char **argv)
 			copy_case = i + 1;
 			bcs_trial = true;
 			ct_case = copy_case == COPY_AUTH ? CT_AUTH : CT_OK;
+		}
+	}
+	const char *damage_tests[] = {"--bcs-damage", "--damage-timeout", "--damage-outside",
+	    "--damage-overlap", "--damage-seqno", "--damage-tail", "--damage-stall"};
+	for (unsigned i = 0; i < sizeof(damage_tests) / sizeof(damage_tests[0]); i++) {
+		if (!strcmp(trial, damage_tests[i])) {
+			damage = i + 1;
+			copy_case = COPY_OK;
+			bcs_trial = true;
+			ct_case = CT_OK;
 		}
 	}
 	if (!strcmp(trial, "--ct-fail")) ct_case = CT_FAIL;
