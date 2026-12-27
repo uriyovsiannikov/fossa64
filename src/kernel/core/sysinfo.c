@@ -395,6 +395,16 @@ info_i915(struct kernel_info_report *node)
 	if (!append_text(node, "i915: ") || !append_text(node, s->status) ||
 	    !append_text(node, "\n"))
 		return -EINVAL;
+	struct i915_flip_stats stats;
+	if (i915_flip_stats(&stats) &&
+	    (!append_text(node, "pipe A flips: ") ||
+	    !append_text(node, stats.disabled ? "disabled" : stats.active ? "active" : "ready") ||
+	    !append_text(node, " presented=") || !append_u64(node, stats.presented) ||
+	    !append_text(node, " page_flips=") || !append_u64(node, stats.page_flips) ||
+	    !append_text(node, " last_sequence=") || !append_u64(node, stats.last_sequence) ||
+	    !append_text(node, " failures=") || !append_u64(node, stats.failures) ||
+	    !append_text(node, "\n")))
+		return -EINVAL;
 	if (s->vbt.version) {
 		if (!append_text(node, "VBT BDB=") || !append_u64(node, s->vbt.version) ||
 		    !append_text(node, " eDP connectors=") || !append_u64(node, s->vbt.edp_count))

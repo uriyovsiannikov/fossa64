@@ -430,6 +430,8 @@ static void test_persistent_flip(void)
 	assert(!pins && !allocations && !frame_counter);
 	occupied = false;
 	assert(i915_flip_attach(&device, &boot));
+	struct i915_flip_stats stats;
+	assert(i915_flip_stats(&stats) && !stats.presented && !stats.active);
 	assert(!i915_frame_attach(&device) && pins == 2 * FRAME_PAGES && allocations == 2);
 	volatile uint32_t *pipe = frame_counter - 0x40 / 4;
 	assert(pipe[0x19c / 4] == s->surface && pipe[0x1ac / 4] == s->surface);
@@ -454,7 +456,11 @@ static void test_persistent_flip(void)
 	uint32_t latched, current;
 	assert(!i915_page_flip(src, damage.pitch, &latched, &timestamp));
 	assert(timestamp && i915_frame_counter(&current) && current == latched);
+	assert(i915_flip_stats(&stats) && stats.active && !stats.disabled);
+	assert(stats.presented == 4 && stats.page_flips == 1 && stats.last_sequence == latched);
 	assert(i915_flip_leave(src));
+	assert(i915_flip_stats(&stats) && !stats.active && !stats.failures &&
+	    stats.last_sequence == latched);
 	assert(pipe[0x19c / 4] == s->surface && pipe[0x1ac / 4] == s->surface);
 	assert(pins == 2 * FRAME_PAGES && allocations == 2);
 	free(src);

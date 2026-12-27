@@ -101,6 +101,20 @@ i915_frame_sample(const struct pci_device_lease *claim,
 
 static const volatile uint32_t *pipe_a;
 static struct i915_flip flips;
+static struct i915_flip_stats stats;
+
+/* Snapshot on the same BSP path as presentation. No register reads,
+ * physical addresses, client cookies or per-client pointers. */
+bool
+i915_flip_stats(struct i915_flip_stats *out)
+{
+	if (!flips.pipe)
+		return false;
+	*out = stats;
+	out->active = flips.armed;
+	out->disabled = flips.failed;
+	return true;
+}
 
 static bool
 read_sequence(const volatile uint32_t *regs, uint32_t *sequence)
@@ -218,12 +232,15 @@ i915_flip_present(const struct shm_object *source, const struct os_framebuffer_p
 		return -EINVAL;
 	bool first = !flips.armed;
 	if (i915_flip_show(&flips, (uintptr_t)source, source, update)) {
+		stats.presented++;
+		stats.last_sequence = flips.sequence;
 		if (first)
 			klog("i915: pipe A flip confirmed by live surface and frame counter\n");
 		return 0;
 	}
 	if (!flips.failed)
 		return -EINVAL;
+	stats.failures++;
 	klog("i915: flips disabled after surface or timing mismatch\n");
 	/* The firmware buffer missed earlier damage. Request a full repaint
 	 * only when its address is confirmed live again. */
@@ -245,6 +262,7 @@ i915_page_flip(const struct shm_object *source, uint32_t pitch, uint32_t *sequen
 	int error = i915_flip_present(source, &full);
 	if (error)
 		return error;
+	stats.page_flips++;
 	*sequence = flips.sequence;
 	*timestamp_ns = flips.timestamp_ns;
 	return 0;
@@ -257,6 +275,7 @@ i915_flip_leave(const struct shm_object *source)
 		return true;
 	if (i915_flip_restore(&flips))
 		return true;
+	stats.failures++;
 	klog("i915: firmware surface restore unconfirmed, buffers remain pinned\n");
 	return false;
 }

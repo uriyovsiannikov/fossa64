@@ -72,6 +72,12 @@ struct os_framebuffer_present;
 int i915_flip_present(const struct shm_object *, const struct os_framebuffer_present *);
 int i915_page_flip(const struct shm_object *, uint32_t pitch, uint32_t *sequence,
     uint64_t *timestamp_ns);
+struct i915_flip_stats {
+	uint64_t presented, page_flips, failures;
+	uint32_t last_sequence;
+	bool active, disabled;
+};
+bool i915_flip_stats(struct i915_flip_stats *);
 bool i915_flip_leave(const struct shm_object *);
 bool i915_flip_attach(const struct pci_device_info *, const struct boot_info *);
 bool i915_frame_attach(const struct pci_device_info *device);
