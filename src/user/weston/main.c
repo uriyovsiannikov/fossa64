@@ -13,6 +13,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <abi/ioctl.h>
+#include <abi/drm.h>
 #include <linux/input.h>
 #include <libweston/libweston.h>
 #include <libweston/backend-headless.h>
@@ -140,11 +141,47 @@ int os_finish_delay_ms(void)
  * persistent system-memory buffer. The descriptor can close after mmap. */
 static void *shared_output;
 static bool batch_enabled;
+static size_t shared_length;
+
+static void *drm_output_alloc(void)
+{
+	int fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
+	if (fd < 0)
+		return MAP_FAILED;
+	struct drm_get_cap cap = { .capability = DRM_CAP_DUMB_BUFFER };
+	struct drm_mode_create_dumb create = {
+		.width = fb.width, .height = fb.height, .bpp = 32,
+	};
+	void *pixels = MAP_FAILED;
+	if (!ioctl(fd, DRM_IOCTL_GET_CAP, &cap) && cap.value &&
+	    !ioctl(fd, DRM_IOCTL_MODE_CREATE_DUMB, &create)) {
+		struct drm_mode_map_dumb map = { .handle = create.handle };
+		/* The headless Pixman backend expects tightly packed rows. */
+		if (create.pitch == fb.width * 4 &&
+		    create.size >= (uint64_t)create.pitch * fb.height &&
+		    !ioctl(fd, DRM_IOCTL_MODE_MAP_DUMB, &map))
+			pixels = mmap(NULL, create.size, PROT_READ | PROT_WRITE,
+			    MAP_SHARED, fd, map.offset);
+		struct drm_gem_close release = { .handle = create.handle };
+		ioctl(fd, DRM_IOCTL_GEM_CLOSE, &release);
+		if (pixels != MAP_FAILED)
+			shared_length = create.size;
+	}
+	close(fd);
+	return pixels;
+}
 
 void *os_output_alloc(size_t bytes)
 {
 	if (!shared_output && bytes <= 64U * 1024 * 1024 &&
 	    bytes == fb.width * fb.height * 4) {
+		void *drm = drm_output_alloc();
+		if (drm != MAP_FAILED) {
+			fprintf(stderr, "weston: DRM dumb buffer active\n");
+			shared_output = drm;
+			batch_enabled = true;
+			return drm;
+		}
 		int fd = shm_open(SHM_ANON, O_RDWR, 0600);
 		if (fd >= 0) {
 			void *p = MAP_FAILED;
@@ -152,6 +189,7 @@ void *os_output_alloc(size_t bytes)
 				p = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 			close(fd);
 			if (p != MAP_FAILED) {
+				shared_length = bytes;
 				shared_output = p;
 				batch_enabled = true;
 				return p;
@@ -164,7 +202,8 @@ void *os_output_alloc(size_t bytes)
 void os_output_free(void *pixels)
 {
 	if (pixels && pixels == shared_output) {
-		munmap(pixels, fb.width * fb.height * 4);
+		munmap(pixels, shared_length);
+		shared_length = 0;
 		shared_output = NULL;
 		batch_enabled = false;
 	} else {
