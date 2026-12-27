@@ -23,6 +23,12 @@ enum {
 #define ALPHA (3U << 4)
 
 bool
+i915_plane_a_active(const volatile uint32_t *regs, uint32_t surface)
+{
+	return (regs[CTL] & ENABLE) && regs[SURF] == surface && regs[SURFLIVE] == surface;
+}
+
+bool
 i915_read_plane_a(const volatile uint32_t *regs, struct i915_plane *plane)
 {
 	uint32_t ctl = regs[CTL];

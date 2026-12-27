@@ -409,6 +409,9 @@ int main(int argc, char **argv)
 	mode = I915_DISPLAY;
 	zero_n = slow = indexed = false;
 	probe(true);
+	conf = 0x80000000;
+	assert(!i915_frame_attach(&device) && !frame_counter);
+	conf = 0xc0000000;
 	assert(i915_frame_attach(&device) == real_edid);
 	if (real_edid) {
 		struct pci_device_lease other;
@@ -418,6 +421,20 @@ int main(int argc, char **argv)
 		assert(i915_frame_counter(&sequence) && sequence == UINT32_MAX);
 		*frame_counter = 0;
 		assert(i915_frame_counter(&sequence) && !sequence);
+		volatile uint32_t *pipe = frame_counter - 0x40 / 4;
+		*frame_counter = 99;
+		pipe[0x1ac / 4] = 0x300000;
+		assert(!i915_frame_counter(&sequence) && !sequence);
+		pipe[0x19c / 4] = 0x300000;
+		assert(!i915_frame_counter(&sequence));
+		pipe[0x1ac / 4] = pipe[0x19c / 4] = 0x200000;
+		pipe[0x180 / 4] = 0;
+		assert(!i915_frame_counter(&sequence));
+		pipe[0x180 / 4] = 0x84000000;
+		pipe[2] = 0x80000000;
+		assert(!i915_frame_counter(&sequence));
+		pipe[2] = conf;
+		assert(i915_frame_counter(&sequence) && sequence == 99);
 	} else {
 		assert(!i915_frame_counter(&sequence));
 	}

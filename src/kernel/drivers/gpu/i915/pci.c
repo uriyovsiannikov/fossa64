@@ -64,6 +64,7 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	snapshot.width = plane.width;
 	snapshot.height = plane.height;
 	snapshot.pitch = plane.pitch;
+	snapshot.surface = plane.surface;
 	klog("i915: plane 1A ");
 	klog_u64(plane.width);
 	klog("x");

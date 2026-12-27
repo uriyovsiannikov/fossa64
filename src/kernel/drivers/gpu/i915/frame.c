@@ -90,7 +90,25 @@ i915_frame_sample(const struct pci_device_lease *claim,
 
 /* The integrated display cannot hot-unplug. Install once before userspace
  * starts and keep the read-only mapping and PCI claim for the boot. */
-static const volatile uint32_t *live_counter;
+#define TRANS_A_CONF 0x70008U
+#define TRANS_A_MASK ((3U << 30) | (7U << 21))
+#define TRANS_A_ACTIVE (3U << 30)
+#define PIPE_WINDOW (I915_PLANE_A_BASE + I915_PLANE_LENGTH - TRANS_A_CONF)
+
+static const volatile uint32_t *pipe_a;
+
+static bool
+read_sequence(const volatile uint32_t *regs, uint32_t *sequence)
+{
+	if ((regs[0] & TRANS_A_MASK) != TRANS_A_ACTIVE)
+		return false;
+	uint32_t count = regs[(PIPE_A_FRAME - TRANS_A_CONF) / 4];
+	if (!i915_plane_a_active(regs + (I915_PLANE_A_BASE - TRANS_A_CONF) / 4,
+	    i915_boot_snapshot()->surface))
+		return false;
+	*sequence = count;
+	return true;
+}
 
 bool
 i915_frame_attach(const struct pci_device_info *device)
@@ -100,13 +118,14 @@ i915_frame_attach(const struct pci_device_info *device)
 	struct pci_bar_resource bar;
 	volatile void *ptr;
 
-	if (live_counter || !i915_boot_snapshot()->refresh_millihz ||
+	if (pipe_a || !i915_boot_snapshot()->refresh_millihz ||
 	    !i915_matches(device) || !pci_device_claim(device, &claim))
 		return false;
 	if (pci_arl_p_display_bar(&claim, &bar) &&
-	    pci_mmio_map_readonly(&claim, &bar, PIPE_A_FRAME, 4, &map)) {
-		if (pci_mmio_lease_address(&map, &ptr)) {
-			live_counter = ptr;
+	    pci_mmio_map_readonly(&claim, &bar, TRANS_A_CONF, PIPE_WINDOW, &map)) {
+		uint32_t sequence;
+		if (pci_mmio_lease_address(&map, &ptr) && read_sequence(ptr, &sequence)) {
+			pipe_a = ptr;
 			return true;
 		}
 		pci_mmio_release(&map);
@@ -118,8 +137,5 @@ i915_frame_attach(const struct pci_device_info *device)
 bool
 i915_frame_counter(uint32_t *sequence)
 {
-	if (!live_counter || !sequence)
-		return false;
-	*sequence = *live_counter;
-	return true;
+	return pipe_a && sequence && read_sequence(pipe_a, sequence);
 }

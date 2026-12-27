@@ -14,6 +14,7 @@ struct i915_plane {
 	bool rgbx;
 };
 
+bool i915_plane_a_active(const volatile uint32_t *regs, uint32_t surface);
 bool i915_read_plane_a(const volatile uint32_t *regs, struct i915_plane *plane);
 bool i915_layout_matches(const struct i915_plane *plane,
 	const struct os_framebuffer_info *fb);
