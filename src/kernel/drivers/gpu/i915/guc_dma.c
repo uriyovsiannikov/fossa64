@@ -51,3 +51,56 @@ i915_guc_dma_build(struct i915_guc_dma *uncore, const struct i915_guc_info *g,
 #include "upstream/drivers/gpu/drm/i915/gt/uc/intel_uc_fw.c.dma.inc"
 	return uncore->used == 7;
 }
+
+#define SZ_8K (8U << 10)
+#define SZ_64K (64U << 10)
+#define SZ_1M (1U << 20)
+#include "upstream/drivers/gpu/drm/i915/gt/uc/intel_guc_fwif.h.inc"
+#include "upstream/drivers/gpu/drm/i915/gt/uc/intel_guc_log.c.inc"
+
+_Static_assert(I915_GUC_LOG_PAGES * 4096 == 4096 + GUC_LOG_DEFAULT_CRASH_BUFFER_SIZE +
+    GUC_LOG_DEFAULT_DEBUG_BUFFER_SIZE + GUC_LOG_DEFAULT_CAPTURE_BUFFER_SIZE,
+    "GuC log state page and three release sections");
+
+/* guc_init_params() and guc_prepare_xfer() for 8086:7d51 revision 3.
+ * This RAM-only trace reserves an ADS address. Its contents still need
+ * the runtime engine topology, register lists and golden contexts. */
+bool
+i915_guc_prepare(struct i915_guc_prepare *out, const struct i915_gt_info *gt,
+    u32 log, u32 ads)
+{
+	*out = (struct i915_guc_prepare){0};
+	if (!gt || gt->estimated || gt->major != 12 || gt->release < 70 ||
+	    gt->release > 74 || gt->uc_index != 9 || ((log | ads) & 4095U) ||
+	    log < (8U << 20) || log > GUC_GGTT_TOP - I915_GUC_LOG_PAGES * 4096U ||
+	    ads < log + I915_GUC_LOG_PAGES * 4096U || ads >= GUC_GGTT_TOP)
+		return false;
+	u32 params[GUC_CTL_MAX_DWORDS] = {0};
+	/* Crash and debug sizes are in pages, capture is one MiB.
+	 * The firmware encodes each count minus one. */
+	params[GUC_CTL_LOG_PARAMS] = log | GUC_LOG_VALID | GUC_LOG_NOTIFY_ON_HALF_FULL |
+	    GUC_LOG_CAPTURE_ALLOC_UNITS |
+	    ((GUC_LOG_DEFAULT_CRASH_BUFFER_SIZE / 4096 - 1) << GUC_LOG_CRASH_SHIFT) |
+	    ((GUC_LOG_DEFAULT_DEBUG_BUFFER_SIZE / 4096 - 1) << GUC_LOG_DEBUG_SHIFT);
+	params[GUC_CTL_ADS] = (ads >> 12) << GUC_ADS_ADDR_SHIFT;
+	params[GUC_CTL_FEATURE] = GUC_CTL_DISABLE_SCHEDULER;
+	params[GUC_CTL_DEBUG] = GUC_LOG_DISABLED;
+	params[GUC_CTL_DEVID] = 0x7d510003U;
+	params[GUC_CTL_WA] = GUC_WA_RCS_CCS_SWITCHOUT | GUC_WA_ENABLE_TSC_CHECK_ON_RC6;
+	if (gt->release == 70 && gt->step < 4)
+		params[GUC_CTL_WA] |= GUC_WA_HOLD_CCS_SWITCHOUT | GUC_WA_PRE_PARSER;
+
+	_Static_assert(GUC_CTL_MAX_DWORDS + 3 == sizeof(out->writes) / sizeof(out->writes[0]),
+	    "scratch zero, parameter block, shim and doorbell");
+	out->writes[0].reg = SOFT_SCRATCH(0).reg;
+	for (unsigned i = 0; i < GUC_CTL_MAX_DWORDS; i++) {
+		out->writes[i + 1].reg = SOFT_SCRATCH(i + 1).reg;
+		out->writes[i + 1].value = params[i];
+	}
+	out->writes[15].reg = GUC_SHIM_CONTROL.reg;
+	out->writes[15].value = GUC_ENABLE_READ_CACHE_LOGIC | GUC_ENABLE_READ_CACHE_FOR_SRAM_DATA |
+	    GUC_ENABLE_READ_CACHE_FOR_WOPCM_DATA | GUC_ENABLE_MIA_CLOCK_GATING;
+	out->writes[16].reg = GEN9_GT_PM_CONFIG.reg;
+	out->writes[16].value = GT_DOORBELL_ENABLE;
+	return true;
+}

@@ -48,9 +48,34 @@ static void test_dma(struct i915_guc_info info)
 	assert(!i915_guc_dma_build(&trace, &info, fw, rsa) && !trace.used);
 }
 
+static void test_prepare(void)
+{
+	struct i915_gt_info gt = {.major=12, .release=71, .step=3, .uc_index=9};
+	struct i915_guc_prepare p;
+	const uint32_t log = 0x11000000, ads = 0x12000000;
+	assert(i915_guc_prepare(&p, &gt, log, ads));
+	const uint32_t scratch[15] = {0, 0x110003d7, 0x410000, 0x4000, 0x40, 0x24000, 0x7d510003};
+	for (unsigned i = 0; i < 15; i++) {
+		assert(p.writes[i].reg == 0xc180 + 4 * i);
+		assert(p.writes[i].value == scratch[i]);
+	}
+	assert(p.writes[15].reg == 0xc064 && p.writes[15].value == 0x8602);
+	assert(p.writes[16].reg == 0x13816c && p.writes[16].value == 1);
+	gt.release = 70;
+	assert(i915_guc_prepare(&p, &gt, log, ads) && p.writes[2].value == 0x434000);
+	gt.step = 4;
+	assert(i915_guc_prepare(&p, &gt, log, ads) && p.writes[2].value == 0x410000);
+	assert(!i915_guc_prepare(&p, &gt, log, log + 274 * 4096));
+	assert(!i915_guc_prepare(&p, &gt, log + 4, ads));
+	assert(!i915_guc_prepare(&p, &gt, log, 0xfee00000));
+	gt.estimated = true;
+	assert(!i915_guc_prepare(&p, &gt, log, ads) && !p.writes[16].value);
+}
+
 int main(int argc, char **argv)
 {
 	test_modules();
+	test_prepare();
 	struct i915_guc_info info;
 	uint32_t image[226] = {
 		[0]=6, [1]=225, [2]=0x10000, [4]=0x8086, [6]=226,

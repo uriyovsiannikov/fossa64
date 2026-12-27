@@ -4,6 +4,13 @@
 #include "kernel/i915.h"
 #include <stddef.h>
 
+enum { I915_GUC_LOG_PAGES = 275 };
+struct i915_guc_prepare {
+	struct { uint32_t reg, value; } writes[17];
+};
+bool i915_guc_prepare(struct i915_guc_prepare *, const struct i915_gt_info *,
+    uint32_t log, uint32_t ads);
+
 struct i915_guc_dma {
 	struct { uint32_t reg, value; } writes[7];
 	unsigned used;
