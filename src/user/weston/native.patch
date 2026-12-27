@@ -847,37 +847,43 @@
  	if (backend_init(compositor, config_base) < 0) {
 --- weston-10.0.1/libweston/backend-headless/headless.c
 +++ weston-10.0.1/libweston/backend-headless/headless.c
-@@ -131,0 +132,3 @@
+@@ -116,0 +117,5 @@
++	extern int os_frame_pending(void);
++	if (os_frame_pending() &&
++	    wl_event_source_timer_update(output->finish_frame_timer, 1) == 0)
++		return 1;
++
+@@ -131,0 +137,3 @@
 +	extern int present_frame(uint32_t *, pixman_region32_t *);
 +	if (present_frame(output->image_buf, damage) < 0)
 +		return -1;
-@@ -136 +139,2 @@
+@@ -136 +144,2 @@
 -	wl_event_source_timer_update(output->finish_frame_timer, 16);
 +	extern int os_finish_delay_ms(void);
 +	wl_event_source_timer_update(output->finish_frame_timer, os_finish_delay_ms());
-@@ -149,0 +154,3 @@
+@@ -149,0 +159,3 @@
 +extern void *os_output_alloc(size_t);
 +extern void os_output_free(void *);
 +
-@@ -155 +162 @@
+@@ -155 +167 @@
 -	free(output->image_buf);
 +	os_output_free(output->image_buf);
-@@ -218 +225 @@
+@@ -218 +230 @@
 -		.use_shadow = true,
 +		.use_shadow = false,
-@@ -221 +228 @@
+@@ -221 +233 @@
 -	output->image_buf = malloc(output->base.current_mode->width *
 +	output->image_buf = os_output_alloc(output->base.current_mode->width *
-@@ -232 +239 @@
+@@ -232 +244 @@
 -	if (pixman_renderer_output_create(&output->base, &options) < 0)
 +	if (!output->image || pixman_renderer_output_create(&output->base, &options) < 0)
-@@ -240,2 +247,3 @@
+@@ -240,2 +252,3 @@
 -	pixman_image_unref(output->image);
 -	free(output->image_buf);
 +	if (output->image)
 +		pixman_image_unref(output->image);
 +	os_output_free(output->image_buf);
-@@ -477,5 +484,0 @@
+@@ -477,5 +489,0 @@
 -	/* Support zwp_linux_explicit_synchronization_unstable_v1 to enable
 -	 * testing. */
 -	if (linux_explicit_synchronization_setup(compositor) < 0)

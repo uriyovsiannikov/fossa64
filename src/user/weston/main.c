@@ -90,6 +90,46 @@ struct weston_config *wet_get_config(struct weston_compositor *ec)
 /* The headless backend emulates completion with a timer. Weston schedules
  * the next repaint one repaint window before the following frame. */
 static int finish_delay_ms = 16;
+static bool track_frames, waiting_frame;
+static uint32_t presented_sequence;
+static unsigned retries_left;
+
+static void track_present(void)
+{
+	static bool reported;
+	if (!track_frames)
+		return;
+	if (ioctl(1, OS_TIOCGFRAME, &presented_sequence) < 0) {
+		track_frames = false;
+		return;
+	}
+	if (!reported) {
+		fprintf(stderr, "weston: scanout frame counter active\n");
+		reported = true;
+	}
+	waiting_frame = true;
+	/* At most two nominal periods of one-millisecond timer retries. */
+	retries_left = (2000000U + fb.refresh_millihz - 1) / fb.refresh_millihz;
+}
+
+int os_frame_pending(void)
+{
+	uint32_t current;
+	if (!waiting_frame)
+		return 0;
+	if (ioctl(1, OS_TIOCGFRAME, &current) < 0) {
+		track_frames = false;
+	} else if (current == presented_sequence) {
+		if (retries_left) {
+			retries_left--;
+			return 1;
+		}
+		fprintf(stderr, "weston: frame counter stalled, using timer\n");
+		track_frames = false;
+	}
+	waiting_frame = false;
+	return 0;
+}
 
 int os_finish_delay_ms(void)
 {
@@ -158,6 +198,7 @@ int present_frame(uint32_t *pixels, pixman_region32_t *damage)
 	pixman_box32_t *boxes = pixman_region32_rectangles(damage, &n);
 	if (n && batch_enabled && pixels == shared_output) {
 		if (present_shared(pixels, boxes, n) == 0) {
+			track_present();
 			static bool reported;
 			if (!reported) {
 				fprintf(stderr, "weston: shared framebuffer active\n");
@@ -219,6 +260,7 @@ static int output_init(struct weston_compositor *ec)
 		if (ec->repaint_msec > half_ms)
 			ec->repaint_msec = half_ms;
 		finish_delay_ms = ec->repaint_msec;
+		track_frames = true;
 		fprintf(stderr, "weston: framebuffer refresh %u mHz\n",
 		    fb.refresh_millihz);
 	}
