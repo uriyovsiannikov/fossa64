@@ -90,6 +90,22 @@ page_address(const struct shm_object *object, uint64_t base, size_t offset)
 	return base + object->pages[offset / SHM_PAGE_SIZE] + offset % SHM_PAGE_SIZE;
 }
 
+bool
+i915_buffer_flush(const struct i915_buffer *buffer)
+{
+	if (!buffer || !buffer->object || !buffer->pinned || buffer->bound ||
+	    buffer->pinned != buffer->object->page_count || !cache_flush_available())
+		return false;
+	uint64_t base = vmm_hhdm_offset();
+	for (size_t i = 0; i < buffer->pinned; i++) {
+		uintptr_t page = page_address(buffer->object, base, i * SHM_PAGE_SIZE);
+		for (size_t j = 0; j < SHM_PAGE_SIZE; j += CACHE_LINE)
+			__asm__ volatile ("clflush (%0)" : : "r"(page + j) : "memory");
+	}
+	__asm__ volatile ("mfence" ::: "memory");
+	return true;
+}
+
 static void
 upload_rect(struct i915_buffer *buffer, const struct shm_object *source,
 	uint64_t base, size_t pitch, const struct os_framebuffer_damage *rect)

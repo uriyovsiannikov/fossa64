@@ -20,6 +20,9 @@ struct i915_binding {
 	size_t count;
 	size_t installed;
 };
+bool i915_guc_bind(struct i915_buffer *, struct i915_binding [2]);
+bool i915_guc_unbind(struct i915_buffer *, struct i915_binding [2]);
+bool i915_buffer_flush(const struct i915_buffer *);
 bool i915_bind_pair(struct i915_buffer pair[2], struct i915_binding windows[2]);
 bool i915_unbind_pair(struct i915_buffer pair[2], struct i915_binding windows[2]);
 

@@ -317,6 +317,36 @@ static void test_ppgtt(void)
 	assert(!pins && !allocs && !objects);
 }
 
+static void test_guc_binding(void)
+{
+	struct i915_buffer pool = {0};
+	uint64_t entries[12] = {0};
+	struct i915_binding w[2] = {{entries + 7, 5, 0}, {entries, 7, 0}};
+	assert(i915_buffer_create(&pool, 4096, 8));
+	assert(i915_buffer_flush(&pool));
+	for (unsigned i = 0; i < 12; i++) {
+		entries[i] = 2;
+		assert(!i915_guc_bind(&pool, w) && !pool.bound && !w[0].installed);
+		entries[i] = 0;
+	}
+	w[0].entries--;
+	assert(!i915_guc_bind(&pool, w));
+	w[0].entries++;
+	assert(i915_guc_bind(&pool, w) && pool.bound && !i915_buffer_release(&pool));
+	for (unsigned i = 0; i < 8; i++)
+		assert(entries[i < 3 ? 8+i : i-2] == (pool.object->pages[i] | (2ULL << 52) | 1));
+	assert(!entries[0] && !entries[6] && !entries[7] && !entries[11]);
+	uint64_t saved = entries[3];
+	entries[3] = 2;
+	assert(!i915_guc_unbind(&pool, w) && pool.bound && !i915_buffer_release(&pool));
+	assert(entries[3] == 2 && w[1].installed == 3 && !w[0].installed);
+	entries[3] = saved;
+	assert(i915_guc_unbind(&pool, w) && i915_buffer_release(&pool));
+	for (unsigned i = 0; i < 12; i++)
+		assert(!entries[i]);
+	assert(!pins && !allocs && !objects);
+}
+
 static void test_binding(void)
 {
 	struct i915_buffer pair[2] = {0};
@@ -640,6 +670,7 @@ int main(void)
 	test_drm_rect();
 	test_alloc();
 	test_damage();
+	test_guc_binding();
 	test_binding();
 	test_flip();
 	test_ppgtt();
