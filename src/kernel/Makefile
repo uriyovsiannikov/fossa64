@@ -345,6 +345,9 @@ check-i915: | $(BUILD_DIR)
 	$(BUILD_DIR)/test-i915-pci --ring-origin
 	$(BUILD_DIR)/test-i915-pci --ring-retry
 	$(BUILD_DIR)/test-i915-pci --ring-status
+	$(BUILD_DIR)/test-i915-pci --bcs-pin
+	$(BUILD_DIR)/test-i915-pci --bcs-timeout
+	$(BUILD_DIR)/test-i915-pci --bcs-auth
 	$(BUILD_DIR)/test-i915-pci --flip
 	$(BUILD_DIR)/test-i915-pci --irq-timeout
 	$(BUILD_DIR)/test-i915-pci --irq-loss

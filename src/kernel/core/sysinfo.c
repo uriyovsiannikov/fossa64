@@ -450,6 +450,10 @@ info_i915(struct kernel_info_report *node)
 	    !append_text(node, g->ct_exchange) || !append_text(node, " response=") ||
 	    !append_u64(node, g->ct_response) || !append_text(node, "\n")))
 		return -EINVAL;
+	if (g->bcs_status && (!append_text(node, "GuC BCS0: ") ||
+	    !append_text(node, g->bcs_status) || !append_text(node, " LRCA=") ||
+	    !append_u64(node, g->bcs_lrc) || !append_text(node, "\n")))
+		return -EINVAL;
 	bool enabled;
 	uint64_t vblanks = i915_vblank_count(&enabled);
 	if ((enabled || vblanks || s->memory.flip_gsm) &&

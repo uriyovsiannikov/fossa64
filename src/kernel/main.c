@@ -662,12 +662,14 @@ _start(void)
 	}
 	klog_status("PCI", true, NULL);
 	if (!boot_has_option("i915=off")) {
-		bool ct_guc = boot_has_option("i915=guc-ct");
+		bool bcs_pin = boot_has_option("i915=bcs-pin");
+		bool ct_guc = bcs_pin || boot_has_option("i915=guc-ct");
 		bool load_guc = ct_guc || boot_has_option("i915=guc-load");
 		bool pin_guc = load_guc || boot_has_option("i915=guc-pin");
 		bool reset_guc = pin_guc || boot_has_option("i915=guc-reset");
 		bool wopcm = reset_guc || boot_has_option("i915=wopcm");
-		bool conflict = wopcm && ((ct_guc && boot_has_option("i915=guc-load")) ||
+		bool conflict = wopcm && ((bcs_pin && boot_has_option("i915=guc-ct")) ||
+		    (ct_guc && boot_has_option("i915=guc-load")) ||
 		    (load_guc && boot_has_option("i915=guc-pin")) ||
 		    (pin_guc && boot_has_option("i915=guc-reset")) ||
 		    (reset_guc && boot_has_option("i915=wopcm")) ||
@@ -676,6 +678,7 @@ _start(void)
 		    boot_has_option("i915=bind") || boot_has_option("i915_irq=msi"));
 		if (wopcm)
 			klog(conflict ? "i915: conflicting modes, display probe only\n" :
+			    bcs_pin ? "i915: guarded BCS0 pin trial selected\n" :
 			    ct_guc ? "i915: guarded GuC CT trial selected\n" :
 			    load_guc ? "i915: guarded GuC DMA trial selected\n" :
 			    pin_guc ? "i915: persistent GuC GGTT trial selected\n" :
@@ -684,7 +687,8 @@ _start(void)
 		bool flip = !wopcm && boot_has_option("i915=flip") && !boot_has_option("i915=probe") &&
 		    !boot_has_option("i915=memory") && !boot_has_option("i915=aux") &&
 		    !boot_has_option("i915=bind");
-		i915_boot_probe(&intel_gpu, conflict ? I915_DISPLAY : ct_guc ? I915_GUC_CT :
+		i915_boot_probe(&intel_gpu, conflict ? I915_DISPLAY : bcs_pin ? I915_BCS_PIN :
+		    ct_guc ? I915_GUC_CT :
 		    load_guc ? I915_GUC_LOAD :
 		    pin_guc ? I915_GUC_PIN :
 		    reset_guc ? I915_GUC_RESET :

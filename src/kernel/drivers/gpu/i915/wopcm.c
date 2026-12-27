@@ -5,6 +5,7 @@
 #include "kernel/vmm.h"
 #include "arch/x86_64/pci_resource.h"
 #include "guc.h"
+#include "blt.h"
 #include "scanout.h"
 #include "i915_reg_defs.h"
 #include "upstream/drivers/gpu/drm/i915/gt/intel_gt_regs.h.inc"
@@ -395,8 +396,26 @@ ct_exchange(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *noti
 				return "log control rejected";
 			if (type == GUC_HXG_TYPE_NO_RESPONSE_RETRY)
 				return "retry requested";
-			return (reply & GUC_HXG_MSG_0_AUX) ?
-			    "unexpected response data" : "log control acknowledged";
+			if (reply & GUC_HXG_MSG_0_AUX)
+				return "unexpected response data";
+			if (g->bcs_lrc) {
+				/* The 13-word request fits in the remainder of cache line
+				 * zero. Keep the shared tail at 3 while scheduling is off. */
+				ct_sync(tx);
+				ct_sync(rx);
+				if (!ct_ready(uc) || tx->status || rx->status ||
+				    tx->head != cursor || tx->tail != cursor ||
+				    rx->head != 2 || rx->tail != 2) {
+					g->bcs_status = "pinned, queues changed";
+				} else if (i915_bcs_registration(send, cursor, &cursor,
+				    2, 1, g->bcs_lrc) && cursor == 16) {
+					ct_sync(send);
+					g->bcs_status = "pinned, registration staged, submission off";
+				} else {
+					g->bcs_status = "pinned, registration encoding failed";
+				}
+			}
+			return "log control acknowledged";
 		}
 		if (timer_monotonic_ns() - start >= 100000000ULL)
 			break;
@@ -538,8 +557,13 @@ sample(struct intel_uncore *uc, struct i915_guc_info *g)
 					if (bound && (intel_uncore_read(uc, DMA_CTRL) ||
 					    intel_uncore_read(uc, GUC_STATUS) != GS_MIA_IN_RESET))
 						g->pin_status = "GT changed, pins retained";
-					else if (bound && uc->upload)
+					else if (bound && uc->upload) {
+						if (uc->upload->bcs_lrc) {
+							g->bcs_lrc = uc->upload->bcs_lrc;
+							g->bcs_status = "pinned, CT exchange required";
+						}
 						g->upload_status = upload_guc(uc, g);
+					}
 				}
 			}
 		}

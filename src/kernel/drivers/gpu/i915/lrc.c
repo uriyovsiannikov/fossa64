@@ -106,10 +106,11 @@ i915_lrc_build(const struct i915_gt_info *gt, u64 root, u32 base,
 #include "upstream/drivers/gpu/drm/i915/gt/uc/intel_guc.h.inc"
 #include "upstream/drivers/gpu/drm/i915/gt/uc/intel_guc_fwif.h.inc"
 
-/* Adapt the drm-kmod nonblocking send to a private RAM ring. No hardware
+/* Adapt the drm-kmod nonblocking send to an unpublished H2G slot. No hardware
  * tail publication, doorbell, or ownership transfer occurs in this trial. */
 struct intel_guc {
-	u32 *ring, *tail, head;
+	volatile u32 *ring;
+	u32 *tail, head;
 	u16 fence;
 };
 
@@ -129,7 +130,7 @@ guc_submission_send_busy_loop(struct intel_guc *guc, const u32 *action,
 #include "upstream/drivers/gpu/drm/i915/gt/uc/intel_guc_submission.c.inc"
 
 bool
-i915_bcs_registration(u32 *ring, u32 head, u32 *tail, u16 fence, u16 id, u32 base)
+i915_bcs_registration(volatile u32 *ring, u32 head, u32 *tail, u16 fence, u16 id, u32 base)
 {
 	if (id == UINT16_MAX || !IS_ALIGNED(base, PAGE_SIZE) || base < (8U << 20) ||
 	    base > GUC_GGTT_TOP - I915_LRC_PAGES * PAGE_SIZE)

@@ -5,6 +5,7 @@
 #include "arch/x86_64/pci_resource.h"
 #include "kernel/vmm.h"
 #include "guc.h"
+#include "blt.h"
 #include "scanout.h"
 
 /* Disjoint GGTT ranges. The primary firmware
@@ -31,7 +32,8 @@ stage_image(const struct i915_buffer *pool, const struct i915_guc_info *g,
 	unsigned pages = (bytes + SHM_PAGE_SIZE - 1) / SHM_PAGE_SIZE;
 	unsigned first_ads = pages + 1 + I915_GUC_LOG_PAGES;
 	unsigned end = first_ads + i915_guc_ads_pages(g->private_bytes);
-	if (pool->pinned != end + (plan.ct_base ? I915_GUC_CT_PAGES : 0) ||
+	if (pool->pinned != end + (plan.bcs_lrc ? I915_BCS_PAGES : 0) +
+	    (plan.ct_base ? I915_GUC_CT_PAGES : 0) ||
 	    dma->writes[0].value != RSA_BASE ||
 	    dma->writes[1].value != FW_BASE || dma->writes[2].value ||
 	    dma->writes[5].value != g->dma_bytes)
@@ -67,13 +69,13 @@ stage_image(const struct i915_buffer *pool, const struct i915_guc_info *g,
 		if (memcmp(dst, src + offset, n))
 			return false;
 	}
-	return length == 0;
+	return !length && (!plan.bcs_lrc || i915_bcs_stage(pool, end, plan.bcs_lrc, gt));
 }
 
 static struct i915_buffer pool;
 
 static void
-stage(const struct boot_info *boot, struct i915_snapshot *s, bool keep, bool ct)
+stage(const struct boot_info *boot, struct i915_snapshot *s, bool keep, bool ct, bool bcs)
 {
 	struct i915_guc_info *g = &s->guc;
 	*g = (struct i915_guc_info){.status = "no module"};
@@ -100,8 +102,11 @@ stage(const struct boot_info *boot, struct i915_snapshot *s, bool keep, bool ct)
 	unsigned ads_pages = i915_guc_ads_pages(g->private_bytes);
 	/* Place the zeroed CT blob after ADS private data, inside the existing
 	 * guarded GGTT window. Keep the PCI lease limit unchanged. */
-	plan.ct_base = ct ? I915_GUC_ADS_BASE + ads_pages * SHM_PAGE_SIZE : 0;
-	count += ads_pages + (ct ? I915_GUC_CT_PAGES : 0);
+	unsigned extra = bcs ? I915_BCS_PAGES : 0;
+	plan.bcs_lrc = bcs ? I915_GUC_ADS_BASE +
+	    (ads_pages + I915_BCS_DATA_PAGES) * SHM_PAGE_SIZE : 0;
+	plan.ct_base = ct ? I915_GUC_ADS_BASE + (ads_pages + extra) * SHM_PAGE_SIZE : 0;
+	count += ads_pages + extra + (ct ? I915_GUC_CT_PAGES : 0);
 	if (!i915_buffer_create(&pool, SHM_PAGE_SIZE, count + 1 + I915_GUC_LOG_PAGES)) {
 		g->status = "firmware pin failed";
 		return;
@@ -125,7 +130,7 @@ stage(const struct boot_info *boot, struct i915_snapshot *s, bool keep, bool ct)
 void
 i915_guc_trial(const struct boot_info *boot, struct i915_snapshot *s)
 {
-	stage(boot, s, false, false);
+	stage(boot, s, false, false, false);
 }
 
 /* Retain the PCI claim with the two live leases for the lifetime of the
@@ -140,9 +145,12 @@ void
 i915_guc_pin_trial(const struct pci_device_lease *owner, const struct pci_bar_resource *bar,
     const struct boot_info *boot, uint64_t gsm, struct i915_snapshot *s, enum i915_probe_mode mode)
 {
-	bool ct = mode == I915_GUC_CT, load = ct || mode == I915_GUC_LOAD;
+	bool bcs = mode == I915_BCS_PIN;
+	bool ct = bcs || mode == I915_GUC_CT, load = ct || mode == I915_GUC_LOAD;
 	struct i915_guc_info *g = &s->guc;
-	stage(boot, s, true, ct);
+	stage(boot, s, true, ct, bcs);
+	if (bcs)
+		g->bcs_status = "skipped, binding unavailable";
 	if (ct)
 		g->ct_status = "skipped, authenticated boot required";
 	if (load)
