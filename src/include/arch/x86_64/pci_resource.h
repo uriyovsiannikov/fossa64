@@ -36,6 +36,11 @@ bool pci_mmio_map(const struct pci_device_lease *device,
 bool pci_mmio_map_readonly(const struct pci_device_lease *device,
 	const struct pci_bar_resource *resource, uint64_t offset, size_t length,
 	struct pci_mmio_lease *lease);
+/* For firmware device tables outside BAR space. The caller must validate
+ * the assignment. The VMM rejects overlap with non-reserved memory. */
+bool pci_firmware_map_readonly(const struct pci_device_lease *device,
+	const struct pci_bar_resource *resource, uint64_t address, size_t length,
+	struct pci_mmio_lease *lease);
 bool pci_mmio_lease_address(const struct pci_mmio_lease *lease,
 	volatile void **address);
 bool pci_mmio_release(struct pci_mmio_lease *lease);

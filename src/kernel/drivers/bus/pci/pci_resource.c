@@ -140,18 +140,16 @@ find_virtual_range(size_t page_count, uint64_t *base_out)
 }
 
 static bool
-pci_mmio_map_with_flags(const struct pci_device_lease *device,
-	const struct pci_bar_resource *resource, uint64_t offset, size_t length,
-	struct pci_mmio_lease *lease, unsigned int map_flags)
+map_device_range(const struct pci_device_lease *device,
+	const struct pci_bar_resource *resource, struct pci_mmio_range range,
+	size_t length, struct pci_mmio_lease *lease, unsigned int map_flags)
 {
-	struct pci_mmio_range range;
 	struct lease_record *record = NULL;
 	uint64_t virtual_base;
 	uint64_t flags;
 	size_t mapped;
 
-	if (lease == NULL || !pci_mmio_range_calculate(resource, offset, length,
-	    &range) || !pci_device_mmio_acquire(device, resource))
+	if (!lease || !pci_device_mmio_acquire(device, resource))
 		return false;
 	if (!vmm_physical_range_mmio_safe(range.physical_page_base,
 	    range.page_count * (size_t)PCI_RESOURCE_PAGE_SIZE)) {
@@ -214,6 +212,36 @@ pci_mmio_map_with_flags(const struct pci_device_lease *device,
 	};
 	spinlock_unlock_irqrestore(&lease_lock, flags);
 	return true;
+}
+
+static bool
+pci_mmio_map_with_flags(const struct pci_device_lease *device,
+	const struct pci_bar_resource *resource, uint64_t offset, size_t length,
+	struct pci_mmio_lease *lease, unsigned int map_flags)
+{
+	struct pci_mmio_range range;
+	return pci_mmio_range_calculate(resource, offset, length, &range) &&
+	    map_device_range(device, resource, range, length, lease, map_flags);
+}
+
+/* Firmware may expose device tables outside BAR space. The driver
+ * validates the hardware assignment. Never grant writes or map RAM. */
+bool
+pci_firmware_map_readonly(const struct pci_device_lease *device,
+	const struct pci_bar_resource *resource, uint64_t address, size_t length,
+	struct pci_mmio_lease *lease)
+{
+	const uint64_t mask = PCI_RESOURCE_PAGE_SIZE - 1;
+	if (address < 0x100000 || !length || length > VMM_DEVICE_WINDOW_SIZE ||
+	    address >= (1ULL << 52) || length > (1ULL << 52) - address)
+		return false;
+	struct pci_mmio_range range = {
+		.physical_page_base = address & ~mask,
+		.resource_offset = address & mask,
+		.page_count = ((address & mask) + length + mask) / PCI_RESOURCE_PAGE_SIZE
+	};
+	return range.page_count <= PCI_MMIO_MAX_PAGES &&
+	    map_device_range(device, resource, range, length, lease, 0);
 }
 
 bool
