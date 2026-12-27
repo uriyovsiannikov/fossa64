@@ -39,6 +39,7 @@ drm_user_ioctl(struct fd_object *fd, uint64_t request, uint64_t address)
 		struct drm_mode_get_connector connector;
 		struct drm_mode_get_encoder encoder;
 		struct drm_mode_crtc crtc;
+		struct drm_mode_crtc_page_flip flip;
 		struct drm_mode_fb_cmd2 fb;
 		struct drm_mode_fb_dirty_cmd dirty;
 		uint32_t id;
@@ -55,6 +56,7 @@ drm_user_ioctl(struct fd_object *fd, uint64_t request, uint64_t address)
 	case DRM_IOCTL_MODE_GETCONNECTOR: size = sizeof(arg.connector); query = true; break;
 	case DRM_IOCTL_MODE_GETENCODER: size = sizeof(arg.encoder); query = true; break;
 	case DRM_IOCTL_MODE_GETCRTC: size = sizeof(arg.crtc); query = true; break;
+	case DRM_IOCTL_MODE_PAGE_FLIP: size = sizeof(arg.flip); output = false; break;
 	case DRM_IOCTL_MODE_ADDFB2: size = sizeof(arg.fb); break;
 	case DRM_IOCTL_MODE_RMFB: size = sizeof(arg.id); output = false; break;
 	case DRM_IOCTL_MODE_DIRTYFB: size = sizeof(arg.dirty); break;

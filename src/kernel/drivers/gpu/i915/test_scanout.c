@@ -399,6 +399,66 @@ static void test_kms(struct fd_object *fd, uint32_t fb)
 	assert(mode.vrefresh == 60);
 }
 
+static unsigned wakeups, submissions;
+static bool owner, reject;
+uint64_t process_current_pid(void) { return 73; }
+bool tty_console_graphics_owned(uint64_t pid) { return owner && pid == 73; }
+void fd_readiness_wake(void) { wakeups++; }
+int i915_page_flip(const struct shm_object *src, uint32_t pitch,
+    uint32_t *sequence, uint64_t *ns)
+{
+	assert(src == expected_fb && pitch == 12480);
+	if (reject)
+		return -EIO;
+	*sequence = UINT32_MAX + submissions++;
+	*ns = 7123456789ULL;
+	return 0;
+}
+
+static void test_events(struct fd_object *a, struct fd_object *b, uint32_t id)
+{
+	struct drm_mode_crtc_page_flip flip = {
+		.crtc_id = DRM_PIPE_A, .fb_id = id, .flags = DRM_MODE_PAGE_FLIP_EVENT
+	};
+	const struct fd_operations *ops = a->operations;
+	struct drm_event_vblank events[16];
+	size_t amount;
+	assert(ops->ioctl(a->context, DRM_IOCTL_MODE_PAGE_FLIP, &flip) == -EACCES);
+	owner = true;
+	assert(ops->ioctl(b->context, DRM_IOCTL_MODE_PAGE_FLIP, &flip) == -ENOENT);
+	flip.reserved = 1;
+	assert(ops->ioctl(a->context, DRM_IOCTL_MODE_PAGE_FLIP, &flip) == -EINVAL);
+	flip.reserved = 0;
+	reject = true;
+	assert(ops->ioctl(a->context, DRM_IOCTL_MODE_PAGE_FLIP, &flip) == -EIO);
+	assert(!wakeups && !ops->poll(a->context, FD_POLL_READ));
+	reject = false;
+	for (unsigned i = 0; i < 16; i++) {
+		flip.user_data = (1ULL << 48) + i;
+		assert(!ops->ioctl(a->context, DRM_IOCTL_MODE_PAGE_FLIP, &flip));
+	}
+	assert(ops->ioctl(a->context, DRM_IOCTL_MODE_PAGE_FLIP, &flip) == -EBUSY);
+	assert(wakeups == 16 && submissions == 16);
+	assert(!ops->poll(b->context, FD_POLL_READ));
+	assert(ops->read(a->context, 0, events, 31, &amount) == -EINVAL);
+	assert(ops->poll(a->context, FD_POLL_READ) == FD_POLL_READ);
+	assert(!ops->read(a->context, 0, events, 33, &amount) && amount == 32);
+	flip.user_data++;
+	assert(!ops->ioctl(a->context, DRM_IOCTL_MODE_PAGE_FLIP, &flip));
+	assert(!ops->read(a->context, 0, events, sizeof(events), &amount));
+	assert(amount == sizeof(events));
+	for (unsigned i = 0; i < 16; i++) {
+		assert(events[i].sequence == i && events[i].crtc_id == DRM_PIPE_A);
+		assert(events[i].base.type == DRM_EVENT_FLIP_COMPLETE && events[i].base.length == 32);
+		assert(events[i].user_data == (1ULL << 48) + i + 1);
+		assert(events[i].tv_sec == 7 && events[i].tv_usec == 123456);
+	}
+	flip.flags = 0;
+	assert(!ops->ioctl(a->context, DRM_IOCTL_MODE_PAGE_FLIP, &flip));
+	assert(submissions == 18 && wakeups == 17 && !ops->poll(a->context, FD_POLL_READ));
+	assert(ops->read(a->context, 0, events, sizeof(events), &amount) == -EAGAIN);
+}
+
 static void test_gem(void)
 {
 	struct vnode node = { .type = VNODE_DEVICE };
@@ -447,6 +507,7 @@ static void test_gem(void)
 	assert(!cmd(a->context, DRM_IOCTL_GEM_CLOSE, &close));
 	assert(cmd(a->context, DRM_IOCTL_GEM_CLOSE, &close) == -ENOENT);
 	expected_fb = view;
+	test_events(a, b, fb.fb_id);
 	assert(!drm_dirty_framebuffer(a, fb.fb_id, NULL, 0));
 	assert(drm_dirty_framebuffer(b, fb.fb_id, NULL, 0) == -ENOENT);
 	struct drm_clip_rect clip = {0, 0, 3121, 10};

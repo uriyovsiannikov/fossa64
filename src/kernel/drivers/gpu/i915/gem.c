@@ -8,8 +8,11 @@
 #include "kernel/i915.h"
 #include "kernel/shm.h"
 #include "kernel/vfs.h"
+#include "kernel/process.h"
+#include "kernel/tty.h"
 #include "kernel/vmm.h"
 
+#define EVENT_COUNT 16U
 #define MAX_HANDLES 16U
 #define MAX_BUFFER (32ULL << 20)
 #define MAX_OPEN_BYTES (64ULL << 20)
@@ -30,6 +33,9 @@ struct drm_file {
 	uint32_t serial;
 	struct shm_object *fb;
 	uint32_t fb_serial, pitch;
+	struct drm_event_vblank events[EVENT_COUNT];
+	unsigned head, count;
+	bool pending;
 };
 
 bool
@@ -200,6 +206,10 @@ remove_framebuffer(struct drm_file *file, uint32_t id)
 {
 	uint64_t flags = spinlock_lock_irqsave(&file->lock);
 	struct shm_object *drop = NULL;
+	if (file->pending) {
+		spinlock_unlock_irqrestore(&file->lock, flags);
+		return -EBUSY;
+	}
 	if (file->fb_serial == id) {
 		drop = file->fb;
 		file->fb = NULL;
@@ -258,17 +268,107 @@ drm_dirty_framebuffer(struct fd_object *fd, uint32_t id,
 	return error;
 }
 
+_Static_assert(sizeof(struct drm_mode_crtc_page_flip) == 24, "PAGE_FLIP ABI");
+_Static_assert(sizeof(struct drm_event_vblank) == 32, "DRM event ABI");
+
+static int
+page_flip(struct drm_file *file, const struct drm_mode_crtc_page_flip *cmd)
+{
+	if (cmd->reserved || (cmd->flags & ~DRM_MODE_PAGE_FLIP_EVENT))
+		return -EINVAL;
+	if (cmd->crtc_id != DRM_PIPE_A)
+		return -ENOENT;
+	if (!tty_console_graphics_owned(process_current_pid()))
+		return -EACCES;
+
+	/* Reserve event space before changing the display. Never hold the
+	 * file lock over cache flushes or a wait for the display latch. */
+	bool notify = cmd->flags & DRM_MODE_PAGE_FLIP_EVENT;
+	uint64_t flags = spinlock_lock_irqsave(&file->lock);
+	struct shm_object *object = file->fb;
+	uint32_t pitch = file->pitch;
+	int error = 0;
+	if (!object || cmd->fb_id != file->fb_serial)
+		error = -ENOENT;
+	else if (file->pending || (notify && file->count == EVENT_COUNT))
+		error = -EBUSY;
+	else if (!shm_object_retain(object))
+		error = -EOVERFLOW;
+	else
+		file->pending = true;
+	spinlock_unlock_irqrestore(&file->lock, flags);
+	if (error)
+		return error;
+
+	uint32_t sequence;
+	uint64_t ns;
+	error = i915_page_flip(object, pitch, &sequence, &ns);
+	shm_object_release(object);
+	flags = spinlock_lock_irqsave(&file->lock);
+	file->pending = false;
+	if (!error && notify) {
+		unsigned tail = (file->head + file->count) % EVENT_COUNT;
+		file->events[tail] = (struct drm_event_vblank){
+			.base = {DRM_EVENT_FLIP_COMPLETE, sizeof(struct drm_event_vblank)},
+			.user_data = cmd->user_data, .crtc_id = cmd->crtc_id,
+			.tv_sec = ns / 1000000000ULL, .tv_usec = ns % 1000000000ULL / 1000,
+			.sequence = sequence
+		};
+		file->count++;
+	}
+	spinlock_unlock_irqrestore(&file->lock, flags);
+	if (!error && notify)
+		fd_readiness_wake();
+	return error;
+}
+
+static uint32_t
+card_poll(void *context, uint32_t events)
+{
+	struct drm_file *file = context;
+	uint64_t flags = spinlock_lock_irqsave(&file->lock);
+	uint32_t ready = file->count ? events & FD_POLL_READ : 0;
+	spinlock_unlock_irqrestore(&file->lock, flags);
+	return ready;
+}
+
+static int
+card_read(void *context, uint64_t offset, void *buffer, size_t length, size_t *amount)
+{
+	(void)offset;
+	struct drm_file *file = context;
+	const size_t size = sizeof(file->events[0]);
+	*amount = 0;
+	if (!length)
+		return 0;
+	if (length < size)
+		return -EINVAL;
+	uint64_t flags = spinlock_lock_irqsave(&file->lock);
+	while (file->count && length - *amount >= size) {
+		memcpy((uint8_t *)buffer + *amount, &file->events[file->head], size);
+		file->head = (file->head + 1) % EVENT_COUNT;
+		file->count--;
+		*amount += size;
+	}
+	spinlock_unlock_irqrestore(&file->lock, flags);
+	return *amount ? 0 : -EAGAIN;
+}
+
 static int
 card_ioctl(void *context, uint64_t request, void *arg)
 {
 	switch (request) {
+	case DRM_IOCTL_MODE_PAGE_FLIP:
+		return page_flip(context, arg);
 	case DRM_IOCTL_MODE_ADDFB2:
 		return add_framebuffer(context, arg);
 	case DRM_IOCTL_MODE_RMFB:
 		return remove_framebuffer(context, *(uint32_t *)arg);
 	case DRM_IOCTL_GET_CAP: {
 		struct drm_get_cap *cap = arg;
-		if (cap->capability != DRM_CAP_DUMB_BUFFER)
+		if (cap->capability != DRM_CAP_DUMB_BUFFER &&
+		    cap->capability != DRM_CAP_TIMESTAMP_MONOTONIC &&
+		    cap->capability != DRM_CAP_CRTC_IN_VBLANK_EVENT)
 			return -EINVAL;
 		cap->value = 1;
 		return 0;
@@ -333,6 +433,7 @@ card_stat(void *context, struct fd_metadata *out)
 }
 
 static const struct fd_operations card_ops = {
+	.read = card_read, .poll = card_poll,
 	.stat = card_stat, .close = card_close, .ioctl = card_ioctl
 };
 

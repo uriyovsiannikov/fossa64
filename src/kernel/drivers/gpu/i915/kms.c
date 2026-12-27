@@ -5,7 +5,7 @@
 #include "kernel/errno.h"
 #include "kernel/i915.h"
 
-enum { PIPE_A = 1, DDI_A = 2, EDP_1 = 3 };
+enum { PIPE_A = DRM_PIPE_A, DDI_A = 2, EDP_1 = 3 };
 
 #define CHECK_LAYOUT(cmd, type) _Static_assert(sizeof(struct type) == \
     (((cmd) >> 16) & 0x1fff), #type " ioctl size")

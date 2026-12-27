@@ -4,6 +4,7 @@
 #include "abi/poll.h"
 #include "abi/uio.h"
 #include "kernel/pipe.h"
+#include "kernel/drm.h"
 #include "kernel/heap.h"
 #include "kernel/hda_audio.h"
 #include "kernel/process.h"
@@ -529,7 +530,8 @@ syscall_readv(struct interrupt_frame *frame)
 				    (void *)(uintptr_t)(vectors[i].base + offset));
 				if (result == -(int)EAGAIN &&
 				    (unix_socket_is_object(object) || pty_is_object(object) ||
-				    tcp_socket_is_object(object) || hda_audio_is_object(object))) {
+				    tcp_socket_is_object(object) || hda_audio_is_object(object) ||
+				    drm_card_is_object(object))) {
 					if (received != 0)
 						goto partial;
 					if (fd_object_nonblocking(object)) {

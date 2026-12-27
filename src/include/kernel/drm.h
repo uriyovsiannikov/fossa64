@@ -3,6 +3,8 @@
 
 #include "kernel/fd.h"
 
+#define DRM_PIPE_A 1U
+
 typedef bool (*drm_copyout_fn)(uint64_t, const void *, size_t);
 int drm_mode_query(struct fd_object *, uint64_t, void *, drm_copyout_fn);
 struct shm_object;
