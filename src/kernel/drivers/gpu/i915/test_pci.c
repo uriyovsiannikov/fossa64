@@ -713,7 +713,9 @@ int main(int argc, char **argv)
 	};
 	struct limine_file guc = {.address=image, .size=sizeof(image)};
 	boot.i915_guc = &guc;
-	guc_pages = 3 + I915_GUC_LOG_PAGES;
+	unsigned ads_start = 3 + I915_GUC_LOG_PAGES;
+	image[30] = 4097;
+	guc_pages = ads_start + 11;
 	memset(test_ram + 2 * PAGE, 0xff, (guc_pages - 2) * PAGE);
 	probe(true);
 	assert(!strcmp(s->guc.status, "DMA setup verified in RAM, upload off"));
@@ -721,8 +723,17 @@ int main(int argc, char **argv)
 	assert(!memcmp(test_ram + 2 * PAGE, (uint8_t *)image + 4228, 384));
 	for (unsigned i = 384; i < PAGE; i++)
 		assert(!test_ram[2 * PAGE + i]);
-	for (unsigned i = 3 * PAGE; i < guc_pages * PAGE; i++)
+	for (unsigned i = 3 * PAGE; i < ads_start * PAGE; i++)
 		assert(!test_ram[i]);
+	size_t fixed;
+	const void *ads = i915_guc_ads_build(&s->gt, 4097, &fixed);
+	assert(ads && !memcmp(test_ram + ads_start * PAGE, ads, fixed));
+	for (unsigned i = ads_start * PAGE + fixed; i < guc_pages * PAGE; i++)
+		assert(!test_ram[i]);
+	image[30] = UINT32_MAX;
+	probe(true);
+	assert(!s->guc.staged && strstr(s->guc.status, "ADS size"));
+	image[30] = 4097;
 	assert(!wake_maps && !s->guc.wopcm_status);
 	mode = I915_WOPCM;
 	fail_guc_pin = 3;
@@ -786,12 +797,20 @@ int main(int argc, char **argv)
 		fclose(file);
 		struct i915_guc_info parsed;
 		assert(i915_guc_parse(blob, guc.size, &parsed));
-		guc_pages = (parsed.dma_bytes + parsed.signature_bytes + PAGE - 1) / PAGE + 1 + I915_GUC_LOG_PAGES;
+		unsigned rsa = (parsed.dma_bytes + parsed.signature_bytes + PAGE - 1) / PAGE;
+		ads_start = rsa + 1 + I915_GUC_LOG_PAGES;
+		guc_pages = ads_start + i915_guc_ads_pages(parsed.private_bytes);
+		assert(guc_pages <= FRAME_PAGES);
+		memset(test_ram + ads_start * PAGE, 0xff, (guc_pages - ads_start) * PAGE);
 		probe(true);
 		assert(!strcmp(s->guc.status, "DMA setup verified in RAM, upload off"));
 		assert(!strcmp(s->guc.wopcm_status, "locked, firmware fits"));
 		assert(!memcmp(test_ram, blob, s->guc.dma_bytes + s->guc.signature_bytes));
-		assert(!memcmp(test_ram + (guc_pages - I915_GUC_LOG_PAGES - 1) * PAGE,
+		ads = i915_guc_ads_build(&s->gt, parsed.private_bytes, &fixed);
+		assert(ads && !memcmp(test_ram + ads_start * PAGE, ads, fixed));
+		for (unsigned i = ads_start * PAGE + fixed; i < guc_pages * PAGE; i++)
+			assert(!test_ram[i]);
+		assert(!memcmp(test_ram + rsa * PAGE,
 		    blob + s->guc.dma_bytes, s->guc.signature_bytes));
 	}
 	mode = I915_MEMORY;

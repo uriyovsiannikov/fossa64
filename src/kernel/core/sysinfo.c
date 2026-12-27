@@ -415,6 +415,9 @@ info_i915(struct kernel_info_report *node)
 	    !append_text(node, " API=") || !append_uc_version(node, g->api))) ||
 	    (g->dma_bytes && (!append_text(node, " DMA bytes=") || !append_u64(node, g->dma_bytes) ||
 	    !append_text(node, " signature bytes=") || !append_u64(node, g->signature_bytes))) ||
+	    (g->staged && (!append_text(node, " ADS=BCS0 private bytes=") ||
+	    !append_u64(node, g->private_bytes) || !append_text(node, " doorbells/SQIDI=") ||
+	    !append_u64(node, s->gt.doorbells_per_sqidi))) ||
 	    !append_text(node, "\n")))
 		return -EINVAL;
 	if (g->wopcm_status && (!append_text(node, "GT WOPCM: ") ||

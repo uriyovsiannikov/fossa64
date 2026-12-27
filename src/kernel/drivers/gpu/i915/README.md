@@ -348,14 +348,20 @@ a separate signature page at 0x10000000 in a simulated 4 GiB GGTT. It
 copies the 384-byte signature into this page and clears its padding.
 The trial pins and clears another 275 pages for the GuC log state,
 crash dump, debug and capture sections. A RAM trace encodes the scratch
-parameters, shim and doorbell setup with scheduling disabled. It uses
-a placeholder ADS address at 0x12000000. Hardware submission requires
-a populated ADS with engine data, register sets and context images.
+parameters, shim and doorbell setup with scheduling disabled. The early
+ADS at simulated address 0x12000000 contains scheduler policies, the
+BCS0-only mapping and the doorbell count from GEN12_DIST_DBS_POPULATED.
+Its fixed data spans six pages. Two zeroed pages reserve the BCS0 golden
+context and one page holds the empty capture list. The private area
+follows, rounded up to pages and limited to 16 MiB for this boot trial.
+The firmware requests its size in the CSS header. Hardware submission
+still needs full engine discovery, register sets, workaround lists and
+the actual context saved by the GPU.
 The imported DMA setup records seven writes in RAM including the
 signature pointer, WOPCM destination 0x2000 and the masked start command.
 The DMA byte count excludes the signature. These addresses are never
 installed in the hardware GGTT and the model has no MMIO access.
-Private data size is metadata only. The driver neither authenticates the
+The driver neither authenticates the
 binary nor starts GuC. No firmware is stored in the repository.
 
 ## Experimental GT forcewake and WOPCM probe
