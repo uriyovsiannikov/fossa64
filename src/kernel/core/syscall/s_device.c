@@ -25,10 +25,20 @@
 #include "kernel/heap.h"
 #include "abi/hda.h"
 
+static bool
+drm_copyout(uint64_t address, const void *value, size_t size)
+{
+	return vmm_copy_to_user(vmm_active_address_space(), address, value, size);
+}
+
 static int
 drm_user_ioctl(struct fd_object *fd, uint64_t request, uint64_t address)
 {
 	union {
+		struct drm_mode_card_res resources;
+		struct drm_mode_get_connector connector;
+		struct drm_mode_get_encoder encoder;
+		struct drm_mode_crtc crtc;
 		struct drm_mode_fb_cmd2 fb;
 		struct drm_mode_fb_dirty_cmd dirty;
 		uint32_t id;
@@ -39,8 +49,12 @@ drm_user_ioctl(struct fd_object *fd, uint64_t request, uint64_t address)
 		struct drm_gem_close close;
 	} arg;
 	size_t size;
-	bool output = true;
+	bool output = true, query = false;
 	switch (request) {
+	case DRM_IOCTL_MODE_GETRESOURCES: size = sizeof(arg.resources); query = true; break;
+	case DRM_IOCTL_MODE_GETCONNECTOR: size = sizeof(arg.connector); query = true; break;
+	case DRM_IOCTL_MODE_GETENCODER: size = sizeof(arg.encoder); query = true; break;
+	case DRM_IOCTL_MODE_GETCRTC: size = sizeof(arg.crtc); query = true; break;
 	case DRM_IOCTL_MODE_ADDFB2: size = sizeof(arg.fb); break;
 	case DRM_IOCTL_MODE_RMFB: size = sizeof(arg.id); output = false; break;
 	case DRM_IOCTL_MODE_DIRTYFB: size = sizeof(arg.dirty); break;
@@ -72,7 +86,8 @@ drm_user_ioctl(struct fd_object *fd, uint64_t request, uint64_t address)
 			return -EFAULT;
 		return drm_dirty_framebuffer(fd, arg.dirty.fb_id, clips, n);
 	}
-	int error = fd->operations->ioctl(fd->context, request, &arg);
+	int error = query ? drm_mode_query(fd, request, &arg, drm_copyout) :
+	    fd->operations->ioctl(fd->context, request, &arg);
 	if (error || !output)
 		return error;
 	if (vmm_copy_to_user(vmm_active_address_space(), address, &arg, size))

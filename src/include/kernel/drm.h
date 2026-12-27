@@ -3,6 +3,8 @@
 
 #include "kernel/fd.h"
 
+typedef bool (*drm_copyout_fn)(uint64_t, const void *, size_t);
+int drm_mode_query(struct fd_object *, uint64_t, void *, drm_copyout_fn);
 struct shm_object;
 struct drm_clip_rect;
 uint32_t drm_framebuffer_id(struct fd_object *);
