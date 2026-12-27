@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: BSD-2-Clause
+/* Single-owner, boot-only MTL primary GT probe. IFWI owns partitioning
+ * on devices with a separate media GT. Never program the lock registers. */
+#include "kernel/timer.h"
+#include "arch/x86_64/pci_resource.h"
+#include "guc.h"
+#include "i915_reg_defs.h"
+#include "upstream/drivers/gpu/drm/i915/gt/intel_gt_regs.h.inc"
+#include "upstream/drivers/gpu/drm/i915/gt/uc/intel_guc_reg.h.inc"
+
+#define SZ_4K 4096U
+#define SZ_8K (8U << 10)
+#define SZ_16K (16U << 10)
+#define SZ_32K (32U << 10)
+#define SZ_2M (2U << 20)
+#define SZ_8M (8U << 20)
+
+struct intel_uncore {
+	const volatile u32 *regs;
+	bool invalid;
+};
+
+static u32
+intel_uncore_read(struct intel_uncore *uc, i915_reg_t reg)
+{
+	u32 value = uc->regs[(reg.reg - GUC_STATUS.reg) / sizeof(u32)];
+	if (value == UINT32_MAX)
+		uc->invalid = true;
+	return value;
+}
+#include "upstream/drivers/gpu/drm/i915/gt/intel_wopcm.c.inc"
+
+static const char *
+check_layout(struct intel_uncore *uc, struct i915_guc_info *g)
+{
+	u32 base = 0, size = 0;
+	bool locked = __wopcm_regs_locked(uc, &base, &size);
+	u32 shim = intel_uncore_read(uc, GUC_SHIM_CONTROL2);
+	u32 status = intel_uncore_read(uc, GUC_STATUS);
+	if (uc->invalid)
+		return "invalid GT read";
+	g->bootrom = REG_FIELD_GET(GS_BOOTROM_MASK, status);
+	g->ukernel = REG_FIELD_GET(GS_UKERNEL_MASK, status);
+	g->auth = REG_FIELD_GET(GS_AUTH_STATUS_MASK, status);
+	if (!locked)
+		return "missing firmware lock";
+	/* As in intel_wopcm_init(), use the larger bound only for a
+	 * pre-locked partition outside the driver's control. */
+	u32 limit = (shim & GUC_IS_PRIVILEGED ? GEN11_WOPCM_SIZE : MAX_WOPCM_SIZE)
+	    - ICL_WOPCM_HW_CTX_RESERVED;
+	if (!base || !size || base > limit || size > limit - base)
+		return "invalid partition";
+	g->wopcm_base = base;
+	g->wopcm_size = size;
+	const u32 reserve = GUC_WOPCM_RESERVED + GUC_WOPCM_STACK_RESERVED;
+	if (size < reserve || g->dma_bytes > size - reserve)
+		return "firmware too large";
+	return "locked, firmware fits";
+}
+
+static bool
+wait_ack(const volatile u32 *ack, bool asserted)
+{
+	uint64_t start = timer_monotonic_ns();
+	for (unsigned i = 0; i < 1000000; i++) {
+		u32 value = *ack;
+		if (value == UINT32_MAX)
+			return false;
+		if (!!(value & FORCEWAKE_KERNEL) == asserted)
+			return true;
+		if (timer_monotonic_ns() - start >= 50000000ULL)
+			break;
+		__asm__ volatile ("pause");
+	}
+	return false;
+}
+
+static const char *
+sample(volatile u32 *request, const volatile u32 *ack, struct intel_uncore *uc,
+    struct i915_guc_info *g)
+{
+	/* A pre-existing kernel request isn't ours to drop. Only change bit 0. */
+	if (*ack & FORCEWAKE_KERNEL)
+		return "forcewake busy";
+	*request = __MASKED_FIELD(FORCEWAKE_KERNEL, FORCEWAKE_KERNEL);
+	const char *result = "forcewake timeout";
+	if (wait_ack(ack, true)) {
+		result = check_layout(uc, g);
+		u32 value = *ack;
+		if (value == UINT32_MAX || !(value & FORCEWAKE_KERNEL))
+			result = "forcewake lost";
+	}
+	*request = __MASKED_FIELD(FORCEWAKE_KERNEL, 0);
+	return wait_ack(ack, false) ? result : "forcewake release timeout";
+}
+
+void
+i915_wopcm_probe(const struct pci_device_lease *owner, const struct pci_bar_resource *bar,
+    struct i915_snapshot *s)
+{
+	struct i915_guc_info *g = &s->guc;
+	struct pci_mmio_lease ack = {0}, req = {0}, regs = {0};
+	volatile void *a, *r, *p;
+	if (!g->staged || !g->dma_bytes || s->gt.estimated || s->gt.major != 12 ||
+	    s->gt.release < 70 || s->gt.release > 74 || s->gt.uc_index != 9 ||
+	    !timer_tsc_frequency() || !pci_arl_p_display_current(owner)) {
+		g->wopcm_status = "prerequisites unavailable";
+		return;
+	}
+	g->wopcm_status = "GT mapping failed";
+	if (pci_mmio_map_readonly(owner, bar, FORCEWAKE_ACK_GT_MTL.reg, 4, &ack) &&
+	    pci_mmio_map_readonly(owner, bar, GUC_STATUS.reg,
+	        DMA_GUC_WOPCM_OFFSET.reg - GUC_STATUS.reg + 4, &regs) &&
+	    pci_mmio_map(owner, bar, FORCEWAKE_GT_GEN9.reg, 4, &req) &&
+	    pci_mmio_lease_address(&ack, &a) && pci_mmio_lease_address(&regs, &p) &&
+	    pci_mmio_lease_address(&req, &r) && pci_arl_p_display_current(owner)) {
+		struct intel_uncore uc = {.regs = p};
+		g->wopcm_status = sample(r, a, &uc, g);
+	}
+	bool ok = !req.generation || pci_mmio_release(&req);
+	if (regs.generation && !pci_mmio_release(&regs))
+		ok = false;
+	if (ack.generation && !pci_mmio_release(&ack))
+		ok = false;
+	if (!ok)
+		g->wopcm_status = "GT mapping release failed";
+}

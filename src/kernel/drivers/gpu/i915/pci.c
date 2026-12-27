@@ -95,7 +95,7 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	snapshot.stolen_bytes = dsm_bytes;
 	snapshot.verified_pages = verified;
 	bool complete = verified && (uint64_t)verified * 4096 >= (uint64_t)plane.pitch * plane.height;
-	if ((mode == I915_MEMORY || mode == I915_BIND || mode == I915_FLIP) && complete) {
+	if ((mode == I915_MEMORY || mode == I915_WOPCM || mode == I915_BIND || mode == I915_FLIP) && complete) {
 		i915_memory_scan(claim, &mmio, gsm, offset, &snapshot);
 		if (snapshot.memory.error) {
 			snapshot.verified_pages = 0;
@@ -121,9 +121,11 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 		snapshot.memory.flip_gsm = gsm;
 	if (mode == I915_BIND && complete)
 		snapshot.memory.buffer_status = i915_live_trial(claim, &mmio, boot, gsm, &snapshot);
-	if (mode == I915_MEMORY && complete) {
+	if ((mode == I915_MEMORY || mode == I915_WOPCM) && complete) {
 		snapshot.memory.buffer_status = i915_memory_trial(claim, &mmio, gsm, &snapshot);
 		i915_guc_trial(boot, &snapshot);
+		if (mode == I915_WOPCM)
+			i915_wopcm_probe(claim, &mmio, &snapshot);
 	}
 	klog("i915: stolen bytes=");
 	klog_u64(dsm_bytes);

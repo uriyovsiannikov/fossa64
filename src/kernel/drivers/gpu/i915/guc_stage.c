@@ -32,11 +32,12 @@ i915_guc_trial(const struct boot_info *boot, struct i915_snapshot *s)
 		g->status = "firmware pin failed";
 		return;
 	}
-	g->status = "staged in RAM, upload off";
+	bool copied = true;
 	for (unsigned i = 0; i < count; i++) {
 		uint64_t pte;
 		if (!i915_buffer_pte(&pool, i, &pte) ||
 		    pte != (pool.object->pages[i] | (2ULL << 52) | 1)) {
+			copied = false;
 			g->status = "firmware GGTT layout failed";
 			break;
 		}
@@ -44,6 +45,7 @@ i915_guc_trial(const struct boot_info *boot, struct i915_snapshot *s)
 		size_t n = bytes < SHM_PAGE_SIZE ? bytes : SHM_PAGE_SIZE;
 		memcpy(dst, src, n);
 		if (memcmp(dst, src, n)) {
+			copied = false;
 			g->status = "firmware copy failed";
 			break;
 		}
@@ -52,4 +54,8 @@ i915_guc_trial(const struct boot_info *boot, struct i915_snapshot *s)
 	}
 	if (!i915_buffer_release(&pool))
 		g->status = "firmware release failed";
+	else if (copied && !bytes) {
+		g->staged = true;
+		g->status = "staged in RAM, upload off";
+	}
 }

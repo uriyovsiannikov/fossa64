@@ -123,12 +123,24 @@ static volatile uint32_t *aux_regs, *frame_counter;
 static uint64_t frame_time;
 static unsigned frame_step = 1;
 static enum i915_probe_mode mode = I915_DISPLAY;
+static volatile uint32_t *wake_ack, *wake_req;
+static unsigned wake_maps;
+static enum { WAKE_OK, BUSY, NO_ACK, STUCK, UNLOCKED, SMALL, OVERFLOW,
+    PRIVILEGED, BAD_READ, MAP_FAIL } wake_case;
 
 uint64_t timer_tsc_frequency(void) { return 1000000000; }
 
 uint64_t timer_monotonic_ns(void)
 {
 	static uint64_t time;
+	if (wake_req) {
+		assert(wake_ack && (*wake_req == 0x10001 || *wake_req == 0x10000));
+		if (*wake_req == 0x10001 && wake_case != NO_ACK)
+			*wake_ack |= 1;
+		if (*wake_req == 0x10000 && wake_case != STUCK)
+			*wake_ack &= ~1U;
+		return time += 50000;
+	}
 	if (!aux_regs) {
 		assert(frame_counter);
 		uint64_t period = slow ? 16666667 : 8333333;
@@ -276,7 +288,12 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		return true;
 	}
 	bool writable = (flags & VMM_WRITE) && pa != REG_BASE + 0x64000;
-	if (writable && (pa == REG_BASE + 0x70000 || pa == REG_BASE + 0x190000 ||
+	if (writable && pa == REG_BASE + 0xa000) {
+		assert(mode == I915_WOPCM && wake_ack);
+		if (wake_case == MAP_FAIL)
+			return false;
+		wake_maps++;
+	} else if (writable && (pa == REG_BASE + 0x70000 || pa == REG_BASE + 0x190000 ||
 	    pa == REG_BASE + 0x44000)) {
 		assert(mode == I915_FLIP && have_edid);
 	} else if (writable) {
@@ -297,6 +314,18 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	memset(r, 0, PAGE);
 	if (pa == REG_BASE) {
 		r[0xd8c / 4] = (12U << 22) | (71U << 14) | 3;
+		wake_ack = &r[0xdfc / 4];
+		*wake_ack = wake_case == BUSY ? 5 : 4;
+	} else if (pa == REG_BASE + 0xa000) {
+		assert(writable);
+		wake_req = &r[0x188 / 4];
+	} else if (pa == REG_BASE + 0xc000) {
+		assert(!writable && mode == I915_WOPCM);
+		r[0] = wake_case == BAD_READ ? UINT32_MAX : 0x8000f00a;
+		r[0x340 / 4] = wake_case == OVERFLOW ? 0xffffc001 : 0x40001;
+		r[0x50 / 4] = wake_case == UNLOCKED ? 0x200000 :
+		    wake_case == SMALL ? 0x7001 : 0x200001;
+		r[0x68 / 4] = wake_case == PRIVILEGED ? 1U << 29 : 0;
 	} else if (pa == REG_BASE + 0x190000) {
 		tile = r;
 	} else if (pa == REG_BASE + 0x44000) {
@@ -339,7 +368,7 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	} else {
 		assert(pa >= GSM_BASE && pa < GSM_BASE + 0x800000);
 		unsigned first = (pa - GSM_BASE) / 8;
-		if ((mode == I915_MEMORY || mode == I915_BIND || mode == I915_FLIP) && (!first || scan_pages))
+		if ((mode == I915_MEMORY || mode == I915_WOPCM || mode == I915_BIND || mode == I915_FLIP) && (!first || scan_pages))
 			scan_pages++;
 		for (unsigned i = 0; i < PAGE / 8; i++) {
 			unsigned index = first + i;
@@ -378,6 +407,13 @@ bool vmm_unmap_page(struct address_space *space, uint64_t va, uint64_t *pa)
 			    (occupied && *pa == GSM_BASE + 0x80000 && !j ? 2U : 0U));
 		written[n] = false;
 	}
+	if (*pa == REG_BASE + 0xa000) {
+		assert(*wake_req == (wake_case == BUSY ? 0U : 0x10000U));
+		assert(*wake_ack & 4);
+		wake_req = NULL;
+	}
+	if (*pa == REG_BASE)
+		wake_ack = NULL;
 	if (*pa == REG_BASE + 0x190000)
 		tile = NULL;
 	if (*pa == REG_BASE + 0x44000)
@@ -663,9 +699,29 @@ int main(int argc, char **argv)
 	probe(true);
 	assert(!strcmp(s->guc.status, "staged in RAM, upload off"));
 	assert(!memcmp(test_ram, image, 4612) && !test_ram[4612]);
+	assert(!wake_maps && !s->guc.wopcm_status);
+	mode = I915_WOPCM;
+	const char *results[] = {
+		[WAKE_OK]="locked, firmware fits", [BUSY]="forcewake busy",
+		[NO_ACK]="forcewake timeout", [STUCK]="forcewake release timeout",
+		[UNLOCKED]="missing firmware lock", [SMALL]="firmware too large",
+		[OVERFLOW]="invalid partition", [PRIVILEGED]="invalid partition",
+		[BAD_READ]="invalid GT read", [MAP_FAIL]="GT mapping failed"
+	};
+	for (wake_case = WAKE_OK; wake_case <= MAP_FAIL; wake_case++) {
+		probe(true);
+		assert(s->guc.staged && !strcmp(s->guc.wopcm_status, results[wake_case]));
+		assert(!wake_req && !wake_ack);
+		if (wake_case == WAKE_OK) {
+			assert(s->guc.wopcm_base == 0x40000 && s->guc.wopcm_size == 0x200000);
+			assert(s->guc.bootrom == 5 && s->guc.ukernel == 0xf0 && s->guc.auth == 2);
+		}
+	}
+	wake_case = WAKE_OK;
+	unsigned before = wake_maps;
 	guc.size = 4611;
 	probe(true);
-	assert(!strcmp(s->guc.status, "invalid CSS layout"));
+	assert(!strcmp(s->guc.status, "invalid CSS layout") && wake_maps == before);
 	if (argc == 3) {
 		static unsigned char blob[(2U << 20) + 1];
 		FILE *file = fopen(argv[2], "rb");
@@ -677,8 +733,10 @@ int main(int argc, char **argv)
 		guc_pages = (guc.size + PAGE - 1) / PAGE;
 		probe(true);
 		assert(!strcmp(s->guc.status, "staged in RAM, upload off"));
+		assert(!strcmp(s->guc.wopcm_status, "locked, firmware fits"));
 		assert(!memcmp(test_ram, blob, s->guc.dma_bytes + s->guc.signature_bytes));
 	}
+	mode = I915_MEMORY;
 	boot.i915_guc = NULL;
 	guc_pages = 0;
 	occupied = true;
