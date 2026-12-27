@@ -9,7 +9,8 @@
 /* DWORD indices relative to PLANE_CTL_1_A. */
 enum {
 	CTL = 0, STRIDE = 0x08 / 4, POS = 0x0c / 4, SIZE = 0x10 / 4,
-	SURF = 0x1c / 4, OFFSET = 0x24 / 4, COLOR_CTL = 0x4c / 4
+	SURF = 0x1c / 4, OFFSET = 0x24 / 4,
+	SURFLIVE = 0x2c / 4, COLOR_CTL = 0x4c / 4
 };
 #define ENABLE (1U << 31)
 #define FORMAT_MASK (31U << 23)
@@ -30,6 +31,10 @@ i915_read_plane_a(const volatile uint32_t *regs, struct i915_plane *plane)
 		return false;
 
 	uint32_t surface = regs[SURF];
+	/* SURF may already describe a queued flip. Require the active
+	 * surface to agree on both sides of the geometry reads. */
+	if (regs[SURFLIVE] != surface)
+		return false;
 	uint32_t size = regs[SIZE];
 	struct i915_plane result = {
 		.width = (size & 0xffffU) + 1,
@@ -41,7 +46,8 @@ i915_read_plane_a(const volatile uint32_t *regs, struct i915_plane *plane)
 	/* Reject surface flags (including decryption), cropping and flips. */
 	if ((surface & 0xfffU) || regs[OFFSET] || regs[POS] ||
 	    (regs[COLOR_CTL] & ALPHA) || result.pitch < result.width * 4U ||
-	    regs[SURF] != surface || regs[CTL] != ctl)
+	    regs[SIZE] != size || (regs[STRIDE] & 0xfffU) * 64U != result.pitch ||
+	    regs[SURFLIVE] != surface || regs[SURF] != surface || regs[CTL] != ctl)
 		return false;
 	*plane = result;
 	return true;

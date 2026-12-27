@@ -24,14 +24,31 @@ i915_matches(const struct pci_device_info *d)
 }
 
 static const char *
+read_plane(const struct pci_device_lease *claim, const struct pci_bar_resource *mmio,
+	struct i915_plane *plane)
+{
+	struct pci_mmio_lease mapping = {0};
+	volatile void *ptr;
+
+	if (!pci_mmio_map_readonly(claim, mmio, I915_PLANE_A_BASE,
+	    I915_PLANE_LENGTH, &mapping))
+		return "display mapping failed";
+	bool valid = pci_mmio_lease_address(&mapping, &ptr) &&
+	    i915_read_plane_a(ptr, plane);
+	if (!pci_mmio_release(&mapping))
+		return "display unmap failed";
+	if (!valid)
+		return "plane 1A inactive, changing or unsupported";
+	return NULL;
+}
+
+static const char *
 probe_display(const struct boot_info *boot, const struct pci_device_lease *claim,
 	uint64_t offset, enum i915_probe_mode mode,
 	const struct os_framebuffer_info *fb)
 {
 	struct pci_bar_resource mmio;
-	struct pci_mmio_lease mapping = {0};
 	struct i915_plane plane;
-	volatile void *ptr;
 
 	if (!pci_arl_p_display_bar(claim, &mmio))
 		return "unsupported board or display BAR layout";
@@ -40,15 +57,9 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	    &snapshot.panel, &snapshot.link);
 	if (mode == I915_AUX)
 		snapshot.aux_status = i915_aux_probe(claim, &mmio, &snapshot);
-	if (!pci_mmio_map_readonly(claim, &mmio, I915_PLANE_A_BASE,
-	    I915_PLANE_LENGTH, &mapping))
-		return "display mapping failed";
-	bool valid = pci_mmio_lease_address(&mapping, &ptr) &&
-	    i915_read_plane_a(ptr, &plane);
-	if (!pci_mmio_release(&mapping))
-		return "display unmap failed";
-	if (!valid)
-		return "plane 1A unavailable or unsupported";
+	const char *error = read_plane(claim, &mmio, &plane);
+	if (error)
+		return error;
 
 	snapshot.width = plane.width;
 	snapshot.height = plane.height;
@@ -70,10 +81,21 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	    &dsm_bytes, &verified);
 	snapshot.stolen_bytes = dsm_bytes;
 	snapshot.verified_pages = verified;
-	if (snapshot.link.lanes && verified &&
-	    (uint64_t)verified * 4096 >= (uint64_t)plane.pitch * plane.height &&
+	bool complete = verified && (uint64_t)verified * 4096 >= (uint64_t)plane.pitch * plane.height;
+	if (snapshot.link.lanes && complete &&
 	    plane.width == snapshot.link.h.active && plane.height == snapshot.link.v.active)
 		snapshot.frame_status = i915_frame_sample(claim, &mmio, &snapshot);
+	/* GGTT traversal and sampling may span several vblanks. */
+	if (complete) {
+		struct i915_plane current;
+		error = read_plane(claim, &mmio, &current);
+		if (error || plane.surface != current.surface || !i915_layout_matches(&current, fb)) {
+			snapshot.verified_pages = 0;
+			snapshot.refresh_millihz = snapshot.measured_millihz = 0;
+			snapshot.frame_status = NULL;
+			return error ? error : "plane 1A changed during verification";
+		}
+	}
 	klog("i915: stolen bytes=");
 	klog_u64(dsm_bytes);
 	klog(" verified GGTT pages=");

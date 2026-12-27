@@ -195,7 +195,7 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		r[0x180 / 4] = 0x84000000;
 		r[0x188 / 4] = 196;
 		r[0x190 / 4] = (2079U << 16) | 3119;
-		r[0x19c / 4] = 0x200000;
+		r[0x1ac / 4] = r[0x19c / 4] = 0x200000;
 	} else if (pa == REG_BASE + 0xc7000) {
 		r[0x200 / 4] = power;
 	} else if (pa == REG_BASE + 0x60000) {

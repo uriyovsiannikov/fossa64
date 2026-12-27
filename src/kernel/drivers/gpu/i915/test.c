@@ -40,12 +40,12 @@ static struct os_framebuffer_info fb = {
 };
 static uint32_t regs[0x50 / 4] = {
 	[0] = 0x84000000, [2] = 196, [4] = (2079U << 16) | 3119,
-	[7] = 0x200000,
+	[7] = 0x200000, [11] = 0x200000,
 };
 static uint16_t ggc = 0x02c0;
 static uint64_t entries[(12544 * 2080 + 4095) / 4096];
 static volatile void *window;
-static bool claimed, mapped, fail_address, matched;
+static bool claimed, mapped, fail_address, matched, flip;
 static unsigned claims, maps;
 static bool board_supported = true;
 static uint64_t base = 0x4000800000ULL;
@@ -148,6 +148,8 @@ bool pci_mmio_lease_address(const struct pci_mmio_lease *mapping, volatile void 
 bool pci_mmio_release(struct pci_mmio_lease *mapping)
 {
 	assert(mapped && mapping->generation == 2);
+	if (window == entries && flip)
+		regs[11] = regs[7] = 0x300000;
 	mapped = false;
 	return true;
 }
@@ -266,10 +268,18 @@ int main(int argc, char **argv)
 	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
 	assert(!matched && !claimed && !mapped);
 	ggc = 0xf7c0;
-	regs[7] = 0xfffff000;
+	regs[11] = 0x300000;
+	assert(!i915_read_plane_a(regs, &p));
+	regs[11] = regs[7] = 0xfffff000;
 	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
 	assert(!matched && !claimed && !mapped);
-	regs[7] = 0x200000;
+	regs[11] = regs[7] = 0x200000;
+	flip = true;
+	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
+	assert(!matched && !claimed && !mapped && !i915_boot_snapshot()->verified_pages);
+	assert(strstr(i915_boot_snapshot()->status, "changed during verification"));
+	flip = false;
+	regs[11] = regs[7] = 0x200000;
 	for (unsigned bit = 0; bit < 3; bit++) {
 		entries[count - 1] ^= 1ULL << bit;
 		i915_boot_probe(&gpu, I915_DISPLAY, NULL);
