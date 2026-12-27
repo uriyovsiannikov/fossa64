@@ -46,12 +46,15 @@ The optional board probe reads the Intel OpRegion from ACPI NVS. It tries
 the raw VBT (absolute in 2.0, relative in 2.1 and 3.x), then mailbox 4.
 A valid VBT checksum and bounded BDB child records are required. The report
 shows raw DVO and AUX codes only for a single internal DP connector.
-Firmware routing still needs confirmation against live hardware.
+For DPA/AUX A the probe also reads PPS0, transcoder A and DDI A.
+It requires stable on-idle power, a progressive single-stream link and
+consistent sync intervals. EDID timing is a one-based match on dimensions,
+totals, sync intervals and polarities. Zero means no match. The comparison
+does not measure pixel clock or refresh rate.
 See [OpRegion](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_opregion.c)
 and [VBT definitions](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_vbt_defs.h).
 
-Next steps are to read display power and routing state and check
-display page table selection. Native eDP modesetting, buffer allocation, command submission
+Next steps include AUX communication and display page table checks. Native eDP modesetting, buffer allocation, command submission
 and a userspace rendering interface remain unimplemented.
 
 

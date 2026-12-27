@@ -20,6 +20,8 @@ static _Alignas(PAGE) uint32_t ecam[(1 << 20) / 4];
 static _Alignas(PAGE) uint64_t window[16 * PAGE / 8];
 static uint64_t pages[16];
 static unsigned mapped;
+static uint32_t power = 0x80000008, ddi = 0x8a000006;
+static uint32_t conf = 0xc0000000;
 static uint8_t nvs[3 * PAGE];
 static struct boot_info boot;
 
@@ -123,10 +125,19 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	uint32_t *r = (uint32_t *)(uintptr_t)va;
 	memset(r, 0, PAGE);
 	if (pa == REG_BASE + 0x70000) {
+		r[2] = conf;
 		r[0x180 / 4] = 0x84000000;
 		r[0x188 / 4] = 196;
 		r[0x190 / 4] = (2079U << 16) | 3119;
 		r[0x19c / 4] = 0x200000;
+	} else if (pa == REG_BASE + 0xc7000) {
+		r[0x200 / 4] = power;
+	} else if (pa == REG_BASE + 0x60000) {
+		r[0x400 / 4] = ddi;
+		r[0] = (3399U << 16) | 3119;
+		r[2] = (3335U << 16) | 3331;
+		r[3] = (2207U << 16) | 2079;
+		r[5] = (2202U << 16) | 2201;
 	} else if (pa == REG_BASE + 0x108000) {
 		r[0x40 / 4] = 0x02c0;
 	} else {
@@ -211,6 +222,20 @@ int main(void)
 	assert(pci_enumerate(found, NULL));
 	test_firmware();
 	probe(true);
+	const struct i915_snapshot *s = i915_boot_snapshot();
+	assert(s->link.lanes == 4 && s->link.h.active == 3120 && s->link.v.total == 2208);
+	power |= 1U << 28;
+	probe(true);
+	assert(!s->link.lanes);
+	power = 0x80000008;
+	conf = 0x80000000;
+	probe(true);
+	assert(!s->link.lanes);
+	conf = 0xc0000000;
+	ddi = 0x92000006;
+	probe(true);
+	assert(!s->link.lanes);
+	ddi = 0x8a000006;
 	cfg[11]++;
 	probe(false);
 	cfg[11]--;

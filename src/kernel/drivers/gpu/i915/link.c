@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: BSD-2-Clause
+/* Firmware-owned PPS0, transcoder A and DDI A on Arrow Lake-P. */
+#include "kernel/i915.h"
+#include "arch/x86_64/pci_resource.h"
+#include "display.h"
+
+#define PP_STATUS 0xc7200U
+#define TRANS_CONF 0x70008U
+#define TRANS_BASE 0x60000U
+#define DDI_FUNC 0x400U
+#define ENABLED (1U << 31)
+#define ACTIVE (1U << 30)
+#define INTERLACE (3U << 21)
+#define PORT_MASK (15U << 27)
+#define PORT_A (1U << 27)
+#define MODE_MASK (7U << 24)
+#define DP_SST (2U << 24)
+
+static bool
+sample(const struct pci_device_lease *claim, const struct pci_bar_resource *bar,
+	uint32_t offset, uint32_t *value)
+{
+	struct pci_mmio_lease map = {0};
+	volatile void *ptr;
+	if (!pci_mmio_map_readonly(claim, bar, offset, 4, &map))
+		return false;
+	bool ok = pci_mmio_lease_address(&map, &ptr);
+	if (ok)
+		*value = *(const volatile uint32_t *)ptr;
+	return pci_mmio_release(&map) && ok && *value != UINT32_MAX;
+}
+
+static bool
+axis(struct i915_axis *a, uint32_t total, uint32_t sync, bool positive)
+{
+	a->active = (total & 0xffffU) + 1;
+	a->total = (total >> 16) + 1;
+	a->sync_start = (sync & 0xffffU) + 1;
+	a->sync_end = (sync >> 16) + 1;
+	a->positive = positive;
+	return a->active < a->sync_start && a->sync_start < a->sync_end &&
+	    a->sync_end <= a->total && a->total <= UINT16_MAX;
+}
+
+static bool
+same(const struct i915_axis *a, const struct i915_axis *b)
+{
+	return a->active == b->active && a->total == b->total &&
+	    a->sync_start == b->sync_start && a->sync_end == b->sync_end &&
+	    a->positive == b->positive;
+}
+
+static bool
+timings(const volatile uint32_t *regs, struct i915_link *link)
+{
+	uint32_t ddi = regs[DDI_FUNC / 4];
+	unsigned lanes = ((ddi >> 1) & 7U) + 1;
+	if ((ddi & (ENABLED | PORT_MASK | MODE_MASK)) != (ENABLED | PORT_A | DP_SST) ||
+	    (lanes != 1 && lanes != 2 && lanes != 4))
+		return false;
+	if (!axis(&link->h, regs[0], regs[2], ddi & (1U << 16)) ||
+	    !axis(&link->v, regs[3], regs[5], ddi & (1U << 17)) ||
+	    regs[DDI_FUNC / 4] != ddi)
+		return false;
+	link->lanes = lanes;
+	return true;
+}
+
+const char *
+i915_link_read(const struct pci_device_lease *claim, const struct pci_bar_resource *bar,
+	const struct i915_vbt *vbt, const struct i915_panel *panel, struct i915_link *link)
+{
+	struct pci_mmio_lease map = {0};
+	volatile void *ptr;
+	uint32_t power, conf, check;
+	struct i915_link result = {0};
+	*link = result;
+	if (vbt->edp_count != 1 || vbt->port != 10 || vbt->aux != 0x40)
+		return "no unique eDP route on DDI A / AUX A";
+	if (!sample(claim, bar, PP_STATUS, &power))
+		return "PPS0 unavailable";
+	/* PP_ON, no sequencing, ON_IDLE. */
+	if ((power & 0xb000000fU) != 0x80000008U)
+		return "PPS0 off or transitioning";
+	if (!sample(claim, bar, TRANS_CONF, &conf) ||
+	    (conf & (ENABLED | ACTIVE | INTERLACE)) != (ENABLED | ACTIVE))
+		return "transcoder A inactive or interlaced";
+	if (!pci_mmio_map_readonly(claim, bar, TRANS_BASE, DDI_FUNC + 4, &map))
+		return "transcoder mapping failed";
+	bool valid = pci_mmio_lease_address(&map, &ptr) && timings(ptr, &result);
+	if (!pci_mmio_release(&map))
+		return "transcoder unmap failed";
+	if (!valid)
+		return "unsupported DDI A route or timings";
+	if (!sample(claim, bar, TRANS_CONF, &check) || check != conf ||
+	    !sample(claim, bar, PP_STATUS, &check) || check != power)
+		return "display state changed";
+	for (unsigned i = 0; i < panel->count; i++) {
+		const struct i915_mode *m = &panel->modes[i];
+		if (same(&m->h, &result.h) && same(&m->v, &result.v)) {
+			result.edid_index = i + 1;
+			break;
+		}
+	}
+	*link = result;
+	return "PPS0 on, transcoder A to DDI A (DP SST)";
+}

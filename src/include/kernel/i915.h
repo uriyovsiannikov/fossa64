@@ -24,7 +24,13 @@ struct i915_vbt {
 	uint16_t version, edp_count;
 	uint8_t port, aux;
 };
+struct i915_link {
+	struct i915_axis h, v;
+	unsigned lanes, edid_index; /* one-based timing match, zero if unknown */
+};
 struct i915_snapshot {
+	struct i915_link link;
+	const char *link_status;
 	struct i915_vbt vbt;
 	const char *status;
 	uint32_t width, height, pitch, verified_pages;

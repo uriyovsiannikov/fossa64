@@ -416,6 +416,17 @@ info_i915(struct kernel_info_report *node)
 		    !append_text(node, m->preferred ? " kHz preferred\n" : " kHz\n"))
 			return -EINVAL;
 	}
+	if (s->link_status && (!append_text(node, s->link_status) ||
+	    !append_text(node, "\n")))
+		return -EINVAL;
+	if (s->link.lanes && (!append_text(node, "link lanes=") ||
+	    !append_u64(node, s->link.lanes) || !append_text(node, " active=") ||
+	    !append_u64(node, s->link.h.active) || !append_text(node, "x") ||
+	    !append_u64(node, s->link.v.active) || !append_text(node, " total=") ||
+	    !append_u64(node, s->link.h.total) || !append_text(node, "x") ||
+	    !append_u64(node, s->link.v.total) || !append_text(node, " EDID timing=") ||
+	    !append_u64(node, s->link.edid_index) || !append_text(node, "\n")))
+		return -EINVAL;
 	if (s->width && (!append_text(node, "plane 1A ") ||
 	    !append_u64(node, s->width) || !append_text(node, "x") ||
 	    !append_u64(node, s->height) || !append_text(node, " pitch=") ||

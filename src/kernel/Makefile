@@ -285,7 +285,7 @@ $(BUILD_DIR)/i915_%.o: $(I915_DIR)/%.c $(I915_DIR)/display.h src/include/kernel/
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 I915_CHECK_FLAGS := -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine
-I915_CHECK_SRC := $(addprefix $(I915_DIR)/,display.c panel.c ggtt.c pci.c)
+I915_CHECK_SRC := $(addprefix $(I915_DIR)/,display.c link.c panel.c ggtt.c pci.c)
 .PHONY: check-i915
 check-i915: | $(BUILD_DIR)
 	$(CC) $(I915_CHECK_FLAGS) $(I915_DIR)/test.c $(I915_CHECK_SRC) -o $(BUILD_DIR)/test-i915
@@ -513,7 +513,7 @@ KERNEL_OBJECTS := $(BUILD_DIR)/main.o $(BUILD_DIR)/boot.o $(BUILD_DIR)/boot_entr
 	$(BUILD_DIR)/ioapic.o $(BUILD_DIR)/reset.o $(BUILD_DIR)/ahci.o $(BUILD_DIR)/nvme.o $(BUILD_DIR)/block.o \
 	$(BUILD_DIR)/block_silliconfs.o $(BUILD_DIR)/gpt.o $(BUILD_DIR)/root_device.o $(BUILD_DIR)/mount.o \
 	$(BUILD_DIR)/pci.o $(BUILD_DIR)/pci_resource.o $(BUILD_DIR)/dma.o \
-	$(BUILD_DIR)/i915_display.o $(BUILD_DIR)/i915_vbt.o $(BUILD_DIR)/i915_panel.o $(BUILD_DIR)/i915_ggtt.o $(BUILD_DIR)/i915_pci.o \
+	$(BUILD_DIR)/i915_display.o $(BUILD_DIR)/i915_vbt.o $(BUILD_DIR)/i915_link.o $(BUILD_DIR)/i915_panel.o $(BUILD_DIR)/i915_ggtt.o $(BUILD_DIR)/i915_pci.o \
 	$(BUILD_DIR)/nouveau_device.o $(BUILD_DIR)/nouveau_pci.o \
 	$(BUILD_DIR)/nouveau_bios.o $(BUILD_DIR)/nouveau_bios_shadow.o \
 	$(BUILD_DIR)/nouveau_edid.o $(BUILD_DIR)/nouveau_ddc.o $(BUILD_DIR)/nouveau_ddc_pci.o \
