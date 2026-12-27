@@ -24,6 +24,9 @@ registers. Run `make live-iso` to build `src/build/opensillicon-live.iso`.
   This experimental mode writes AUX A controller registers, temporarily
   requests AUX power and polls with a calibrated TSC. It sends no sink
   writes and leaves panel power and link training under firmware control.
+  If firmware has enabled panel self-refresh (PSR or PSR2), the driver skips
+  AUX to avoid concurrent access. PSR and variable refresh (VRR) also
+  suppress fixed-rate publication to the framebuffer.
   If SEND stays busy, the driver stops without dropping the power request.
 * `i915=off` takes precedence over both probes.
 

@@ -30,7 +30,7 @@ void framebuffer_device_set_refresh(uint32_t millihz)
 	assert(!published && millihz);
 	published = millihz;
 }
-static bool indexed, slow, zero_n;
+static bool indexed, slow, zero_n, psr, psr2, vrr;
 static volatile uint32_t *aux_regs, *frame_counter;
 static uint64_t frame_time;
 static unsigned frame_step = 1;
@@ -195,6 +195,9 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		r[0x200 / 4] = power;
 	} else if (pa == REG_BASE + 0x60000) {
 		r[0x400 / 4] = ddi;
+		r[0x800 / 4] = psr ? (1U << 31) : 0;
+		r[0x900 / 4] = psr2 ? (1U << 31) : 0;
+		r[0x420 / 4] = vrr ? (1U << 31) : 0;
 		r[0] = (3399U << 16) | 3119;
 		r[2] = (3335U << 16) | 3331;
 		r[3] = ((slow ? 4415U : 2207U) << 16) | 2079;
@@ -317,7 +320,19 @@ int main(int argc, char **argv)
 	probe(true);
 	assert(!s->measured_millihz);
 	frame_step = 1;
+	vrr = true;
+	probe(true);
+	assert(s->link.vrr && !s->measured_millihz && !published);
+	vrr = false;
 	mode = I915_AUX;
+	psr = true;
+	probe(true);
+	assert(s->link.psr && !aux_maps && !published && !s->sink.revision);
+	psr = false;
+	psr2 = true;
+	probe(true);
+	assert(s->link.psr2 && !aux_maps && !published && !s->sink.revision);
+	psr2 = false;
 	probe(true);
 	assert(aux_maps == 1 && sends == 3 && s->sink.revision == 0x14);
 	assert(s->sink.max_lanes == 4 && s->sink.lane_kbps == 5400000);

@@ -427,6 +427,11 @@ info_i915(struct kernel_info_report *node)
 	    !append_u64(node, s->link.v.total) || !append_text(node, " EDID timing=") ||
 	    !append_u64(node, s->link.edid_index) || !append_text(node, "\n")))
 		return -EINVAL;
+	if (s->link.lanes && (!append_text(node, "PSR=") ||
+	    !append_u64(node, s->link.psr) || !append_text(node, " PSR2=") ||
+	    !append_u64(node, s->link.psr2) || !append_text(node, " VRR=") ||
+	    !append_u64(node, s->link.vrr) || !append_text(node, "\n")))
+		return -EINVAL;
 	if (s->aux_status && (!append_text(node, "AUX A: ") ||
 	    !append_text(node, s->aux_status) || !append_text(node, "\n")))
 		return -EINVAL;

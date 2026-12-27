@@ -125,6 +125,10 @@ i915_aux_probe(const struct pci_device_lease *claim, const struct pci_bar_resour
 	volatile void *ptr;
 	if (!snapshot->link.lanes)
 		return "skipped, no verified active DDI A";
+	/* Firmware PSR can issue asynchronous transactions on this same
+	 * channel. Do not disturb it or attempt AUX ownership in that case. */
+	if (snapshot->link.psr || snapshot->link.psr2)
+		return "skipped, panel self-refresh owns AUX A";
 	if (!timer_tsc_frequency())
 		return "skipped, no calibrated TSC";
 	if (!pci_mmio_map(claim, bar, AUX_A, 6 * sizeof(uint32_t), &map))

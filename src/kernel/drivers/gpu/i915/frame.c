@@ -57,6 +57,8 @@ i915_frame_sample(const struct pci_device_lease *claim,
 {
 	struct pci_mmio_lease map = {0};
 	volatile void *ptr;
+	if (s->link.psr || s->link.psr2 || s->link.vrr)
+		return "fixed cadence unavailable during PSR or VRR";
 	if (!timer_tsc_frequency())
 		return "no calibrated TSC";
 	if (!pci_mmio_map_readonly(claim, bar, PIPE_A_FRAME, 4, &map))

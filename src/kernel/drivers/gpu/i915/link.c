@@ -8,6 +8,9 @@
 #define TRANS_CONF 0x70008U
 #define TRANS_BASE 0x60000U
 #define DDI_FUNC 0x400U
+#define VRR_CTL 0x420U
+#define PSR_CTL 0x800U
+#define PSR2_CTL 0x900U
 #define ENABLED (1U << 31)
 #define ACTIVE (1U << 30)
 #define INTERLACE (3U << 21)
@@ -62,6 +65,13 @@ timings(const volatile uint32_t *regs, struct i915_link *link)
 	    !axis(&link->v, regs[3], regs[5], ddi & (1U << 17)) ||
 	    regs[DDI_FUNC / 4] != ddi)
 		return false;
+	uint32_t psr = regs[PSR_CTL / 4], psr2 = regs[PSR2_CTL / 4];
+	uint32_t vrr = regs[VRR_CTL / 4];
+	if (psr == UINT32_MAX || psr2 == UINT32_MAX || vrr == UINT32_MAX)
+		return false;
+	link->psr = (psr & ENABLED) != 0;
+	link->psr2 = (psr2 & ENABLED) != 0;
+	link->vrr = (vrr & ENABLED) != 0;
 	link->m = regs[0x40 / 4] & 0xffffffU;
 	link->n = regs[0x44 / 4] & 0xffffffU;
 	link->lanes = lanes;
@@ -87,7 +97,7 @@ i915_link_read(const struct pci_device_lease *claim, const struct pci_bar_resour
 	if (!sample(claim, bar, TRANS_CONF, &conf) ||
 	    (conf & (ENABLED | ACTIVE | INTERLACE)) != (ENABLED | ACTIVE))
 		return "transcoder A inactive or interlaced";
-	if (!pci_mmio_map_readonly(claim, bar, TRANS_BASE, DDI_FUNC + 4, &map))
+	if (!pci_mmio_map_readonly(claim, bar, TRANS_BASE, PSR2_CTL + 4, &map))
 		return "transcoder mapping failed";
 	bool valid = pci_mmio_lease_address(&map, &ptr) && timings(ptr, &result);
 	if (!pci_mmio_release(&map))
