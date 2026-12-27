@@ -300,7 +300,7 @@ I915_RECT := $(I915_VENDOR)/drivers/gpu/drm/drm_rect.c
 $(BUILD_DIR)/i915_drm_rect.o: $(I915_RECT) $(I915_HEADERS) | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) $(I915_INCLUDES) -c $< -o $@
 
-$(BUILD_DIR)/i915_%.o: $(I915_DIR)/%.c $(I915_DIR)/display.h $(I915_DIR)/scanout.h $(I915_DIR)/blt.h $(I915_DIR)/guc.h src/include/kernel/i915.h $(I915_HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/i915_%.o: $(I915_DIR)/%.c $(I915_DIR)/display.h $(I915_DIR)/scanout.h $(I915_DIR)/blt.h $(I915_DIR)/guc.h src/include/kernel/boot.h src/include/kernel/i915.h $(I915_HEADERS) | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) $(I915_INCLUDES) -c $< -o $@
 
 I915_CHECK_FLAGS := $(I915_INCLUDES) -DI915_TEST_MMIO -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine
@@ -308,7 +308,7 @@ I915_CHECK_SRC := $(addprefix $(I915_DIR)/,display.c link.c panel.c ggtt.c gt.c 
 .PHONY: check-i915
 check-i915: | $(BUILD_DIR)
 	cd $(I915_VENDOR) && sha256sum -c SHA256SUMS
-	$(CC) $(I915_CHECK_FLAGS) $(I915_DIR)/test_guc.c $(I915_DIR)/guc.c -o $(BUILD_DIR)/test-i915-guc
+	$(CC) $(I915_CHECK_FLAGS) $(I915_DIR)/test_guc.c $(I915_DIR)/guc.c src/kernel/core/boot/boot.c -o $(BUILD_DIR)/test-i915-guc
 	$(BUILD_DIR)/test-i915-guc
 	$(CC) $(I915_CHECK_FLAGS) $(I915_DIR)/test_blt.c $(I915_DIR)/blt.c $(I915_DIR)/lrc.c -o $(BUILD_DIR)/test-i915-blt
 	$(BUILD_DIR)/test-i915-blt

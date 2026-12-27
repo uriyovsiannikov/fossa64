@@ -2,6 +2,7 @@
 
 #define PAGE_SIZE 4096U
 #define MAX_MODULES 64U
+#define GUC_MODULE "i915/mtl_guc_70.bin"
 #define INITRAMFS_MODULE "initramfs"
 #define LIVE_ROOT_MODULE "live-root"
 
@@ -97,7 +98,8 @@ bounded_string_equal(const char *string, const char *expected, size_t limit)
 
 static bool
 parse_modules(const struct limine_module_response *modules,
-	const struct limine_file **initramfs, const struct limine_file **live_root)
+	const struct limine_file **initramfs, const struct limine_file **live_root,
+	const struct limine_file **guc)
 {
 	uintptr_t files_address;
 	uint64_t i;
@@ -126,6 +128,10 @@ parse_modules(const struct limine_module_response *modules,
 			if (*live_root != NULL)
 				return false;
 			*live_root = file;
+		} else if (bounded_string_equal(file->string, GUC_MODULE, sizeof(GUC_MODULE))) {
+			if (*guc != NULL)
+				return false;
+			*guc = file;
 		}
 	}
 	return *initramfs != NULL;
@@ -142,7 +148,7 @@ boot_info_parse(const struct limine_firmware_type_response *firmware,
 {
 	const struct limine_framebuffer *framebuffer = NULL;
 	const struct limine_file *initramfs = NULL;
-	const struct limine_file *live_root = NULL;
+	const struct limine_file *live_root = NULL, *guc = NULL;
 
 	if (info == NULL)
 		return BOOT_INFO_MISSING_RESPONSE;
@@ -155,7 +161,7 @@ boot_info_parse(const struct limine_firmware_type_response *firmware,
 		return BOOT_INFO_INVALID_HHDM;
 	if (!memmap_valid(memmap))
 		return BOOT_INFO_INVALID_MEMMAP;
-	if (!parse_modules(modules, &initramfs, &live_root))
+	if (!parse_modules(modules, &initramfs, &live_root, &guc))
 		return BOOT_INFO_INVALID_MODULE;
 	if (rsdp == NULL || rsdp->address == NULL ||
 	    (uintptr_t)rsdp->address > UINT64_MAX - 36)
@@ -178,6 +184,7 @@ boot_info_parse(const struct limine_firmware_type_response *firmware,
 	info->framebuffer = framebuffer;
 	info->initramfs = initramfs;
 	info->live_root = live_root;
+	info->i915_guc = guc;
 	info->rsdp_physical = (uintptr_t)rsdp->address;
 	return BOOT_INFO_OK;
 }

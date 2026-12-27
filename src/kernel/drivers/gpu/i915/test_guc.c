@@ -3,9 +3,33 @@
 #include <stdio.h>
 #include <string.h>
 #include "guc.h"
+#include "kernel/boot.h"
+
+static void test_modules(void)
+{
+	struct limine_firmware_type_response fw = {.firmware_type=LIMINE_FIRMWARE_TYPE_EFI64};
+	struct limine_hhdm_response hhdm = {.offset=4096};
+	struct limine_memmap_entry entry = {.length=4096};
+	struct limine_memmap_entry *entries[] = {&entry};
+	struct limine_memmap_response map = {.entry_count=1, .entries=entries};
+	struct limine_rsdp_response rsdp = {.address=&map};
+	struct limine_file init = {.address=&map, .size=1, .string="initramfs"};
+	struct limine_file guc = {.address=&fw, .size=1, .string="i915/mtl_guc_70.bin"};
+	struct limine_file *files[] = {&init, &guc, &guc};
+	struct limine_module_response mods = {.module_count=2, .modules=files};
+	struct boot_info boot;
+	assert(boot_info_parse(&fw, &hhdm, &map, NULL, &mods, &rsdp, &boot) == BOOT_INFO_OK);
+	assert(boot.i915_guc == &guc && boot.initramfs == &init);
+	mods.module_count = 3;
+	assert(boot_info_parse(&fw, &hhdm, &map, NULL, &mods, &rsdp, &boot) == BOOT_INFO_INVALID_MODULE);
+	guc.string = "i915/mtl_guc_70.bin.old";
+	assert(boot_info_parse(&fw, &hhdm, &map, NULL, &mods, &rsdp, &boot) == BOOT_INFO_OK);
+	assert(!boot.i915_guc);
+}
 
 int main(int argc, char **argv)
 {
+	test_modules();
 	struct i915_guc_info info;
 	uint32_t image[226] = {
 		[0]=6, [1]=225, [2]=0x10000, [4]=0x8086, [6]=226,
