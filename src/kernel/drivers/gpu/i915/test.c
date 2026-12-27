@@ -14,8 +14,9 @@
 #include "aux.h"
 
 void i915_wopcm_probe(const struct pci_device_lease *owner,
-    const struct pci_bar_resource *bar, struct i915_snapshot *s)
+    const struct pci_bar_resource *bar, struct i915_snapshot *s, bool request_reset)
 {
+	(void)request_reset;
 	(void)owner;
 	(void)bar;
 	(void)s;

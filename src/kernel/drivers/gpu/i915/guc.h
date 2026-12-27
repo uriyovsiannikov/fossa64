@@ -26,7 +26,7 @@ bool i915_guc_dma_build(struct i915_guc_dma *, const struct i915_guc_info *,
 
 struct pci_bar_resource;
 void i915_wopcm_probe(const struct pci_device_lease *, const struct pci_bar_resource *,
-    struct i915_snapshot *);
+    struct i915_snapshot *, bool request_reset);
 void i915_guc_trial(const struct boot_info *, struct i915_snapshot *);
 bool i915_guc_parse(const void *, size_t, struct i915_guc_info *);
 #endif

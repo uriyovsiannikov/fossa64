@@ -41,7 +41,7 @@ struct i915_sink {
 	uint8_t revision, max_lanes;
 	uint32_t lane_kbps;
 };
-enum i915_probe_mode { I915_IDENTIFY, I915_DISPLAY, I915_AUX, I915_MEMORY, I915_BIND, I915_FLIP, I915_WOPCM };
+enum i915_probe_mode { I915_IDENTIFY, I915_DISPLAY, I915_AUX, I915_MEMORY, I915_BIND, I915_FLIP, I915_WOPCM, I915_GUC_RESET };
 struct i915_memory {
 	const char *error;
 	uint32_t mapped_pages, unique_dsm_pages;
@@ -61,7 +61,7 @@ struct i915_guc_info {
 	struct intel_uc_fw_ver fw, api;
 	uint32_t dma_bytes, signature_bytes, private_bytes;
 	bool staged;
-	const char *wopcm_status, *observed_load;
+	const char *wopcm_status, *observed_load, *reset_status;
 	uint32_t wopcm_base, wopcm_size;
 	uint8_t bootrom, ukernel, auth;
 };

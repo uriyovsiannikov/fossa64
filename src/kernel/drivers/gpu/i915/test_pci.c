@@ -133,7 +133,9 @@ static volatile uint32_t *wake_ack, *wake_req, *render_ack, *render_req;
 static unsigned wake_maps, wake_ticks;
 static uint32_t *dma_ctrl, dma_initial, guc_initial = 0x8000f00a;
 static bool finish_dma;
-static uint32_t *gdrst;
+static uint32_t *gdrst, *guc_status;
+static unsigned reset_commands;
+static enum { RESET_ACK, RESET_HANG, RESET_NO_MIA, RESET_RACE } reset_reply;
 static enum { WAKE_OK, BUSY, RENDER_BUSY, RENDER_TIMEOUT, RENDER_STUCK, RENDER_LOST, NO_ACK, STUCK, UNLOCKED, SMALL, OVERFLOW,
     PRIVILEGED, BAD_READ, RESET_BUSY, RESET_DONE, RESET_INVALID, RESET_DURING, MAP_FAIL } wake_case;
 
@@ -149,6 +151,20 @@ uint64_t timer_monotonic_ns(void)
 			*render_ack |= 1;
 		if (*render_req == 0x10000 && wake_case != RENDER_STUCK)
 			*render_ack &= ~1U;
+		if (mode == I915_GUC_RESET && *gdrst && *wake_req == 0x10001) {
+			assert(*gdrst == 8 || (reset_reply == RESET_RACE && *gdrst == 1));
+			if (!reset_commands) {
+				assert(*gdrst == 8 && (*wake_ack & *render_ack & 1));
+				assert(!*dma_ctrl && !*guc_status);
+				reset_commands++;
+				if (reset_reply == RESET_ACK)
+					*guc_status = 1;
+				if (reset_reply != RESET_HANG)
+					*gdrst = reset_reply == RESET_RACE ? 1 : 0;
+			} else {
+				assert(reset_reply == RESET_HANG || reset_reply == RESET_RACE);
+			}
+		}
 		if (wake_case == RENDER_LOST && ++wake_ticks >= 2)
 			*render_ack &= ~1U;
 		if (wake_case == RESET_DONE && ++wake_ticks == 4)
@@ -310,8 +326,10 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		return true;
 	}
 	bool writable = (flags & VMM_WRITE) && pa != REG_BASE + 0x64000;
-	if (writable && pa == REG_BASE + 0xa000) {
-		assert(mode == I915_WOPCM && wake_ack);
+	if (writable && pa == REG_BASE + 0x9000) {
+		assert(mode == I915_GUC_RESET);
+	} else if (writable && pa == REG_BASE + 0xa000) {
+		assert((mode == I915_WOPCM || mode == I915_GUC_RESET) && wake_ack);
 		if (wake_case == MAP_FAIL)
 			return false;
 		wake_maps++;
@@ -346,12 +364,13 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		wake_req = &r[0x188 / 4];
 		render_req = &r[0x278 / 4];
 	} else if (pa == REG_BASE + 0x9000) {
-		assert(!writable && mode == I915_WOPCM);
+		assert((mode == I915_WOPCM && !writable) || (mode == I915_GUC_RESET && writable));
 		gdrst = &r[0x41c / 4];
 		*gdrst = wake_case == RESET_BUSY ? 8 : wake_case == RESET_DONE ? 1 :
 		    wake_case == RESET_INVALID ? UINT32_MAX : 0;
 	} else if (pa == REG_BASE + 0xc000) {
-		assert(!writable && mode == I915_WOPCM);
+		assert(!writable && (mode == I915_WOPCM || mode == I915_GUC_RESET));
+		guc_status = r;
 		r[0] = wake_case == BAD_READ ? UINT32_MAX : guc_initial;
 		dma_ctrl = &r[0x314 / 4];
 		*dma_ctrl = dma_initial;
@@ -402,7 +421,7 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	} else {
 		assert(pa >= GSM_BASE && pa < GSM_BASE + 0x800000);
 		unsigned first = (pa - GSM_BASE) / 8;
-		if ((mode == I915_MEMORY || mode == I915_WOPCM || mode == I915_BIND || mode == I915_FLIP) && (!first || scan_pages))
+		if ((mode == I915_MEMORY || (mode == I915_WOPCM || mode == I915_GUC_RESET) || mode == I915_BIND || mode == I915_FLIP) && (!first || scan_pages))
 			scan_pages++;
 		for (unsigned i = 0; i < PAGE / 8; i++) {
 			unsigned index = first + i;
@@ -445,7 +464,7 @@ bool vmm_unmap_page(struct address_space *space, uint64_t va, uint64_t *pa)
 		gdrst = NULL;
 	if (*pa == REG_BASE + 0xc000) {
 		assert(*dma_ctrl == (finish_dma ? dma_initial & ~1U : dma_initial));
-		dma_ctrl = NULL;
+		dma_ctrl = guc_status = NULL;
 	}
 	if (*pa == REG_BASE + 0xa000) {
 		assert(*wake_req == (wake_case == BUSY || wake_case == RENDER_BUSY ? 0U : 0x10000U));
@@ -816,6 +835,37 @@ int main(int argc, char **argv)
 		assert(s->guc.observed_load && !strcmp(s->guc.observed_load, samples[i].result));
 		assert(!dma_ctrl && !wake_req && !wake_ack);
 	}
+	mode = I915_GUC_RESET;
+	const struct {
+		uint32_t dma, status;
+		int wake, reply;
+		unsigned commands;
+		const char *result;
+	} resets[] = {
+		{0, 0, WAKE_OK, RESET_ACK, 1, "MIA reset confirmed"},
+		{0, 0, WAKE_OK, RESET_HANG, 1, "GT reset timeout"},
+		{0, 0, WAKE_OK, RESET_NO_MIA, 1, "MIA reset unconfirmed"},
+		{0, 0, WAKE_OK, RESET_RACE, 1, "concurrent GT reset"},
+		{0, 1, WAKE_OK, RESET_ACK, 0, "already in reset"},
+		{0, 0x8000f000, WAKE_OK, RESET_ACK, 0, "skipped, controller state nonzero"},
+		{0x11, 0, WAKE_OK, RESET_ACK, 0, "skipped, reset or DMA busy"},
+		{0, 0, UNLOCKED, RESET_ACK, 0, "skipped, prerequisites unavailable"},
+		{0, 0, RENDER_TIMEOUT, RESET_ACK, 0, "skipped, probe incomplete"},
+		{0, 0, RENDER_BUSY, RESET_ACK, 0, "skipped, probe incomplete"}
+	};
+	for (unsigned i = 0; i < sizeof(resets) / sizeof(resets[0]); i++) {
+		dma_initial = resets[i].dma;
+		guc_initial = resets[i].status;
+		wake_case = resets[i].wake;
+		reset_reply = resets[i].reply;
+		reset_commands = 0;
+		probe(true);
+		assert(reset_commands == resets[i].commands);
+		assert(s->guc.reset_status && !strcmp(s->guc.reset_status, resets[i].result));
+		assert(!dma_ctrl && !guc_status && !gdrst && !wake_ack && !render_ack);
+	}
+	mode = I915_WOPCM;
+	wake_case = WAKE_OK;
 	dma_initial = guc_initial = 0;
 	unsigned before = wake_maps;
 	guc.size = 4611;

@@ -33,19 +33,21 @@ wake_matches(const struct primary_wake *w, bool asserted)
 
 struct intel_uncore {
 	const struct primary_wake *wake;
-	bool lost;
+	bool lost, fits, idle_sample;
+	const struct pci_device_lease *owner;
+	volatile u32 *reset_request;
 	const volatile u32 *regs, *reset;
 	bool invalid, reset_seen;
 };
 
-/* The probe has no ownership of any in-flight reset. Observe GDRST
- * through a separate read-only lease and never issue a reset request. */
+/* Observers can skip the settle delay only if no reset was seen.
+ * After issuing our own reset the first read may already show completion. */
 #define RESET_DOMAINS (GEN6_GRDOM_FULL | GEN11_GRDOM_GUC)
 static const char *
-wait_reset(const volatile u32 *reset, const struct primary_wake *w)
+wait_reset(const volatile u32 *reset, const struct primary_wake *w, bool issued)
 {
 	u32 value = *reset;
-	if (!(value & RESET_DOMAINS))
+	if (!issued && !(value & RESET_DOMAINS))
 		return NULL;
 	uint64_t start = timer_monotonic_ns(), settled = 0;
 	bool cleared = false;
@@ -54,6 +56,8 @@ wait_reset(const volatile u32 *reset, const struct primary_wake *w)
 			return "forcewake lost";
 		if (value == UINT32_MAX)
 			return "invalid GDRST read";
+		if (issued && (value & ~GEN11_GRDOM_GUC))
+			return "concurrent GT reset";
 		uint64_t now = timer_monotonic_ns();
 		/* gen6_hw_domain_reset: 2 ms acknowledgement, 50 us settling. */
 		if (!cleared) {
@@ -127,6 +131,7 @@ observe_load(struct intel_uncore *uc, const struct primary_wake *w, struct i915_
 			return "invalid GT read";
 		if (after != ctrl)
 			return "DMA state changed";
+		uc->idle_sample = !transferring && !ctrl && !status;
 		g->bootrom = REG_FIELD_GET(GS_BOOTROM_MASK, status);
 		g->ukernel = REG_FIELD_GET(GS_UKERNEL_MASK, status);
 		g->auth = REG_FIELD_GET(GS_AUTH_STATUS_MASK, status);
@@ -168,6 +173,7 @@ check_layout(struct intel_uncore *uc, const struct primary_wake *w, struct i915_
 	const u32 reserve = GUC_WOPCM_RESERVED + GUC_WOPCM_STACK_RESERVED;
 	if (size < reserve || g->dma_bytes > size - reserve)
 		return "firmware too large";
+	uc->fits = true;
 	return "locked, firmware fits";
 }
 
@@ -185,9 +191,45 @@ wait_ack(const struct primary_wake *w, bool asserted)
 	return false;
 }
 
+/* intel_reset_guc() and __intel_uc_reset_hw() for MTL. Only the
+ * explicit reset trial has a writable GDRST lease. No retries on MTL.
+ * The probe must never take down a controller already owned by firmware. */
 static const char *
-sample(struct intel_uncore *uc,
-    struct i915_guc_info *g)
+reset_idle_guc(struct intel_uncore *uc, struct i915_guc_info *g)
+{
+	if (!uc->fits || uc->invalid || uc->reset_seen || !pci_arl_p_display_current(uc->owner))
+		return "skipped, prerequisites unavailable";
+	if (*uc->reset || intel_uncore_read(uc, DMA_CTRL))
+		return "skipped, reset or DMA busy";
+	u32 status = intel_uncore_read(uc, GUC_STATUS);
+	if (status == GS_MIA_IN_RESET)
+		return "already in reset";
+	if (status || !uc->idle_sample)
+		return "skipped, controller state nonzero";
+	if (intel_uncore_read(uc, DMA_CTRL) || intel_uncore_read(uc, GUC_STATUS) ||
+	    *uc->reset || !wake_matches(uc->wake, true))
+		return "skipped, state changed";
+
+	*uc->reset_request = GEN11_GRDOM_GUC;
+	g->observed_load = NULL;
+	const char *error = wait_reset(uc->reset, uc->wake, true);
+	if (error)
+		return error;
+	status = intel_uncore_read(uc, GUC_STATUS);
+	if (uc->invalid || !(status & GS_MIA_IN_RESET))
+		return "MIA reset unconfirmed";
+	g->observed_load = observe_load(uc, uc->wake, g);
+	status = intel_uncore_read(uc, GUC_STATUS);
+	if (uc->invalid || *uc->reset || intel_uncore_read(uc, DMA_CTRL) ||
+	    !(status & GS_MIA_IN_RESET)) {
+		g->observed_load = NULL;
+		return "unstable post-reset state";
+	}
+	return "MIA reset confirmed";
+}
+
+static const char *
+sample(struct intel_uncore *uc, struct i915_guc_info *g)
 {
 	/* A pre-existing kernel request isn't ours to drop. Only change bit 0. */
 	const struct primary_wake *w = uc->wake;
@@ -197,13 +239,16 @@ sample(struct intel_uncore *uc,
 	*w->render = __MASKED_FIELD(FORCEWAKE_KERNEL, FORCEWAKE_KERNEL);
 	const char *result = "forcewake timeout";
 	if (wait_ack(w, true)) {
-		result = wait_reset(uc->reset, w);
+		bool idle = !*uc->reset;
+		result = wait_reset(uc->reset, w, false);
 		if (!result) {
 			result = check_layout(uc, w, g);
 			if (uc->reset_seen || (*uc->reset & RESET_DOMAINS)) {
 				g->observed_load = NULL;
 				g->wopcm_base = g->wopcm_size = 0;
 				result = "GT reset during probe";
+			} else if (uc->reset_request && idle) {
+				g->reset_status = reset_idle_guc(uc, g);
 			}
 		}
 		if (uc->lost || !wake_matches(w, true)) {
@@ -220,11 +265,13 @@ sample(struct intel_uncore *uc,
 
 void
 i915_wopcm_probe(const struct pci_device_lease *owner, const struct pci_bar_resource *bar,
-    struct i915_snapshot *s)
+    struct i915_snapshot *s, bool request_reset)
 {
 	struct i915_guc_info *g = &s->guc;
 	struct pci_mmio_lease ack = {0}, req = {0}, regs = {0}, reset = {0};
 	volatile void *a, *r, *p, *rst;
+	if (request_reset)
+		g->reset_status = "skipped, probe incomplete";
 	if (!g->staged || !g->dma_bytes || s->gt.estimated || s->gt.major != 12 ||
 	    s->gt.release < 70 || s->gt.release > 74 || s->gt.uc_index != 9 ||
 	    !timer_tsc_frequency() || !pci_arl_p_display_current(owner)) {
@@ -234,7 +281,7 @@ i915_wopcm_probe(const struct pci_device_lease *owner, const struct pci_bar_reso
 	g->wopcm_status = "GT mapping failed";
 	if (pci_mmio_map_readonly(owner, bar, FORCEWAKE_ACK_RENDER_GEN9.reg,
 	        FORCEWAKE_ACK_GT_MTL.reg - FORCEWAKE_ACK_RENDER_GEN9.reg + 4, &ack) &&
-	    pci_mmio_map_readonly(owner, bar, GEN6_GDRST.reg, 4, &reset) &&
+	    (request_reset ? pci_mmio_map : pci_mmio_map_readonly)(owner, bar, GEN6_GDRST.reg, 4, &reset) &&
 	    pci_mmio_map_readonly(owner, bar, GUC_STATUS.reg,
 	        DMA_GUC_WOPCM_OFFSET.reg - GUC_STATUS.reg + 4, &regs) &&
 	    pci_mmio_map(owner, bar, FORCEWAKE_GT_GEN9.reg,
@@ -249,7 +296,8 @@ i915_wopcm_probe(const struct pci_device_lease *owner, const struct pci_bar_reso
 			.gt_ack = (volatile u32 *)a +
 			    (FORCEWAKE_ACK_GT_MTL.reg - FORCEWAKE_ACK_RENDER_GEN9.reg) / 4,
 		};
-		struct intel_uncore uc = {.regs = p, .reset = rst, .wake = &wake};
+		struct intel_uncore uc = {.regs = p, .reset = rst, .wake = &wake,
+		    .owner = owner, .reset_request = request_reset ? rst : NULL};
 		g->wopcm_status = sample(&uc, g);
 	}
 	bool ok = !req.generation || pci_mmio_release(&req);
