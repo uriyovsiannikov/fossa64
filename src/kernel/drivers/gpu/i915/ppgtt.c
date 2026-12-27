@@ -25,7 +25,7 @@ table(const struct i915_buffer *pool, unsigned index)
 }
 
 static void
-link_table(struct i915_buffer *pool, unsigned parent, unsigned slot, unsigned child)
+link_table(const struct i915_buffer *pool, unsigned parent, unsigned slot, unsigned child)
 {
 	table(pool, parent)[slot] = gen8_pde_encode(pool->object->pages[child], I915_CACHE_NONE);
 }
@@ -51,7 +51,8 @@ map_data(struct i915_buffer *pool, unsigned first, uint32_t base,
  * Neither this address nor the local PTEs are installed in the device. */
 #define TRIAL_BASE 0x02000000U
 static bool
-stage_context(const struct i915_buffer *pool, unsigned first, const struct i915_gt_info *gt)
+stage_context(const struct i915_buffer *pool, unsigned first, unsigned root_page,
+    uint32_t base, const struct i915_gt_info *gt)
 {
 	uint32_t *image[I915_LRC_PAGES];
 	uint64_t ggtt[I915_LRC_PAGES];
@@ -61,24 +62,61 @@ stage_context(const struct i915_buffer *pool, unsigned first, const struct i915_
 			return false;
 		image[i] = (uint32_t *)table(pool, first + i);
 	}
-	uint64_t root = pool->object->pages[ROOT];
-	if (!i915_lrc_build(gt, root, TRIAL_BASE, image, 1))
+	uint64_t root = pool->object->pages[root_page];
+	if (!i915_lrc_build(gt, root, base, image, 1))
 		return false;
 	/* The boot trial owns this staging page until verification finishes. */
 	static uint32_t h2g[4096 / sizeof(uint32_t)];
 	uint32_t tail = 0;
-	if (!i915_bcs_registration(h2g, 0, &tail, 2, 1, TRIAL_BASE) ||
+	if (!i915_bcs_registration(h2g, 0, &tail, 2, 1, base) ||
 	    tail != 13 || h2g[0] != 0x2000c || h2g[1] != 0x20004502 ||
-	    h2g[11] != (TRIAL_BASE | 0x11d) || h2g[12])
+	    h2g[11] != (base | 0x11d) || h2g[12])
 		return false;
 	const uint32_t *regs = image[I915_LRC_REGS], *ring = image[I915_LRC_RING];
 	return (((uint64_t)regs[49] << 32) | regs[51]) == root &&
-	    regs[9] == TRIAL_BASE + I915_LRC_RING * 4096 && regs[7] == 88 &&
-	    ring[3] == TRIAL_BASE + I915_LRC_INDIRECT * 4096 + 4088 &&
+	    regs[9] == base + I915_LRC_RING * 4096 && regs[7] == 88 &&
+	    ring[3] == base + I915_LRC_INDIRECT * 4096 + 4088 &&
 	    ring[6] == I915_BLT_BATCH && !ring[7] &&
-	    ring[9] == TRIAL_BASE + I915_LRC_INDIRECT * 4096 + 2048 &&
-	    ring[17] == TRIAL_BASE + I915_LRC_STATUS * 4096 + 4 &&
+	    ring[9] == base + I915_LRC_INDIRECT * 4096 + 2048 &&
+	    ring[17] == base + I915_LRC_STATUS * 4096 + 4 &&
 	    ring[19] == 1 && !image[I915_LRC_STATUS][0];
+}
+
+/* The small resident copy test owns all dependencies in the same pinned
+ * object as the GuC. Its PPGTT exposes just the batch and two data pages. */
+bool
+i915_bcs_stage(const struct i915_buffer *pool, unsigned first, uint32_t lrc_base,
+    const struct i915_gt_info *gt)
+{
+	enum { SRC_PT = DATA_PTS, DST_PT, SRC_PAGE, DST_PAGE };
+	_Static_assert(DST_PAGE + 1 == I915_BCS_DATA_PAGES, "private copy layout");
+	if (!pool || !pool->object || pool->bound || pool->pinned != pool->object->page_count ||
+	    first > pool->pinned || pool->pinned - first < I915_BCS_PAGES)
+		return false;
+	static struct i915_blt_batch batch;
+	struct i915_blt_surface src = {I915_BLT_SRC, 1, 256, 64, 16};
+	struct i915_blt_surface dst = {I915_BLT_DST, 1, 256, 64, 16};
+	struct os_framebuffer_damage rect = {0, 0, 64, 16};
+	if (!i915_blt_begin(&batch, gt, src, dst) || !i915_blt_copy(&batch, rect) ||
+	    !i915_blt_end(&batch) || batch.used != 12)
+		return false;
+	for (unsigned i = 0; i < I915_BCS_DATA_PAGES; i++)
+		memset(table(pool, first + i), 0, SHM_PAGE_SIZE);
+	link_table(pool, first + ROOT, 0, first + PDP);
+	link_table(pool, first + PDP, 0, first + DIRECTORY);
+	const unsigned pt[] = {BATCH_PT, SRC_PT, DST_PT};
+	const unsigned page[] = {BATCH_PAGE, SRC_PAGE, DST_PAGE};
+	const uint32_t va[] = {I915_BLT_BATCH, I915_BLT_SRC, I915_BLT_DST};
+	for (unsigned i = 0; i < 3; i++) {
+		link_table(pool, first + DIRECTORY, va[i] >> 21, first + pt[i]);
+		table(pool, first + pt[i])[0] = gen12_pte_encode(
+		    pool->object->pages[first + page[i]], MTL_PAT_UC, i == 2 ? 0 : PTE_READ_ONLY);
+	}
+	memcpy(table(pool, first + BATCH_PAGE), batch.words, batch.used * sizeof(uint32_t));
+	uint32_t *pattern = (void *)table(pool, first + SRC_PAGE);
+	for (unsigned i = 0; i < SHM_PAGE_SIZE / sizeof(*pattern); i++)
+		pattern[i] = 0x7d510000U | i;
+	return stage_context(pool, first + I915_BCS_DATA_PAGES, first, lrc_base, gt);
 }
 
 /* Source and destination remain pinned by the caller until pool release.
@@ -109,7 +147,7 @@ i915_blt_stage(struct i915_buffer *pool, const struct i915_buffer *pair,
 	    MTL_PAT_UC, PTE_READ_ONLY);
 	if (!map_data(pool, DATA_PTS, I915_BLT_SRC, &pair[0], true) ||
 	    !map_data(pool, dst_pt, I915_BLT_DST, &pair[1], false) ||
-	    !stage_context(pool, count, &batch->gt)) {
+	    !stage_context(pool, count, ROOT, TRIAL_BASE, &batch->gt)) {
 		(void)i915_buffer_release(pool);
 		return false;
 	}

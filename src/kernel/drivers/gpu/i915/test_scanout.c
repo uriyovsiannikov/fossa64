@@ -275,6 +275,18 @@ static void test_ppgtt(void)
 	struct i915_gt_info gt = {.major = 12, .release = 71, .uc_index = 9};
 	struct i915_blt_surface src = {I915_BLT_SRC, 6338, 12480, 3120, 2080};
 	struct i915_blt_surface dst = {I915_BLT_DST, 6370, 12544, 3120, 2080};
+	assert(i915_buffer_create(&pool, 4096, I915_BCS_PAGES));
+	assert(!i915_bcs_stage(&pool, 1, 0x12009000, &gt));
+	assert(i915_bcs_stage(&pool, 0, 0x12009000, &gt));
+	assert(walk(&pool, I915_BLT_BATCH) == (pool.object->pages[4] | 0x11));
+	assert(walk(&pool, I915_BLT_SRC) == (pool.object->pages[7] | 0x11));
+	assert(walk(&pool, I915_BLT_DST) == (pool.object->pages[8] | 0x13));
+	assert(!walk(&pool, I915_BLT_DST + 4096) && !walk(&pool, 0x12009000));
+	const uint32_t *source = (void *)ram[pool.object->pages[7] / 4096];
+	const uint32_t *dest = (void *)ram[pool.object->pages[8] / 4096];
+	for (unsigned i = 0; i < 1024; i++)
+		assert(source[i] == (0x7d510000U | i) && !dest[i]);
+	assert(i915_buffer_release(&pool));
 	assert(i915_buffer_create(&pair[0], src.pitch, src.height));
 	assert(i915_buffer_create(&pair[1], dst.pitch, dst.height));
 	assert(i915_blt_begin(&batch, &gt, src, dst));
