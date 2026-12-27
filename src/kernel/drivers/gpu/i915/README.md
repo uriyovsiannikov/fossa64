@@ -78,7 +78,7 @@ eDP connector, DDI A encoder and pipe A CRTC. Query counts first and then
 provide storage for the returned IDs. Use `GETCONNECTOR` the same way
 to retrieve the active timing and encoder ID. `GETENCODER` links to the
 CRTC. `GETCRTC` reports the verified timing with framebuffer ID zero,
-because firmware still owns the actual scanout surface. The timing comes
+because neither the firmware surface nor private flip targets have user IDs. The timing comes
 from the boot snapshot. No alternate modes, modeset operations, render
 node or GPU execution ioctls are exposed.
 
@@ -122,6 +122,12 @@ timings at 60 and 120 Hz. Run `make live-iso` to build `src/build/opensillicon-l
   It never switches the active plane. This option is absent from the ISO
   menus and has only been tested against simulated registers. A hardware
   fault may hang the machine. Use `i915=memory` for the read-only trial.
+* **EXPERIMENTAL Intel 7d51 hardware flips** is the last entry in
+  `src/build/weston/i915.iso`. It selects `i915=flip`. This mode writes
+  GGTT entries and can change the active display surface. A fault could
+  blank the panel or hang the machine. Hardware testing is outstanding.
+  The default entry stays read-only. Combining the flip option with
+  another recognized i915 boot mode suppresses flips.
 * `i915=off` takes precedence over all probes.
 
 Run `pciconf -g` to read the boot snapshot through the read-only BSD
@@ -209,12 +215,41 @@ The host test also exercises copying damage to alternating buffers with
 different source and destination strides. The inactive buffer receives
 the previous and current damage from the latest complete source image.
 The first upload to each buffer copies the entire image. Cache lines are
-flushed after CPU writes. This path is not yet attached to the hardware
-plane. Weston continues to use the boot framebuffer.
+flushed after CPU writes.
+
+## Experimental fixed-mode flips
+
+Only `i915=flip` attempts to retain both guarded GGTT windows and the
+pipe A register mapping. It requires the verified 3120×2080 linear XRGB
+layout, stable fixed refresh, identity DMA, firmware-reserved GSM and
+two empty windows outside the CPU aperture. The driver keeps the PCI
+claim and pinned pages until shutdown. At a pitch of 12544 this uses
+12,740 pages (about 49.8 MiB) in addition to the Weston buffer. Empty
+entries alone cannot establish that firmware will never reuse them.
+
+The boot log reports `i915: persistent GGTT pair ready` on attachment.
+The firmware surface stays active until a graphics owner presents a
+registered framebuffer through DIRTYFB. The driver copies damage into
+the inactive surface, checks its translations and writes PLANE_SURF
+using the existing plane configuration. It waits synchronously for a
+frame edge and matching PLANE_SURFLIVE, for at most 50 ms or 500,000
+polls per attempt. Look for `i915: pipe A flip confirmed by live surface
+and frame counter` after the first successful update.
+
+On a failed latch the driver disables further flips and attempts to
+restore the boot address. It refuses to overwrite an unrelated surface
+or changed plane layout. A confirmed restoration permits a full CPU
+repaint. Framebuffer removal, final close and console handoff also
+request restoration. Pages stay pinned even if recovery fails.
+
+`make check-i915` runs the full simulated PCI attachment and presentation
+test as `src/build/test-i915-pci --flip`. The host tests also model
+stalled counters, delayed latching, a conflicting PTE and changed geometry.
+QEMU without the target GPU exercises the firmware fallback.
 
 ## Console presentation
 
-After verifying the refresh rate, the driver tries to retain a PCI claim
+Outside flip mode, after verifying the refresh rate, the driver tries to retain a PCI claim
 and one read-only MMIO page for the lifetime of the integrated display.
 Only the graphics owner can use the console ioctl `OS_TIOCGFRAME` to read
 the 32-bit pipe A frame count. The count wraps through zero. The call
@@ -229,8 +264,8 @@ during the CPU copy and fences the stores before returning. Weston samples
 the frame count after the copy and checks again on its completion timer.
 It schedules one retry per millisecond with a limit based on two frame
 periods, then disables tracking if the count stays unchanged.
-The counter provides a pacing signal. The copy can still tear and the
-driver has no page flip completion event.
+The counter provides a pacing signal. Direct firmware copies can still
+tear. Synchronous hardware flips have no userspace completion event.
 
 ## Porting notes
 
@@ -269,7 +304,7 @@ See [i915 clock calculation](https://codebrowser.dev/linux/linux/drivers/gpu/drm
 [DP AUX](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_dp_aux.c)
 and [power wells](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_display_power_well.c).
 
-Native eDP modesetting, persistent GGTT bindings, hardware page flips,
+Native eDP modesetting, the DRM PAGE_FLIP event ABI,
 GPU command submission and a userspace rendering interface remain
 unimplemented.
 
