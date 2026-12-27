@@ -15,7 +15,25 @@
 #define SZ_2M (2U << 20)
 #define SZ_8M (8U << 20)
 
+/* MTL primary GT has RCS0, BCS0 and CCS0. VDBOX, VEBOX and GSC
+ * belong to the separate media GT and are outside this lease. */
+struct primary_wake {
+	volatile u32 *gt, *render;
+	const volatile u32 *gt_ack, *render_ack;
+};
+
+static bool
+wake_matches(const struct primary_wake *w, bool asserted)
+{
+	u32 gt = *w->gt_ack, render = *w->render_ack;
+	return gt != UINT32_MAX && render != UINT32_MAX &&
+	    !!(gt & FORCEWAKE_KERNEL) == asserted &&
+	    !!(render & FORCEWAKE_KERNEL) == asserted;
+}
+
 struct intel_uncore {
+	const struct primary_wake *wake;
+	bool lost;
 	const volatile u32 *regs, *reset;
 	bool invalid, reset_seen;
 };
@@ -24,7 +42,7 @@ struct intel_uncore {
  * through a separate read-only lease and never issue a reset request. */
 #define RESET_DOMAINS (GEN6_GRDOM_FULL | GEN11_GRDOM_GUC)
 static const char *
-wait_reset(const volatile u32 *reset, const volatile u32 *ack)
+wait_reset(const volatile u32 *reset, const struct primary_wake *w)
 {
 	u32 value = *reset;
 	if (!(value & RESET_DOMAINS))
@@ -32,8 +50,7 @@ wait_reset(const volatile u32 *reset, const volatile u32 *ack)
 	uint64_t start = timer_monotonic_ns(), settled = 0;
 	bool cleared = false;
 	for (unsigned i = 0; i < 100000; i++) {
-		u32 wake = *ack;
-		if (wake == UINT32_MAX || !(wake & FORCEWAKE_KERNEL))
+		if (!wake_matches(w, true))
 			return "forcewake lost";
 		if (value == UINT32_MAX)
 			return "invalid GDRST read";
@@ -60,6 +77,10 @@ wait_reset(const volatile u32 *reset, const volatile u32 *ack)
 static u32
 intel_uncore_read(struct intel_uncore *uc, i915_reg_t reg)
 {
+	if (!wake_matches(uc->wake, true)) {
+		uc->lost = uc->invalid = true;
+		return UINT32_MAX;
+	}
 	if (*uc->reset & RESET_DOMAINS)
 		uc->reset_seen = true;
 	if (uc->invalid || uc->reset_seen) {
@@ -78,13 +99,12 @@ intel_uncore_read(struct intel_uncore *uc, i915_reg_t reg)
 /* Observe only. The loader, if present, owns START_DMA and UOS_MOVE.
  * Never attribute firmware already running to the staged Limine file. */
 static const char *
-observe_load(struct intel_uncore *uc, const volatile u32 *ack, struct i915_guc_info *g)
+observe_load(struct intel_uncore *uc, const struct primary_wake *w, struct i915_guc_info *g)
 {
 	uint64_t start = timer_monotonic_ns();
 	bool transferring = false;
 	for (unsigned i = 0; i < 2000000; i++) {
-		u32 wake = *ack;
-		if (wake == UINT32_MAX || !(wake & FORCEWAKE_KERNEL))
+		if (!wake_matches(w, true))
 			return "forcewake lost";
 		u32 ctrl = intel_uncore_read(uc, DMA_CTRL);
 		if (uc->invalid)
@@ -126,13 +146,13 @@ observe_load(struct intel_uncore *uc, const volatile u32 *ack, struct i915_guc_i
 }
 
 static const char *
-check_layout(struct intel_uncore *uc, const volatile u32 *ack, struct i915_guc_info *g)
+check_layout(struct intel_uncore *uc, const struct primary_wake *w, struct i915_guc_info *g)
 {
 	u32 base = 0, size = 0;
 	bool locked = __wopcm_regs_locked(uc, &base, &size);
 	u32 shim = intel_uncore_read(uc, GUC_SHIM_CONTROL2);
 	if (!uc->invalid)
-		g->observed_load = observe_load(uc, ack, g);
+		g->observed_load = observe_load(uc, w, g);
 	if (uc->invalid)
 		return "invalid GT read";
 	if (!locked)
@@ -152,14 +172,11 @@ check_layout(struct intel_uncore *uc, const volatile u32 *ack, struct i915_guc_i
 }
 
 static bool
-wait_ack(const volatile u32 *ack, bool asserted)
+wait_ack(const struct primary_wake *w, bool asserted)
 {
 	uint64_t start = timer_monotonic_ns();
 	for (unsigned i = 0; i < 1000000; i++) {
-		u32 value = *ack;
-		if (value == UINT32_MAX)
-			return false;
-		if (!!(value & FORCEWAKE_KERNEL) == asserted)
+		if (wake_matches(w, asserted))
 			return true;
 		if (timer_monotonic_ns() - start >= 50000000ULL)
 			break;
@@ -169,33 +186,36 @@ wait_ack(const volatile u32 *ack, bool asserted)
 }
 
 static const char *
-sample(volatile u32 *request, const volatile u32 *ack, struct intel_uncore *uc,
+sample(struct intel_uncore *uc,
     struct i915_guc_info *g)
 {
 	/* A pre-existing kernel request isn't ours to drop. Only change bit 0. */
-	if (*ack & FORCEWAKE_KERNEL)
+	const struct primary_wake *w = uc->wake;
+	if (!wake_matches(w, false))
 		return "forcewake busy";
-	*request = __MASKED_FIELD(FORCEWAKE_KERNEL, FORCEWAKE_KERNEL);
+	*w->gt = __MASKED_FIELD(FORCEWAKE_KERNEL, FORCEWAKE_KERNEL);
+	*w->render = __MASKED_FIELD(FORCEWAKE_KERNEL, FORCEWAKE_KERNEL);
 	const char *result = "forcewake timeout";
-	if (wait_ack(ack, true)) {
-		result = wait_reset(uc->reset, ack);
+	if (wait_ack(w, true)) {
+		result = wait_reset(uc->reset, w);
 		if (!result) {
-			result = check_layout(uc, ack, g);
+			result = check_layout(uc, w, g);
 			if (uc->reset_seen || (*uc->reset & RESET_DOMAINS)) {
 				g->observed_load = NULL;
 				g->wopcm_base = g->wopcm_size = 0;
 				result = "GT reset during probe";
 			}
 		}
-		u32 value = *ack;
-		if (value == UINT32_MAX || !(value & FORCEWAKE_KERNEL)) {
+		if (uc->lost || !wake_matches(w, true)) {
 			g->observed_load = NULL;
 			g->wopcm_base = g->wopcm_size = 0;
 			result = "forcewake lost";
 		}
 	}
-	*request = __MASKED_FIELD(FORCEWAKE_KERNEL, 0);
-	return wait_ack(ack, false) ? result : "forcewake release timeout";
+	/* Clear both requests even when just one domain acknowledged. */
+	*w->render = __MASKED_FIELD(FORCEWAKE_KERNEL, 0);
+	*w->gt = __MASKED_FIELD(FORCEWAKE_KERNEL, 0);
+	return wait_ack(w, false) ? result : "forcewake release timeout";
 }
 
 void
@@ -212,16 +232,25 @@ i915_wopcm_probe(const struct pci_device_lease *owner, const struct pci_bar_reso
 		return;
 	}
 	g->wopcm_status = "GT mapping failed";
-	if (pci_mmio_map_readonly(owner, bar, FORCEWAKE_ACK_GT_MTL.reg, 4, &ack) &&
+	if (pci_mmio_map_readonly(owner, bar, FORCEWAKE_ACK_RENDER_GEN9.reg,
+	        FORCEWAKE_ACK_GT_MTL.reg - FORCEWAKE_ACK_RENDER_GEN9.reg + 4, &ack) &&
 	    pci_mmio_map_readonly(owner, bar, GEN6_GDRST.reg, 4, &reset) &&
 	    pci_mmio_map_readonly(owner, bar, GUC_STATUS.reg,
 	        DMA_GUC_WOPCM_OFFSET.reg - GUC_STATUS.reg + 4, &regs) &&
-	    pci_mmio_map(owner, bar, FORCEWAKE_GT_GEN9.reg, 4, &req) &&
+	    pci_mmio_map(owner, bar, FORCEWAKE_GT_GEN9.reg,
+	        FORCEWAKE_RENDER_GEN9.reg - FORCEWAKE_GT_GEN9.reg + 4, &req) &&
 	    pci_mmio_lease_address(&ack, &a) && pci_mmio_lease_address(&regs, &p) &&
 	    pci_mmio_lease_address(&req, &r) && pci_mmio_lease_address(&reset, &rst) &&
 	    pci_arl_p_display_current(owner)) {
-		struct intel_uncore uc = {.regs = p, .reset = rst};
-		g->wopcm_status = sample(r, a, &uc, g);
+		const struct primary_wake wake = {
+			.gt = r, .render_ack = a,
+			.render = (volatile u32 *)r +
+			    (FORCEWAKE_RENDER_GEN9.reg - FORCEWAKE_GT_GEN9.reg) / 4,
+			.gt_ack = (volatile u32 *)a +
+			    (FORCEWAKE_ACK_GT_MTL.reg - FORCEWAKE_ACK_RENDER_GEN9.reg) / 4,
+		};
+		struct intel_uncore uc = {.regs = p, .reset = rst, .wake = &wake};
+		g->wopcm_status = sample(&uc, g);
 	}
 	bool ok = !req.generation || pci_mmio_release(&req);
 	if (regs.generation && !pci_mmio_release(&regs))

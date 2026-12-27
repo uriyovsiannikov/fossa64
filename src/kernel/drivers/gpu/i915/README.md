@@ -368,16 +368,18 @@ binary nor starts GuC. No firmware is stored in the repository.
 
 Entry seven in `i915-guc.iso` selects `i915=wopcm`. Use entry four for
 the RAM-only firmware trial. Entry seven additionally writes the GT
-forcewake request bit. A hardware fault can hang the machine. Select
+and Render forcewake request bits. A hardware fault can hang the machine. Select
 this mode alone. Combining it with a display, memory, AUX, bind, flip
 or MSI probe falls back to display inspection.
 
-After successful firmware staging the driver requests the primary GT
-domain at BAR0 + 0xa188 and checks the MTL acknowledgement at 0xdfc.
-It leaves an existing kernel acknowledgement alone. Both handshake
-waits have a 50 ms deadline and a poll limit. The only writable lease
-covers the request register. WOPCM and GuC status use a read-only lease.
-The driver drops its request even on acquisition timeout.
+After successful firmware staging the driver requests both primary GT
+forcewake domains. GT uses BAR0 offsets 0xa188 and 0xdfc for request
+and acknowledgement. Render uses 0xa278 and 0xd84. The standalone
+media GT is outside this probe. If either kernel bit is already held,
+the driver leaves both domains alone. Acquisition and release each
+have a shared 50 ms deadline and a poll limit. The driver drops both
+requests even on partial acquisition. WOPCM and GuC status use a
+read-only lease.
 A separate read-only GDRST mapping detects full GT and GuC resets. If
 either is already active, the probe waits up to 2 ms for acknowledgement
 and another 50 microseconds for registers to settle. It discards samples

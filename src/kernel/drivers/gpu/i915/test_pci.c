@@ -129,12 +129,12 @@ static volatile uint32_t *aux_regs, *frame_counter;
 static uint64_t frame_time;
 static unsigned frame_step = 1;
 static enum i915_probe_mode mode = I915_DISPLAY;
-static volatile uint32_t *wake_ack, *wake_req;
+static volatile uint32_t *wake_ack, *wake_req, *render_ack, *render_req;
 static unsigned wake_maps, wake_ticks;
 static uint32_t *dma_ctrl, dma_initial, guc_initial = 0x8000f00a;
 static bool finish_dma;
 static uint32_t *gdrst;
-static enum { WAKE_OK, BUSY, NO_ACK, STUCK, UNLOCKED, SMALL, OVERFLOW,
+static enum { WAKE_OK, BUSY, RENDER_BUSY, RENDER_TIMEOUT, RENDER_STUCK, RENDER_LOST, NO_ACK, STUCK, UNLOCKED, SMALL, OVERFLOW,
     PRIVILEGED, BAD_READ, RESET_BUSY, RESET_DONE, RESET_INVALID, RESET_DURING, MAP_FAIL } wake_case;
 
 uint64_t timer_tsc_frequency(void) { return 1000000000; }
@@ -144,6 +144,13 @@ uint64_t timer_monotonic_ns(void)
 	static uint64_t time;
 	if (wake_req) {
 		assert(wake_ack && (*wake_req == 0x10001 || *wake_req == 0x10000));
+		assert(render_ack && render_req && *render_req == *wake_req);
+		if (*render_req == 0x10001 && wake_case != RENDER_TIMEOUT)
+			*render_ack |= 1;
+		if (*render_req == 0x10000 && wake_case != RENDER_STUCK)
+			*render_ack &= ~1U;
+		if (wake_case == RENDER_LOST && ++wake_ticks >= 2)
+			*render_ack &= ~1U;
 		if (wake_case == RESET_DONE && ++wake_ticks == 4)
 			*gdrst = 0;
 		if (wake_case == RESET_DURING && ++wake_ticks == 2)
@@ -330,11 +337,14 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	if (pa == REG_BASE) {
 		r[0xd08 / 4] = 63U << 16;
 		r[0xd8c / 4] = (12U << 22) | (71U << 14) | 3;
+		render_ack = &r[0xd84 / 4];
+		*render_ack = wake_case == RENDER_BUSY ? 9 : 8;
 		wake_ack = &r[0xdfc / 4];
 		*wake_ack = wake_case == BUSY ? 5 : 4;
 	} else if (pa == REG_BASE + 0xa000) {
 		assert(writable);
 		wake_req = &r[0x188 / 4];
+		render_req = &r[0x278 / 4];
 	} else if (pa == REG_BASE + 0x9000) {
 		assert(!writable && mode == I915_WOPCM);
 		gdrst = &r[0x41c / 4];
@@ -438,12 +448,14 @@ bool vmm_unmap_page(struct address_space *space, uint64_t va, uint64_t *pa)
 		dma_ctrl = NULL;
 	}
 	if (*pa == REG_BASE + 0xa000) {
-		assert(*wake_req == (wake_case == BUSY ? 0U : 0x10000U));
+		assert(*wake_req == (wake_case == BUSY || wake_case == RENDER_BUSY ? 0U : 0x10000U));
+		assert(*render_req == *wake_req && (*render_ack & 8));
+		render_req = NULL;
 		assert(*wake_ack & 4);
 		wake_req = NULL;
 	}
 	if (*pa == REG_BASE)
-		wake_ack = NULL;
+		wake_ack = render_ack = NULL;
 	if (*pa == REG_BASE + 0x190000)
 		tile = NULL;
 	if (*pa == REG_BASE + 0x44000)
@@ -757,6 +769,8 @@ int main(int argc, char **argv)
 	fail_guc_pin = 0;
 	const char *results[] = {
 		[WAKE_OK]="locked, firmware fits", [BUSY]="forcewake busy",
+		[RENDER_BUSY]="forcewake busy", [RENDER_TIMEOUT]="forcewake timeout",
+		[RENDER_STUCK]="forcewake release timeout", [RENDER_LOST]="forcewake lost",
 		[NO_ACK]="forcewake timeout", [STUCK]="forcewake release timeout",
 		[UNLOCKED]="missing firmware lock", [SMALL]="firmware too large",
 		[OVERFLOW]="invalid partition", [PRIVILEGED]="invalid partition",
@@ -767,7 +781,9 @@ int main(int argc, char **argv)
 	for (wake_case = WAKE_OK; wake_case <= MAP_FAIL; wake_case++) {
 		probe(true);
 		assert(s->guc.staged && !strcmp(s->guc.wopcm_status, results[wake_case]));
-		assert(!wake_req && !wake_ack && !gdrst);
+		assert(!wake_req && !wake_ack && !render_req && !render_ack && !gdrst);
+		if (wake_case == RENDER_BUSY || wake_case == RENDER_LOST || wake_case == RENDER_TIMEOUT)
+			assert(!s->guc.observed_load && !s->guc.wopcm_size);
 		if (wake_case == RESET_BUSY || wake_case == RESET_INVALID || wake_case == RESET_DURING)
 			assert(!s->guc.observed_load && !s->guc.wopcm_size);
 		if (wake_case == RESET_DONE)
