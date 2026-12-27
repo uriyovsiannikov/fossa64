@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: BSD-2-Clause
 #include "kernel/i915.h"
 #include "kernel/timer.h"
+#include "kernel/errno.h"
+#include "kernel/framebuffer_device.h"
+#include "kernel/log.h"
 #include "arch/x86_64/pci_resource.h"
 #include "display.h"
 #include "scanout.h"
@@ -199,5 +202,42 @@ fail:
 	while (mapped)
 		(void)pci_mmio_release(&mappings[--mapped]);
 	(void)pci_device_release(&owner);
+	return false;
+}
+
+/* These calls run on the console's BSP syscall path. No page is
+ * released or rebound while the hardware might still reference it. */
+int
+i915_flip_present(const struct shm_object *source, const struct os_framebuffer_present *update)
+{
+	if (!flips.pipe)
+		return -ENODEV;
+	if (flips.failed)
+		return flips.armed ? -EIO : -ENODEV;
+	if (!source || !framebuffer_damage_valid(flips.width, flips.buffers[0].height, update))
+		return -EINVAL;
+	bool first = !flips.armed;
+	if (i915_flip_show(&flips, (uintptr_t)source, source, update)) {
+		if (first)
+			klog("i915: pipe A flip confirmed by live surface and frame counter\n");
+		return 0;
+	}
+	if (!flips.failed)
+		return -EINVAL;
+	klog("i915: flips disabled after surface or timing mismatch\n");
+	/* The firmware buffer missed earlier damage. Request a full repaint
+	 * only when its address is confirmed live again. */
+	return !flips.armed && i915_plane_a_active(flips.pipe +
+	    (I915_PLANE_A_BASE - TRANS_A_CONF) / 4, flips.boot) ? -EAGAIN : -EIO;
+}
+
+bool
+i915_flip_leave(const struct shm_object *source)
+{
+	if (!flips.armed || (source && flips.stream != (uintptr_t)source))
+		return true;
+	if (i915_flip_restore(&flips))
+		return true;
+	klog("i915: firmware surface restore unconfirmed, buffers remain pinned\n");
 	return false;
 }

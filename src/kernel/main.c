@@ -657,11 +657,18 @@ _start(void)
 	}
 	klog_status("PCI", true, NULL);
 	if (!boot_has_option("i915=off")) {
-		i915_boot_probe(&intel_gpu, boot_has_option("i915=memory") ? I915_MEMORY :
+		bool flip = boot_has_option("i915=flip") && !boot_has_option("i915=probe") &&
+		    !boot_has_option("i915=memory") && !boot_has_option("i915=aux") &&
+		    !boot_has_option("i915=bind");
+		i915_boot_probe(&intel_gpu, flip ? I915_FLIP : boot_has_option("i915=memory") ? I915_MEMORY :
 		    boot_has_option("i915=probe") ? I915_DISPLAY :
 		    boot_has_option("i915=bind") ? I915_BIND :
 		    boot_has_option("i915=aux") ? I915_AUX : I915_IDENTIFY, &info);
-		if (i915_frame_attach(&intel_gpu))
+		bool attached = flip && i915_flip_attach(&intel_gpu, &info);
+		if (flip)
+			klog(attached ? "i915: persistent GGTT pair ready\n" :
+			    "i915: flip unavailable, keeping firmware framebuffer\n");
+		if (attached || i915_frame_attach(&intel_gpu))
 			klog("i915: pipe A frame counter attached\n");
 	}
 	if (!boot_has_option("nouveau=off"))

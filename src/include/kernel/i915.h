@@ -67,6 +67,10 @@ struct i915_snapshot {
 };
 
 const struct i915_snapshot *i915_boot_snapshot(void);
+struct shm_object;
+struct os_framebuffer_present;
+int i915_flip_present(const struct shm_object *, const struct os_framebuffer_present *);
+bool i915_flip_leave(const struct shm_object *);
 bool i915_flip_attach(const struct pci_device_info *, const struct boot_info *);
 bool i915_frame_attach(const struct pci_device_info *device);
 bool i915_frame_counter(uint32_t *sequence);

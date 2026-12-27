@@ -329,6 +329,12 @@ bool framebuffer_device_info(struct os_framebuffer_info *info)
 	return true;
 }
 
+bool i915_flip_leave(const struct shm_object *source)
+{
+	assert(source);
+	return true;
+}
+
 static const struct shm_object *expected_fb;
 int framebuffer_device_present_object(const struct os_framebuffer_present *req,
     const struct shm_object *object)

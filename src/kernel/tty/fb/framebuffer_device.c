@@ -2,6 +2,7 @@
 #include <stdint.h>
 
 #include "kernel/errno.h"
+#include "kernel/i915.h"
 #include "kernel/framebuffer_device.h"
 #include "kernel/process.h"
 #include "kernel/tty.h"
@@ -117,6 +118,20 @@ framebuffer_device_present_object(const struct os_framebuffer_present *request,
 		return -EPERM;
 	if (!active_framebuffer)
 		return -ENODEV;
+	if (tty_console_graphics_owned(process_current_pid())) {
+		int error = i915_flip_present(object, request);
+		if (error == -EAGAIN) {
+			struct os_framebuffer_present full = {
+				.pitch = request->pitch, .count = 1,
+				.damage = {{0, 0, active_framebuffer->width, active_framebuffer->height}}
+			};
+			return framebuffer_blit_object(active_framebuffer, &full, object);
+		}
+		if (error != -ENODEV)
+			return error;
+	}
+	if (!i915_flip_leave(NULL))
+		return -EIO;
 	return framebuffer_blit_object(active_framebuffer, request, object);
 }
 
@@ -127,6 +142,8 @@ framebuffer_device_present_shared(const struct os_framebuffer_present *request)
 		return -EPERM;
 	if (active_framebuffer == NULL)
 		return -ENODEV;
+	if (!i915_flip_leave(NULL))
+		return -EIO;
 	return framebuffer_blit_shared(active_framebuffer, request);
 }
 
@@ -164,6 +181,8 @@ framebuffer_device_present_rect(const struct os_framebuffer_rect *rect)
 	source_span = (uint64_t)(rect->height - 1U) * rect->source_pitch + row_bytes;
 	if (rect->source > UINT64_MAX - source_span)
 		return -EINVAL;
+	if (!i915_flip_leave(NULL))
+		return -EIO;
 	destination = active_framebuffer->address;
 	for (uint32_t row = 0; row < rect->height; row++) {
 		uint64_t source_offset = (uint64_t)row * rect->source_pitch;

@@ -2,6 +2,7 @@
 
 #include "arch/x86_64/ps2_keyboard.h"
 #include "kernel/errno.h"
+#include "kernel/i915.h"
 #include "kernel/framebuffer.h"
 #include "kernel/process.h"
 #include "kernel/terminal.h"
@@ -162,6 +163,7 @@ tty_console_framebuffer_set(bool enabled, uint64_t owner_pid)
 	}
 	if (framebuffer_output_owner != owner_pid)
 		return false;
+	(void)i915_flip_leave(NULL);
 	framebuffer_output_enabled = true;
 	framebuffer_output_owner = 0;
 	console_input_owner = 0;
@@ -213,6 +215,7 @@ tty_console_framebuffer_owner_exit(uint64_t owner_pid)
 	if (owner_pid != 0 && console_input_owner == owner_pid)
 		console_input_owner = 0;
 	if (owner_pid != 0 && framebuffer_output_owner == owner_pid) {
+		(void)i915_flip_leave(NULL);
 		framebuffer_output_enabled = true;
 		framebuffer_output_owner = 0;
 		console_input_owner = 0;

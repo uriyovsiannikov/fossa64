@@ -207,6 +207,7 @@ remove_framebuffer(struct drm_file *file, uint32_t id)
 	spinlock_unlock_irqrestore(&file->lock, flags);
 	if (!drop)
 		return -ENOENT;
+	(void)i915_flip_leave(drop);
 	shm_object_release(drop);
 	return 0;
 }
@@ -317,8 +318,10 @@ card_close(void *context)
 	for (unsigned i = 0; i < MAX_HANDLES; i++)
 		if (file->buffers[i].pages)
 			shm_object_release(file->buffers[i].pages);
-	if (file->fb)
+	if (file->fb) {
+		(void)i915_flip_leave(file->fb);
 		shm_object_release(file->fb);
+	}
 	kheap_free(file);
 }
 
