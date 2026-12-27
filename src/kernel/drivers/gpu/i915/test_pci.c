@@ -67,6 +67,9 @@ bool pmm_dma_unpin_contiguous(uint64_t address, size_t count)
 static unsigned scan_pages;
 #define FRAME_PAGES ((12544U * 2080 + PAGE - 1) / PAGE)
 
+static _Alignas(PAGE) uint8_t test_ram[3 * FRAME_PAGES * PAGE];
+uint64_t vmm_hhdm_offset(void) { return (uintptr_t)test_ram - 0x100000000ULL; }
+
 void framebuffer_device_set_refresh(uint32_t millihz)
 {
 	assert(!published && millihz);
@@ -91,7 +94,10 @@ uint64_t timer_monotonic_ns(void)
 		assert(frame_counter);
 		uint64_t period = slow ? 16666667 : 8333333;
 		frame_time += 50000;
+		uint32_t old = *frame_counter;
 		*frame_counter = UINT32_MAX - 1U + frame_step * (frame_time / period);
+		if (mode == I915_FLIP && old != *frame_counter)
+			frame_counter[(0x1ac - 0x40) / 4] = frame_counter[(0x19c - 0x40) / 4];
 		return time += 50000;
 	}
 	volatile uint32_t *r = aux_regs;
@@ -228,8 +234,10 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		return true;
 	}
 	bool writable = (flags & VMM_WRITE) && pa != REG_BASE + 0x64000;
-	if (writable) {
-		assert(writable_gsm || (mode == I915_BIND && have_edid));
+	if (writable && pa == REG_BASE + 0x70000) {
+		assert(mode == I915_FLIP && have_edid);
+	} else if (writable) {
+		assert(writable_gsm || ((mode == I915_BIND || mode == I915_FLIP) && have_edid));
 		assert(pa >= GSM_BASE + 0x80000 && pa < GSM_BASE + 0x80000 + 26 * PAGE);
 		if (fail_second && pa == GSM_BASE + 0x80000 + 13 * PAGE)
 			return false;
@@ -239,7 +247,7 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	    (VMM_UNCACHED | VMM_WRITE) : VMM_UNCACHED));
 	unsigned n = (va - (uintptr_t)window) / PAGE;
 	assert(n < 32 && !pages[n]);
-	written[n] = writable;
+	written[n] = writable && pa < REG_BASE;
 	pages[n] = pa;
 	mapped++;
 	uint32_t *r = (uint32_t *)(uintptr_t)va;
@@ -281,7 +289,7 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	} else {
 		assert(pa >= GSM_BASE && pa < GSM_BASE + 0x800000);
 		unsigned first = (pa - GSM_BASE) / 8;
-		if ((mode == I915_MEMORY || mode == I915_BIND) && (!first || scan_pages))
+		if ((mode == I915_MEMORY || mode == I915_BIND || mode == I915_FLIP) && (!first || scan_pages))
 			scan_pages++;
 		for (unsigned i = 0; i < PAGE / 8; i++) {
 			unsigned index = first + i;
@@ -407,6 +415,47 @@ static void test_gsm_window(void)
 	writable_gsm = false;
 }
 
+static void test_persistent_flip(void)
+{
+	mode = I915_FLIP;
+	probe(true);
+	const struct i915_snapshot *s = i915_boot_snapshot();
+	assert(s->memory.flip_gsm == GSM_BASE && !write_maps);
+	fail_second = true;
+	assert(!i915_flip_attach(&device, &boot));
+	assert(!pins && !allocations && !frame_counter);
+	fail_second = false;
+	occupied = true;
+	assert(!i915_flip_attach(&device, &boot));
+	assert(!pins && !allocations && !frame_counter);
+	occupied = false;
+	assert(i915_flip_attach(&device, &boot));
+	assert(!i915_frame_attach(&device) && pins == 2 * FRAME_PAGES && allocations == 2);
+	volatile uint32_t *pipe = frame_counter - 0x40 / 4;
+	assert(pipe[0x19c / 4] == s->surface && pipe[0x1ac / 4] == s->surface);
+	struct shm_object *src = calloc(1, sizeof(*src) + FRAME_PAGES * sizeof(uint64_t));
+	assert(src);
+	src->page_count = FRAME_PAGES;
+	for (unsigned i = 0; i < FRAME_PAGES; i++)
+		src->pages[i] = 0x100000000ULL + (2 * FRAME_PAGES + i) * PAGE;
+	struct os_framebuffer_present damage = {
+		.pitch = 3120 * 4, .count = 1, .damage = {{0, 0, 1, 1}}
+	};
+	uint32_t sequence;
+	for (unsigned i = 0; i < 3; i++) {
+		test_ram[2 * FRAME_PAGES * PAGE] = 42 + i;
+		assert(!i915_flip_present(src, &damage));
+		assert(i915_frame_counter(&sequence));
+		assert(pipe[0x1ac / 4] == s->memory.candidate[i % 2] * PAGE);
+		assert(test_ram[(i % 2) * FRAME_PAGES * PAGE] == 42 + i);
+	}
+	assert(i915_flip_leave(NULL) && pipe[0x1ac / 4] == s->surface);
+	assert(!i915_flip_present(src, &damage) && i915_flip_leave(src));
+	assert(pipe[0x19c / 4] == s->surface && pipe[0x1ac / 4] == s->surface);
+	assert(pins == 2 * FRAME_PAGES && allocations == 2);
+	free(src);
+}
+
 int main(int argc, char **argv)
 {
 	uint8_t edid[256];
@@ -417,8 +466,9 @@ int main(int argc, char **argv)
 	struct limine_memmap_entry *entries[] = {&e, &gsm};
 	struct limine_memmap_response map = {.entry_count=2, .entries=entries};
 	struct limine_framebuffer fb = {.edid=edid, .edid_size=sizeof(edid)};
+	bool flip_test = argc == 2 && !strcmp(argv[1], "--flip");
 	if (argc == 2) {
-		if (!strcmp(argv[1], "--synthetic")) {
+		if (flip_test || !strcmp(argv[1], "--synthetic")) {
 			test_edid(edid);
 		} else {
 			FILE *file = fopen(argv[1], "rb");
@@ -444,6 +494,10 @@ int main(int argc, char **argv)
 	assert(pci_enumerate(found, NULL));
 	test_firmware();
 	test_gsm_window();
+	if (flip_test) {
+		test_persistent_flip();
+		return 0;
+	}
 	probe(true);
 	const struct i915_snapshot *s = i915_boot_snapshot();
 	assert(s->link.lanes == 4 && s->link.h.active == 3120 && s->link.v.total == 2208);
