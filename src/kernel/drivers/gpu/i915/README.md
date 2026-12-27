@@ -17,7 +17,13 @@ registers. Run `make live-iso` to build `src/build/opensillicon-live.iso`.
   revision 03, subsystem 1ee7:2065, current assignments and fixed BAR
   geometry. It keeps PCI decode enabled, makes no config writes, and
   only maps read-only ranges of BAR0. Unknown boards skip MMIO.
-* `i915=off` skips the probe, including when both options are present.
+* **OpenSillicon Live (Intel 7d51 AUX probe)** or `i915=aux` also enables
+  native AUX reads on an active eDP link confirmed by VBT and transcoder A.
+  This experimental mode writes AUX A controller registers, temporarily
+  requests AUX power and polls with a calibrated TSC. It sends no sink
+  writes and leaves panel power and link training under firmware control.
+  If SEND stays busy, the driver stops without dropping the power request.
+* `i915=off` takes precedence over both probes.
 
 Run `pciconf -g` to read the boot snapshot through the read-only BSD
 sysctl node `hw.i915`. Reading the report never touches hardware.
@@ -54,7 +60,13 @@ does not measure pixel clock or refresh rate.
 See [OpRegion](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_opregion.c)
 and [VBT definitions](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_vbt_defs.h).
 
-Next steps include AUX communication and display page table checks. Native eDP modesetting, buffer allocation, command submission
+The AUX report includes the DPCD revision, maximum receiver lane count
+and configured line rate per lane in kbit/s. The latter can use the eDP
+1.4 indexed rate table. Reference implementations are
+[DP AUX](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_dp_aux.c)
+and [power wells](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_display_power_well.c).
+
+Next steps include display page table checks. Native eDP modesetting, buffer allocation, command submission
 and a userspace rendering interface remain unimplemented.
 
 

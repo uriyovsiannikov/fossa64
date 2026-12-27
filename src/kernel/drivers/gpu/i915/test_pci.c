@@ -9,6 +9,7 @@
 #include "kernel/framebuffer_device.h"
 #include "kernel/log.h"
 #include "kernel/heap.h"
+#include "kernel/timer.h"
 #include "display.h"
 #include "kernel/vmm.h"
 
@@ -19,7 +20,43 @@
 static _Alignas(PAGE) uint32_t ecam[(1 << 20) / 4];
 static _Alignas(PAGE) uint64_t window[16 * PAGE / 8];
 static uint64_t pages[16];
-static unsigned mapped;
+static unsigned mapped, aux_maps, sends;
+static bool indexed;
+static volatile uint32_t *aux_regs;
+static enum i915_probe_mode mode = I915_DISPLAY;
+
+uint64_t timer_tsc_frequency(void) { return 1000000000; }
+
+uint64_t timer_monotonic_ns(void)
+{
+	static uint64_t time;
+	volatile uint32_t *r = aux_regs;
+	assert(r);
+	if (r[0] & (1U << 19))
+		r[0] |= 1U << 18;
+	if (r[0] & (1U << 31)) {
+		sends++;
+		uint32_t header = r[1];
+		unsigned bytes = (header & 255) + 2;
+		r[0] = 0x400c0000 | (bytes << 20);
+		switch (header) {
+		case 0x9000000f:
+			r[1] = 0x00121484;
+			r[4] = 0x80;
+			break;
+		case 0x9022000f:
+			r[1] = 0x00141e84;
+			break;
+		case 0x90010001:
+			r[1] = indexed ? 0x00008400 : 0x00148400;
+			break;
+		case 0x90011500: r[1] = 0x00020000; break;
+		case 0x90001401: r[1] = 0x00307500; break;
+		default: abort();
+		}
+	}
+	return time += 50000;
+}
 static uint32_t power = 0x80000008, ddi = 0x8a000006;
 static uint32_t conf = 0xc0000000;
 static uint8_t nvs[3 * PAGE];
@@ -117,14 +154,18 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		assert(va == (uintptr_t)ecam + (pa - ECAM_BASE));
 		return true;
 	}
-	assert(flags == VMM_UNCACHED);
+	assert(flags == (pa == REG_BASE + 0x64000 ?
+	    (VMM_UNCACHED | VMM_WRITE) : VMM_UNCACHED));
 	unsigned n = (va - (uintptr_t)window) / PAGE;
 	assert(n < 16 && !pages[n]);
 	pages[n] = pa;
 	mapped++;
 	uint32_t *r = (uint32_t *)(uintptr_t)va;
 	memset(r, 0, PAGE);
-	if (pa == REG_BASE + 0x70000) {
+	if (pa == REG_BASE + 0x64000) {
+		aux_maps++;
+		aux_regs = r + 4;
+	} else if (pa == REG_BASE + 0x70000) {
 		r[2] = conf;
 		r[0x180 / 4] = 0x84000000;
 		r[0x188 / 4] = 196;
@@ -155,6 +196,10 @@ bool vmm_unmap_page(struct address_space *space, uint64_t va, uint64_t *pa)
 	unsigned n = (va - (uintptr_t)window) / PAGE;
 	assert(n < 16 && pages[n]);
 	*pa = pages[n];
+	if (*pa == REG_BASE + 0x64000) {
+		assert(aux_regs[0] == 0);
+		aux_regs = NULL;
+	}
 	pages[n] = 0;
 	return true;
 }
@@ -192,7 +237,7 @@ static void probe(bool accepted)
 {
 	mapped = 0;
 	assert(!mprotect(ecam, sizeof(ecam), PROT_READ));
-	i915_boot_probe(&device, true, &boot);
+	i915_boot_probe(&device, mode, &boot);
 	assert(i915_boot_snapshot()->vbt.edp_count == (accepted ? 1 : 0));
 	assert(!mprotect(ecam, sizeof(ecam), PROT_READ | PROT_WRITE));
 	assert((mapped != 0) == accepted);
@@ -224,6 +269,14 @@ int main(void)
 	probe(true);
 	const struct i915_snapshot *s = i915_boot_snapshot();
 	assert(s->link.lanes == 4 && s->link.h.active == 3120 && s->link.v.total == 2208);
+	assert(!aux_maps && !s->aux_status);
+	mode = I915_AUX;
+	probe(true);
+	assert(aux_maps == 1 && sends == 3 && s->sink.revision == 0x14);
+	assert(s->sink.max_lanes == 4 && s->sink.lane_kbps == 5400000);
+	indexed = true;
+	probe(true);
+	assert(aux_maps == 2 && sends == 8 && s->sink.lane_kbps == 6000000);
 	power |= 1U << 28;
 	probe(true);
 	assert(!s->link.lanes);
@@ -246,5 +299,6 @@ int main(void)
 	probe(false);
 	cfg[4] = device.bars[0] = 0x1800100c;
 	probe(false);
+	assert(aux_maps == 2 && sends == 8);
 	return 0;
 }

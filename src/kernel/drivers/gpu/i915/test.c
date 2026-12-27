@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "kernel/boot.h"
 #include <string.h>
 #include "arch/x86_64/pci_resource.h"
@@ -8,6 +9,16 @@
 #include "kernel/framebuffer_device.h"
 #include "kernel/log.h"
 #include "display.h"
+#include "aux.h"
+
+const char *i915_aux_probe(const struct pci_device_lease *lease,
+	const struct pci_bar_resource *bar, struct i915_snapshot *snapshot)
+{
+	(void)lease;
+	(void)bar;
+	(void)snapshot;
+	abort();
+}
 
 static struct pci_device_info gpu = {
 	.vendor_id = 0x8086, .device_id = 0x7d51, .device = 2,
@@ -174,10 +185,10 @@ static void check_panel(const char *file)
 	struct limine_framebuffer screen = {.edid=data, .edid_size=256};
 	struct boot_info boot = {.memmap=&map, .framebuffer=&screen,
 	    .hhdm_offset=(uintptr_t)data - 4096};
-	i915_boot_probe(&gpu, false, &boot);
+	i915_boot_probe(&gpu, I915_IDENTIFY, &boot);
 	assert(!i915_boot_snapshot()->panel.count);
 	e.length++;
-	i915_boot_probe(&gpu, false, &boot);
+	i915_boot_probe(&gpu, I915_IDENTIFY, &boot);
 	panel = i915_boot_snapshot()->panel;
 	assert(panel.count == 2 && panel.modes[0].preferred);
 	assert(panel.modes[0].h.active == 3120 && panel.modes[0].v.active == 2080);
@@ -218,49 +229,49 @@ int main(int argc, char **argv)
 	regs[9] = 0;
 
 	gpu.device_id++;
-	i915_boot_probe(&gpu, true, NULL);
+	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
 	gpu.device_id--;
-	i915_boot_probe(&gpu, false, NULL);
+	i915_boot_probe(&gpu, I915_IDENTIFY, NULL);
 	gpu.command = 0;
-	i915_boot_probe(&gpu, true, NULL);
+	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
 	gpu.command = 6;
 	assert(!claims);
 	board_supported = false;
-	i915_boot_probe(&gpu, true, NULL);
+	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
 	assert(!maps && !claimed);
 	board_supported = true;
 	fail_address = true;
-	i915_boot_probe(&gpu, true, NULL);
+	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
 	assert(maps == 1 && !mapped && !claimed && !matched);
 	fail_address = false;
 	unsigned count = sizeof(entries) / sizeof(*entries);
 	for (unsigned i = 0; i < count; i++)
 		entries[i] = (3ULL << 52) | (0x800003ULL + i * 4096);
 	ggc = 0x0200;
-	i915_boot_probe(&gpu, true, NULL);
+	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
 	assert(!matched && !claimed && !mapped);
 	ggc = 0xf7c0;
 	regs[7] = 0xfffff000;
-	i915_boot_probe(&gpu, true, NULL);
+	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
 	assert(!matched && !claimed && !mapped);
 	regs[7] = 0x200000;
 	for (unsigned bit = 0; bit < 3; bit++) {
 		entries[count - 1] ^= 1ULL << bit;
-		i915_boot_probe(&gpu, true, NULL);
+		i915_boot_probe(&gpu, I915_DISPLAY, NULL);
 		assert(!matched && !claimed && !mapped);
 		entries[count - 1] ^= 1ULL << bit;
 	}
 	base += 4096;
-	i915_boot_probe(&gpu, true, NULL);
+	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
 	assert(!matched && !claimed && !mapped);
 	base -= 4096;
-	i915_boot_probe(&gpu, true, NULL);
+	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
 	assert(matched && !claimed && !mapped);
 	const struct i915_snapshot *s = i915_boot_snapshot();
 	assert(s->width == 3120 && s->height == 2080 && s->pitch == 12544);
 	assert(s->verified_pages == count && s->stolen_bytes == 32U << 20);
 	assert(!strcmp(s->status, "plane 1A matches boot framebuffer"));
-	i915_boot_probe(&gpu, false, NULL);
+	i915_boot_probe(&gpu, I915_IDENTIFY, NULL);
 	assert(!s->width && !s->stolen_bytes && !s->verified_pages);
 	return 0;
 }

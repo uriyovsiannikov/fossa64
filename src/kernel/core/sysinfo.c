@@ -427,6 +427,15 @@ info_i915(struct kernel_info_report *node)
 	    !append_u64(node, s->link.v.total) || !append_text(node, " EDID timing=") ||
 	    !append_u64(node, s->link.edid_index) || !append_text(node, "\n")))
 		return -EINVAL;
+	if (s->aux_status && (!append_text(node, "AUX A: ") ||
+	    !append_text(node, s->aux_status) || !append_text(node, "\n")))
+		return -EINVAL;
+	if (s->sink.revision && (!append_text(node, "DPCD rev=0x") ||
+	    !append_hex(node, s->sink.revision, 2) ||
+	    !append_text(node, " max_lanes=") || !append_u64(node, s->sink.max_lanes) ||
+	    !append_text(node, " lane_kbps=") || !append_u64(node, s->sink.lane_kbps) ||
+	    !append_text(node, "\n")))
+		return -EINVAL;
 	if (s->width && (!append_text(node, "plane 1A ") ||
 	    !append_u64(node, s->width) || !append_text(node, "x") ||
 	    !append_u64(node, s->height) || !append_text(node, " pitch=") ||

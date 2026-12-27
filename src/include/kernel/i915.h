@@ -28,7 +28,14 @@ struct i915_link {
 	struct i915_axis h, v;
 	unsigned lanes, edid_index; /* one-based timing match, zero if unknown */
 };
+struct i915_sink {
+	uint8_t revision, max_lanes;
+	uint32_t lane_kbps;
+};
+enum i915_probe_mode { I915_IDENTIFY, I915_DISPLAY, I915_AUX };
 struct i915_snapshot {
+	struct i915_sink sink;
+	const char *aux_status;
 	struct i915_link link;
 	const char *link_status;
 	struct i915_vbt vbt;
@@ -40,7 +47,7 @@ struct i915_snapshot {
 
 const struct i915_snapshot *i915_boot_snapshot(void);
 bool i915_matches(const struct pci_device_info *device);
-void i915_boot_probe(const struct pci_device_info *device, bool read_display,
+void i915_boot_probe(const struct pci_device_info *device, enum i915_probe_mode mode,
 	const struct boot_info *boot);
 
 #endif

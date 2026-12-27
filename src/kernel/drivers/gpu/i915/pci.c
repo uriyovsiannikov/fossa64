@@ -4,6 +4,7 @@
 #include "kernel/log.h"
 #include "arch/x86_64/pci_resource.h"
 #include "display.h"
+#include "aux.h"
 
 static struct i915_snapshot snapshot = {.status = "absent or disabled"};
 
@@ -24,7 +25,7 @@ i915_matches(const struct pci_device_info *d)
 
 static const char *
 probe_display(const struct boot_info *boot, const struct pci_device_lease *claim,
-	uint64_t offset,
+	uint64_t offset, enum i915_probe_mode mode,
 	const struct os_framebuffer_info *fb)
 {
 	struct pci_bar_resource mmio;
@@ -37,6 +38,8 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	i915_vbt_boot(boot, &snapshot.vbt);
 	snapshot.link_status = i915_link_read(claim, &mmio, &snapshot.vbt,
 	    &snapshot.panel, &snapshot.link);
+	if (mode == I915_AUX)
+		snapshot.aux_status = i915_aux_probe(claim, &mmio, &snapshot);
 	if (!pci_mmio_map_readonly(claim, &mmio, I915_PLANE_A_BASE,
 	    I915_PLANE_LENGTH, &mapping))
 		return "display mapping failed";
@@ -76,7 +79,7 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 }
 
 void
-i915_boot_probe(const struct pci_device_info *d, bool read_display,
+i915_boot_probe(const struct pci_device_info *d, enum i915_probe_mode mode,
 	const struct boot_info *boot)
 {
 	struct pci_bar_resource mmio, aperture;
@@ -103,14 +106,14 @@ i915_boot_probe(const struct pci_device_info *d, bool read_display,
 	klog_u64(base - aperture.base);
 	klog("\n");
 	snapshot.status = "8086:7d51 detected, display probe disabled";
-	if (!read_display)
+	if (mode == I915_IDENTIFY)
 		return;
 	if (!pci_device_claim(d, &claim)) {
 		snapshot.status = "PCI claim failed";
 		klog("i915: PCI claim failed\n");
 		return;
 	}
-	const char *status = probe_display(boot, &claim, base - aperture.base, &fb);
+	const char *status = probe_display(boot, &claim, base - aperture.base, mode, &fb);
 	if (!pci_device_release(&claim))
 		status = "PCI release failed";
 	snapshot.status = status;

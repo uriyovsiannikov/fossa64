@@ -18,4 +18,8 @@ enum i915_aux_result {
 
 enum i915_aux_result i915_aux_read(const struct i915_aux_io *io,
 	uint32_t address, uint8_t *data, size_t count);
+const char *i915_dpcd_read(const struct i915_aux_io *io, unsigned lanes,
+	struct i915_sink *sink);
+const char *i915_aux_probe(const struct pci_device_lease *claim,
+	const struct pci_bar_resource *bar, struct i915_snapshot *snapshot);
 #endif
