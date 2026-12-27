@@ -300,7 +300,7 @@ I915_RECT := $(I915_VENDOR)/drivers/gpu/drm/drm_rect.c
 $(BUILD_DIR)/i915_drm_rect.o: $(I915_RECT) $(I915_HEADERS) | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) $(I915_INCLUDES) -c $< -o $@
 
-$(BUILD_DIR)/i915_%.o: $(I915_DIR)/%.c $(I915_DIR)/display.h $(I915_DIR)/scanout.h src/include/kernel/i915.h $(I915_HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/i915_%.o: $(I915_DIR)/%.c $(I915_DIR)/display.h $(I915_DIR)/scanout.h $(I915_DIR)/blt.h src/include/kernel/i915.h $(I915_HEADERS) | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) $(I915_INCLUDES) -c $< -o $@
 
 I915_CHECK_FLAGS := $(I915_INCLUDES) -DI915_TEST_MMIO -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine
@@ -544,7 +544,7 @@ KERNEL_OBJECTS := $(BUILD_DIR)/main.o $(BUILD_DIR)/boot.o $(BUILD_DIR)/boot_entr
 	$(BUILD_DIR)/ioapic.o $(BUILD_DIR)/reset.o $(BUILD_DIR)/ahci.o $(BUILD_DIR)/nvme.o $(BUILD_DIR)/block.o \
 	$(BUILD_DIR)/block_silliconfs.o $(BUILD_DIR)/gpt.o $(BUILD_DIR)/root_device.o $(BUILD_DIR)/mount.o \
 	$(BUILD_DIR)/pci.o $(BUILD_DIR)/pci_resource.o $(BUILD_DIR)/dma.o \
-	$(BUILD_DIR)/i915_gt.o $(BUILD_DIR)/i915_kms.o $(BUILD_DIR)/i915_gem.o $(BUILD_DIR)/i915_drm_rect.o $(BUILD_DIR)/i915_drm_dp.o $(BUILD_DIR)/i915_dpcd.o $(BUILD_DIR)/i915_aux.o $(BUILD_DIR)/i915_display.o $(BUILD_DIR)/i915_vbt.o $(BUILD_DIR)/i915_frame.o $(BUILD_DIR)/i915_link.o $(BUILD_DIR)/i915_panel.o $(BUILD_DIR)/i915_ggtt.o $(BUILD_DIR)/i915_scanout.o $(BUILD_DIR)/i915_irq.o $(BUILD_DIR)/i915_flip.o $(BUILD_DIR)/i915_bind.o $(BUILD_DIR)/i915_pci.o \
+	$(BUILD_DIR)/i915_blt.o $(BUILD_DIR)/i915_gt.o $(BUILD_DIR)/i915_kms.o $(BUILD_DIR)/i915_gem.o $(BUILD_DIR)/i915_drm_rect.o $(BUILD_DIR)/i915_drm_dp.o $(BUILD_DIR)/i915_dpcd.o $(BUILD_DIR)/i915_aux.o $(BUILD_DIR)/i915_display.o $(BUILD_DIR)/i915_vbt.o $(BUILD_DIR)/i915_frame.o $(BUILD_DIR)/i915_link.o $(BUILD_DIR)/i915_panel.o $(BUILD_DIR)/i915_ggtt.o $(BUILD_DIR)/i915_scanout.o $(BUILD_DIR)/i915_irq.o $(BUILD_DIR)/i915_flip.o $(BUILD_DIR)/i915_bind.o $(BUILD_DIR)/i915_pci.o \
 	$(BUILD_DIR)/nouveau_device.o $(BUILD_DIR)/nouveau_pci.o \
 	$(BUILD_DIR)/nouveau_bios.o $(BUILD_DIR)/nouveau_bios_shadow.o \
 	$(BUILD_DIR)/nouveau_edid.o $(BUILD_DIR)/nouveau_ddc.o $(BUILD_DIR)/nouveau_ddc_pci.o \

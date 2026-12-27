@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: BSD-2-Clause
+#ifndef I915_BLT_H
+#define I915_BLT_H
+
+#include "kernel/i915.h"
+#include "abi/framebuffer.h"
+
+/* Addresses are offsets in a private BCS0 GPU address space. A batch
+ * never accepts physical page addresses or user-supplied command words. */
+struct i915_blt_surface {
+	uint32_t address, pages, pitch, width, height;
+};
+
+struct i915_blt_batch {
+	uint32_t words[1024];
+	unsigned used;
+	bool ready, sealed;
+	struct i915_gt_info gt;
+	struct i915_blt_surface src, dst;
+};
+
+bool i915_blt_begin(struct i915_blt_batch *, const struct i915_gt_info *,
+    struct i915_blt_surface src, struct i915_blt_surface dst);
+bool i915_blt_clear(struct i915_blt_batch *, uint32_t color);
+bool i915_blt_copy(struct i915_blt_batch *, struct os_framebuffer_damage rect);
+bool i915_blt_end(struct i915_blt_batch *);
+
+#endif
