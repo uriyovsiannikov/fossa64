@@ -47,8 +47,17 @@ map_data(struct i915_buffer *pool, unsigned first, uint32_t base,
 	return true;
 }
 
-/* Model a contiguous GGTT window over the final six scattered pages.
- * Neither this address nor the local PTEs are installed in the device. */
+/* gen8_init_rsvd: dedicate a GPU-only page to the BCS0 workaround.
+ * Use the final PTE of the batch PT, well clear of executable commands. */
+static void
+map_wa(const struct i915_buffer *pool, unsigned first, unsigned page)
+{
+	_Static_assert(I915_BLT_WA == I915_BLT_BATCH + (ENTRIES - 1) * SHM_PAGE_SIZE, "WA slot");
+	table(pool, first + BATCH_PT)[ENTRIES - 1] =
+	    gen12_pte_encode(pool->object->pages[page], MTL_PAT_UC, 0);
+}
+
+/* Only the offline layout uses this synthetic GGTT base. */
 #define TRIAL_BASE 0x02000000U
 static bool
 stage_context(const struct i915_buffer *pool, unsigned first, unsigned root_page,
@@ -87,7 +96,7 @@ const struct os_framebuffer_damage i915_bcs_damage[I915_BCS_STEPS] = {
 };
 
 /* The small resident copy test owns all dependencies in the same pinned
- * object as the GuC. Its PPGTT exposes just the batch and two data pages. */
+ * object as the GuC. Its PPGTT exposes the batch, two data pages and WA scratch. */
 bool
 i915_bcs_stage(const struct i915_buffer *pool, unsigned first, uint32_t lrc_base,
     const struct i915_gt_info *gt)
@@ -112,6 +121,7 @@ i915_bcs_stage(const struct i915_buffer *pool, unsigned first, uint32_t lrc_base
 		table(pool, first + pt[i])[0] = gen12_pte_encode(
 		    pool->object->pages[first + page[i]], MTL_PAT_UC, i == 2 ? 0 : PTE_READ_ONLY);
 	}
+	map_wa(pool, first, first + I915_BCS_WA_PAGE);
 	_Static_assert(I915_BCS_STEPS * I915_BCS_BATCH_STRIDE <= SHM_PAGE_SIZE, "copy batches");
 	uint8_t *commands = (void *)table(pool, first + BATCH_PAGE);
 	if (!stage_context(pool, first + I915_BCS_DATA_PAGES, first, lrc_base, gt))
@@ -150,6 +160,7 @@ i915_blt_stage(struct i915_buffer *pool, const struct i915_buffer *pair,
 	}
 	unsigned dst_pt = DATA_PTS + (pair[0].pinned + ENTRIES - 1) / ENTRIES;
 	unsigned count = dst_pt + (pair[1].pinned + ENTRIES - 1) / ENTRIES;
+	unsigned scratch = count++;
 	if (!i915_buffer_create(pool, 4096, count + I915_LRC_PAGES))
 		return false;
 	link_table(pool, ROOT, 0, PDP);
@@ -157,6 +168,7 @@ i915_blt_stage(struct i915_buffer *pool, const struct i915_buffer *pair,
 	link_table(pool, DIRECTORY, I915_BLT_BATCH >> 21, BATCH_PT);
 	table(pool, BATCH_PT)[0] = gen12_pte_encode(pool->object->pages[BATCH_PAGE],
 	    MTL_PAT_UC, PTE_READ_ONLY);
+	map_wa(pool, 0, scratch);
 	if (!map_data(pool, DATA_PTS, I915_BLT_SRC, &pair[0], true) ||
 	    !map_data(pool, dst_pt, I915_BLT_DST, &pair[1], false) ||
 	    !stage_context(pool, count, ROOT, TRIAL_BASE, &batch->gt)) {
@@ -211,13 +223,14 @@ i915_present_map(struct i915_buffer *pool, const struct i915_buffer *src,
 				return false;
 		count += (b->pinned + ENTRIES - 1) / ENTRIES;
 	}
-	if (!i915_buffer_create(pool, SHM_PAGE_SIZE, count))
+	if (!i915_buffer_create(pool, SHM_PAGE_SIZE, count + 1))
 		return false;
 	link_table(pool, ROOT, 0, PDP);
 	link_table(pool, PDP, 0, DIRECTORY);
 	link_table(pool, DIRECTORY, I915_BLT_BATCH >> 21, BATCH_PT);
 	table(pool, BATCH_PT)[0] = gen12_pte_encode(pool->object->pages[BATCH_PAGE],
 	    MTL_PAT_UC, PTE_READ_ONLY);
+	map_wa(pool, 0, count);
 	unsigned pt = DATA_PTS;
 	for (unsigned i = 0; i < 3; i++) {
 		if (!map_data(pool, pt, va[i], buffers[i], !i) ||

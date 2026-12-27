@@ -296,7 +296,9 @@ static void test_ppgtt(void)
 	assert(walk(&pool, I915_BLT_SRC) == (pool.object->pages[7] | 0x11));
 	assert(walk(&pool, I915_BLT_DST) == (pool.object->pages[8] | 0x13));
 	assert(!walk(&pool, I915_BLT_DST + 4096) && !walk(&pool, 0x12009000));
-	const uint32_t *slots = (void *)ram[pool.object->pages[13] / 4096];
+	assert(walk(&pool, 0x3ff000) == (pool.object->pages[9] | 0x13));
+	assert(!walk(&pool, 0x3fe000) && !walk(&pool, 0x400000));
+	const uint32_t *slots = (void *)ram[pool.object->pages[14] / 4096];
 	const uint32_t *commands = (void *)ram[pool.object->pages[4] / 4096];
 	const unsigned xy[] = {0, 0x20007, 0x60019}, end[] = {0x100040, 0xb0026, 0x100040};
 	for (unsigned i = 0; i < 3; i++) {
@@ -351,9 +353,9 @@ static void test_ppgtt(void)
 	assert(pins == src.pages + dst.pages && allocs == pins);
 	batch.gt.estimated = false;
 	assert(i915_blt_stage(&pool, pair, &batch));
-	assert(pool.pinned == 37 && !walk(&pool, 0));
-	const uint32_t *regs = (void *)ram[pool.object->pages[32] / 4096];
-	const uint32_t *ring = (void *)ram[pool.object->pages[35] / 4096];
+	assert(pool.pinned == 38 && !walk(&pool, 0));
+	const uint32_t *regs = (void *)ram[pool.object->pages[33] / 4096];
+	const uint32_t *ring = (void *)ram[pool.object->pages[36] / 4096];
 	assert(regs[51] == pool.object->pages[0] && !regs[49]);
 	assert(ring[6] == I915_BLT_BATCH && !walk(&pool, regs[9]));
 	assert(ring[17] == regs[9] + 4096 + 4 && !walk(&pool, ring[17] - 4));

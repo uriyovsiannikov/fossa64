@@ -80,7 +80,7 @@ static unsigned fail_guc_pin;
 bool dma_identity_addressing_available(void) { return true; }
 bool shm_object_create(size_t count, struct shm_object **out)
 {
-	assert((runtime && ((count == 6370 && allocations <= 3) || (count == 44 && allocations == 4))) || (count && count == guc_pages && !allocations) || (count == 6370 && allocations < 2) || (count == 37 && allocations == 2));
+	assert((runtime && ((count == 6370 && allocations <= 3) || (count == 45 && allocations == 4))) || (count && count == guc_pages && !allocations) || (count == 6370 && allocations < 2) || (count == 38 && allocations == 2));
 	pinning_guc = count == guc_pages;
 	struct shm_object *o = calloc(1, sizeof(*o) + count * sizeof(uint64_t));
 	assert(o);
@@ -1130,7 +1130,7 @@ static void test_present_frames(void)
 	}
 	assert(!i915_bcs_present_active() && i915_flip_present(src, &damage) == -ENODEV);
 	assert(frame_counter[(0x1ac - 0x40) / 4] == i915_boot_snapshot()->surface);
-	assert(allocations == 5 && pins == guc_pages + 3 * FRAME_PAGES + 44);
+	assert(allocations == 5 && pins == guc_pages + 3 * FRAME_PAGES + 45);
 	free(src);
 }
 
@@ -1141,8 +1141,8 @@ static void test_guc_resident(unsigned fw)
 	if (ct_case) {
 		mode = presenting ? I915_BCS_PRESENT : damage ? I915_BCS_DAMAGE : copy_case ? I915_BCS_COPY : reg_case ? I915_BCS_REGISTER : bcs_trial ? I915_BCS_PIN : I915_GUC_CT;
 		if (bcs_trial) {
-			memset(test_ram + guc_pages * PAGE, 0xff, 15 * PAGE);
-			guc_pages += 15;
+			memset(test_ram + guc_pages * PAGE, 0xff, 16 * PAGE);
+			guc_pages += 16;
 		}
 		ct_base = 0x12000000 + (guc_pages - fw - 276) * PAGE;
 		memset(test_ram + guc_pages * PAGE, 0xff, 6 * PAGE);
@@ -1211,11 +1211,11 @@ static void test_guc_resident(unsigned fw)
 		assert(!requests && !g->ct_status);
 	}
 	if (bcs_trial) {
-		unsigned first = guc_pages - 21;
+		unsigned first = guc_pages - 22;
 		uint32_t lrc = ct_base - 6 * PAGE;
 		assert(g->bcs_lrc == lrc && g->bcs_status);
-		const uint32_t *regs = (void *)(test_ram + (first + 10) * PAGE);
-		const uint32_t *ring = (void *)(test_ram + (first + 13) * PAGE);
+		const uint32_t *regs = (void *)(test_ram + (first + 11) * PAGE);
+		const uint32_t *ring = (void *)(test_ram + (first + 14) * PAGE);
 		assert(regs[49] == 1 && regs[51] == first * PAGE && regs[9] == lrc + 4 * PAGE);
 		assert(ring[6] == 0x200000 && ring[17] == lrc + 5 * PAGE + 4);
 		if (damage) {

@@ -20,6 +20,7 @@ struct i915_blt_batch {
 };
 
 #define I915_BLT_BATCH 0x00200000U
+#define I915_BLT_WA    0x003ff000U
 #define I915_BLT_SRC   0x04000000U
 #define I915_BLT_DST   0x08000000U
 #define I915_BLT_DST2  0x0c000000U
@@ -42,7 +43,7 @@ enum { I915_BCS_STEPS = 3, I915_BCS_BATCH_STRIDE = 64, I915_BCS_RING_STRIDE = 96
 extern const struct os_framebuffer_damage i915_bcs_damage[I915_BCS_STEPS];
 bool i915_lrc_copy_slot(uint32_t *ring, uint32_t base, unsigned slot, uint32_t seqno);
 struct i915_buffer;
-enum { I915_BCS_SRC_PAGE = 7, I915_BCS_DST_PAGE, I915_BCS_DATA_PAGES, I915_BCS_PAGES = I915_BCS_DATA_PAGES + I915_LRC_PAGES };
+enum { I915_BCS_SRC_PAGE = 7, I915_BCS_DST_PAGE, I915_BCS_WA_PAGE, I915_BCS_DATA_PAGES, I915_BCS_PAGES = I915_BCS_DATA_PAGES + I915_LRC_PAGES };
 bool i915_present_map(struct i915_buffer *, const struct i915_buffer *, const struct i915_buffer *);
 bool i915_present_batch(struct i915_buffer *, const struct i915_blt_batch *);
 bool i915_bcs_stage(const struct i915_buffer *, unsigned first, uint32_t lrc_base,
