@@ -38,7 +38,7 @@ def run_command(command):
         time.sleep(0.10)
 
 
-def frame_visible():
+def frame_visible(terminal=False):
     monitor('screendump ' + str(shot))
     time.sleep(0.25)
     if not shot.exists():
@@ -47,21 +47,41 @@ def frame_visible():
     if len(ppm) != 4 or ppm[0] != b'P6':
         return False
     width, height = map(int, ppm[1].split())
-    return (len(ppm[3]) == width * height * 3 and
-            ppm[3][:3] == bytes.fromhex('0c1727') and
-            ppm[3].count(bytes.fromhex('28c4ac')) > 9000)
+    pixels = ppm[3]
+    if len(pixels) != width * height * 3:
+        return False
+    return (pixels[:3] == bytes.fromhex('000b17') and
+            pixels.count(bytes.fromhex('002244')) > 100000 and
+            (pixels.count(bytes(3)) > 150000) == terminal)
 
 
 try:
     wait_for(lambda: b'/% ' in log.read_bytes(), 'No console prompt')
-    run_command('weston -- weston --client')
-    wait_for(frame_visible, 'Client pixels missing from QEMU framebuffer')
+    run_command('weston')
+    wait_for(lambda: b'weston: desktop ready' in log.read_bytes(), 'Panel failed')
+    wait_for(frame_visible, 'Desktop missing from framebuffer')
+    monitor('mouse_move 20 15')
+    time.sleep(0.5)
+    monitor('mouse_button 1')
+    time.sleep(0.2)
+    monitor('mouse_button 0')
+    monitor('mouse_move 110 110')
+    wait_for(lambda: frame_visible(True), 'Launcher failed to open terminal')
+    run_command('uname -a')
+    run_command('cd usr')
+    run_command('ls bin')
+    time.sleep(0.5)
+    if not frame_visible(True):
+        raise RuntimeError('Lost terminal')
+    (base / 'terminal.ppm').write_bytes(shot.read_bytes())
+    run_command('exit')
+    wait_for(frame_visible, 'Terminal failed to process exit through the PTY')
     monitor('sendkey f12')
     wait_for(lambda: b'/% ' in log.read_bytes().split(b'F12 exits)')[-1],
              'F12 did not return to sh')
     run_command('weston --check')
     wait_for(lambda: b'WESTON_PASS' in log.read_bytes(), 'Second session failed')
-    print('WESTON_PASS: xdg-shell, wl_shm, Pixman, framebuffer, F12 and restart')
+    print('WESTON_PASS: panel, mouse, terminal, PTY, xdg-shell, wl_shm, Pixman, framebuffer, F12 and restart')
 finally:
     if qemu.poll() is None:
         qemu.terminate()
