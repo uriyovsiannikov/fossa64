@@ -378,6 +378,10 @@ It leaves an existing kernel acknowledgement alone. Both handshake
 waits have a 50 ms deadline and a poll limit. The only writable lease
 covers the request register. WOPCM and GuC status use a read-only lease.
 The driver drops its request even on acquisition timeout.
+A separate read-only GDRST mapping detects full GT and GuC resets. If
+either is already active, the probe waits up to 2 ms for acknowledgement
+and another 50 microseconds for registers to settle. It discards samples
+if a reset is observed during inspection. It never requests a reset.
 
 `pciconf -g` reports the firmware lock and partition capacity. The
 drm-kmod layout check reserves 36 KiB for hardware contexts and 24 KiB

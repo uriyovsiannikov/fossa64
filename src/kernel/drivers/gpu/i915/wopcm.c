@@ -16,13 +16,56 @@
 #define SZ_8M (8U << 20)
 
 struct intel_uncore {
-	const volatile u32 *regs;
-	bool invalid;
+	const volatile u32 *regs, *reset;
+	bool invalid, reset_seen;
 };
+
+/* The probe has no ownership of any in-flight reset. Observe GDRST
+ * through a separate read-only lease and never issue a reset request. */
+#define RESET_DOMAINS (GEN6_GRDOM_FULL | GEN11_GRDOM_GUC)
+static const char *
+wait_reset(const volatile u32 *reset, const volatile u32 *ack)
+{
+	u32 value = *reset;
+	if (!(value & RESET_DOMAINS))
+		return NULL;
+	uint64_t start = timer_monotonic_ns(), settled = 0;
+	bool cleared = false;
+	for (unsigned i = 0; i < 100000; i++) {
+		u32 wake = *ack;
+		if (wake == UINT32_MAX || !(wake & FORCEWAKE_KERNEL))
+			return "forcewake lost";
+		if (value == UINT32_MAX)
+			return "invalid GDRST read";
+		uint64_t now = timer_monotonic_ns();
+		/* gen6_hw_domain_reset: 2 ms acknowledgement, 50 us settling. */
+		if (!cleared) {
+			if (now - start >= 2000000ULL)
+				return "GT reset timeout";
+			if (!(value & RESET_DOMAINS)) {
+				cleared = true;
+				settled = now;
+			}
+		} else if (value & RESET_DOMAINS) {
+			return "GT reset restarted";
+		} else if (now - settled >= 50000ULL) {
+			return NULL;
+		}
+		__asm__ volatile ("pause");
+		value = *reset;
+	}
+	return "GT reset poll limit";
+}
 
 static u32
 intel_uncore_read(struct intel_uncore *uc, i915_reg_t reg)
 {
+	if (*uc->reset & RESET_DOMAINS)
+		uc->reset_seen = true;
+	if (uc->invalid || uc->reset_seen) {
+		uc->invalid = true;
+		return UINT32_MAX;
+	}
 	u32 value = uc->regs[(reg.reg - GUC_STATUS.reg) / sizeof(u32)];
 	if (value == UINT32_MAX)
 		uc->invalid = true;
@@ -135,10 +178,19 @@ sample(volatile u32 *request, const volatile u32 *ack, struct intel_uncore *uc,
 	*request = __MASKED_FIELD(FORCEWAKE_KERNEL, FORCEWAKE_KERNEL);
 	const char *result = "forcewake timeout";
 	if (wait_ack(ack, true)) {
-		result = check_layout(uc, ack, g);
+		result = wait_reset(uc->reset, ack);
+		if (!result) {
+			result = check_layout(uc, ack, g);
+			if (uc->reset_seen || (*uc->reset & RESET_DOMAINS)) {
+				g->observed_load = NULL;
+				g->wopcm_base = g->wopcm_size = 0;
+				result = "GT reset during probe";
+			}
+		}
 		u32 value = *ack;
 		if (value == UINT32_MAX || !(value & FORCEWAKE_KERNEL)) {
 			g->observed_load = NULL;
+			g->wopcm_base = g->wopcm_size = 0;
 			result = "forcewake lost";
 		}
 	}
@@ -151,8 +203,8 @@ i915_wopcm_probe(const struct pci_device_lease *owner, const struct pci_bar_reso
     struct i915_snapshot *s)
 {
 	struct i915_guc_info *g = &s->guc;
-	struct pci_mmio_lease ack = {0}, req = {0}, regs = {0};
-	volatile void *a, *r, *p;
+	struct pci_mmio_lease ack = {0}, req = {0}, regs = {0}, reset = {0};
+	volatile void *a, *r, *p, *rst;
 	if (!g->staged || !g->dma_bytes || s->gt.estimated || s->gt.major != 12 ||
 	    s->gt.release < 70 || s->gt.release > 74 || s->gt.uc_index != 9 ||
 	    !timer_tsc_frequency() || !pci_arl_p_display_current(owner)) {
@@ -161,16 +213,20 @@ i915_wopcm_probe(const struct pci_device_lease *owner, const struct pci_bar_reso
 	}
 	g->wopcm_status = "GT mapping failed";
 	if (pci_mmio_map_readonly(owner, bar, FORCEWAKE_ACK_GT_MTL.reg, 4, &ack) &&
+	    pci_mmio_map_readonly(owner, bar, GEN6_GDRST.reg, 4, &reset) &&
 	    pci_mmio_map_readonly(owner, bar, GUC_STATUS.reg,
 	        DMA_GUC_WOPCM_OFFSET.reg - GUC_STATUS.reg + 4, &regs) &&
 	    pci_mmio_map(owner, bar, FORCEWAKE_GT_GEN9.reg, 4, &req) &&
 	    pci_mmio_lease_address(&ack, &a) && pci_mmio_lease_address(&regs, &p) &&
-	    pci_mmio_lease_address(&req, &r) && pci_arl_p_display_current(owner)) {
-		struct intel_uncore uc = {.regs = p};
+	    pci_mmio_lease_address(&req, &r) && pci_mmio_lease_address(&reset, &rst) &&
+	    pci_arl_p_display_current(owner)) {
+		struct intel_uncore uc = {.regs = p, .reset = rst};
 		g->wopcm_status = sample(r, a, &uc, g);
 	}
 	bool ok = !req.generation || pci_mmio_release(&req);
 	if (regs.generation && !pci_mmio_release(&regs))
+		ok = false;
+	if (reset.generation && !pci_mmio_release(&reset))
 		ok = false;
 	if (ack.generation && !pci_mmio_release(&ack))
 		ok = false;

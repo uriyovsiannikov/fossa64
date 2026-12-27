@@ -133,8 +133,9 @@ static volatile uint32_t *wake_ack, *wake_req;
 static unsigned wake_maps, wake_ticks;
 static uint32_t *dma_ctrl, dma_initial, guc_initial = 0x8000f00a;
 static bool finish_dma;
+static uint32_t *gdrst;
 static enum { WAKE_OK, BUSY, NO_ACK, STUCK, UNLOCKED, SMALL, OVERFLOW,
-    PRIVILEGED, BAD_READ, MAP_FAIL } wake_case;
+    PRIVILEGED, BAD_READ, RESET_BUSY, RESET_DONE, RESET_INVALID, RESET_DURING, MAP_FAIL } wake_case;
 
 uint64_t timer_tsc_frequency(void) { return 1000000000; }
 
@@ -143,6 +144,10 @@ uint64_t timer_monotonic_ns(void)
 	static uint64_t time;
 	if (wake_req) {
 		assert(wake_ack && (*wake_req == 0x10001 || *wake_req == 0x10000));
+		if (wake_case == RESET_DONE && ++wake_ticks == 4)
+			*gdrst = 0;
+		if (wake_case == RESET_DURING && ++wake_ticks == 2)
+			*gdrst = 8;
 		if (finish_dma && ++wake_ticks == 5)
 			*dma_ctrl &= ~1U;
 		if (*wake_req == 0x10001 && wake_case != NO_ACK)
@@ -330,6 +335,11 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	} else if (pa == REG_BASE + 0xa000) {
 		assert(writable);
 		wake_req = &r[0x188 / 4];
+	} else if (pa == REG_BASE + 0x9000) {
+		assert(!writable && mode == I915_WOPCM);
+		gdrst = &r[0x41c / 4];
+		*gdrst = wake_case == RESET_BUSY ? 8 : wake_case == RESET_DONE ? 1 :
+		    wake_case == RESET_INVALID ? UINT32_MAX : 0;
 	} else if (pa == REG_BASE + 0xc000) {
 		assert(!writable && mode == I915_WOPCM);
 		r[0] = wake_case == BAD_READ ? UINT32_MAX : guc_initial;
@@ -421,6 +431,8 @@ bool vmm_unmap_page(struct address_space *space, uint64_t va, uint64_t *pa)
 			    (occupied && *pa == GSM_BASE + 0x80000 && !j ? 2U : 0U));
 		written[n] = false;
 	}
+	if (*pa == REG_BASE + 0x9000)
+		gdrst = NULL;
 	if (*pa == REG_BASE + 0xc000) {
 		assert(*dma_ctrl == (finish_dma ? dma_initial & ~1U : dma_initial));
 		dma_ctrl = NULL;
@@ -748,12 +760,18 @@ int main(int argc, char **argv)
 		[NO_ACK]="forcewake timeout", [STUCK]="forcewake release timeout",
 		[UNLOCKED]="missing firmware lock", [SMALL]="firmware too large",
 		[OVERFLOW]="invalid partition", [PRIVILEGED]="invalid partition",
-		[BAD_READ]="invalid GT read", [MAP_FAIL]="GT mapping failed"
+		[BAD_READ]="invalid GT read", [RESET_BUSY]="GT reset timeout",
+		[RESET_DONE]="locked, firmware fits", [RESET_INVALID]="invalid GDRST read",
+		[RESET_DURING]="GT reset during probe", [MAP_FAIL]="GT mapping failed"
 	};
 	for (wake_case = WAKE_OK; wake_case <= MAP_FAIL; wake_case++) {
 		probe(true);
 		assert(s->guc.staged && !strcmp(s->guc.wopcm_status, results[wake_case]));
-		assert(!wake_req && !wake_ack);
+		assert(!wake_req && !wake_ack && !gdrst);
+		if (wake_case == RESET_BUSY || wake_case == RESET_INVALID || wake_case == RESET_DURING)
+			assert(!s->guc.observed_load && !s->guc.wopcm_size);
+		if (wake_case == RESET_DONE)
+			assert(wake_ticks >= 6);
 		if (wake_case == WAKE_OK) {
 			assert(s->guc.wopcm_base == 0x40000 && s->guc.wopcm_size == 0x200000);
 			assert(s->guc.bootrom == 5 && s->guc.ukernel == 0xf0 && s->guc.auth == 2);
