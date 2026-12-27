@@ -93,7 +93,7 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	snapshot.stolen_bytes = dsm_bytes;
 	snapshot.verified_pages = verified;
 	bool complete = verified && (uint64_t)verified * 4096 >= (uint64_t)plane.pitch * plane.height;
-	if ((mode == I915_MEMORY || mode == I915_BIND) && complete) {
+	if ((mode == I915_MEMORY || mode == I915_BIND || mode == I915_FLIP) && complete) {
 		i915_memory_scan(claim, &mmio, gsm, offset, &snapshot);
 		if (snapshot.memory.error) {
 			snapshot.verified_pages = 0;
@@ -115,6 +115,8 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 			return error ? error : "plane 1A changed during verification";
 		}
 	}
+	if (mode == I915_FLIP && complete && snapshot.refresh_millihz)
+		snapshot.memory.flip_gsm = gsm;
 	if (mode == I915_BIND && complete)
 		snapshot.memory.buffer_status = i915_live_trial(claim, &mmio, boot, gsm, &snapshot);
 	if (mode == I915_MEMORY && complete)

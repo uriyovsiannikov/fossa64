@@ -41,12 +41,13 @@ struct i915_sink {
 	uint8_t revision, max_lanes;
 	uint32_t lane_kbps;
 };
-enum i915_probe_mode { I915_IDENTIFY, I915_DISPLAY, I915_AUX, I915_MEMORY, I915_BIND };
+enum i915_probe_mode { I915_IDENTIFY, I915_DISPLAY, I915_AUX, I915_MEMORY, I915_BIND, I915_FLIP };
 struct i915_memory {
 	const char *error;
 	uint32_t mapped_pages, unique_dsm_pages;
 	uint32_t largest_zero_run, largest_unmapped_dsm_run;
 	uint32_t candidate[2]; /* GGTT page indices, kernel only */
+	uint64_t flip_gsm; /* kernel only, explicit flip probe */
 	const char *buffer_status;
 };
 struct i915_snapshot {
@@ -66,6 +67,7 @@ struct i915_snapshot {
 };
 
 const struct i915_snapshot *i915_boot_snapshot(void);
+bool i915_flip_attach(const struct pci_device_info *, const struct boot_info *);
 bool i915_frame_attach(const struct pci_device_info *device);
 bool i915_frame_counter(uint32_t *sequence);
 bool i915_matches(const struct pci_device_info *device);

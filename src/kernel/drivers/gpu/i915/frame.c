@@ -3,6 +3,7 @@
 #include "kernel/timer.h"
 #include "arch/x86_64/pci_resource.h"
 #include "display.h"
+#include "scanout.h"
 
 #define PIPE_A_FRAME 0x70040U
 #define SAMPLE_NS 90000000ULL
@@ -96,6 +97,7 @@ i915_frame_sample(const struct pci_device_lease *claim,
 #define PIPE_WINDOW (I915_PLANE_A_BASE + I915_PLANE_LENGTH - TRANS_A_CONF)
 
 static const volatile uint32_t *pipe_a;
+static struct i915_flip flips;
 
 static bool
 read_sequence(const volatile uint32_t *regs, uint32_t *sequence)
@@ -104,6 +106,7 @@ read_sequence(const volatile uint32_t *regs, uint32_t *sequence)
 		return false;
 	uint32_t count = regs[(PIPE_A_FRAME - TRANS_A_CONF) / 4];
 	if (!i915_plane_a_active(regs + (I915_PLANE_A_BASE - TRANS_A_CONF) / 4,
+	    flips.armed && flips.front < 2 ? flips.surface[flips.front] :
 	    i915_boot_snapshot()->surface))
 		return false;
 	*sequence = count;
@@ -138,4 +141,63 @@ bool
 i915_frame_counter(uint32_t *sequence)
 {
 	return pipe_a && sequence && read_sequence(pipe_a, sequence);
+}
+
+/* Acquired once, before the read-only counter attaches. Keep the claim,
+ * both guarded GSM leases and every pinned page until shutdown. */
+bool
+i915_flip_attach(const struct pci_device_info *device, const struct boot_info *boot)
+{
+	static struct pci_device_lease owner;
+	static struct pci_mmio_lease mappings[3];
+	const struct i915_snapshot *s = i915_boot_snapshot();
+	const uint32_t *start = s->memory.candidate;
+	size_t count = (size_t)s->verified_pages + 2;
+	struct pci_bar_resource bar;
+	volatile void *ptr;
+	unsigned mapped = 0;
+	if (pipe_a || flips.buffers[0].object || flips.buffers[1].object ||
+	    !s->memory.flip_gsm || !s->refresh_millihz || s->link.psr || s->link.psr2 ||
+	    s->link.vrr || s->width != 3120 || s->height != 2080 ||
+	    !s->verified_pages || count > 8194 || !start[0] || start[0] + count > start[1] ||
+	    !i915_matches(device) || !pci_device_claim(device, &owner))
+		return false;
+	flips = (struct i915_flip){ .boot = s->surface, .width = s->width };
+	if (!pci_arl_p_display_bar(&owner, &bar) ||
+	    i915_check_pipe_a(&owner, &bar, &s->link))
+		goto fail;
+	for (unsigned i = 0; i < 2; i++) {
+		if (!pci_arl_p_gsm_window(&owner, &bar, boot, s->memory.flip_gsm,
+		    start[i] - 1, count, &mappings[i]))
+			goto fail;
+		mapped++;
+		if (!pci_mmio_lease_address(&mappings[i], &ptr))
+			goto fail;
+		flips.windows[i] = (struct i915_binding){ .entries = ptr, .count = count };
+		flips.surface[i] = start[i] * SHM_PAGE_SIZE;
+		if (!i915_buffer_create(&flips.buffers[i], s->pitch, s->height))
+			goto fail;
+	}
+	if (!pci_mmio_map(&owner, &bar, TRANS_A_CONF, PIPE_WINDOW, &mappings[2]))
+		goto fail;
+	mapped++;
+	uint32_t sequence;
+	if (!pci_mmio_lease_address(&mappings[2], &ptr) || !read_sequence(ptr, &sequence))
+		goto fail;
+	flips.pipe = ptr;
+	if (!i915_bind_pair(flips.buffers, flips.windows) || !i915_flip_prepare(&flips))
+		goto fail;
+	pipe_a = flips.pipe;
+	return true;
+fail:
+	flips.pipe = NULL;
+	/* Nothing has been armed. Do not free pages on an uncertain rollback. */
+	if (!i915_unbind_pair(flips.buffers, flips.windows))
+		return false;
+	for (unsigned i = 0; i < 2; i++)
+		(void)i915_buffer_release(&flips.buffers[i]);
+	while (mapped)
+		(void)pci_mmio_release(&mappings[--mapped]);
+	(void)pci_device_release(&owner);
+	return false;
 }
