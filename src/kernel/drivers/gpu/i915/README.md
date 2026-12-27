@@ -22,7 +22,9 @@ Only i915 uses the private `linuxkpi/` include path. It provides the small
 subset of types, register bitfields, arithmetic and diagnostic macros used
 by these modules. The kernel links the functions statically. PCI leases,
 page ownership, timer polling, framebuffer and sysctl remain native.
-This does not yet provide a DRM device node, GEM or the KMS ioctl ABI.
+The create, mmap-offset and destroy handlers from `drm_dumb_buffers.c`
+call into the native GEM implementation in `gem.c`. The public ABI subset
+in `src/include/abi/drm.h` uses fixed-width types and BSD ioctl numbers.
 
 All imported source is in the repository. To reproduce it from the pinned
 archive, run the following in `src/kernel/drivers/gpu/i915`.
@@ -37,6 +39,30 @@ The importer verifies the archive SHA-256 before reading any files.
 `make check-i915` verifies the individual imported files offline.
 An update requires reviewing the source spans and the checksum in the
 importer, then rebuilding and testing the port.
+
+## CPU drawing through card0
+
+When the boot probe verifies the entire firmware surface in the GGTT,
+devfs publishes `/dev/dri/card0` with mode 0660 and group 1000. Use
+`i915=probe` for the read-only display probe. Identification alone and
+`i915=off` leave the node absent.
+
+Open the card read/write and query `DRM_CAP_DUMB_BUFFER` with
+`DRM_IOCTL_GET_CAP`. Use `MODE_CREATE_DUMB` with 32 bpp and zero flags.
+Rows are aligned to 64 bytes. The allocation is rounded to 4096 bytes.
+Each dimension is limited to 8192, each buffer to 32 MiB and each open
+description to 16 live handles totalling at most 64 MiB. Use the offset
+from `MODE_MAP_DUMB` and the full returned size with read/write shared
+mmap. Handles and offsets are local to the open description. Closing
+a handle with `GEM_CLOSE` or `MODE_DESTROY_DUMB` removes its mapping
+permission. Existing mappings keep their own page references until
+unmapped, so they can outlive the handle limits and the card descriptor.
+
+Weston logs `weston: DRM dumb buffer active` when Pixman can draw into
+a tightly packed mapping. It falls back to anonymous shared memory if
+the card is absent or allocation, pitch or mapping is unsuitable.
+Presentation still copies damaged rectangles via `OS_TIOCPRESENT`.
+The card exposes no KMS resources, render node or GPU execution ioctls.
 
 ## Testing
 
