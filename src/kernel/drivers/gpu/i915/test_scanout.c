@@ -9,6 +9,8 @@
 #include "kernel/pmm.h"
 #include "kernel/vmm.h"
 #include "scanout.h"
+#include <drm/drm_rect.h>
+#include <drm/drm_mode.h>
 
 #define PAGE_COUNT 16384U
 static _Alignas(4096) uint8_t ram[PAGE_COUNT][4096];
@@ -202,8 +204,27 @@ static void test_binding(void)
 	assert(!pins && !allocs && !objects);
 }
 
+static void test_drm_rect(void)
+{
+	struct drm_rect full = DRM_RECT_INIT(0, 0, 3120, 2080);
+	struct drm_rect dst = DRM_RECT_INIT(-10, -5, 3140, 2090);
+	struct drm_rect src = DRM_RECT_INIT(0, 0, 3140 << 16, 2090 << 16);
+	assert(drm_rect_clip_scaled(&src, &dst, &full));
+	assert(drm_rect_equals(&dst, &full));
+	assert(src.x1 == (10 << 16) && src.y1 == (5 << 16));
+	assert(drm_rect_calc_hscale(&src, &dst, 65536, 65536) == 65536);
+	assert(drm_rect_calc_vscale(&src, &dst, 65536, 65536) == 65536);
+	for (unsigned rot = 1; rot <= DRM_MODE_ROTATE_270; rot *= 2) {
+		struct drm_rect box = DRM_RECT_INIT(11, 42, 600, 440), orig = box;
+		drm_rect_rotate(&box, 3120, 2080, rot | DRM_MODE_REFLECT_X);
+		drm_rect_rotate_inv(&box, 3120, 2080, rot | DRM_MODE_REFLECT_X);
+		assert(drm_rect_equals(&box, &orig));
+	}
+}
+
 int main(void)
 {
+	test_drm_rect();
 	test_alloc();
 	test_damage();
 	test_binding();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 /* System memory only. See README.md for the MTL GGTT layout. */
 #include "scanout.h"
+#include <drm/drm_rect.h>
 #include "kernel/dma.h"
 #include "kernel/pmm.h"
 #include "kernel/vmm.h"
@@ -116,6 +117,21 @@ upload_rect(struct i915_buffer *buffer, const struct shm_object *source,
 	}
 }
 
+/* Validated framebuffer spans fit in signed DRM coordinates. Avoid
+ * copying and flushing old damage already covered by this update. */
+static bool
+covered(const struct os_framebuffer_damage *old, const struct os_framebuffer_present *update)
+{
+	struct drm_rect prior = DRM_RECT_INIT(old->x, old->y, old->width, old->height);
+	for (unsigned i = 0; i < update->count; i++) {
+		const struct os_framebuffer_damage *r = &update->damage[i];
+		struct drm_rect overlap = DRM_RECT_INIT(r->x, r->y, r->width, r->height);
+		if (drm_rect_intersect(&overlap, &prior) && drm_rect_equals(&overlap, &prior))
+			return true;
+	}
+	return false;
+}
+
 bool
 i915_buffer_upload(struct i915_buffer *buffer, uint32_t width,
 	const struct shm_object *source, const struct os_framebuffer_present *update,
@@ -137,7 +153,8 @@ i915_buffer_upload(struct i915_buffer *buffer, uint32_t width,
 		/* The inactive surface is two frames old. Both damage lists
 		 * refer to screen coordinates in the newest source image. */
 		for (unsigned i = 0; i < previous->count; i++)
-			upload_rect(buffer, source, base, update->pitch, &previous->damage[i]);
+			if (!covered(&previous->damage[i], update))
+				upload_rect(buffer, source, base, update->pitch, &previous->damage[i]);
 		for (unsigned i = 0; i < update->count; i++)
 			upload_rect(buffer, source, base, update->pitch, &update->damage[i]);
 	}
