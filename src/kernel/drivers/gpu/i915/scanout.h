@@ -41,12 +41,13 @@ struct i915_flip {
 	struct i915_buffer buffers[2];
 	struct i915_binding windows[2];
 	volatile uint32_t *pipe; /* TRANS_A_CONF through PLANE_COLOR_CTL */
-	uint32_t width, boot, surface[2], control;
+	uint32_t width, boot, surface[2], control, stride, size, color;
 	unsigned front, initialized; /* front == 2 denotes the firmware plane */
 	bool failed, armed;
 	uint64_t stream;
 	struct os_framebuffer_present previous;
 };
+bool i915_flip_at_boot(const struct i915_flip *f);
 bool i915_flip_prepare(struct i915_flip *f);
 bool i915_flip_show(struct i915_flip *f, uint64_t stream,
 	const struct shm_object *source, const struct os_framebuffer_present *update);

@@ -239,7 +239,10 @@ static void test_flip(void)
 	regs[0x19c / 4] = 0x400000;
 	assert(!i915_flip_restore(&f) && regs[0x19c / 4] == 0x400000);
 	regs[0x19c / 4] = f.surface[0];
-	assert(i915_flip_restore(&f));
+	regs[0x188 / 4]++;
+	assert(!i915_flip_restore(&f) && regs[0x19c / 4] == f.surface[0]);
+	regs[0x188 / 4]--;
+	assert(i915_flip_restore(&f) && i915_flip_at_boot(&f));
 	assert(i915_unbind_pair(f.buffers, f.windows));
 	for (unsigned i = 0; i < 2; i++)
 		assert(i915_buffer_release(&f.buffers[i]));

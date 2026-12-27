@@ -213,7 +213,7 @@ i915_flip_present(const struct shm_object *source, const struct os_framebuffer_p
 	if (!flips.pipe)
 		return -ENODEV;
 	if (flips.failed)
-		return flips.armed ? -EIO : -ENODEV;
+		return i915_flip_at_boot(&flips) ? -ENODEV : -EIO;
 	if (!source || !framebuffer_damage_valid(flips.width, flips.buffers[0].height, update))
 		return -EINVAL;
 	bool first = !flips.armed;
@@ -227,8 +227,7 @@ i915_flip_present(const struct shm_object *source, const struct os_framebuffer_p
 	klog("i915: flips disabled after surface or timing mismatch\n");
 	/* The firmware buffer missed earlier damage. Request a full repaint
 	 * only when its address is confirmed live again. */
-	return !flips.armed && i915_plane_a_active(flips.pipe +
-	    (I915_PLANE_A_BASE - TRANS_A_CONF) / 4, flips.boot) ? -EAGAIN : -EIO;
+	return i915_flip_at_boot(&flips) ? -EAGAIN : -EIO;
 }
 
 bool

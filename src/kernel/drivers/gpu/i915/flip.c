@@ -16,7 +16,11 @@ static bool
 active(const struct i915_flip *f)
 {
 	return (f->pipe[0] & ((3U << 30) | (7U << 21))) == (3U << 30) &&
-	    f->pipe[CTL] == f->control;
+	    f->pipe[CTL] == f->control &&
+	    f->pipe[REG(_PLANE_STRIDE_1_A)] == f->stride &&
+	    f->pipe[REG(_PLANE_SIZE_1_A)] == f->size &&
+	    f->pipe[REG(_PLANE_COLOR_CTL_1_A)] == f->color &&
+	    !f->pipe[REG(_PLANE_POS_1_A)] && !f->pipe[REG(_PLANE_OFFSET_1_A)];
 }
 
 static bool
@@ -26,6 +30,12 @@ matches(const struct i915_flip *f, uint32_t expected)
 	return active(f) && i915_read_plane_a(f->pipe + CTL, &p) &&
 	    !p.rgbx && p.width == f->width && p.height == f->buffers[0].height &&
 	    p.pitch == f->buffers[0].pitch && p.surface == expected;
+}
+
+bool
+i915_flip_at_boot(const struct i915_flip *f)
+{
+	return f->pipe && !f->armed && matches(f, f->boot);
 }
 
 static bool
@@ -51,6 +61,9 @@ i915_flip_prepare(struct i915_flip *f)
 	if (!f->pipe || f->armed || f->failed || !timer_tsc_frequency())
 		return false;
 	f->control = f->pipe[CTL];
+	f->stride = f->pipe[REG(_PLANE_STRIDE_1_A)];
+	f->size = f->pipe[REG(_PLANE_SIZE_1_A)];
+	f->color = f->pipe[REG(_PLANE_COLOR_CTL_1_A)];
 	if (f->control & (PLANE_CTL_ASYNC_FLIP | PLANE_CTL_KEY_ENABLE_MASK))
 		return false;
 	for (unsigned i = 0; i < 2; i++) {
@@ -130,10 +143,10 @@ i915_flip_show(struct i915_flip *f, uint64_t stream,
 		return false;
 	if (!intact(f, next) || !matches(f, current))
 		goto fail;
+	f->stream = stream;
 	f->armed = true;
 	if (!arm(f, f->surface[next]))
 		goto fail;
-	f->stream = stream;
 	f->previous = *update;
 	f->front = next;
 	if (f->initialized < 2)
