@@ -70,6 +70,10 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	    &dsm_bytes, &verified);
 	snapshot.stolen_bytes = dsm_bytes;
 	snapshot.verified_pages = verified;
+	if (snapshot.link.lanes && verified &&
+	    (uint64_t)verified * 4096 >= (uint64_t)plane.pitch * plane.height &&
+	    plane.width == snapshot.link.h.active && plane.height == snapshot.link.v.active)
+		snapshot.frame_status = i915_frame_sample(claim, &mmio, &snapshot);
 	klog("i915: stolen bytes=");
 	klog_u64(dsm_bytes);
 	klog(" verified GGTT pages=");

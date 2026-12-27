@@ -11,6 +11,15 @@
 #include "display.h"
 #include "aux.h"
 
+const char *i915_frame_sample(const struct pci_device_lease *claim,
+	const struct pci_bar_resource *bar, struct i915_snapshot *s)
+{
+	(void)claim;
+	(void)bar;
+	(void)s;
+	abort();
+}
+
 const char *i915_aux_probe(const struct pci_device_lease *lease,
 	const struct pci_bar_resource *bar, struct i915_snapshot *snapshot)
 {

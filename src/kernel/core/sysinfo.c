@@ -440,6 +440,12 @@ info_i915(struct kernel_info_report *node)
 	    !append_u64(node, s->link.clock_khz) || !append_text(node, " kHz nominal refresh=") ||
 	    !append_u64(node, s->link.millihz) || !append_text(node, " mHz\n")))
 		return -EINVAL;
+	if (s->frame_status && (!append_text(node, "pipe A: ") ||
+	    !append_text(node, s->frame_status) || !append_text(node, "\n")))
+		return -EINVAL;
+	if (s->measured_millihz && (!append_text(node, "measured refresh=") ||
+	    !append_u64(node, s->measured_millihz) || !append_text(node, " mHz\n")))
+		return -EINVAL;
 	if (s->width && (!append_text(node, "plane 1A ") ||
 	    !append_u64(node, s->width) || !append_text(node, "x") ||
 	    !append_u64(node, s->height) || !append_text(node, " pitch=") ||

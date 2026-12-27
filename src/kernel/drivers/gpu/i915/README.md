@@ -41,6 +41,10 @@ pitch and RGB masks. For a GGTT-backed surface the driver checks every
 partial page. It requires local pages inside the GGC stolen memory bounds.
 This checks the programmed GGTT mapping only. Display page tables, routing,
 scaling and flip completion remain unverified. Other planes and power domains are left alone.
+For a verified linear boot buffer matching the active dimensions the driver
+samples three full periods of the pipe A frame counter. A bounded 90 ms
+timeout, missed frame, or more than 2% period spread rejects the sample.
+The report distinguishes this measurement from the nominal link rate.
 The console and userspace keep using the existing firmware framebuffer.
 
 ## Porting notes

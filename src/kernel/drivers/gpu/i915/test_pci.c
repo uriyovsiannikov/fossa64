@@ -22,7 +22,9 @@ static _Alignas(PAGE) uint64_t window[16 * PAGE / 8];
 static uint64_t pages[16];
 static unsigned mapped, aux_maps, sends;
 static bool indexed, slow, zero_n;
-static volatile uint32_t *aux_regs;
+static volatile uint32_t *aux_regs, *frame_counter;
+static uint64_t frame_time;
+static unsigned frame_step = 1;
 static enum i915_probe_mode mode = I915_DISPLAY;
 
 uint64_t timer_tsc_frequency(void) { return 1000000000; }
@@ -30,6 +32,13 @@ uint64_t timer_tsc_frequency(void) { return 1000000000; }
 uint64_t timer_monotonic_ns(void)
 {
 	static uint64_t time;
+	if (!aux_regs) {
+		assert(frame_counter);
+		uint64_t period = slow ? 16666667 : 8333333;
+		frame_time += 50000;
+		*frame_counter = UINT32_MAX - 1U + frame_step * (frame_time / period);
+		return time += 50000;
+	}
 	volatile uint32_t *r = aux_regs;
 	assert(r);
 	if (r[0] & (1U << 19))
@@ -166,6 +175,8 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		aux_maps++;
 		aux_regs = r + 4;
 	} else if (pa == REG_BASE + 0x70000) {
+		frame_counter = r + 0x40 / 4;
+		frame_time = 0;
 		r[2] = conf;
 		r[0x180 / 4] = 0x84000000;
 		r[0x188 / 4] = 196;
@@ -198,6 +209,8 @@ bool vmm_unmap_page(struct address_space *space, uint64_t va, uint64_t *pa)
 	unsigned n = (va - (uintptr_t)window) / PAGE;
 	assert(n < 16 && pages[n]);
 	*pa = pages[n];
+	if (*pa == REG_BASE + 0x70000)
+		frame_counter = NULL;
 	if (*pa == REG_BASE + 0x64000) {
 		assert(aux_regs[0] == 0);
 		aux_regs = NULL;
@@ -272,6 +285,14 @@ int main(void)
 	const struct i915_snapshot *s = i915_boot_snapshot();
 	assert(s->link.lanes == 4 && s->link.h.active == 3120 && s->link.v.total == 2208);
 	assert(!aux_maps && !s->aux_status);
+	assert(s->measured_millihz == 120000 && !s->refresh_millihz);
+	frame_step = 0;
+	probe(true);
+	assert(!s->measured_millihz);
+	frame_step = 2;
+	probe(true);
+	assert(!s->measured_millihz);
+	frame_step = 1;
 	mode = I915_AUX;
 	probe(true);
 	assert(aux_maps == 1 && sends == 3 && s->sink.revision == 0x14);
@@ -281,6 +302,7 @@ int main(void)
 	probe(true);
 	assert(aux_maps == 2 && sends == 8 && s->sink.lane_kbps == 6000000);
 	assert(s->link.clock_khz == 900864 && s->link.millihz == 60000);
+	assert(s->measured_millihz == 60000);
 	zero_n = true;
 	probe(true);
 	assert(!s->link.clock_khz && !s->link.millihz);

@@ -35,6 +35,8 @@ struct i915_sink {
 };
 enum i915_probe_mode { I915_IDENTIFY, I915_DISPLAY, I915_AUX };
 struct i915_snapshot {
+	const char *frame_status;
+	uint32_t measured_millihz, refresh_millihz;
 	struct i915_sink sink;
 	const char *aux_status;
 	struct i915_link link;
