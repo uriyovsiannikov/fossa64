@@ -326,6 +326,7 @@ check-i915: | $(BUILD_DIR)
 		src/kernel/drivers/bus/pci/pci_resource.c -o $(BUILD_DIR)/test-i915-pci
 	$(BUILD_DIR)/test-i915-pci
 	$(BUILD_DIR)/test-i915-pci --synthetic
+	$(BUILD_DIR)/test-i915-pci --guc-pin
 	$(BUILD_DIR)/test-i915-pci --flip
 	$(BUILD_DIR)/test-i915-pci --irq-timeout
 	$(BUILD_DIR)/test-i915-pci --irq-loss

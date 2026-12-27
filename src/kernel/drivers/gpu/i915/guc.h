@@ -24,9 +24,13 @@ struct i915_guc_dma {
 bool i915_guc_dma_build(struct i915_guc_dma *, const struct i915_guc_info *,
     uint32_t fw_addr, uint32_t rsa_addr);
 
+struct i915_buffer;
+struct i915_binding;
 struct pci_bar_resource;
+void i915_guc_pin_trial(const struct pci_device_lease *, const struct pci_bar_resource *,
+    const struct boot_info *, uint64_t gsm, struct i915_snapshot *);
 void i915_wopcm_probe(const struct pci_device_lease *, const struct pci_bar_resource *,
-    struct i915_snapshot *, bool request_reset);
+    struct i915_snapshot *, bool request_reset, struct i915_buffer *, struct i915_binding *);
 void i915_guc_trial(const struct boot_info *, struct i915_snapshot *);
 bool i915_guc_parse(const void *, size_t, struct i915_guc_info *);
 #endif

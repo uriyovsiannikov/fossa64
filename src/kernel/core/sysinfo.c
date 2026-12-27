@@ -435,6 +435,9 @@ info_i915(struct kernel_info_report *node)
 	if (g->reset_status && (!append_text(node, "GuC reset: ") ||
 	    !append_text(node, g->reset_status) || !append_text(node, "\n")))
 		return -EINVAL;
+	if (g->pin_status && (!append_text(node, "GuC memory: ") ||
+	    !append_text(node, g->pin_status) || !append_text(node, "\n")))
+		return -EINVAL;
 	bool enabled;
 	uint64_t vblanks = i915_vblank_count(&enabled);
 	if ((enabled || vblanks || s->memory.flip_gsm) &&

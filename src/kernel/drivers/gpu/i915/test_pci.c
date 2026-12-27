@@ -135,6 +135,7 @@ static uint32_t *dma_ctrl, dma_initial, guc_initial = 0x8000f00a;
 static bool finish_dma;
 static uint32_t *gdrst, *guc_status;
 static unsigned reset_commands;
+static bool guc_occupied;
 static enum { RESET_ACK, RESET_HANG, RESET_NO_MIA, RESET_RACE } reset_reply;
 static enum { WAKE_OK, BUSY, RENDER_BUSY, RENDER_TIMEOUT, RENDER_STUCK, RENDER_LOST, NO_ACK, STUCK, UNLOCKED, SMALL, OVERFLOW,
     PRIVILEGED, BAD_READ, RESET_BUSY, RESET_DONE, RESET_INVALID, RESET_DURING, MAP_FAIL } wake_case;
@@ -151,7 +152,7 @@ uint64_t timer_monotonic_ns(void)
 			*render_ack |= 1;
 		if (*render_req == 0x10000 && wake_case != RENDER_STUCK)
 			*render_ack &= ~1U;
-		if (mode == I915_GUC_RESET && *gdrst && *wake_req == 0x10001) {
+		if ((mode == I915_GUC_RESET || mode == I915_GUC_PIN) && *gdrst && *wake_req == 0x10001) {
 			assert(*gdrst == 8 || (reset_reply == RESET_RACE && *gdrst == 1));
 			if (!reset_commands) {
 				assert(*gdrst == 8 && (*wake_ack & *render_ack & 1));
@@ -327,15 +328,23 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	}
 	bool writable = (flags & VMM_WRITE) && pa != REG_BASE + 0x64000;
 	if (writable && pa == REG_BASE + 0x9000) {
-		assert(mode == I915_GUC_RESET);
+		assert((mode == I915_GUC_RESET || mode == I915_GUC_PIN));
 	} else if (writable && pa == REG_BASE + 0xa000) {
-		assert((mode == I915_WOPCM || mode == I915_GUC_RESET) && wake_ack);
+		assert((mode == I915_WOPCM || (mode == I915_GUC_RESET || mode == I915_GUC_PIN)) && wake_ack);
 		if (wake_case == MAP_FAIL)
 			return false;
 		wake_maps++;
 	} else if (writable && (pa == REG_BASE + 0x70000 || pa == REG_BASE + 0x190000 ||
 	    pa == REG_BASE + 0x44000)) {
 		assert(mode == I915_FLIP && have_edid);
+	} else if (writable && mode == I915_GUC_PIN) {
+		assert(pa >= GSM_BASE && pa < GSM_BASE + 0x800000);
+		unsigned first = (pa - GSM_BASE) / 8;
+		assert((first >= 0x12000 - 512 && first < 0x12000 + 4106) ||
+		    (first >= 0xfee00 - 512 && first <= 0xfee00 + 512));
+		if (fail_second && first == 0x12000 - 512)
+			return false;
+		write_maps++;
 	} else if (writable) {
 		assert(writable_gsm || ((mode == I915_BIND || mode == I915_FLIP) && have_edid));
 		assert(pa >= GSM_BASE + 0x80000 && pa < GSM_BASE + 0x80000 + 26 * PAGE);
@@ -364,12 +373,12 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		wake_req = &r[0x188 / 4];
 		render_req = &r[0x278 / 4];
 	} else if (pa == REG_BASE + 0x9000) {
-		assert((mode == I915_WOPCM && !writable) || (mode == I915_GUC_RESET && writable));
+		assert((mode == I915_WOPCM && !writable) || ((mode == I915_GUC_RESET || mode == I915_GUC_PIN) && writable));
 		gdrst = &r[0x41c / 4];
 		*gdrst = wake_case == RESET_BUSY ? 8 : wake_case == RESET_DONE ? 1 :
 		    wake_case == RESET_INVALID ? UINT32_MAX : 0;
 	} else if (pa == REG_BASE + 0xc000) {
-		assert(!writable && (mode == I915_WOPCM || mode == I915_GUC_RESET));
+		assert(!writable && (mode == I915_WOPCM || (mode == I915_GUC_RESET || mode == I915_GUC_PIN)));
 		guc_status = r;
 		r[0] = wake_case == BAD_READ ? UINT32_MAX : guc_initial;
 		dma_ctrl = &r[0x314 / 4];
@@ -421,11 +430,13 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	} else {
 		assert(pa >= GSM_BASE && pa < GSM_BASE + 0x800000);
 		unsigned first = (pa - GSM_BASE) / 8;
-		if ((mode == I915_MEMORY || (mode == I915_WOPCM || mode == I915_GUC_RESET) || mode == I915_BIND || mode == I915_FLIP) && (!first || scan_pages))
+		if ((mode == I915_MEMORY || (mode == I915_WOPCM || (mode == I915_GUC_RESET || mode == I915_GUC_PIN)) || mode == I915_BIND || mode == I915_FLIP) && (!first || scan_pages))
 			scan_pages++;
 		for (unsigned i = 0; i < PAGE / 8; i++) {
 			unsigned index = first + i;
 			uint64_t pte = 0;
+			if (guc_occupied && writable && index == 0x12000)
+				pte = 2;
 			if (index >= 512 && index < 512 + FRAME_PAGES)
 				pte = 0x800003ULL + (index - 512) * PAGE;
 			if (scan_pages && changed_entry && index == 512)
@@ -457,7 +468,8 @@ bool vmm_unmap_page(struct address_space *space, uint64_t va, uint64_t *pa)
 	if (written[n]) {
 		for (unsigned j = 0; j < PAGE / 8; j++)
 			assert(window[n * PAGE / 8 + j] ==
-			    (occupied && *pa == GSM_BASE + 0x80000 && !j ? 2U : 0U));
+			    (((occupied && *pa == GSM_BASE + 0x80000) ||
+			    (guc_occupied && *pa == GSM_BASE + 0x12000 * 8)) && !j ? 2U : 0U));
 		written[n] = false;
 	}
 	if (*pa == REG_BASE + 0x9000)
@@ -688,6 +700,54 @@ static void test_persistent_flip(void)
 	assert(i915_frame_counter(&sequence));
 }
 
+static uint64_t guc_entry(unsigned index)
+{
+	for (unsigned i = 0; i < 32; i++)
+		if (written[i] && pages[i] == GSM_BASE + (index / 512) * PAGE)
+			return window[i * 512 + index % 512];
+	abort();
+}
+
+static void test_guc_resident(unsigned fw)
+{
+	const struct i915_guc_info *g = &i915_boot_snapshot()->guc;
+	mode = I915_GUC_PIN;
+	guc_initial = dma_initial = reset_commands = 0;
+	reset_reply = RESET_ACK;
+	fail_second = true;
+	probe(true);
+	assert(!reset_commands && !g->retained && !strcmp(g->pin_status, "GGTT mapping unavailable"));
+	fail_second = false;
+	guc_occupied = true;
+	probe(true);
+	assert(!reset_commands && !g->retained && !strcmp(g->pin_status, "GGTT slot occupied"));
+	guc_occupied = false;
+	guc_initial = 0x8000f000;
+	probe(true);
+	assert(!reset_commands && !g->retained && !strcmp(g->pin_status, "skipped, reset unconfirmed"));
+	guc_initial = 0;
+	reset_reply = RESET_NO_MIA;
+	probe(true);
+	assert(reset_commands == 1 && !g->retained && !strcmp(g->reset_status, "MIA reset unconfirmed"));
+	reset_commands = 0;
+	reset_reply = RESET_ACK;
+	mapped = published = scan_pages = write_maps = 0;
+	assert(!mprotect(ecam, sizeof(ecam), PROT_READ));
+	i915_boot_probe(&device, mode, &boot);
+	assert(g->retained && !strcmp(g->pin_status, "GGTT pinned, DMA off"));
+	assert(reset_commands == 1 && pins == guc_pages && allocations == 1);
+	assert(!wake_req && !render_req && !gdrst && !dma_ctrl);
+	struct pci_device_lease other;
+	assert(!pci_device_claim(&device, &other));
+	const unsigned rsa = 0x12000 - 276;
+	assert(!guc_entry(0xfee00 - 1) && !guc_entry(0xfee00 + fw));
+	assert(!guc_entry(rsa - 1) && !guc_entry(rsa + guc_pages - fw));
+	for (unsigned i = 0; i < guc_pages; i++) {
+		unsigned index = i < fw ? 0xfee00 + i : rsa + i - fw;
+		assert(guc_entry(index) == ((2ULL << 52) | (0x100000000ULL + i * PAGE) | 1));
+	}
+}
+
 int main(int argc, char **argv)
 {
 	uint8_t edid[256];
@@ -702,7 +762,7 @@ int main(int argc, char **argv)
 	silent_irq = argc == 2 && !strcmp(argv[1], "--irq-loss");
 	bool flip_test = timeout_irq || silent_irq || (argc == 2 && !strcmp(argv[1], "--flip"));
 	if (argc >= 2) {
-		if (flip_test || !strcmp(argv[1], "--synthetic")) {
+		if (flip_test || !strcmp(argv[1], "--synthetic") || !strcmp(argv[1], "--guc-pin")) {
 			test_edid(edid);
 		} else {
 			FILE *file = fopen(argv[1], "rb");
@@ -876,7 +936,12 @@ int main(int argc, char **argv)
 	guc.size = 4611;
 	probe(true);
 	assert(!strcmp(s->guc.status, "invalid CSS layout") && wake_maps == before);
-	if (argc == 3) {
+	if (argc == 2 && !strcmp(argv[1], "--guc-pin")) {
+		guc.size = sizeof(image);
+		test_guc_resident(2);
+		return 0;
+	}
+	if (argc >= 3) {
 		static unsigned char blob[(2U << 20) + 1];
 		FILE *file = fopen(argv[2], "rb");
 		assert(file);
@@ -901,6 +966,10 @@ int main(int argc, char **argv)
 			assert(!test_ram[i]);
 		assert(!memcmp(test_ram + rsa * PAGE,
 		    blob + s->guc.dma_bytes, s->guc.signature_bytes));
+		if (argc == 4 && !strcmp(argv[3], "--guc-pin")) {
+			test_guc_resident(rsa);
+			return 0;
+		}
 	}
 	mode = I915_MEMORY;
 	boot.i915_guc = NULL;

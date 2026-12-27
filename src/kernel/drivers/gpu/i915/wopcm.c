@@ -4,6 +4,7 @@
 #include "kernel/timer.h"
 #include "arch/x86_64/pci_resource.h"
 #include "guc.h"
+#include "scanout.h"
 #include "i915_reg_defs.h"
 #include "upstream/drivers/gpu/drm/i915/gt/intel_gt_regs.h.inc"
 #include "upstream/drivers/gpu/drm/i915/gt/uc/intel_guc_reg.h.inc"
@@ -33,7 +34,9 @@ wake_matches(const struct primary_wake *w, bool asserted)
 
 struct intel_uncore {
 	const struct primary_wake *wake;
-	bool lost, fits, idle_sample;
+	bool lost, fits, idle_sample, reset_confirmed;
+	struct i915_buffer *pool;
+	struct i915_binding *windows;
 	const struct pci_device_lease *owner;
 	volatile u32 *reset_request;
 	const volatile u32 *regs, *reset;
@@ -202,8 +205,10 @@ reset_idle_guc(struct intel_uncore *uc, struct i915_guc_info *g)
 	if (*uc->reset || intel_uncore_read(uc, DMA_CTRL))
 		return "skipped, reset or DMA busy";
 	u32 status = intel_uncore_read(uc, GUC_STATUS);
-	if (status == GS_MIA_IN_RESET)
+	if (status == GS_MIA_IN_RESET) {
+		uc->reset_confirmed = true;
 		return "already in reset";
+	}
 	if (status || !uc->idle_sample)
 		return "skipped, controller state nonzero";
 	if (intel_uncore_read(uc, DMA_CTRL) || intel_uncore_read(uc, GUC_STATUS) ||
@@ -225,6 +230,7 @@ reset_idle_guc(struct intel_uncore *uc, struct i915_guc_info *g)
 		g->observed_load = NULL;
 		return "unstable post-reset state";
 	}
+	uc->reset_confirmed = true;
 	return "MIA reset confirmed";
 }
 
@@ -249,6 +255,16 @@ sample(struct intel_uncore *uc, struct i915_guc_info *g)
 				result = "GT reset during probe";
 			} else if (uc->reset_request && idle) {
 				g->reset_status = reset_idle_guc(uc, g);
+				if (uc->pool && uc->reset_confirmed && pci_arl_p_display_current(uc->owner) &&
+				    !intel_uncore_read(uc, DMA_CTRL) &&
+				    intel_uncore_read(uc, GUC_STATUS) == GS_MIA_IN_RESET) {
+					bool bound = i915_guc_bind(uc->pool, uc->windows);
+					g->pin_status = bound ? "GGTT pinned, DMA off" : "GGTT bind failed";
+					/* Never free pages after losing proof of controller quiescence. */
+					if (bound && (intel_uncore_read(uc, DMA_CTRL) ||
+					    intel_uncore_read(uc, GUC_STATUS) != GS_MIA_IN_RESET))
+						g->pin_status = "GT changed, pins retained";
+				}
 			}
 		}
 		if (uc->lost || !wake_matches(w, true)) {
@@ -265,7 +281,8 @@ sample(struct intel_uncore *uc, struct i915_guc_info *g)
 
 void
 i915_wopcm_probe(const struct pci_device_lease *owner, const struct pci_bar_resource *bar,
-    struct i915_snapshot *s, bool request_reset)
+    struct i915_snapshot *s, bool request_reset, struct i915_buffer *pool,
+    struct i915_binding *windows)
 {
 	struct i915_guc_info *g = &s->guc;
 	struct pci_mmio_lease ack = {0}, req = {0}, regs = {0}, reset = {0};
@@ -297,7 +314,8 @@ i915_wopcm_probe(const struct pci_device_lease *owner, const struct pci_bar_reso
 			    (FORCEWAKE_ACK_GT_MTL.reg - FORCEWAKE_ACK_RENDER_GEN9.reg) / 4,
 		};
 		struct intel_uncore uc = {.regs = p, .reset = rst, .wake = &wake,
-		    .owner = owner, .reset_request = request_reset ? rst : NULL};
+		    .owner = owner, .reset_request = request_reset ? rst : NULL,
+		    .pool = pool, .windows = windows};
 		g->wopcm_status = sample(&uc, g);
 	}
 	bool ok = !req.generation || pci_mmio_release(&req);

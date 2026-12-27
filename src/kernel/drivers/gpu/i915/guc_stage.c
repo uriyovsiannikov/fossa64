@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Boot-time RAM trial only. No GT register access or DMA. */
+/* Single-owner firmware staging. Only the explicit pin mode keeps GGTT mappings. */
 #include <string.h>
 #include "kernel/boot.h"
+#include "arch/x86_64/pci_resource.h"
 #include "kernel/vmm.h"
 #include "guc.h"
 #include "scanout.h"
 
-/* Disjoint GGTT ranges in the RAM model. The primary firmware
+/* Disjoint GGTT ranges. The primary firmware
  * window starts above the GuC address limit. Its signature needs a
  * second, GuC-visible mapping, with no adjacent firmware bytes. */
 #define FW_BASE 0xfee00000U
-#define RSA_BASE 0x10000000U
-#define LOG_BASE 0x11000000U
+#define LOG_BASE (I915_GUC_ADS_BASE - I915_GUC_LOG_PAGES * SHM_PAGE_SIZE)
+#define RSA_BASE (LOG_BASE - SHM_PAGE_SIZE)
 
 static bool
 stage_image(const struct i915_buffer *pool, const struct i915_guc_info *g,
@@ -65,10 +66,11 @@ stage_image(const struct i915_buffer *pool, const struct i915_guc_info *g,
 	return length == 0;
 }
 
-void
-i915_guc_trial(const struct boot_info *boot, struct i915_snapshot *s)
+static struct i915_buffer pool;
+
+static void
+stage(const struct boot_info *boot, struct i915_snapshot *s, bool keep)
 {
-	static struct i915_buffer pool;
 	struct i915_guc_info *g = &s->guc;
 	*g = (struct i915_guc_info){.status = "no module"};
 	if (!boot || !boot->i915_guc)
@@ -97,12 +99,80 @@ i915_guc_trial(const struct boot_info *boot, struct i915_snapshot *s)
 		return;
 	}
 	bool copied = stage_image(&pool, g, src, &s->gt, ads, length);
+	if (copied && keep && i915_buffer_flush(&pool)) {
+		g->staged = true;
+		g->status = "firmware staged, upload off";
+		return;
+	}
 	if (!i915_buffer_release(&pool))
 		g->status = "firmware release failed";
-	else if (!copied)
+	else if (!copied || keep)
 		g->status = "firmware DMA staging failed";
 	else {
 		g->staged = true;
 		g->status = "DMA setup verified in RAM, upload off";
 	}
+}
+
+void
+i915_guc_trial(const struct boot_info *boot, struct i915_snapshot *s)
+{
+	stage(boot, s, false);
+}
+
+/* Retain the PCI claim with the two live leases for the lifetime of the
+ * boot. Do not expose a hot-unbind path without a GuC shutdown protocol. */
+static struct {
+	struct pci_device_lease owner;
+	struct pci_mmio_lease maps[2];
+	struct i915_binding windows[2];
+} resident;
+
+void
+i915_guc_pin_trial(const struct pci_device_lease *owner, const struct pci_bar_resource *bar,
+    const struct boot_info *boot, uint64_t gsm, struct i915_snapshot *s)
+{
+	struct i915_guc_info *g = &s->guc;
+	stage(boot, s, true);
+	g->pin_status = "skipped, staging failed";
+	if (!g->staged)
+		return;
+	const uint32_t first[] = {FW_BASE / SHM_PAGE_SIZE - 1, RSA_BASE / SHM_PAGE_SIZE - 1};
+	unsigned fw = (g->dma_bytes + g->signature_bytes + SHM_PAGE_SIZE - 1) / SHM_PAGE_SIZE;
+	g->pin_status = "GGTT mapping unavailable";
+	for (unsigned i = 0; i < 2; i++) {
+		struct i915_binding *w = &resident.windows[i];
+		volatile void *ptr;
+		w->count = (i ? pool.pinned - fw : fw) + 2;
+		if (!pci_arl_p_guc_window(owner, bar, boot, gsm, first[i], w->count, &resident.maps[i]) ||
+		    !pci_mmio_lease_address(&resident.maps[i], &ptr))
+			goto out;
+		w->entries = ptr;
+		/* Avoid even resetting the GuC on a pre-existing mapping. */
+		for (size_t j = 0; j < w->count; j++) {
+			if (w->entries[j]) {
+				g->pin_status = "GGTT slot occupied";
+				goto out;
+			}
+		}
+	}
+	g->pin_status = "skipped, reset unconfirmed";
+	i915_wopcm_probe(owner, bar, s, true, &pool, resident.windows);
+out:
+	if (pool.bound) {
+		if (resident.windows[0].installed != fw ||
+		    resident.windows[1].installed != pool.pinned - fw)
+			g->pin_status = "rollback conflict, pins retained";
+		resident.owner = *owner;
+		g->retained = true;
+		return;
+	}
+	for (unsigned i = 2; i-- > 0;)
+		if (resident.maps[i].generation && !pci_mmio_release(&resident.maps[i])) {
+			g->pin_status = "GGTT lease release failed";
+			resident.owner = *owner;
+			g->retained = true;
+		}
+	if (!i915_buffer_release(&pool))
+		g->pin_status = "firmware release failed";
 }
