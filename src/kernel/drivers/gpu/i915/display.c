@@ -5,35 +5,32 @@
  * and skl_universal_plane_regs.h. See LICENSE.MIT.
  */
 #include "display.h"
+#include "display/skl_universal_plane_regs.h"
 
 /* DWORD indices relative to PLANE_CTL_1_A. */
+#define INDEX(name) ((_PLANE_##name##_1_A - I915_PLANE_A_BASE) / 4)
 enum {
-	CTL = 0, STRIDE = 0x08 / 4, POS = 0x0c / 4, SIZE = 0x10 / 4,
-	SURF = 0x1c / 4, OFFSET = 0x24 / 4,
-	SURFLIVE = 0x2c / 4, COLOR_CTL = 0x4c / 4
+	CTL = INDEX(CTL), STRIDE = INDEX(STRIDE), POS = INDEX(POS),
+	SIZE = INDEX(SIZE), SURF = INDEX(SURF), OFFSET = INDEX(OFFSET),
+	SURFLIVE = INDEX(SURFLIVE), COLOR_CTL = INDEX(COLOR_CTL)
 };
-#define ENABLE (1U << 31)
-#define FORMAT_MASK (31U << 23)
-#define FORMAT_8888 (4U << 24)
-#define ORDER_RGBX (1U << 20)
-#define DECOMPRESS ((1U << 15) | (1U << 4))
-#define TILING (7U << 10)
-#define REFLECT_X (1U << 8)
-#define ROTATION 3U
-#define ALPHA (3U << 4)
+#undef INDEX
+_Static_assert((COLOR_CTL + 1) * 4 == I915_PLANE_LENGTH, "plane A window");
+_Static_assert(_PLANE_CTL_1_A == I915_PLANE_A_BASE, "plane A base");
+#define DECOMPRESS (PLANE_CTL_RENDER_DECOMPRESSION_ENABLE | PLANE_CTL_MEDIA_DECOMPRESSION_ENABLE)
 
 bool
 i915_plane_a_active(const volatile uint32_t *regs, uint32_t surface)
 {
-	return (regs[CTL] & ENABLE) && regs[SURF] == surface && regs[SURFLIVE] == surface;
+	return (regs[CTL] & PLANE_CTL_ENABLE) && regs[SURF] == surface && regs[SURFLIVE] == surface;
 }
 
 bool
 i915_read_plane_a(const volatile uint32_t *regs, struct i915_plane *plane)
 {
 	uint32_t ctl = regs[CTL];
-	if (!(ctl & ENABLE) || (ctl & FORMAT_MASK) != FORMAT_8888 ||
-	    (ctl & (DECOMPRESS | TILING | REFLECT_X | ROTATION)))
+	if (!(ctl & PLANE_CTL_ENABLE) || (ctl & PLANE_CTL_FORMAT_MASK_ICL) != PLANE_CTL_FORMAT_XRGB_8888 ||
+	    (ctl & (DECOMPRESS | PLANE_CTL_TILED_MASK | PLANE_CTL_FLIP_HORIZONTAL | PLANE_CTL_ROTATE_MASK)))
 		return false;
 
 	uint32_t surface = regs[SURF];
@@ -45,14 +42,14 @@ i915_read_plane_a(const volatile uint32_t *regs, struct i915_plane *plane)
 	struct i915_plane result = {
 		.width = (size & 0xffffU) + 1,
 		.height = (size >> 16) + 1,
-		.pitch = (regs[STRIDE] & 0xfffU) * 64U,
+		.pitch = (regs[STRIDE] & PLANE_STRIDE__MASK) * 64U,
 		.surface = surface,
-		.rgbx = (ctl & ORDER_RGBX) != 0
+		.rgbx = (ctl & PLANE_CTL_ORDER_RGBX) != 0
 	};
 	/* Reject surface flags (including decryption), cropping and flips. */
 	if ((surface & 0xfffU) || regs[OFFSET] || regs[POS] ||
-	    (regs[COLOR_CTL] & ALPHA) || result.pitch < result.width * 4U ||
-	    regs[SIZE] != size || (regs[STRIDE] & 0xfffU) * 64U != result.pitch ||
+	    (regs[COLOR_CTL] & PLANE_COLOR_ALPHA_MASK) || result.pitch < result.width * 4U ||
+	    regs[SIZE] != size || (regs[STRIDE] & PLANE_STRIDE__MASK) * 64U != result.pitch ||
 	    regs[SURFLIVE] != surface || regs[SURF] != surface || regs[CTL] != ctl)
 		return false;
 	*plane = result;

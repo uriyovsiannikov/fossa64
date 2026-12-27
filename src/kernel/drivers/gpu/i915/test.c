@@ -277,6 +277,10 @@ int main(int argc, char **argv)
 	assert(!i915_read_plane_a(regs, &p));
 	regs[9] = 0;
 
+	gpu.device_id = 0x7dd1;
+	assert(!i915_matches(&gpu));
+	gpu.device_id = 0x7d51;
+	assert(i915_matches(&gpu));
 	gpu.device_id++;
 	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
 	gpu.device_id--;

@@ -291,13 +291,19 @@ $(BUILD_DIR)/pci_resource.o: src/kernel/drivers/bus/pci/pci_resource.c \
 	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
 
 I915_DIR := src/kernel/drivers/gpu/i915
-$(BUILD_DIR)/i915_%.o: $(I915_DIR)/%.c $(I915_DIR)/display.h $(I915_DIR)/scanout.h src/include/kernel/i915.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
+I915_VENDOR := $(I915_DIR)/upstream
+I915_INCLUDES := -I$(I915_DIR)/linuxkpi -I$(I915_VENDOR)/include \
+	-I$(I915_VENDOR)/drivers/gpu/drm/i915
+I915_HEADERS := $(wildcard $(I915_DIR)/linuxkpi/linux/*.h) \
+	$(addprefix $(I915_VENDOR)/,$(shell cut -c67- $(I915_VENDOR)/SHA256SUMS))
+$(BUILD_DIR)/i915_%.o: $(I915_DIR)/%.c $(I915_DIR)/display.h $(I915_DIR)/scanout.h src/include/kernel/i915.h $(I915_HEADERS) | $(BUILD_DIR)
+	$(CC) $(KERNEL_CFLAGS) $(I915_INCLUDES) -c $< -o $@
 
-I915_CHECK_FLAGS := -DI915_TEST_MMIO -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine
+I915_CHECK_FLAGS := $(I915_INCLUDES) -DI915_TEST_MMIO -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine
 I915_CHECK_SRC := $(addprefix $(I915_DIR)/,display.c link.c panel.c ggtt.c pci.c)
 .PHONY: check-i915
 check-i915: | $(BUILD_DIR)
+	cd $(I915_VENDOR) && sha256sum -c SHA256SUMS
 	$(CC) $(I915_CHECK_FLAGS) -ffunction-sections -fdata-sections -Wl,--gc-sections \
 		$(I915_DIR)/test_scanout.c $(I915_DIR)/scanout.c $(I915_DIR)/bind.c src/kernel/mm/shm.c \
 		src/kernel/tty/fb/framebuffer_blit.c -o $(BUILD_DIR)/test-i915-scanout

@@ -6,6 +6,7 @@
 #include "display.h"
 #include "scanout.h"
 #include "aux.h"
+#include <drm/intel/i915_pciids.h>
 
 static struct i915_snapshot snapshot = {.status = "absent or disabled"};
 
@@ -18,8 +19,16 @@ i915_boot_snapshot(void)
 bool
 i915_matches(const struct pci_device_info *d)
 {
-	return d && d->vendor_id == 0x8086 && d->device_id == 0x7d51 &&
-	    d->segment == 0 && d->bus == 0 && d->device == 2 && d->function == 0 &&
+	/* Keep the board allowlist narrower than the upstream family. */
+#define ARL_ID(id) id
+	static const uint16_t arl_h[] = { INTEL_ARL_H_IDS(ARL_ID) };
+#undef ARL_ID
+	if (!d || d->vendor_id != 0x8086 || d->device_id != 0x7d51)
+		return false;
+	bool supported = false;
+	for (size_t i = 0; i < sizeof(arl_h) / sizeof(*arl_h); i++)
+		supported |= arl_h[i] == d->device_id;
+	return supported && d->segment == 0 && d->bus == 0 && d->device == 2 && d->function == 0 &&
 	    !(d->header_type & 0x7fU) && d->class_code == 3 && d->subclass == 0 &&
 	    d->programming_interface == 0;
 }
