@@ -23,14 +23,16 @@ files = {
                          (2599, 2613), (2621, 2621), (2887, 2889)),
     i915 + 'gt/uc/intel_uc_fw_abi.h': (),
     i915 + 'gt/uc/intel_uc_fw.c': ((1, 4), (582, 588)),
+    i915 + 'gt/uc/abi/guc_errors_abi.h': (),
+    i915 + 'gt/uc/intel_guc_fw.c': ((1, 10), (97, 139)),
     i915 + 'gt/uc/intel_guc.h': ((1, 4), (408, 409)),
     i915 + 'gt/gen8_ppgtt.c': ((1, 4), (19, 30), (61, 86)),
     i915 + 'gt/intel_gtt.h': ((1, 14), (62, 62), (91, 95), (135, 136),
                               (152, 153), (315, 316)),
     i915 + 'gt/intel_gt_regs.h': ((1, 4), (63, 63), (65, 65), (862, 862), (1501, 1501)),
     i915 + 'gt/intel_wopcm.c': ((1, 4), (43, 46), (50, 53), (60, 61), (200, 213)),
-    i915 + 'gt/uc/intel_guc_reg.h': ((1, 4), (16, 22), (28, 29), (42, 42), (45, 61),
-                                       (70, 73), (98, 99)),
+    i915 + 'gt/uc/intel_guc_reg.h': ((1, 4), (16, 22), (28, 31), (42, 42), (45, 61),
+                                       (70, 73), (77, 78), (88, 95), (98, 99)),
     i915 + 'gt/intel_gpu_commands.h': ((1, 4), (21, 22), (32, 45), (59, 62),
                                        (136, 136), (139, 139), (155, 155), (157, 157),
                                        (159, 159), (163, 164), (169, 169), (174, 174),
@@ -66,7 +68,7 @@ with tarfile.open(archive) as source:
                 checks.append(f'{sha256(dma.read_bytes()).hexdigest()}  {name}.dma.inc\n')
             if name == i915 + 'gt/uc/intel_guc_reg.h':
                 # Both WOPCM masks reach bit 31.
-                data = data.replace(b'ffff <<', b'ffffU <<')
+                data = data.replace(b'ffff <<', b'ffffU <<').replace(b'0x02 << GS_AUTH', b'0x02U << GS_AUTH')
             if name == i915 + 'gt/intel_migrate.c':
                 # The native compiler uses ISO C signed shift semantics.
                 data = data.replace(b'!is_lmem <<', b'(u32)!is_lmem <<')
