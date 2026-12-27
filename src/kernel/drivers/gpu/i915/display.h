@@ -2,6 +2,7 @@
 #define I915_DISPLAY_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include "abi/framebuffer.h"
 
 #define I915_PLANE_A_BASE 0x70180U
@@ -22,5 +23,10 @@ struct pci_bar_resource;
 const char *i915_check_ggtt(const struct pci_device_lease *claim,
 	const struct pci_bar_resource *mmio, const struct i915_plane *plane,
 	uint64_t offset, uint64_t *dsm_bytes, uint32_t *verified);
+
+struct boot_info;
+struct i915_panel;
+bool i915_panel_parse(const uint8_t *edid, size_t bytes, struct i915_panel *out);
+void i915_panel_boot(const struct boot_info *boot, struct i915_panel *out);
 
 #endif

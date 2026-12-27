@@ -657,7 +657,7 @@ _start(void)
 	}
 	klog_status("PCI", true, NULL);
 	if (!boot_has_option("i915=off"))
-		i915_boot_probe(&intel_gpu, boot_has_option("i915=probe"));
+		i915_boot_probe(&intel_gpu, boot_has_option("i915=probe"), &info);
 	if (!boot_has_option("nouveau=off"))
 		nouveau_boot_probe(!boot_has_option("nouveau=nobios"),
 		    !boot_has_option("nouveau=noedid"), !boot_has_option("nouveau=nodisplay"));

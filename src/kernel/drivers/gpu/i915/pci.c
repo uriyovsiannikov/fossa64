@@ -79,7 +79,8 @@ probe_display(const struct pci_device_lease *claim, uint64_t offset,
 }
 
 void
-i915_boot_probe(const struct pci_device_info *d, bool read_display)
+i915_boot_probe(const struct pci_device_info *d, bool read_display,
+	const struct boot_info *boot)
 {
 	struct pci_bar_resource mmio, aperture;
 	struct pci_device_lease claim = {0};
@@ -89,6 +90,7 @@ i915_boot_probe(const struct pci_device_info *d, bool read_display)
 	snapshot = (struct i915_snapshot){.status = "absent or disabled"};
 	if (!i915_matches(d))
 		return;
+	i915_panel_boot(boot, &snapshot.panel);
 	klog("i915: Intel Arrow Lake-P [8086:7d51] 0000:00:02.0\n");
 	if (!(d->command & 2U) || !pci_bar_decode(d, 0, &mmio) ||
 	    !pci_bar_decode(d, 2, &aperture) || mmio.type != PCI_BAR_MEMORY64 ||

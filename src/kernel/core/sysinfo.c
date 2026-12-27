@@ -395,6 +395,16 @@ info_i915(struct kernel_info_report *node)
 	if (!append_text(node, "i915: ") || !append_text(node, s->status) ||
 	    !append_text(node, "\n"))
 		return -EINVAL;
+	for (unsigned i = 0; i < s->panel.count; i++) {
+		const struct i915_mode *m = &s->panel.modes[i];
+		if (!append_text(node, "firmware EDID ") ||
+		    !append_u64(node, m->h.active) || !append_text(node, "x") ||
+		    !append_u64(node, m->v.active) || !append_text(node, " ") ||
+		    !append_u64(node, m->millihz) || !append_text(node, " mHz ") ||
+		    !append_u64(node, m->clock_khz) ||
+		    !append_text(node, m->preferred ? " kHz preferred\n" : " kHz\n"))
+			return -EINVAL;
+	}
 	if (s->width && (!append_text(node, "plane 1A ") ||
 	    !append_u64(node, s->width) || !append_text(node, "x") ||
 	    !append_u64(node, s->height) || !append_text(node, " pitch=") ||

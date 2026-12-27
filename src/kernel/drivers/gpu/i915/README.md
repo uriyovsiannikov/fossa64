@@ -20,6 +20,12 @@ registers. Run `make live-iso` to build `src/build/opensillicon-live.iso`.
 
 Run `pciconf -g` to read the boot snapshot through the read-only BSD
 sysctl node `hw.i915`. Reading the report never touches hardware.
+When Limine supplies a complete EDID in bootloader memory, the report also
+lists progressive DisplayID 2.0 Type VII revision 0 timings. These describe
+firmware output capabilities, independent of the current plane. To check the
+target panel on the Linux build host after `make check-i915`, run
+`src/build/test-i915 /sys/class/drm/card1-eDP-1/edid`.
+
 Look for `i915:` in the boot log. A match requires the same linear layout, dimensions,
 pitch and RGB masks. For a GGTT-backed surface the driver checks every
 4 KiB translation against the framebuffer in BAR2, including the final

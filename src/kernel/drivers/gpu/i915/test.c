@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 #include <assert.h>
+#include <stdio.h>
+#include "kernel/boot.h"
 #include <string.h>
 #include "arch/x86_64/pci_resource.h"
 #include "kernel/i915.h"
@@ -116,8 +118,73 @@ bool pci_mmio_release(struct pci_mmio_lease *mapping)
 	return true;
 }
 
-int main(void)
+static void fix_sum(uint8_t *p, size_t last)
 {
+	p[last] = 0;
+	for (size_t i = 0; i < last; i++)
+		p[last] -= p[i];
+}
+
+static void check_panel(const char *file)
+{
+	uint8_t data[512] = {0,255,255,255,255,255,255,0,[18]=1,[126]=1,
+	    [128]=0x70,0x20,43,2,0,0x22,0,40,
+	    255,190,13,128,47,12,23,1,211,0,3,0,31,8,127,0,121,0,0,0,
+	    255,190,13,0,47,12,23,1,211,0,3,0,31,8,31,9,25,9,0,0};
+	fix_sum(data, 127);
+	fix_sum(data + 129, 47);
+	fix_sum(data + 128, 127);
+	struct i915_panel panel;
+	assert(!i915_panel_parse(data, 255, &panel));
+	data[135]++;
+	fix_sum(data + 129, 47);
+	fix_sum(data + 128, 127);
+	assert(!i915_panel_parse(data, 256, &panel));
+	data[135]--;
+	fix_sum(data + 128, 127);
+	assert(!i915_panel_parse(data, 256, &panel));
+	fix_sum(data + 129, 47);
+	fix_sum(data + 128, 127);
+	data[130] = 48;
+	data[176] = 0;
+	data[180] = 1;
+	fix_sum(data + 129, 52);
+	fix_sum(data + 128, 127);
+	assert(!i915_panel_parse(data, 256, &panel));
+	data[180] = 0;
+	fix_sum(data + 129, 52);
+	fix_sum(data + 128, 127);
+	if (file) {
+		FILE *f = fopen(file, "rb");
+		assert(f && fread(data, 1, sizeof(data), f) == 256);
+		fclose(f);
+	}
+	struct limine_memmap_entry e = {.base=4096, .length=255,
+	    .type=LIMINE_MEMMAP_BOOTLOADER_RECLAIMABLE};
+	struct limine_memmap_entry *entry = &e;
+	struct limine_memmap_response map = {.entry_count=1, .entries=&entry};
+	struct limine_framebuffer screen = {.edid=data, .edid_size=256};
+	struct boot_info boot = {.memmap=&map, .framebuffer=&screen,
+	    .hhdm_offset=(uintptr_t)data - 4096};
+	i915_boot_probe(&gpu, false, &boot);
+	assert(!i915_boot_snapshot()->panel.count);
+	e.length++;
+	i915_boot_probe(&gpu, false, &boot);
+	panel = i915_boot_snapshot()->panel;
+	assert(panel.count == 2 && panel.modes[0].preferred);
+	assert(panel.modes[0].h.active == 3120 && panel.modes[0].v.active == 2080);
+	assert(panel.modes[0].h.total == 3400 && panel.modes[0].v.total == 2208);
+	assert(panel.modes[0].clock_khz == 900864 && panel.modes[0].millihz == 120000);
+	assert(panel.modes[1].millihz == 60000 && !panel.modes[1].preferred);
+	data[255]++;
+	assert(!i915_panel_parse(data, 256, &panel) && !panel.count);
+}
+
+int main(int argc, char **argv)
+{
+	check_panel(NULL);
+	if (argc == 2)
+		check_panel(argv[1]);
 	struct i915_plane p;
 	assert(i915_read_plane_a(regs, &p));
 	assert(p.width == 3120 && p.height == 2080 && p.pitch == 12544);
@@ -143,49 +210,49 @@ int main(void)
 	regs[9] = 0;
 
 	gpu.device_id++;
-	i915_boot_probe(&gpu, true);
+	i915_boot_probe(&gpu, true, NULL);
 	gpu.device_id--;
-	i915_boot_probe(&gpu, false);
+	i915_boot_probe(&gpu, false, NULL);
 	gpu.command = 0;
-	i915_boot_probe(&gpu, true);
+	i915_boot_probe(&gpu, true, NULL);
 	gpu.command = 6;
 	assert(!claims);
 	mmio_size = 4096;
-	i915_boot_probe(&gpu, true);
+	i915_boot_probe(&gpu, true, NULL);
 	assert(!maps && !claimed);
 	mmio_size = 16U << 20;
 	fail_address = true;
-	i915_boot_probe(&gpu, true);
+	i915_boot_probe(&gpu, true, NULL);
 	assert(maps == 1 && !mapped && !claimed && !matched);
 	fail_address = false;
 	unsigned count = sizeof(entries) / sizeof(*entries);
 	for (unsigned i = 0; i < count; i++)
 		entries[i] = (3ULL << 52) | (0x800003ULL + i * 4096);
 	ggc = 0x0200;
-	i915_boot_probe(&gpu, true);
+	i915_boot_probe(&gpu, true, NULL);
 	assert(!matched && !claimed && !mapped);
 	ggc = 0xf7c0;
 	regs[7] = 0xfffff000;
-	i915_boot_probe(&gpu, true);
+	i915_boot_probe(&gpu, true, NULL);
 	assert(!matched && !claimed && !mapped);
 	regs[7] = 0x200000;
 	for (unsigned bit = 0; bit < 3; bit++) {
 		entries[count - 1] ^= 1ULL << bit;
-		i915_boot_probe(&gpu, true);
+		i915_boot_probe(&gpu, true, NULL);
 		assert(!matched && !claimed && !mapped);
 		entries[count - 1] ^= 1ULL << bit;
 	}
 	base += 4096;
-	i915_boot_probe(&gpu, true);
+	i915_boot_probe(&gpu, true, NULL);
 	assert(!matched && !claimed && !mapped);
 	base -= 4096;
-	i915_boot_probe(&gpu, true);
+	i915_boot_probe(&gpu, true, NULL);
 	assert(matched && !claimed && !mapped);
 	const struct i915_snapshot *s = i915_boot_snapshot();
 	assert(s->width == 3120 && s->height == 2080 && s->pitch == 12544);
 	assert(s->verified_pages == count && s->stolen_bytes == 32U << 20);
 	assert(!strcmp(s->status, "plane 1A matches boot framebuffer"));
-	i915_boot_probe(&gpu, false);
+	i915_boot_probe(&gpu, false, NULL);
 	assert(!s->width && !s->stolen_bytes && !s->verified_pages);
 	return 0;
 }
