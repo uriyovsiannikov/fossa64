@@ -530,6 +530,11 @@ _start(void)
 		kernel_halt();
 	}
 	kernel_info_set_bootargs(boot_cmdline());
+	if (info.i915_guc) {
+		klog("boot: i915 GuC module bytes=");
+		klog_u64(info.i915_guc->size);
+		klog("\n");
+	}
 	entropy_result = boot_entropy_inspect(
 	    (const struct limine_entropy_response *)(uintptr_t)
 	    entropy_request.response, info.hhdm_offset, info.memmap,

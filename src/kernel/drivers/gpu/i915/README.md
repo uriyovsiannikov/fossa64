@@ -328,6 +328,24 @@ cache policy, invalidation, indirect context setup, GuC firmware and
 scheduling, interrupt handling and timeout recovery remain outstanding.
 Weston uses Pixman.
 
+## Optional GuC firmware trial
+
+Run `make weston-i915-guc-iso` for `src/build/weston/i915-guc.iso`.
+This separate target uses the local Zstandard file
+`/usr/lib/firmware/i915/mtl_guc_70.bin.zst` and copies the Intel notice
+from `/usr/share/licenses/linux-firmware-intel/LICENSE.i915`. Override
+`I915_GUC_FW` and `I915_GUC_LICENSE` for other host layouts. The regular
+`weston-i915-iso` target has no firmware dependency.
+
+Only the fourth entry passes the decompressed binary through Limine as
+`i915/mtl_guc_70.bin`. On the verified board with a complete memory probe,
+`pciconf -g` shows the CSS firmware version, submission API, DMA length
+and signature size. The trial accepts GuC 70.12.1 or later in the 70
+series with API major 1 and the MTL CSS layout. It stages the CSS header,
+microcode and signature in pinned pages and releases them immediately.
+Private data size is metadata only. The driver neither authenticates the
+binary nor starts GuC. No firmware is stored in the repository.
+
 ## Experimental fixed-mode flips
 
 Only `i915=flip` attempts to retain both guarded GGTT windows and the

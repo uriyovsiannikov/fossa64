@@ -141,15 +141,29 @@ $(WESTON_DIR)/check.iso: $(WESTON_DIR)/stage.ready $(BUILD_DIR)/populate_root $(
 .PHONY: weston-i915-iso
 weston-i915-iso: $(WESTON_DIR)/i915.iso
 
-$(WESTON_DIR)/i915.iso: $(WESTON_DIR)/check.iso Makefile
+I915_GUC_FW ?= /usr/lib/firmware/i915/mtl_guc_70.bin.zst
+I915_GUC_LICENSE ?= /usr/share/licenses/linux-firmware-intel/LICENSE.i915
+.PHONY: weston-i915-guc-iso
+weston-i915-guc-iso: $(WESTON_DIR)/i915-guc.iso
+$(WESTON_DIR)/i915-guc.iso: $(I915_GUC_FW) $(I915_GUC_LICENSE) check-i915
+
+$(WESTON_DIR)/i915.iso $(WESTON_DIR)/i915-guc.iso: $(WESTON_DIR)/check.iso Makefile
 	@set -eu; tree=$$(mktemp -d '$(WESTON_DIR)/i915.XXXXXX'); \
 	image=$$(mktemp '$@.tmp.XXXXXX'); \
 	trap 'rm -rf "$$tree"; rm -f "$$image"' EXIT HUP INT TERM; \
 	cp -r $(WESTON_DIR)/iso/EFI $(WESTON_DIR)/iso/boot "$$tree/"; \
+	if [ '$(@F)' = i915-guc.iso ]; then \
+		zstd -dc -- '$(I915_GUC_FW)' > "$$tree/boot/mtl_guc_70.bin"; \
+		$(BUILD_DIR)/test-i915-guc "$$tree/boot/mtl_guc_70.bin"; \
+		cp '$(I915_GUC_LICENSE)' "$$tree/boot/LICENSE.i915"; \
+	fi; \
 	entry() { \
 		printf '/%s\n    protocol: limine\n    path: boot():/boot/kernel.elf\n' "$$1"; \
 		printf '    module_path: boot():/boot/initramfs.cpio\n    module_string: initramfs\n'; \
 		printf '    module_path: boot():/boot/root.img\n    module_string: live-root\n'; \
+		if [ "$$3" = i915=memory ] && [ -f "$$tree/boot/mtl_guc_70.bin" ]; then \
+			printf '    module_path: boot():/boot/mtl_guc_70.bin\n    module_string: i915/mtl_guc_70.bin\n'; \
+		fi; \
 		printf '    resolution: %s\n    cmdline: %s\n' "$$2" "$$3"; \
 	}; \
 	{ printf 'timeout: 10\n'; \
