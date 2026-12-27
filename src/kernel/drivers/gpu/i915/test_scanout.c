@@ -168,6 +168,84 @@ static void test_damage(void)
 	assert(!allocs && !pins && !objects);
 }
 
+/* Plane shadow register and live register latch independently. */
+static uint32_t regs[1024];
+static bool stalled, missed;
+uint64_t timer_tsc_frequency(void) { return 1000000000; }
+uint64_t timer_monotonic_ns(void)
+{
+	static uint64_t time;
+	time += 1000000;
+	if (!stalled && time % 8000000 == 0) {
+		regs[0x40 / 4]++;
+		if (!missed)
+			regs[0x1ac / 4] = regs[0x19c / 4];
+	}
+	return time;
+}
+
+static void test_flip(void)
+{
+	enum { W = 128, H = 16, PITCH = W * 4 };
+	uint64_t entries[2][4] = {0};
+	struct i915_flip f = {
+		.pipe = regs + 2, .boot = 0x200000, .width = W,
+		.surface = {0x10001000, 0x10201000},
+		.windows = {{entries[0], 4, 0}, {entries[1], 4, 0}}
+	};
+	struct shm_object *src;
+	assert(shm_object_create(2, &src));
+	for (unsigned i = 0; i < 2; i++)
+		assert(i915_buffer_create(&f.buffers[i], PITCH, H));
+	assert(i915_bind_pair(f.buffers, f.windows));
+	regs[2] = 0xc0000000;
+	regs[0x40 / 4] = UINT32_MAX;
+	regs[0x180 / 4] = 0x84000200;
+	regs[0x188 / 4] = PITCH / 64;
+	regs[0x190 / 4] = ((H - 1) << 16) | (W - 1);
+	regs[0x19c / 4] = regs[0x1ac / 4] = f.boot;
+	assert(!i915_flip_prepare(&f)); /* async */
+	regs[0x180 / 4] = 0x84000000;
+	assert(i915_flip_prepare(&f));
+	struct os_framebuffer_present req = {.pitch = PITCH, .count = 1,
+	    .damage = {{0, 0, 1, 1}}};
+	for (unsigned i = 0; i < 6; i++) {
+		req.damage[0].x = i;
+		*pixel(src, PITCH, i, 0) = i + 1;
+		assert(i915_flip_show(&f, 1, src, &req));
+		assert(f.front == i % 2 && regs[0x1ac / 4] == f.surface[i % 2]);
+		for (unsigned j = 0; j <= i; j++)
+			assert(*pixel(f.buffers[f.front].object, PITCH, j, 0) == j + 1);
+	}
+	*pixel(src, PITCH, 101, 2) = 77;
+	assert(i915_flip_show(&f, 2, src, &req));
+	assert(*pixel(f.buffers[f.front].object, PITCH, 101, 2) == 77);
+	assert(i915_flip_restore(&f) && regs[0x1ac / 4] == f.boot);
+	entries[0][1] ^= 1;
+	assert(!i915_flip_show(&f, 2, src, &req) && f.failed && !f.armed);
+	entries[0][1] ^= 1;
+	f.failed = false;
+	assert(i915_flip_prepare(&f));
+	missed = true;
+	assert(!i915_flip_show(&f, 2, src, &req) && f.failed && !f.armed);
+	assert(regs[0x19c / 4] == f.boot);
+	missed = false;
+	f.failed = false;
+	assert(i915_flip_prepare(&f) && i915_flip_show(&f, 2, src, &req));
+	stalled = true;
+	assert(!i915_flip_show(&f, 2, src, &req) && f.failed && f.armed);
+	assert(!i915_buffer_release(&f.buffers[0]));
+	stalled = false;
+	regs[0x19c / 4] = 0x400000;
+	assert(!i915_flip_restore(&f) && regs[0x19c / 4] == 0x400000);
+	regs[0x19c / 4] = f.surface[0];
+	assert(i915_flip_restore(&f));
+	assert(i915_unbind_pair(f.buffers, f.windows));
+	for (unsigned i = 0; i < 2; i++)
+		assert(i915_buffer_release(&f.buffers[i]));
+	assert(shm_object_release(src) && !allocs && !pins && !objects);
+}
+
 static void test_binding(void)
 {
 	struct i915_buffer pair[2] = {0};
@@ -398,6 +476,7 @@ int main(void)
 	test_alloc();
 	test_damage();
 	test_binding();
+	test_flip();
 	enum { COUNT = 12544 * 2080 / 4096 + 2 };
 	static uint64_t copies[2][COUNT];
 	struct i915_binding windows[2] = {{copies[0], COUNT, 0}, {copies[1], COUNT, 0}};
