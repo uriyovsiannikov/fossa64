@@ -52,6 +52,7 @@ in `src/build/weston/` first.
 
 ```sh
 make weston           # compositor and two static clients in src/build/weston/
+make weston-i915-iso  # src/build/weston/i915.iso for the Arrow Lake-P laptop
 make weston-package   # src/build/weston/weston-10.0.1.spkg
 make weston-check     # QEMU test with the normal unprivileged console shell
 make run-weston       # boot the separate minimal ISO in a graphical QEMU window
@@ -60,6 +61,14 @@ make run-weston       # boot the separate minimal ISO in a graphical QEMU window
 At the guest prompt run `weston` and click the terminal icon at the top
 left. Try `uname -a` or `ls /usr/bin` in the terminal. Type `exit` to close
 the terminal. F12 closes Weston and restores the console.
+
+The optional Intel ISO starts at the same shell. Its first entry requests
+3120×2080 from firmware and reads the display registers. The second enables
+experimental AUX transactions. The third disables i915 and requests 1024×768.
+Run `pciconf -g` before `weston` to see the boot report. When the measured
+frame rate matches the panel timing, Weston uses it for the Wayland output
+and repaint timer. Otherwise it retains its 60 Hz default. Pixman still
+renders in software. See the [Intel driver notes](src/kernel/drivers/gpu/i915/README.md).
 
 ![OpenSillicon running Weston and its terminal in QEMU](other/weston.png)
 

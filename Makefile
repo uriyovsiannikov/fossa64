@@ -138,6 +138,28 @@ $(WESTON_DIR)/check.iso: $(WESTON_DIR)/stage.ready $(BUILD_DIR)/populate_root $(
 		$(BUILD_DIR)/kernel.elf $(BUILD_DIR)/initramfs.cpio src/tools/packers/mksilliconfs.py
 	sh src/user/weston/iso.sh $(COREUTILS_ELFS)
 
+.PHONY: weston-i915-iso
+weston-i915-iso: $(WESTON_DIR)/i915.iso
+
+$(WESTON_DIR)/i915.iso: $(WESTON_DIR)/check.iso Makefile
+	@set -eu; tree=$$(mktemp -d '$(WESTON_DIR)/i915.XXXXXX'); \
+	image=$$(mktemp '$@.tmp.XXXXXX'); \
+	trap 'rm -rf "$$tree"; rm -f "$$image"' EXIT HUP INT TERM; \
+	cp -r $(WESTON_DIR)/iso/EFI $(WESTON_DIR)/iso/boot "$$tree/"; \
+	entry() { \
+		printf '/%s\n    protocol: limine\n    path: boot():/boot/kernel.elf\n' "$$1"; \
+		printf '    module_path: boot():/boot/initramfs.cpio\n    module_string: initramfs\n'; \
+		printf '    module_path: boot():/boot/root.img\n    module_string: live-root\n'; \
+		printf '    resolution: %s\n    cmdline: %s\n' "$$2" "$$3"; \
+	}; \
+	{ printf 'timeout: 10\n'; \
+	  entry 'Weston Live (Intel 7d51 display probe)' 3120x2080x32 i915=probe; \
+	  entry 'Weston Live (Intel 7d51 AUX probe)' 3120x2080x32 i915=aux; \
+	  entry 'Weston Live (fallback)' 1024x768x32 i915=off; } > "$$tree/limine.conf"; \
+	$(XORRISO) -as mkisofs -R -r -J --efi-boot boot/limine-uefi-cd.bin \
+		-efi-boot-part --efi-boot-image --protective-msdos-label "$$tree" -o "$$image"; \
+	mv "$$image" "$@"
+
 weston-check: check-ovmf weston-iso
 	python3 src/user/weston/check.py
 
