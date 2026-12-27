@@ -86,6 +86,15 @@ struct weston_config *wet_get_config(struct weston_compositor *ec)
 	return NULL;
 }
 
+/* The headless backend emulates completion with a timer. Weston schedules
+ * the next repaint one repaint window before the following frame. */
+static int finish_delay_ms = 16;
+
+int os_finish_delay_ms(void)
+{
+	return finish_delay_ms;
+}
+
 int present_frame(uint32_t *pixels, pixman_region32_t *damage)
 {
 	int n;
@@ -130,6 +139,16 @@ static int output_init(struct weston_compositor *ec)
 	weston_output_set_transform(out, WL_OUTPUT_TRANSFORM_NORMAL);
 	if (api->output_set_size(out, fb.width, fb.height) < 0)
 		return -1;
+	if (fb.refresh_millihz >= 48000 && fb.refresh_millihz <= 240000) {
+		out->current_mode->refresh = fb.refresh_millihz;
+		/* Keep half a period for rendering at high refresh rates. */
+		int half_ms = 500000 / fb.refresh_millihz;
+		if (ec->repaint_msec > half_ms)
+			ec->repaint_msec = half_ms;
+		finish_delay_ms = ec->repaint_msec;
+		fprintf(stderr, "weston: framebuffer refresh %u mHz\n",
+		    fb.refresh_millihz);
+	}
 	return weston_output_enable(out);
 }
 
