@@ -80,6 +80,11 @@ and configured line rate per lane in kbit/s. The latter can use the eDP
 1.4 indexed rate table. With valid LINK_M/N the driver also derives nominal
 pixel clock and refresh from the receiver rate and transcoder totals.
 Variable refresh and panel self-refresh can change actual frame cadence.
+For DPCD 1.4 and newer the driver checks receiver DSC support and the
+decompression enable bit. The reported 8b/10b payload ceiling excludes
+FEC and packet overhead. The RGB figure is the theoretical uncompressed
+requirement at the programmed color depth. A lower figure alone does not
+prove that a mode can be set.
 See [i915 clock calculation](https://codebrowser.dev/linux/linux/drivers/gpu/drm/i915/display/intel_display.c.html#4040). Reference implementations are
 [DP AUX](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_dp_aux.c)
 and [power wells](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_display_power_well.c).

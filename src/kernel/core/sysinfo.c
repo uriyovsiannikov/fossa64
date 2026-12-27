@@ -441,6 +441,24 @@ info_i915(struct kernel_info_report *node)
 	    !append_text(node, " lane_kbps=") || !append_u64(node, s->sink.lane_kbps) ||
 	    !append_text(node, "\n")))
 		return -EINVAL;
+	if (s->sink.payload_kbps) {
+		static const char *const dsc[] = {
+			[I915_DSC_UNKNOWN] = "unknown", [I915_DSC_UNSUPPORTED] = "unsupported",
+			[I915_DSC_OFF] = "off", [I915_DSC_ON] = "on",
+		};
+		if (!append_text(node, "sink DSC=") || !append_text(node, dsc[s->sink.dsc]) ||
+		    !append_text(node, " link ceiling kbit/s=") ||
+		    !append_u64(node, s->sink.payload_kbps) || !append_text(node, "\n"))
+			return -EINVAL;
+		if (s->link.bpc && s->link.clock_khz) {
+			uint64_t rgb = (uint64_t)s->link.clock_khz * 3 * s->link.bpc;
+			if (!append_text(node, "uncompressed RGB ") ||
+			    !append_u64(node, s->link.bpc) || !append_text(node, " bpc kbit/s=") ||
+			    !append_u64(node, rgb) || !append_text(node,
+			    rgb > s->sink.payload_kbps ? " exceeds link ceiling\n" : "\n"))
+				return -EINVAL;
+		}
+	}
 	if (s->link.clock_khz && (!append_text(node, "programmed pixel clock=") ||
 	    !append_u64(node, s->link.clock_khz) || !append_text(node, " kHz nominal refresh=") ||
 	    !append_u64(node, s->link.millihz) || !append_text(node, " mHz\n")))

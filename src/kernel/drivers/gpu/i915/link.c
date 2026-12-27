@@ -74,6 +74,8 @@ timings(const volatile uint32_t *regs, struct i915_link *link)
 	link->vrr = (vrr & ENABLED) != 0;
 	link->m = regs[0x40 / 4] & 0xffffffU;
 	link->n = regs[0x44 / 4] & 0xffffffU;
+	static const uint8_t bpc[8] = {8, 10, 6, 12};
+	link->bpc = bpc[(ddi >> 20) & 7U];
 	link->lanes = lanes;
 	return true;
 }

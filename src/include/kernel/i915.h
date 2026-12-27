@@ -26,11 +26,17 @@ struct i915_vbt {
 };
 struct i915_link {
 	bool psr, psr2, vrr;
+	uint8_t bpc;
 	struct i915_axis h, v;
 	uint32_t m, n, clock_khz, millihz;
 	unsigned lanes, edid_index; /* one-based timing match, zero if unknown */
 };
+enum i915_dsc_state {
+	I915_DSC_UNKNOWN, I915_DSC_UNSUPPORTED, I915_DSC_OFF, I915_DSC_ON
+};
 struct i915_sink {
+	enum i915_dsc_state dsc;
+	uint32_t payload_kbps;
 	uint8_t revision, max_lanes;
 	uint32_t lane_kbps;
 };

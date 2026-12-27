@@ -66,7 +66,8 @@ i915_dpcd_read(const struct i915_aux_io *io, unsigned lanes, struct i915_sink *s
 	err = i915_aux_read(io, 0x100, config, sizeof(config));
 	if (err != AUX_OK)
 		return failure(err);
-	if ((config[1] & 15) != lanes || lanes > max_lanes)
+	if ((lanes != 1 && lanes != 2 && lanes != 4) ||
+	    (config[1] & 15) != lanes || lanes > max_lanes)
 		return "receiver and DDI lane counts disagree";
 
 	uint32_t rate;
@@ -92,7 +93,24 @@ i915_dpcd_read(const struct i915_aux_io *io, unsigned lanes, struct i915_sink *s
 	}
 	*sink = (struct i915_sink){
 		.revision = caps[0], .max_lanes = max_lanes, .lane_kbps = rate,
+		/* 8b/10b upper bound before FEC and secondary packets. */
+		.payload_kbps = rate * lanes * 8U / 10U,
 	};
+	/* Optional DSC reads must not discard a valid link configuration. */
+	if (caps[0] >= 0x14) {
+		uint8_t value;
+		err = i915_aux_read(io, 0x060, &value, 1);
+		if (err != AUX_OK)
+			return failure(err);
+		if (!(value & 1)) {
+			sink->dsc = I915_DSC_UNSUPPORTED;
+		} else {
+			err = i915_aux_read(io, 0x160, &value, 1);
+			if (err != AUX_OK)
+				return failure(err);
+			sink->dsc = (value & 1) ? I915_DSC_ON : I915_DSC_OFF;
+		}
+	}
 	return "receiver configuration read";
 }
 

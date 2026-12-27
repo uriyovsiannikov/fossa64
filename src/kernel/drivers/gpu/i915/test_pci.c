@@ -31,6 +31,7 @@ void framebuffer_device_set_refresh(uint32_t millihz)
 	published = millihz;
 }
 static bool indexed, slow, zero_n, psr, psr2, vrr;
+static bool dsc_nack;
 static volatile uint32_t *aux_regs, *frame_counter;
 static uint64_t frame_time;
 static unsigned frame_step = 1;
@@ -67,6 +68,10 @@ uint64_t timer_monotonic_ns(void)
 			break;
 		case 0x90010001:
 			r[1] = indexed ? 0x00008400 : 0x00148400;
+			break;
+		case 0x90006000: r[1] = 0x00010000; break;
+		case 0x90016000:
+			r[1] = dsc_nack ? 0x10000000 : indexed ? 0 : 0x00010000;
 			break;
 		case 0x90011500: r[1] = 0x00020000; break;
 		case 0x90001401: r[1] = 0x00307500; break;
@@ -334,15 +339,25 @@ int main(int argc, char **argv)
 	assert(s->link.psr2 && !aux_maps && !published && !s->sink.revision);
 	psr2 = false;
 	probe(true);
-	assert(aux_maps == 1 && sends == 3 && s->sink.revision == 0x14);
+	assert(aux_maps == 1 && sends == 5 && s->sink.revision == 0x14);
+	assert(s->sink.dsc == I915_DSC_ON && s->sink.payload_kbps == 17280000);
+	assert(s->link.bpc == 8);
 	assert(s->sink.max_lanes == 4 && s->sink.lane_kbps == 5400000);
 	assert(s->link.clock_khz == 900864 && s->link.millihz == 120000);
 	slow = indexed = true;
+	ddi |= 1U << 20;
 	probe(true);
-	assert(aux_maps == 2 && sends == 8 && s->sink.lane_kbps == 6000000);
+	assert(s->link.bpc == 10 && s->sink.dsc == I915_DSC_OFF);
+	assert(s->sink.payload_kbps == 19200000);
+	assert(aux_maps == 2 && sends == 12 && s->sink.lane_kbps == 6000000);
 	assert(s->link.clock_khz == 900864 && s->link.millihz == 60000);
 	assert(s->measured_millihz == 60000);
 	assert(published == (real_edid ? 60000U : 0U));
+	dsc_nack = true;
+	probe(true);
+	assert(s->sink.dsc == I915_DSC_UNKNOWN && s->link.millihz == 60000);
+	assert(strstr(s->aux_status, "NACK"));
+	dsc_nack = false;
 	zero_n = true;
 	probe(true);
 	assert(!s->link.clock_khz && !s->link.millihz);
@@ -368,6 +383,6 @@ int main(int argc, char **argv)
 	probe(false);
 	cfg[4] = device.bars[0] = 0x1800100c;
 	probe(false);
-	assert(aux_maps == 3 && sends == 13);
+	assert(aux_maps == 4 && sends == 26);
 	return 0;
 }
