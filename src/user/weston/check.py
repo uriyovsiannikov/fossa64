@@ -67,12 +67,9 @@ def frame_visible(terminal=False):
 
 try:
     if bcs:
-        # Select the sixteenth entry on the real GuC ISO with QEMU VGA.
+        # Confirm the single manual test entry on the GuC ISO with QEMU VGA.
         wait_for(lambda: b'BdsDxe: starting' in log.read_bytes(), 'No UEFI boot')
         time.sleep(3)
-        for _ in range(15):
-            monitor('sendkey down 40')
-            time.sleep(0.35)
         monitor('sendkey ret 40')
     wait_for(lambda: b'/% ' in log.read_bytes(), 'No console prompt')
     if bcs:
