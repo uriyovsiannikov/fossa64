@@ -67,7 +67,7 @@ _Static_assert(I915_GUC_LOG_PAGES * 4096 == 4096 + GUC_LOG_DEFAULT_CRASH_BUFFER_
  * the runtime engine topology, register lists and golden contexts. */
 bool
 i915_guc_prepare(struct i915_guc_prepare *out, const struct i915_gt_info *gt,
-    u32 log, u32 ads)
+    u32 log, u32 ads, bool scheduler)
 {
 	*out = (struct i915_guc_prepare){0};
 	if (!gt || gt->estimated || gt->major != 12 || gt->release < 70 ||
@@ -83,7 +83,7 @@ i915_guc_prepare(struct i915_guc_prepare *out, const struct i915_gt_info *gt,
 	    ((GUC_LOG_DEFAULT_CRASH_BUFFER_SIZE / 4096 - 1) << GUC_LOG_CRASH_SHIFT) |
 	    ((GUC_LOG_DEFAULT_DEBUG_BUFFER_SIZE / 4096 - 1) << GUC_LOG_DEBUG_SHIFT);
 	params[GUC_CTL_ADS] = (ads >> 12) << GUC_ADS_ADDR_SHIFT;
-	params[GUC_CTL_FEATURE] = GUC_CTL_DISABLE_SCHEDULER;
+	params[GUC_CTL_FEATURE] = scheduler ? 0 : GUC_CTL_DISABLE_SCHEDULER;
 	params[GUC_CTL_DEBUG] = GUC_LOG_DISABLED;
 	params[GUC_CTL_DEVID] = 0x7d510003U;
 	params[GUC_CTL_WA] = GUC_WA_RCS_CCS_SWITCHOUT | GUC_WA_ENABLE_TSC_CHECK_ON_RC6;

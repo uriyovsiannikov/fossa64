@@ -15,7 +15,7 @@ struct i915_guc_prepare {
 	struct { uint32_t reg, value; } writes[17];
 };
 bool i915_guc_prepare(struct i915_guc_prepare *, const struct i915_gt_info *,
-    uint32_t log, uint32_t ads);
+    uint32_t log, uint32_t ads, bool scheduler);
 
 struct i915_guc_dma {
 	struct { uint32_t reg, value; } writes[7];
@@ -27,6 +27,7 @@ bool i915_guc_dma_build(struct i915_guc_dma *, const struct i915_guc_info *,
 enum { I915_GUC_CT_PAGES = 6 };
 struct i915_guc_upload {
 	uint32_t ct_base, bcs_lrc;
+	bool register_bcs;
 	struct i915_guc_prepare prep;
 	struct i915_guc_dma dma;
 };

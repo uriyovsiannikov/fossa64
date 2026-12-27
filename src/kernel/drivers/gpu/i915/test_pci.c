@@ -136,7 +136,9 @@ static bool finish_dma;
 static struct boot_info boot;
 static unsigned expected_dma;
 static bool bcs_trial;
-static bool ct_mode(void) { return mode == I915_GUC_CT || mode == I915_BCS_PIN; }
+static enum { REG_OFF, REG_OK, REG_STALL, REG_NO_EVENT, REG_BAD_ID, REG_BAD_TYPE,
+    REG_BAD_TAIL, REG_AUTH, REG_CT_TIMEOUT } reg_case;
+static bool ct_mode(void) { return mode == I915_GUC_CT || mode == I915_BCS_PIN || mode == I915_BCS_REGISTER; }
 static bool load_mode(void) { return mode == I915_GUC_LOAD || ct_mode(); }
 static bool pin_mode(void) { return mode == I915_GUC_PIN || load_mode(); }
 static enum { PIN_ONLY, LOAD_OK, DMA_TIMEOUT, BOOT_TIMEOUT, BAD_AUTH } upload_case;
@@ -150,7 +152,7 @@ static unsigned requests, ct_base;
 
 static enum { RING_OK, RING_FENCE, RING_SHORT, RING_OVERFLOW, RING_TIMEOUT,
     RING_FAILURE, RING_ORIGIN, RING_RETRY, RING_STATUS } ring_case;
-static unsigned sends;
+static unsigned context_requests;
 
 static uint32_t *ct_page(unsigned index)
 {
@@ -161,6 +163,28 @@ static void emulate_ring(void)
 {
 	uint32_t *tx = ct_page(0), *rx = tx + 512;
 	uint32_t *send = ct_page(1), *recv = ct_page(2);
+	if (sends) {
+		assert(mode == I915_BCS_REGISTER && sends == 1 && rx[0] == 2 && rx[1] == 2);
+		if (!context_requests++) {
+			const uint32_t expected[] = {0x2000c, 0x20004502, 1, 1, 3, 1,
+			    0, 0, 0, 0, 0, (ct_base - 6 * PAGE) | 0x11d, 0};
+			assert(tx[0] == 3 && tx[1] == 16);
+			assert(!memcmp(send + 3, expected, sizeof(expected)));
+			if (reg_case != REG_STALL)
+				tx[0] = 16;
+			return;
+		}
+		assert(context_requests == 2 && tx[0] == 16 && tx[1] == 19);
+		assert(send[16] == 0x30002 && send[17] == 0x20004503 && send[18] == 1);
+		tx[0] = 19;
+		if (reg_case == REG_NO_EVENT)
+			return;
+		recv[2] = 2;
+		recv[3] = reg_case == REG_BAD_TYPE ? 0xf0004600 : 0x90004600;
+		recv[4] = reg_case == REG_BAD_ID ? 2 : 1;
+		rx[1] = reg_case == REG_BAD_TAIL ? 4096 : 5;
+		return;
+	}
 	assert(!sends++ && ct_case == CT_OK);
 	assert(!tx[0] && tx[1] == 3 && !tx[2] && !rx[0] && !rx[1] && !rx[2]);
 	assert(send[0] == 0x10002 && send[1] == 0x40 && !send[2] && !send[3]);
@@ -221,6 +245,7 @@ static void emulate_upload(void)
 		assert(!starts++ && !*gdrst && *guc_status == 1 && pm && *pm == 1);
 		assert((*render_ack & *wake_ack & 1) && *wake_req == 0x10001);
 		assert(guc_status[0x64 / 4] == 0x8602);
+		assert(guc_status[0x180 / 4 + 3] == (mode == I915_BCS_REGISTER ? 0U : 0x4000U));
 		assert(guc_status[0x180 / 4 + 5] == (0x12000000 >> 11));
 		assert(guc_status[0x200 / 4] == (0x12000 - 276) * PAGE);
 		assert(dma_ctrl[-5] == 0xfee00000 && !dma_ctrl[-4]);
@@ -889,7 +914,7 @@ static void test_guc_resident(unsigned fw)
 	const struct i915_guc_info *g = &i915_boot_snapshot()->guc;
 	mode = upload_case == PIN_ONLY ? I915_GUC_PIN : I915_GUC_LOAD;
 	if (ct_case) {
-		mode = bcs_trial ? I915_BCS_PIN : I915_GUC_CT;
+		mode = reg_case ? I915_BCS_REGISTER : bcs_trial ? I915_BCS_PIN : I915_GUC_CT;
 		if (bcs_trial) {
 			memset(test_ram + guc_pages * PAGE, 0xff, 15 * PAGE);
 			guc_pages += 15;
@@ -942,7 +967,7 @@ static void test_guc_resident(unsigned fw)
 		    "invalid queue descriptor"};
 		assert(sends == 1 && g->ct_exchange && !strcmp(g->ct_exchange, outcomes[ring_case]));
 		bool consumed = ring_case == RING_OK || ring_case == RING_FAILURE || ring_case == RING_RETRY;
-		assert(ct_page(0)[512] == (consumed ? 2U : 0U));
+		assert(ct_page(0)[512] == (reg_case == REG_OK ? 5U : consumed ? 2U : 0U));
 		if (consumed)
 			assert(g->ct_response == ct_page(2)[1]);
 	} else {
@@ -967,14 +992,22 @@ static void test_guc_resident(unsigned fw)
 		const uint32_t *ring = (void *)(test_ram + (first + 13) * PAGE);
 		assert(regs[49] == 1 && regs[51] == first * PAGE && regs[9] == lrc + 4 * PAGE);
 		assert(ring[6] == 0x200000 && ring[17] == lrc + 5 * PAGE + 4);
-		assert(ct_page(0)[1] == (ct_case == CT_AUTH ? 0U : 3U));
+		unsigned tail = context_requests == 2 ? 19 : context_requests ? 16 : ct_case == CT_AUTH ? 0 : 3;
+		assert(ct_page(0)[1] == tail);
 		if (ct_case == CT_OK && ring_case == RING_OK) {
 			const uint32_t expected[] = {0x2000c, 0x20004502, 1, 1, 3, 1,
 			    0, 0, 0, 0, 0, lrc | 0x11d, 0};
 			assert(!memcmp(ct_page(1) + 3, expected, sizeof(expected)));
-			test_pinned_copy();
-			assert(!strcmp(g->bcs_status, "pinned, registration staged, submission off"));
+			const char *status[] = {"pinned, registration staged, submission off",
+			    "deregistration confirmed, execution off", "registration timeout",
+			    "deregistration timeout", "invalid deregistration event",
+			    "invalid deregistration event", "invalid context descriptor"};
+			assert(reg_case <= REG_BAD_TAIL && !strcmp(g->bcs_status, status[reg_case]));
+			assert(context_requests == (reg_case == REG_STALL ? 1U : reg_case ? 2U : 0U));
+			if (!reg_case)
+				test_pinned_copy();
 		} else {
+			assert(!context_requests);
 			assert(!ct_page(1)[3] && !strcmp(g->bcs_status, "pinned, CT exchange required"));
 		}
 	} else {
@@ -1025,6 +1058,17 @@ int main(int argc, char **argv)
 		ct_case = !strcmp(trial, "--bcs-auth") ? CT_AUTH : CT_OK;
 		if (!strcmp(trial, "--bcs-timeout"))
 			ring_case = RING_TIMEOUT;
+	}
+	const char *reg_tests[] = {"--bcs-register", "--reg-stall", "--reg-no-event",
+	    "--reg-bad-id", "--reg-bad-type", "--reg-bad-tail", "--reg-auth", "--reg-ct-timeout"};
+	for (unsigned i = 0; i < sizeof(reg_tests) / sizeof(reg_tests[0]); i++) {
+		if (!strcmp(trial, reg_tests[i])) {
+			reg_case = i + 1;
+			bcs_trial = true;
+			ct_case = reg_case == REG_AUTH ? CT_AUTH : CT_OK;
+			if (reg_case == REG_CT_TIMEOUT)
+				ring_case = RING_TIMEOUT;
+		}
 	}
 	if (!strcmp(trial, "--ct-fail")) ct_case = CT_FAIL;
 	if (!strcmp(trial, "--ct-timeout")) ct_case = CT_TIMEOUT;

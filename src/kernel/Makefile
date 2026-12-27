@@ -348,6 +348,14 @@ check-i915: | $(BUILD_DIR)
 	$(BUILD_DIR)/test-i915-pci --bcs-pin
 	$(BUILD_DIR)/test-i915-pci --bcs-timeout
 	$(BUILD_DIR)/test-i915-pci --bcs-auth
+	$(BUILD_DIR)/test-i915-pci --bcs-register
+	$(BUILD_DIR)/test-i915-pci --reg-stall
+	$(BUILD_DIR)/test-i915-pci --reg-no-event
+	$(BUILD_DIR)/test-i915-pci --reg-bad-id
+	$(BUILD_DIR)/test-i915-pci --reg-bad-type
+	$(BUILD_DIR)/test-i915-pci --reg-bad-tail
+	$(BUILD_DIR)/test-i915-pci --reg-auth
+	$(BUILD_DIR)/test-i915-pci --reg-ct-timeout
 	$(BUILD_DIR)/test-i915-pci --flip
 	$(BUILD_DIR)/test-i915-pci --irq-timeout
 	$(BUILD_DIR)/test-i915-pci --irq-loss

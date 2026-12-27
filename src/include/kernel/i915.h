@@ -41,7 +41,7 @@ struct i915_sink {
 	uint8_t revision, max_lanes;
 	uint32_t lane_kbps;
 };
-enum i915_probe_mode { I915_IDENTIFY, I915_DISPLAY, I915_AUX, I915_MEMORY, I915_BIND, I915_FLIP, I915_WOPCM, I915_GUC_RESET, I915_GUC_PIN, I915_GUC_LOAD, I915_GUC_CT, I915_BCS_PIN };
+enum i915_probe_mode { I915_IDENTIFY, I915_DISPLAY, I915_AUX, I915_MEMORY, I915_BIND, I915_FLIP, I915_WOPCM, I915_GUC_RESET, I915_GUC_PIN, I915_GUC_LOAD, I915_GUC_CT, I915_BCS_PIN, I915_BCS_REGISTER };
 struct i915_memory {
 	const char *error;
 	uint32_t mapped_pages, unique_dsm_pages;

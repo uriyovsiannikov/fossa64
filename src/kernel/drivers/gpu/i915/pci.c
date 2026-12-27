@@ -95,7 +95,8 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	snapshot.stolen_bytes = dsm_bytes;
 	snapshot.verified_pages = verified;
 	bool complete = verified && (uint64_t)verified * 4096 >= (uint64_t)plane.pitch * plane.height;
-	bool pin = mode == I915_GUC_PIN || mode == I915_GUC_LOAD || mode == I915_GUC_CT || mode == I915_BCS_PIN;
+	bool pin = mode == I915_GUC_PIN || mode == I915_GUC_LOAD || mode == I915_GUC_CT ||
+	    mode == I915_BCS_PIN || mode == I915_BCS_REGISTER;
 	bool inspect_guc = mode == I915_WOPCM || mode == I915_GUC_RESET || pin;
 	if ((mode == I915_MEMORY || inspect_guc || mode == I915_BIND || mode == I915_FLIP) && complete) {
 		i915_memory_scan(claim, &mmio, gsm, offset, &snapshot);
