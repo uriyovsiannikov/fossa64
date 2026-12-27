@@ -16,6 +16,8 @@ c263da32d5d3373350cf218df04b56ee994f746d2aed4ce6c0e47ce4764071b0  drivers/gpu/dr
 6f4e0b45e9fdaae85e6483166a3453c85b55d6df3d568750cdb2127d86f99377  drivers/gpu/drm/i915/gt/intel_lrc.h.inc
 74dd42dcc63bf42dc5bab6fb2150735692d937ab6db2b572e421b1da50afcb29  drivers/gpu/drm/i915/gt/intel_lrc_reg.h.inc
 cebdae67b24b23b5e287fe7385ea3d4bcebe84a0cd748bed1bb813ea8a66a78c  drivers/gpu/drm/i915/gt/intel_migrate.c.inc
+c0bf691eee30f677f49f91027ecfdde4abc21cc6861b602467d4d66f699e12d2  drivers/gpu/drm/i915/gt/uc/intel_uc_fw.c.inc
+fd3ccd26cc1ae6c8fac59c78e90dcde8e894942baa1858d251006262c095cd8a  drivers/gpu/drm/i915/gt/uc/intel_uc_fw_abi.h
 0d6837652a31551fed896813e1f354ae45d1fa873aecc1945d96d7adf0bde2b8  drivers/gpu/drm/i915/i915_irq.c.inc
 381e1c88814fd991a1f17bcb31016f645a6a66cc6286b31be2e95eb6cf32ed9f  drivers/gpu/drm/i915/i915_reg.h.inc
 c24ce430f5fbb32b6ac74de61f495975532c982e0a8a1e7e02bb0ddfd78cef86  drivers/gpu/drm/i915/i915_reg_defs.h
