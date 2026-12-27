@@ -44,6 +44,10 @@ int main(void)
 	    .pitch=sizeof(output[0]), .bpp=32};
 	struct os_framebuffer_present req = {.base=SHM_ARENA_START,
 	    .pitch=1030 * 4, .count=2, .damage={{1023,0,6,1},{1,1,1028,1}}};
+	assert(framebuffer_damage_valid(fb.width, fb.height, &req));
+	assert(!framebuffer_damage_valid(fb.width, 0, &req));
+	assert(!framebuffer_damage_valid(UINT64_MAX, fb.height, &req));
+	assert(!framebuffer_damage_valid(fb.width, fb.height, NULL));
 	req.damage[1].width++;
 	assert(framebuffer_blit_shared(&fb, &req) == -EINVAL && !pins);
 	req.damage[1].width--;

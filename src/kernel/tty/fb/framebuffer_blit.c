@@ -36,29 +36,38 @@ copy_row(const struct shm_object *object, uint64_t hhdm, uint64_t offset,
 	}
 }
 
+bool
+framebuffer_damage_valid(uint64_t width, uint64_t height,
+	const struct os_framebuffer_present *req)
+{
+	if (!req || req->flags || !req->count || req->count > OS_FB_MAX_DAMAGE ||
+	    !width || !height || (req->pitch & 3) || width > req->pitch / 4 ||
+	    req->pitch > MAX_BUFFER_BYTES / height)
+		return false;
+
+	/* Bound work even for overlapping rectangles. The caller can always
+	 * replace a larger damage list with one full-screen rectangle. */
+	uint64_t budget = width * height;
+	for (unsigned i = 0; i < req->count; i++) {
+		const struct os_framebuffer_damage *r = &req->damage[i];
+		uint64_t area = (uint64_t)r->width * r->height;
+		if (!area || area > budget || r->x >= width || r->y >= height ||
+		    r->width > width - r->x || r->height > height - r->y)
+			return false;
+		budget -= area;
+	}
+	return true;
+}
+
 int
 framebuffer_blit_shared(const struct limine_framebuffer *fb,
 	const struct os_framebuffer_present *req)
 {
-	if (!fb || !fb->address || !fb->height || !fb->width || fb->bpp != 32 ||
-	    !req || req->flags || !req->count || req->count > OS_FB_MAX_DAMAGE ||
-	    ((uintptr_t)fb->address | fb->pitch | req->pitch) & 3 ||
-	    fb->width > fb->pitch / 4 || fb->width > req->pitch / 4 ||
-	    fb->pitch > (UINTPTR_MAX - (uintptr_t)fb->address) / fb->height ||
-	    req->pitch > MAX_BUFFER_BYTES / fb->height)
+	if (!fb || !fb->address || fb->bpp != 32 ||
+	    !framebuffer_damage_valid(fb->width, fb->height, req) ||
+	    ((uintptr_t)fb->address | fb->pitch) & 3 || fb->width > fb->pitch / 4 ||
+	    fb->pitch > (UINTPTR_MAX - (uintptr_t)fb->address) / fb->height)
 		return -EINVAL;
-
-	/* Bound work even for overlapping rectangles. The caller can always
-	 * replace a larger damage list with one full-screen rectangle. */
-	uint64_t budget = fb->width * fb->height;
-	for (unsigned i = 0; i < req->count; i++) {
-		const struct os_framebuffer_damage *r = &req->damage[i];
-		uint64_t area = (uint64_t)r->width * r->height;
-		if (!area || area > budget || r->x >= fb->width || r->y >= fb->height ||
-		    r->width > fb->width - r->x || r->height > fb->height - r->y)
-			return -EINVAL;
-		budget -= area;
-	}
 
 	struct shm_object *object = vmm_shm_acquire(vmm_active_address_space(),
 	    req->base, req->pitch * fb->height);
