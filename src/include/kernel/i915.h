@@ -61,7 +61,7 @@ struct i915_guc_info {
 	struct intel_uc_fw_ver fw, api;
 	uint32_t dma_bytes, signature_bytes, private_bytes;
 	bool staged;
-	const char *wopcm_status;
+	const char *wopcm_status, *observed_load;
 	uint32_t wopcm_base, wopcm_size;
 	uint8_t bootrom, ukernel, auth;
 };

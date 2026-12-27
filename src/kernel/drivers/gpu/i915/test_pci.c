@@ -129,7 +129,9 @@ static uint64_t frame_time;
 static unsigned frame_step = 1;
 static enum i915_probe_mode mode = I915_DISPLAY;
 static volatile uint32_t *wake_ack, *wake_req;
-static unsigned wake_maps;
+static unsigned wake_maps, wake_ticks;
+static uint32_t *dma_ctrl, dma_initial, guc_initial = 0x8000f00a;
+static bool finish_dma;
 static enum { WAKE_OK, BUSY, NO_ACK, STUCK, UNLOCKED, SMALL, OVERFLOW,
     PRIVILEGED, BAD_READ, MAP_FAIL } wake_case;
 
@@ -140,6 +142,8 @@ uint64_t timer_monotonic_ns(void)
 	static uint64_t time;
 	if (wake_req) {
 		assert(wake_ack && (*wake_req == 0x10001 || *wake_req == 0x10000));
+		if (finish_dma && ++wake_ticks == 5)
+			*dma_ctrl &= ~1U;
 		if (*wake_req == 0x10001 && wake_case != NO_ACK)
 			*wake_ack |= 1;
 		if (*wake_req == 0x10000 && wake_case != STUCK)
@@ -326,7 +330,10 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		wake_req = &r[0x188 / 4];
 	} else if (pa == REG_BASE + 0xc000) {
 		assert(!writable && mode == I915_WOPCM);
-		r[0] = wake_case == BAD_READ ? UINT32_MAX : 0x8000f00a;
+		r[0] = wake_case == BAD_READ ? UINT32_MAX : guc_initial;
+		dma_ctrl = &r[0x314 / 4];
+		*dma_ctrl = dma_initial;
+		wake_ticks = 0;
 		r[0x340 / 4] = wake_case == OVERFLOW ? 0xffffc001 : 0x40001;
 		r[0x50 / 4] = wake_case == UNLOCKED ? 0x200000 :
 		    wake_case == SMALL ? 0x7001 : 0x200001;
@@ -411,6 +418,10 @@ bool vmm_unmap_page(struct address_space *space, uint64_t va, uint64_t *pa)
 			assert(window[n * PAGE / 8 + j] ==
 			    (occupied && *pa == GSM_BASE + 0x80000 && !j ? 2U : 0U));
 		written[n] = false;
+	}
+	if (*pa == REG_BASE + 0xc000) {
+		assert(*dma_ctrl == (finish_dma ? dma_initial & ~1U : dma_initial));
+		dma_ctrl = NULL;
 	}
 	if (*pa == REG_BASE + 0xa000) {
 		assert(*wake_req == (wake_case == BUSY ? 0U : 0x10000U));
@@ -731,6 +742,29 @@ int main(int argc, char **argv)
 		}
 	}
 	wake_case = WAKE_OK;
+	const struct { uint32_t dma, status; bool finish; const char *result; } samples[] = {
+		{0, 0x8000f00a, false, "ready, authentication good"},
+		{0, 0xf000, false, "ready, authentication unconfirmed"},
+		{0, 0x4000f000, false, "authentication failed"},
+		{0, 0xa0, false, "authentication failed"},
+		{0, 0x7100, false, "boot failure"},
+		{0, 0xe8, false, "boot failure"},
+		{0, 1, false, "in reset"},
+		{0x11, 0x8000f000, false, "DMA timeout"},
+		{0x11, 0x100, true, "DMA finished, boot pending"},
+		{0x11, 0x8000f000, true, "ready, authentication good"},
+		{0x211, 0, false, "other DMA active"},
+		{UINT32_MAX, 0, false, "invalid DMA read"}
+	};
+	for (unsigned i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
+		dma_initial = samples[i].dma;
+		guc_initial = samples[i].status;
+		finish_dma = samples[i].finish;
+		probe(true);
+		assert(s->guc.observed_load && !strcmp(s->guc.observed_load, samples[i].result));
+		assert(!dma_ctrl && !wake_req && !wake_ack);
+	}
+	dma_initial = guc_initial = 0;
 	unsigned before = wake_maps;
 	guc.size = 4611;
 	probe(true);

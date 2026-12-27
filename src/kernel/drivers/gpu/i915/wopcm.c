@@ -29,19 +29,69 @@ intel_uncore_read(struct intel_uncore *uc, i915_reg_t reg)
 	return value;
 }
 #include "upstream/drivers/gpu/drm/i915/gt/intel_wopcm.c.inc"
+#include "upstream/drivers/gpu/drm/i915/gt/uc/abi/guc_errors_abi.h"
+#include "upstream/drivers/gpu/drm/i915/gt/uc/intel_guc_fw.c.inc"
+
+/* Observe only. The loader, if present, owns START_DMA and UOS_MOVE.
+ * Never attribute firmware already running to the staged Limine file. */
+static const char *
+observe_load(struct intel_uncore *uc, const volatile u32 *ack, struct i915_guc_info *g)
+{
+	uint64_t start = timer_monotonic_ns();
+	bool transferring = false;
+	for (unsigned i = 0; i < 2000000; i++) {
+		u32 wake = *ack;
+		if (wake == UINT32_MAX || !(wake & FORCEWAKE_KERNEL))
+			return "forcewake lost";
+		u32 ctrl = intel_uncore_read(uc, DMA_CTRL);
+		if (uc->invalid)
+			return "invalid DMA read";
+		if (ctrl & START_DMA) {
+			if (!(ctrl & UOS_MOVE) || (ctrl & HUC_UKERNEL))
+				return "other DMA active";
+			transferring = true;
+			if (timer_monotonic_ns() - start >= 100000000ULL)
+				return "DMA timeout";
+			__asm__ volatile ("pause");
+			continue;
+		}
+
+		u32 status;
+		bool success = false;
+		bool done = guc_load_done(uc, &status, &success);
+		u32 after = intel_uncore_read(uc, DMA_CTRL);
+		if (uc->invalid)
+			return "invalid GT read";
+		if (after != ctrl)
+			return "DMA state changed";
+		g->bootrom = REG_FIELD_GET(GS_BOOTROM_MASK, status);
+		g->ukernel = REG_FIELD_GET(GS_UKERNEL_MASK, status);
+		g->auth = REG_FIELD_GET(GS_AUTH_STATUS_MASK, status);
+		if ((status & GS_AUTH_STATUS_MASK) == GS_AUTH_STATUS_BAD ||
+		    g->bootrom == INTEL_BOOTROM_STATUS_RSA_FAILED)
+			return "authentication failed";
+		if (done && !success)
+			return "boot failure";
+		if (status & GS_MIA_IN_RESET)
+			return "in reset";
+		if (!done)
+			return transferring ? "DMA finished, boot pending" : "not ready";
+		return (status & GS_AUTH_STATUS_MASK) == GS_AUTH_STATUS_GOOD ?
+		    "ready, authentication good" : "ready, authentication unconfirmed";
+	}
+	return "DMA poll limit";
+}
 
 static const char *
-check_layout(struct intel_uncore *uc, struct i915_guc_info *g)
+check_layout(struct intel_uncore *uc, const volatile u32 *ack, struct i915_guc_info *g)
 {
 	u32 base = 0, size = 0;
 	bool locked = __wopcm_regs_locked(uc, &base, &size);
 	u32 shim = intel_uncore_read(uc, GUC_SHIM_CONTROL2);
-	u32 status = intel_uncore_read(uc, GUC_STATUS);
+	if (!uc->invalid)
+		g->observed_load = observe_load(uc, ack, g);
 	if (uc->invalid)
 		return "invalid GT read";
-	g->bootrom = REG_FIELD_GET(GS_BOOTROM_MASK, status);
-	g->ukernel = REG_FIELD_GET(GS_UKERNEL_MASK, status);
-	g->auth = REG_FIELD_GET(GS_AUTH_STATUS_MASK, status);
 	if (!locked)
 		return "missing firmware lock";
 	/* As in intel_wopcm_init(), use the larger bound only for a
@@ -85,10 +135,12 @@ sample(volatile u32 *request, const volatile u32 *ack, struct intel_uncore *uc,
 	*request = __MASKED_FIELD(FORCEWAKE_KERNEL, FORCEWAKE_KERNEL);
 	const char *result = "forcewake timeout";
 	if (wait_ack(ack, true)) {
-		result = check_layout(uc, g);
+		result = check_layout(uc, ack, g);
 		u32 value = *ack;
-		if (value == UINT32_MAX || !(value & FORCEWAKE_KERNEL))
+		if (value == UINT32_MAX || !(value & FORCEWAKE_KERNEL)) {
+			g->observed_load = NULL;
 			result = "forcewake lost";
+		}
 	}
 	*request = __MASKED_FIELD(FORCEWAKE_KERNEL, 0);
 	return wait_ack(ack, false) ? result : "forcewake release timeout";

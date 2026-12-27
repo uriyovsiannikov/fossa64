@@ -421,10 +421,13 @@ info_i915(struct kernel_info_report *node)
 	    !append_text(node, g->wopcm_status) ||
 	    (g->wopcm_size && (!append_text(node, " base KiB=") ||
 	    !append_u64(node, g->wopcm_base / 1024) || !append_text(node, " size KiB=") ||
-	    !append_u64(node, g->wopcm_size / 1024) || !append_text(node, " bootrom=") ||
+	    !append_u64(node, g->wopcm_size / 1024))) || !append_text(node, "\n")))
+		return -EINVAL;
+	if (g->observed_load && (!append_text(node, "GuC hardware: ") ||
+	    !append_text(node, g->observed_load) || !append_text(node, " bootrom=") ||
 	    !append_u64(node, g->bootrom) || !append_text(node, " ukernel=") ||
 	    !append_u64(node, g->ukernel) || !append_text(node, " auth=") ||
-	    !append_u64(node, g->auth))) || !append_text(node, "\n")))
+	    !append_u64(node, g->auth) || !append_text(node, "\n")))
 		return -EINVAL;
 	bool enabled;
 	uint64_t vblanks = i915_vblank_count(&enabled);
