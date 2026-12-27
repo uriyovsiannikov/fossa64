@@ -297,7 +297,7 @@ uncached MOCS index 9 and enables the offline command builder.
 Select **Intel 7d51 memory scan** (the fourth entry in the Weston i915
 image) or boot with `i915=memory`. If both trial buffers bind in the
 private GGTT copies, `pciconf -g` reports a separate `BCS0 trial` result.
-The successful result is `clear/copy batch and PPGTT verified in RAM`.
+The successful result is `batch, PPGTT and BCS0 ring verified in RAM`.
 The driver leaves `BCS0 submission=off` throughout.
 
 * `blt.c` uses the drm-kmod intel_migrate emit_copy and emit_clear
@@ -312,14 +312,21 @@ The driver leaves `BCS0 submission=off` throughout.
   the destination at 128 MiB uses writable entries. These are private
   GPU virtual addresses. The trial verifies the entries, command bytes
   and unmapped boundaries before releasing the pages.
+* `lrc.c` builds a fresh BCS0 register image with the pinned PPGTT root.
+  A private GGTT window at 32 MiB models six additional pages for context
+  status, registers, indirect and per-context workarounds, the ring and
+  completion. The XeHP dispatch uses a PPGTT batch and a GGTT predicate
+  fixup. Two flushes precede the interrupt, with the second writing a
+  sequence number. The status word stays zero throughout the RAM trial.
 * `make check-i915` runs an independent packet decoder against 3120×2080
   host buffers with 12480 and 12544 byte pitches. A separate walker
   checks noncontiguous pages, access bits, guard holes and pin rollback.
 
-No context points to this page table root. The trial never starts a
-command streamer or writes engine registers. Hardware submission still
-requires GT initialization, cache policy and coherency setup, an engine
-context, scheduling, completion fences and recovery. Weston uses Pixman.
+The trial never starts a command streamer or writes engine registers.
+The staged image is incomplete for hardware use. GT initialization,
+cache policy, invalidation, indirect context setup, GuC firmware and
+scheduling, interrupt handling and timeout recovery remain outstanding.
+Weston uses Pixman.
 
 ## Experimental fixed-mode flips
 

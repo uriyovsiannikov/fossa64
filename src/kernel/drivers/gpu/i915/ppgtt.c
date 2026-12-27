@@ -47,6 +47,33 @@ map_data(struct i915_buffer *pool, unsigned first, uint32_t base,
 	return true;
 }
 
+/* Model a contiguous GGTT window over the final six scattered pages.
+ * Neither this address nor the local PTEs are installed in the device. */
+#define TRIAL_BASE 0x02000000U
+static bool
+stage_context(const struct i915_buffer *pool, unsigned first, const struct i915_gt_info *gt)
+{
+	uint32_t *image[I915_LRC_PAGES];
+	uint64_t ggtt[I915_LRC_PAGES];
+	for (unsigned i = 0; i < I915_LRC_PAGES; i++) {
+		if (!i915_buffer_pte(pool, first + i, &ggtt[i]) ||
+		    ggtt[i] != (pool->object->pages[first + i] | (2ULL << 52) | 1))
+			return false;
+		image[i] = (uint32_t *)table(pool, first + i);
+	}
+	uint64_t root = pool->object->pages[ROOT];
+	if (!i915_lrc_build(gt, root, TRIAL_BASE, image, 1))
+		return false;
+	const uint32_t *regs = image[I915_LRC_REGS], *ring = image[I915_LRC_RING];
+	return (((uint64_t)regs[49] << 32) | regs[51]) == root &&
+	    regs[9] == TRIAL_BASE + I915_LRC_RING * 4096 && regs[7] == 88 &&
+	    ring[3] == TRIAL_BASE + I915_LRC_INDIRECT * 4096 + 4088 &&
+	    ring[6] == I915_BLT_BATCH && !ring[7] &&
+	    ring[9] == TRIAL_BASE + I915_LRC_INDIRECT * 4096 + 2048 &&
+	    ring[17] == TRIAL_BASE + I915_LRC_STATUS * 4096 + 4 &&
+	    ring[19] == 1 && !image[I915_LRC_STATUS][0];
+}
+
 /* Source and destination remain pinned by the caller until pool release.
  * This staging path never installs the root into a hardware context. */
 bool
@@ -66,7 +93,7 @@ i915_blt_stage(struct i915_buffer *pool, const struct i915_buffer *pair,
 	}
 	unsigned dst_pt = DATA_PTS + (pair[0].pinned + ENTRIES - 1) / ENTRIES;
 	unsigned count = dst_pt + (pair[1].pinned + ENTRIES - 1) / ENTRIES;
-	if (!i915_buffer_create(pool, 4096, count))
+	if (!i915_buffer_create(pool, 4096, count + I915_LRC_PAGES))
 		return false;
 	link_table(pool, ROOT, 0, PDP);
 	link_table(pool, PDP, 0, DIRECTORY);
@@ -74,7 +101,8 @@ i915_blt_stage(struct i915_buffer *pool, const struct i915_buffer *pair,
 	table(pool, BATCH_PT)[0] = gen12_pte_encode(pool->object->pages[BATCH_PAGE],
 	    MTL_PAT_UC, PTE_READ_ONLY);
 	if (!map_data(pool, DATA_PTS, I915_BLT_SRC, &pair[0], true) ||
-	    !map_data(pool, dst_pt, I915_BLT_DST, &pair[1], false)) {
+	    !map_data(pool, dst_pt, I915_BLT_DST, &pair[1], false) ||
+	    !stage_context(pool, count, &batch->gt)) {
 		(void)i915_buffer_release(pool);
 		return false;
 	}
@@ -119,7 +147,7 @@ i915_blt_trial(const struct i915_snapshot *s, const struct i915_buffer *pair)
 	if (!i915_blt_clear(&batch, 0) || !i915_blt_copy(&batch, full) || !i915_blt_end(&batch))
 		return "batch construction failed";
 	if (!i915_blt_stage(&pool, pair, &batch))
-		return "PPGTT allocation or mapping failed";
+		return "PPGTT or BCS0 context staging failed";
 	const uint64_t *pages = pool.object->pages;
 	bool ok = table(&pool, ROOT)[0] == (pages[PDP] | 0x1bULL) &&
 	    table(&pool, PDP)[0] == (pages[DIRECTORY] | 0x1bULL) &&
@@ -131,6 +159,6 @@ i915_blt_trial(const struct i915_snapshot *s, const struct i915_buffer *pair)
 	    verify_data(&pool, &pair[1], DATA_PTS + (src.pages + ENTRIES - 1) / ENTRIES,
 	        I915_BLT_DST, true);
 	if (!i915_buffer_release(&pool))
-		return "PPGTT release failed";
-	return ok ? "clear/copy batch and PPGTT verified in RAM" : "PPGTT verification failed";
+		return "BCS0 pool release failed";
+	return ok ? "batch, PPGTT and BCS0 ring verified in RAM" : "PPGTT verification failed";
 }

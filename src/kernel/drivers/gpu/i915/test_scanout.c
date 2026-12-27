@@ -285,9 +285,21 @@ static void test_ppgtt(void)
 	pin_limit = pins + 4;
 	assert(!i915_blt_stage(&pool, pair, &batch) && !pool.object);
 	assert(pins == src.pages + dst.pages && allocs == pins);
+	pin_limit = pins + 36;
+	assert(!i915_blt_stage(&pool, pair, &batch) && !pool.object);
+	assert(pins == src.pages + dst.pages && allocs == pins);
 	pin_limit = PAGE_COUNT;
+	batch.gt.estimated = true;
+	assert(!i915_blt_stage(&pool, pair, &batch) && !pool.object);
+	assert(pins == src.pages + dst.pages && allocs == pins);
+	batch.gt.estimated = false;
 	assert(i915_blt_stage(&pool, pair, &batch));
-	assert(pool.pinned == 31 && !walk(&pool, 0));
+	assert(pool.pinned == 37 && !walk(&pool, 0));
+	const uint32_t *regs = (void *)ram[pool.object->pages[32] / 4096];
+	const uint32_t *ring = (void *)ram[pool.object->pages[35] / 4096];
+	assert(regs[51] == pool.object->pages[0] && !regs[49]);
+	assert(ring[6] == I915_BLT_BATCH && !walk(&pool, regs[9]));
+	assert(ring[17] == regs[9] + 4096 + 4 && !walk(&pool, ring[17] - 4));
 	for (unsigned i = 0; i < 2; i++) {
 		uint32_t base = i ? dst.address : src.address;
 		assert(!walk(&pool, base - 4096));
