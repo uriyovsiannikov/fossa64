@@ -1,6 +1,6 @@
 /* Separate process using the Wayland wire protocol, including SCM_RIGHTS. */
 #include <stdio.h>
-#include "buffer.h"
+#include "ui.h"
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -10,7 +10,56 @@
 static struct wl_compositor *compositor;
 static struct wl_shm *shm;
 static struct xdg_wm_base *wm;
-static int configured, frame_done;
+static struct wl_seat *input;
+static struct xdg_toplevel *top;
+static struct wl_surface *window;
+static struct surface_buffer image;
+static int configured, frame_done, closing, maximized;
+static int width = 480, height = 300;
+
+static void click(struct wl_surface *surface, struct wl_seat *seat,
+	uint32_t serial, int x, int y)
+{
+	if (surface != window)
+		return;
+	if (y < 34) {
+		if (x > width - 36)
+			closing = 1;
+		else if (x > width - 74) {
+			if (maximized)
+				xdg_toplevel_unset_maximized(top);
+			else
+				xdg_toplevel_set_maximized(top);
+		} else {
+			xdg_toplevel_move(top, seat, serial);
+		}
+	} else if (x >= width - 22 && y >= height - 22) {
+		xdg_toplevel_resize(top, seat, serial, XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_RIGHT);
+	}
+}
+
+static void resize(void *data, struct xdg_toplevel *t, int32_t w, int32_t h,
+	struct wl_array *states)
+{
+	uint32_t *state;
+	maximized = 0;
+	wl_array_for_each(state, states)
+		if (*state == XDG_TOPLEVEL_STATE_MAXIMIZED)
+			maximized = 1;
+	if (w > 0 && h > 0) {
+		width = w < 260 ? 260 : w;
+		height = h < 180 ? 180 : h;
+	}
+}
+
+static void close_window(void *data, struct xdg_toplevel *t)
+{
+	closing = 1;
+}
+
+static const struct xdg_toplevel_listener window_events = {
+	.configure = resize, .close = close_window
+};
 
 static void ping(void *data, struct xdg_wm_base *base, uint32_t serial)
 {
@@ -24,6 +73,8 @@ static void global(void *data, struct wl_registry *registry, uint32_t id,
 {
 	if (!strcmp(name, "wl_compositor"))
 		compositor = wl_registry_bind(registry, id, &wl_compositor_interface, 1);
+	if (!strcmp(name, "wl_seat"))
+		input = wl_registry_bind(registry, id, &wl_seat_interface, 1);
 	if (!strcmp(name, "wl_shm"))
 		shm = wl_registry_bind(registry, id, &wl_shm_interface, 1);
 	if (!strcmp(name, "xdg_wm_base")) {
@@ -48,6 +99,43 @@ static const struct wl_registry_listener registry_events = { .global = global };
 static const struct xdg_surface_listener surface_events = { .configure = configure };
 static const struct wl_callback_listener frame_events = { .done = done };
 
+static int draw(struct wl_display *d, int check)
+{
+	struct surface_buffer next;
+	if (buffer_create(&next, shm, width, height, WL_SHM_FORMAT_XRGB8888, check)) {
+		perror("demo: shared memory");
+		return 1;
+	}
+	/* Force the server to import the fd before writing any pixels. */
+	if (check && wl_display_roundtrip(d) < 0)
+		return 1;
+	for (int y = 0; y < height; y++) {
+		uint32_t *row = next.pixels + y * width;
+		for (int x = 0; x < width; x++) {
+			int dx = x - width / 2, dy = y - height / 2;
+			int r = dx * dx + dy * dy;
+			row[x] = r < 3600 ? 0x28c4ac : r > 4900 && r < 5184 ?
+				0xe7fff9 : 0x101c30 + (y / 10) * 0x010102;
+		}
+	}
+	for (int i = 0; i < width * 34; i++)
+		next.pixels[i] = 0x172637;
+	label(next.pixels, width, height, 14, 6, "Wayland demo", 0xf1f6fc);
+	label(next.pixels, width, height, width - 60, 6, maximized ? "-" : "+", 0x86f4d6);
+	label(next.pixels, width, height, width - 24, 6, "x", 0xffb899);
+	for (int j = 5; j < 20; j += 5)
+		for (int i = 0; i < j; i++)
+			next.pixels[(height - 3 - i) * width + width - 3 - j + i] = 0xb9cde6;
+	wl_surface_attach(window, next.buffer, 0, 0);
+	wl_surface_damage(window, 0, 0, width, height);
+	wl_callback_add_listener(wl_surface_frame(window), &frame_events, NULL);
+	wl_surface_commit(window);
+	if (image.buffer)
+		buffer_release(&image);
+	image = next;
+	return 0;
+}
+
 int demo_client(int check)
 {
 	struct wl_display *d = wl_display_connect("wayland-0");
@@ -61,41 +149,28 @@ int demo_client(int check)
 		fprintf(stderr, "demo: registry failed\n");
 		return 1;
 	}
-	struct wl_surface *s = wl_compositor_create_surface(compositor);
-	struct xdg_surface *xdg = xdg_wm_base_get_xdg_surface(wm, s);
+	window = wl_compositor_create_surface(compositor);
+	struct xdg_surface *xdg = xdg_wm_base_get_xdg_surface(wm, window);
 	xdg_surface_add_listener(xdg, &surface_events, NULL);
-	struct xdg_toplevel *top = xdg_surface_get_toplevel(xdg);
+	top = xdg_surface_get_toplevel(xdg);
+	xdg_toplevel_add_listener(top, &window_events, NULL);
 	xdg_toplevel_set_title(top, "OpenSillicon");
-	wl_surface_commit(s);
+	wl_surface_commit(window);
 	while (!configured)
 		if (wl_display_dispatch(d) < 0)
 			return 1;
 
-	enum { width = 480, height = 300 };
-	struct surface_buffer image;
-	if (buffer_create(&image, shm, width, height, WL_SHM_FORMAT_XRGB8888, check)) {
-		perror("demo: shared memory");
+	if (pointer_init(compositor, shm, input, click))
 		return 1;
-	}
-	/* Force the server to import the fd before writing any pixels. */
-	if (check && wl_display_roundtrip(d) < 0)
-		return 1;
-	for (int y = 0; y < height; y++) {
-		uint32_t *row = image.pixels + y * width;
-		for (int x = 0; x < width; x++) {
-			int dx = x - width / 2, dy = y - height / 2;
-			int r = dx * dx + dy * dy;
-			row[x] = r < 3600 ? 0x28c4ac : r > 4900 && r < 5184 ?
-				0xe7fff9 : 0x101c30 + (y / 10) * 0x010102;
+	do {
+		if (configured) {
+			configured = 0;
+			if (draw(d, check))
+				return 1;
 		}
-	}
-	wl_surface_attach(s, image.buffer, 0, 0);
-	wl_surface_damage(s, 0, 0, width, height);
-	wl_callback_add_listener(wl_surface_frame(s), &frame_events, NULL);
-	wl_surface_commit(s);
-	while (!frame_done || !check)
 		if (wl_display_dispatch(d) < 0)
 			return 1;
+	} while (!closing && !(check && frame_done));
 	buffer_release(&image);
 	wl_display_disconnect(d);
 	return 0;
