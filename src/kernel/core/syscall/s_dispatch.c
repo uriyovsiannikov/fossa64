@@ -58,6 +58,9 @@ static const struct syscall_route syscall_routes[] = {
 	[SYSCALL_POLL] = { .bsp = syscall_io_bsp },
 	[SYSCALL_SELECT] = { .bsp = syscall_io_bsp },
 	/* Memory */
+	[SYSCALL_SHM_OPEN_ANON] = { .bsp = syscall_file_bsp },
+	[SYSCALL_SHM_TRUNCATE] = { .bsp = syscall_file_bsp },
+	[SYSCALL_SHM_MAP] = { .bsp = syscall_file_bsp },
 	[SYSCALL_MAP_LIBRARY] = { .bsp = syscall_file_bsp },
 	[SYSCALL_MMAP] = { .local = syscall_memory_local },
 	[SYSCALL_MUNMAP] = { .local = syscall_memory_local },

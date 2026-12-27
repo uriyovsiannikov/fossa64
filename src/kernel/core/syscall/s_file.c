@@ -264,6 +264,38 @@ syscall_file_bsp(struct interrupt_frame *frame)
 	struct fd_table *table;
 
 	switch (number) {
+	case SYSCALL_SHM_OPEN_ANON: {
+		struct os_credentials cred;
+		int result = process_current_credentials(&cred) ?
+		    shm_file_open(current_fd_table(), cred.effective_uid, cred.effective_gid) : -EACCES;
+		if (result < 0)
+			syscall_error(frame, errno_from_kernel(result));
+		else
+			frame->rax = (uint64_t)result;
+		break;
+	}
+	case SYSCALL_SHM_TRUNCATE:
+	case SYSCALL_SHM_MAP: {
+		struct fd_object *file = fd_object_acquire(current_fd_table(), frame->rdi);
+		struct shm_object *view = NULL;
+		uint64_t base = 0;
+		int error;
+		if (frame->rax == SYSCALL_SHM_TRUNCATE)
+			error = shm_file_resize(file, frame->rsi);
+		else
+			error = shm_file_view(file, frame->rsi, frame->rdx, frame->r10, &view);
+		fd_object_put(file);
+		if (view) {
+			error = vmm_shm_install(vmm_active_address_space(), view, &base);
+			if (error)
+				shm_object_release(view);
+		}
+		if (error)
+			syscall_error(frame, errno_from_kernel(error));
+		else
+			frame->rax = base;
+		break;
+	}
 	case SYSCALL_MAP_LIBRARY: {
 		struct fd_object *file = fd_object_acquire(current_fd_table(), frame->rdi);
 		uint64_t base = 0;

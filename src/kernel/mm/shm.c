@@ -1,6 +1,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "arch/x86_64/copy.h"
+#include "kernel/errno.h"
+#include "kernel/fd.h"
+#include "kernel/vfs.h"
 #include "kernel/heap.h"
 #include "kernel/log.h"
 #include "kernel/pmm.h"
@@ -8,6 +12,8 @@
 #include "kernel/vmm.h"
 
 
+
+static void shm_file_put(void *context);
 
 static _Noreturn void
 shm_invariant_failure(const char *message)
@@ -123,6 +129,10 @@ shm_object_release(struct shm_object *object)
 	    references - 1, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED));
 	if (references != 1)
 		return true;
+	if (object->file != NULL) {
+		shm_file_put(object->file);
+		return kheap_free(object);
+	}
 	for (i = 0; i < object->page_count; i++) {
 		if (!pmm_free_page(object->pages[i]))
 			shm_invariant_failure(
@@ -345,4 +355,189 @@ shm_mapping_set_clone(const struct shm_mapping_set *source,
 fail:
 	rollback_clone(destination, unmap_page, context);
 	return false;
+}
+
+/* Anonymous POSIX shared memory. The file owns the frames and each view
+ * takes a snapshot of their addresses, so growth cannot invalidate PTEs.
+ * Descriptor operations run on the BSP. Final view drops can run on APs. */
+struct shm_file {
+	uint64_t references;
+	struct fd_metadata stat;
+	uint64_t *pages;
+};
+
+static size_t
+page_count_for(uint64_t size)
+{
+	return (size + SHM_PAGE_SIZE - 1) / SHM_PAGE_SIZE;
+}
+
+static void
+shm_file_put(void *context)
+{
+	struct shm_file *file = context;
+	if (__atomic_sub_fetch(&file->references, 1, __ATOMIC_ACQ_REL))
+		return;
+	for (size_t i = 0; i < page_count_for(file->stat.size); i++)
+		if (!pmm_free_page(file->pages[i]))
+			shm_invariant_failure("shm: cannot release file page\n");
+	if (file->pages)
+		kheap_free(file->pages);
+	kheap_free(file);
+}
+
+static int
+shm_file_stat(void *context, struct fd_metadata *stat)
+{
+	struct shm_file *file = context;
+	*stat = file->stat;
+	return 0;
+}
+
+static int
+shm_file_io(struct shm_file *file, uint64_t offset, void *buffer, size_t length,
+	size_t *done, bool write)
+{
+	*done = 0;
+	while (length && offset < file->stat.size) {
+		size_t index = offset / SHM_PAGE_SIZE;
+		size_t within = offset % SHM_PAGE_SIZE;
+		size_t n = SHM_PAGE_SIZE - within;
+		if (n > length)
+			n = length;
+		if (n > file->stat.size - offset)
+			n = file->stat.size - offset;
+		void *ptr = (void *)(uintptr_t)(vmm_hhdm_offset() + file->pages[index] + within);
+		void *data = (uint8_t *)buffer + *done;
+		x86_copy_ram(write ? ptr : data, write ? data : ptr, n);
+		*done += n;
+		offset += n;
+		length -= n;
+	}
+	return write && length && !*done ? -ENOSPC : 0;
+}
+
+static int
+shm_file_read(void *ctx, uint64_t offset, void *buf, size_t len, size_t *done)
+{
+	return shm_file_io(ctx, offset, buf, len, done, false);
+}
+
+static int
+shm_file_write(void *ctx, uint64_t offset, const void *buf, size_t len, size_t *done)
+{
+	return shm_file_io(ctx, offset, (void *)buf, len, done, true);
+}
+
+static const struct fd_operations shm_ops = {
+	.stat = shm_file_stat, .read = shm_file_read, .write = shm_file_write,
+	.close = shm_file_put
+};
+
+int
+shm_file_open(struct fd_table *table, uint32_t uid, uint32_t gid)
+{
+	struct shm_file *file = kheap_alloc(sizeof(*file));
+	if (!file)
+		return -ENOMEM;
+	*file = (struct shm_file){
+		.references = 1,
+		.stat = { .type = VNODE_REGULAR, .mode = 0600, .uid = uid, .gid = gid,
+		    .inode = vfs_allocate_inode() }
+	};
+	struct fd_object *fd = fd_object_create(&shm_ops, file);
+	if (!fd) {
+		shm_file_put(file);
+		return -ENOMEM;
+	}
+	fd->status_flags = OS_O_RDWR;
+	int result = fd_install_flags(table, fd, OS_FD_CLOEXEC);
+	if (result < 0)
+		fd_object_put(fd);
+	return result;
+}
+
+int
+shm_file_resize(struct fd_object *fd, uint64_t size)
+{
+	if (!fd || fd->operations != &shm_ops)
+		return fd ? -EOPNOTSUPP : -EBADF;
+	if (size > 64ULL * 1024 * 1024)
+		return -EINVAL;
+	struct shm_file *file = fd->context;
+	uint64_t old = file->stat.size;
+	if (size == old)
+		return 0;
+	/* There is no SIGBUS fault path for invalidating existing mappings. */
+	if (size < old && __atomic_load_n(&file->references, __ATOMIC_ACQUIRE) != 1)
+		return -EBUSY;
+	size_t before = page_count_for(old), after = page_count_for(size);
+	if (after > before) {
+		uint64_t *pages = kheap_alloc(after * sizeof(*pages));
+		if (!pages)
+			return -ENOMEM;
+		for (size_t i = 0; i < before; i++)
+			pages[i] = file->pages[i];
+		size_t i = before;
+		while (i < after) {
+			if (!pmm_alloc_page(&pages[i]))
+				break;
+			if (!zero_physical_page(pages[i])) {
+				pmm_free_page(pages[i]);
+				break;
+			}
+			i++;
+		}
+		if (i != after) {
+			while (i > before)
+				pmm_free_page(pages[--i]);
+			kheap_free(pages);
+			return -ENOMEM;
+		}
+		if (file->pages)
+			kheap_free(file->pages);
+		file->pages = pages;
+	}
+	for (size_t i = after; i < before; i++)
+		if (!pmm_free_page(file->pages[i]))
+			shm_invariant_failure("shm: cannot truncate file\n");
+	/* Bytes past EOF in a previously mapped last page may have been written. */
+	uint64_t start = size < old ? size : old;
+	if (start % SHM_PAGE_SIZE) {
+		uint8_t *page = (uint8_t *)(uintptr_t)(vmm_hhdm_offset() +
+		    file->pages[start / SHM_PAGE_SIZE]);
+		for (size_t i = start % SHM_PAGE_SIZE; i < SHM_PAGE_SIZE; i++)
+			page[i] = 0;
+	}
+	file->stat.size = size;
+	return 0;
+}
+
+int
+shm_file_view(struct fd_object *fd, uint64_t size, uint64_t protection,
+	uint64_t offset, struct shm_object **out)
+{
+	if (!fd || fd->operations != &shm_ops)
+		return fd ? -ENODEV : -EBADF;
+	struct shm_file *file = fd->context;
+	if (!size || offset % SHM_PAGE_SIZE || offset >= file->stat.size ||
+	    size > file->stat.size - offset)
+		return -EINVAL;
+	if (!protection || (protection & ~(uint64_t)(VMM_PROT_READ | VMM_PROT_WRITE)))
+		return -EACCES;
+	size_t count = page_count_for(size), bytes;
+	if (!object_size(count, &bytes))
+		return -EINVAL;
+	struct shm_object *view = kheap_alloc(bytes);
+	if (!view)
+		return -ENOMEM;
+	view->references = 1;
+	view->writable = (protection & VMM_PROT_WRITE) != 0;
+	view->page_count = count;
+	view->file = file;
+	__atomic_add_fetch(&file->references, 1, __ATOMIC_RELAXED);
+	for (size_t i = 0; i < count; i++)
+		view->pages[i] = file->pages[offset / SHM_PAGE_SIZE + i];
+	*out = view;
+	return 0;
 }

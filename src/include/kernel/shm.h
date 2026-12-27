@@ -42,6 +42,13 @@ bool shm_object_create(size_t page_count, struct shm_object **object);
 bool shm_object_retain(struct shm_object *object);
 bool shm_object_release(struct shm_object *object);
 
+struct fd_object;
+struct fd_table;
+int shm_file_open(struct fd_table *table, uint32_t uid, uint32_t gid);
+int shm_file_resize(struct fd_object *fd, uint64_t size);
+int shm_file_view(struct fd_object *fd, uint64_t size, uint64_t protection,
+	uint64_t offset, struct shm_object **out);
+
 void shm_mapping_set_init(struct shm_mapping_set *set);
 /* On success, attach_owned transfers the caller's existing reference. */
 bool shm_mapping_attach_owned(struct shm_mapping_set *set, uint64_t base,
