@@ -30,11 +30,38 @@ static unsigned mapped, aux_maps, sends;
 static uint32_t published;
 static bool have_edid;
 static bool changed_entry, invalid_local, fragmented, occupied;
-const char *i915_buffer_test(uint32_t pitch, uint32_t height, struct i915_binding windows[2])
+static unsigned allocations, pins;
+bool dma_identity_addressing_available(void) { return true; }
+bool shm_object_create(size_t count, struct shm_object **out)
 {
-	assert(pitch == 12544 && height == 2080 && !fragmented);
-	assert(windows[0].count == windows[1].count && windows[0].count == 6372);
-	return "trial";
+	assert(count == 6370 && allocations < 2);
+	struct shm_object *o = calloc(1, sizeof(*o) + count * sizeof(uint64_t));
+	assert(o);
+	o->page_count = count;
+	for (size_t i = 0; i < count; i++)
+		o->pages[i] = 0x100000000ULL + (allocations * count + i) * PAGE;
+	allocations++;
+	*out = o;
+	return true;
+}
+bool shm_object_release(struct shm_object *o)
+{
+	assert(allocations);
+	free(o);
+	allocations--;
+	return true;
+}
+bool pmm_dma_pin_contiguous(uint64_t address, size_t count)
+{
+	assert(count == 1 && address >= 0x100000000ULL);
+	pins++;
+	return true;
+}
+bool pmm_dma_unpin_contiguous(uint64_t address, size_t count)
+{
+	assert(pins && count == 1 && address >= 0x100000000ULL);
+	pins--;
+	return true;
 }
 static unsigned scan_pages;
 #define FRAME_PAGES ((12544U * 2080 + PAGE - 1) / PAGE)
@@ -318,7 +345,7 @@ static void probe(bool accepted)
 	i915_boot_probe(&device, mode, &boot);
 	assert(i915_boot_snapshot()->vbt.edp_count == (accepted ? 1 : 0));
 	assert(!mprotect(ecam, sizeof(ecam), PROT_READ | PROT_WRITE));
-	assert((mapped != 0) == accepted);
+	assert((mapped != 0) == accepted && !allocations && !pins);
 	assert(i915_boot_snapshot()->verified_pages ==
 	    (accepted && !changed_entry && !invalid_local ? FRAME_PAGES : 0));
 	for (unsigned i = 0; i < 16; i++)
@@ -410,7 +437,7 @@ int main(int argc, char **argv)
 	assert(s->memory.largest_unmapped_dsm_run == 63 * 256 - 10001);
 	assert(s->memory.candidate[0] == 65537);
 	assert(s->memory.candidate[1] == 65537 + FRAME_PAGES + 2);
-	assert(!strcmp(s->memory.buffer_status, "trial"));
+	assert(strstr(s->memory.buffer_status, "GGTT copies, restored and released"));
 	occupied = true;
 	probe(true);
 	assert(strstr(s->memory.buffer_status, "candidate changed"));
