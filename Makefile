@@ -192,6 +192,10 @@ $(WESTON_DIR)/i915.iso $(WESTON_DIR)/i915-guc.iso: $(WESTON_DIR)/check.iso Makef
 weston-check: check-ovmf weston-iso
 	python3 src/user/weston/check.py
 
+.PHONY: weston-bcs-check
+weston-bcs-check: check-ovmf weston-i915-guc-iso
+	python3 src/user/weston/check.py --bcs-present
+
 # Keep the test-only card wrapper out of both distributable ISO trees.
 .PHONY: weston-drm-check weston-flip-check
 weston-drm-check: WESTON_TEST_KIND := drm

@@ -10,6 +10,11 @@ drm = '--drm' in sys.argv
 flip = '--flip' in sys.argv
 if drm or flip:
     base /= 'flip-test' if flip else 'drm-test'
+bcs = '--bcs-present' in sys.argv
+iso = base / ('i915-guc.iso' if bcs else 'check.iso')
+if bcs:
+    base /= 'bcs-test'
+    base.mkdir(exist_ok=True)
 log = base / 'serial.log'
 shot = base / 'frame.ppm'
 log.write_bytes(b'')
@@ -18,7 +23,7 @@ qemu = subprocess.Popen([
     os.environ['QEMU'], '-cpu', 'max', '-m', '1024', '-smp', '2',
     '-nic', 'none', '-display', 'none', '-no-reboot',
     '-drive', 'if=pflash,format=raw,readonly=on,file=' + os.environ['OVMF_CODE'],
-    '-cdrom', str(base / 'check.iso'), '-serial', 'file:' + str(log),
+    '-cdrom', str(iso), '-serial', 'file:' + str(log),
     '-monitor', 'stdio',
 ], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True)
 
@@ -61,7 +66,22 @@ def frame_visible(terminal=False):
 
 
 try:
+    if bcs:
+        # Select the sixteenth entry on the real GuC ISO with QEMU VGA.
+        wait_for(lambda: b'BdsDxe: starting' in log.read_bytes(), 'No UEFI boot')
+        time.sleep(3)
+        for _ in range(15):
+            monitor('sendkey down 40')
+            time.sleep(0.35)
+        monitor('sendkey ret 40')
     wait_for(lambda: b'/% ' in log.read_bytes(), 'No console prompt')
+    if bcs:
+        run_command('cat /tmp/btlog.log')
+        wait_for(lambda: b'GuC module bytes=' in log.read_bytes(), 'No GuC module')
+        wait_for(lambda: b'guarded BCS0 presentation selected' in log.read_bytes(),
+                 'Wrong GuC ISO menu entry')
+        run_command('pciconf -g')
+        wait_for(lambda: b'i915: absent or disabled' in log.read_bytes(), 'Expected QEMU VGA')
     run_command('weston')
     wait_for(lambda: b'weston: desktop ready' in log.read_bytes(), 'Panel failed')
     wait_for(lambda: b'weston: shared framebuffer active' in log.read_bytes(),
@@ -88,6 +108,10 @@ try:
              'F12 did not return to sh')
     run_command('weston --check')
     wait_for(lambda: b'WESTON_PASS' in log.read_bytes(), 'Second session failed')
+    if bcs:
+        if log.read_bytes().count(b'weston: shared framebuffer active') != 2:
+            raise RuntimeError('Expected shared framebuffer fallback in both sessions')
+        print('BCS_FALLBACK_PASS: GuC ISO and CPU presentation without Intel hardware')
     if flip:
         serial = log.read_bytes()
         if serial.count(b'weston: DRM flip event sequence ') != 2 or b'missing DRM flip event' in serial:
