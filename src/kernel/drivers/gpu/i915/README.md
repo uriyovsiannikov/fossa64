@@ -19,7 +19,8 @@ timings at 60 and 120 Hz. Run `make live-iso` to build `src/build/opensillicon-l
   `i915=probe` to read plane 1 on pipe A. The PCI manager checks
   revision 03, subsystem 1ee7:2065, current assignments and fixed BAR
   geometry. It keeps PCI decode enabled, makes no config writes, and
-  only maps read-only ranges of BAR0. Unknown boards skip MMIO.
+  reads display registers through read-only ranges of BAR0. Unknown boards
+  skip MMIO.
 * **OpenSillicon Live (Intel 7d51 AUX probe)** or `i915=aux` also enables
   native AUX reads on an active eDP link confirmed by VBT and transcoder A.
   This experimental mode writes AUX A controller registers, temporarily
@@ -75,7 +76,13 @@ DSM size and excludes it from boot buffer validation. The size in
 have additional users such as GSCPSMI.
 
 With `i915=memory`, a matching linear boot buffer triggers a walk of all
-1,048,576 GGTT entries through 64 KiB read-only BAR0 mappings. Run
+1,048,576 GGTT entries through 64 KiB uncached read-only mappings of GSM.
+Following [Intel workaround 22018444074](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/i915_utils.c),
+all GGTT checks require bare metal, PCODE permission, adjacent GSM and DSM
+bases, and an 8 MiB region accepted by the VMM. When any check fails the
+driver skips GGTT access and refresh feedback. It never falls back to
+reading the table via BAR0. The boot framebuffer itself still uses the
+firmware mapping. Run
 `pciconf -g` to see page counts in units of 4096 bytes.
 
 * `verified_pages` is the boot buffer footprint, including pitch padding.
@@ -91,6 +98,23 @@ that footprint. A longer run still needs an ownership check. The scan
 is a snapshot and cannot identify every firmware allocation. It never
 reserves pages, modifies PTEs or selects a second scanout buffer. On
 scan failure the kernel suppresses partial counts and refresh feedback.
+
+## System memory scanout trial
+
+The memory entry looks for two nonoverlapping all-zero GGTT ranges
+between 256 MiB and 2 GiB with an extra entry on both sides. When it
+finds both, the kernel attempts two simultaneous allocations of private
+zeroed system pages at the boot pitch and height. It pins the pages under
+the identity DMA contract, checks the 46-bit address and PTE encoding,
+then unpins and frees both objects. See `scanout trial` in `pciconf -g`.
+Neither the trial nor the report grants userspace direct memory access.
+
+The host test also exercises copying damage to alternating buffers with
+different source and destination strides. The inactive buffer receives
+the previous and current damage from the latest complete source image.
+The first upload to each buffer copies the entire image. Cache lines are
+flushed after CPU writes. This path is not yet attached to the hardware
+plane. Weston continues to use the boot framebuffer.
 
 ## Console presentation
 
@@ -145,9 +169,9 @@ See [i915 clock calculation](https://codebrowser.dev/linux/linux/drivers/gpu/drm
 [DP AUX](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_dp_aux.c)
 and [power wells](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_display_power_well.c).
 
-Native eDP modesetting,
-GPU buffer allocation, command submission and a userspace rendering
-interface remain unimplemented.
+Native eDP modesetting, binding new GGTT entries, hardware page flips,
+GPU command submission and a userspace rendering interface remain
+unimplemented.
 
 
 Memory layout references in Linux v6.12 i915 are
