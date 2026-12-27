@@ -356,6 +356,14 @@ check-i915: | $(BUILD_DIR)
 	$(BUILD_DIR)/test-i915-pci --reg-bad-tail
 	$(BUILD_DIR)/test-i915-pci --reg-auth
 	$(BUILD_DIR)/test-i915-pci --reg-ct-timeout
+	$(BUILD_DIR)/test-i915-pci --bcs-copy
+	$(BUILD_DIR)/test-i915-pci --copy-timeout
+	$(BUILD_DIR)/test-i915-pci --copy-corrupt
+	$(BUILD_DIR)/test-i915-pci --copy-seqno
+	$(BUILD_DIR)/test-i915-pci --copy-enable
+	$(BUILD_DIR)/test-i915-pci --copy-disable
+	$(BUILD_DIR)/test-i915-pci --copy-stale
+	$(BUILD_DIR)/test-i915-pci --copy-auth
 	$(BUILD_DIR)/test-i915-pci --flip
 	$(BUILD_DIR)/test-i915-pci --irq-timeout
 	$(BUILD_DIR)/test-i915-pci --irq-loss
