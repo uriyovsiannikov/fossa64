@@ -476,6 +476,8 @@ info_i915(struct kernel_info_report *node)
 		return -EINVAL;
 	if (s->stolen_bytes && (!append_text(node, "stolen_bytes=") ||
 	    !append_u64(node, s->stolen_bytes) ||
+	    !append_text(node, " reserved_top_bytes=") ||
+	    !append_u64(node, s->reserved_bytes) ||
 	    !append_text(node, " verified_pages=") ||
 	    !append_u64(node, s->verified_pages) || !append_text(node, "\n")))
 		return -EINVAL;

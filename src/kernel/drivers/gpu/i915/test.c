@@ -43,7 +43,9 @@ static uint32_t regs[0x50 / 4] = {
 	[0] = 0x84000000, [2] = 196, [4] = (2079U << 16) | 3119,
 	[7] = 0x200000, [11] = 0x200000,
 };
-static uint16_t ggc = 0x02c0;
+static uint32_t config[0x280 / 4 + 1] = {0x02c0};
+#define ggc config[0]
+#define reservation config[0x280 / 4]
 static uint64_t entries[(12544 * 2080 + 4095) / 4096];
 static volatile void *window;
 static bool claimed, mapped, fail_address, matched, flip;
@@ -128,7 +130,7 @@ bool pci_mmio_map_readonly(const struct pci_device_lease *lease,
 	assert(claimed && lease->generation == 1 && !mapped && bar->index == 0);
 	if (offset == 0x70180 && length == sizeof(regs))
 		window = regs;
-	else if (offset == 0x108040 && length == 2)
+	else if (offset == 0x108040 && length == sizeof(config))
 		window = &ggc;
 	else {
 		assert(offset == 0x801000 && length == sizeof(entries));
@@ -257,6 +259,15 @@ int main(int argc, char **argv)
 	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
 	assert(!matched && !claimed && !mapped);
 	ggc = 0xf7c0;
+	reservation = UINT32_MAX;
+	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
+	assert(!i915_boot_snapshot()->verified_pages && !mapped && !claimed);
+	reservation = 3U << 7;
+	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
+	assert(i915_boot_snapshot()->reserved_bytes == 8U << 20);
+	assert(strstr(i915_boot_snapshot()->status, "overlaps reserved"));
+	assert(!i915_boot_snapshot()->verified_pages && !mapped && !claimed);
+	reservation = 2U << 7;
 	regs[11] = 0x300000;
 	assert(!i915_read_plane_a(regs, &p));
 	regs[11] = regs[7] = 0xfffff000;
@@ -283,6 +294,7 @@ int main(int argc, char **argv)
 	assert(matched && !claimed && !mapped);
 	const struct i915_snapshot *s = i915_boot_snapshot();
 	assert(s->width == 3120 && s->height == 2080 && s->pitch == 12544);
+	assert(s->reserved_bytes == 4U << 20);
 	assert(s->verified_pages == count && s->stolen_bytes == 32U << 20);
 	assert(!strcmp(s->status, "plane 1A matches boot framebuffer"));
 	i915_boot_probe(&gpu, I915_IDENTIFY, NULL);

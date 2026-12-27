@@ -4,6 +4,7 @@
 #include "arch/x86_64/pci_resource.h"
 
 #define GGC 0x108040U
+#define STOLEN_RESERVED 0x1082c0U
 #define GGTT_BASE (8ULL << 20)
 #define DSM_BASE (8ULL << 20)
 #define PAGE_BYTES 4096ULL
@@ -31,7 +32,7 @@ stolen_bytes(uint16_t ggc)
 const char *
 i915_check_ggtt(const struct pci_device_lease *claim,
 	const struct pci_bar_resource *mmio, const struct i915_plane *plane,
-	uint64_t offset, uint64_t *dsm_bytes, uint32_t *verified)
+	uint64_t offset, uint64_t *dsm_bytes, uint64_t *reserved, uint32_t *verified)
 {
 	struct pci_mmio_lease mapping = {0};
 	volatile void *ptr;
@@ -39,19 +40,32 @@ i915_check_ggtt(const struct pci_device_lease *claim,
 	uint64_t pages = (bytes + PAGE_BYTES - 1) / PAGE_BYTES;
 	uint64_t first = plane->surface / PAGE_BYTES;
 	*dsm_bytes = 0;
+	*reserved = 0;
 	*verified = 0;
 	if (!bytes || (plane->surface | offset) & (PAGE_BYTES - 1) ||
 	    offset < DSM_BASE || pages > (1ULL << 20) - first)
 		return "invalid GGTT range";
-	if (!pci_mmio_map_readonly(claim, mmio, GGC, sizeof(uint16_t), &mapping))
+	if (!pci_mmio_map_readonly(claim, mmio, GGC, STOLEN_RESERVED - GGC + 4, &mapping))
 		return "GGC map failed";
-	if (pci_mmio_lease_address(&mapping, &ptr))
+	if (pci_mmio_lease_address(&mapping, &ptr)) {
+		const volatile uint32_t *regs = ptr;
 		*dsm_bytes = stolen_bytes(*(volatile const uint16_t *)ptr);
+		/* Size encoding in bits 8:7. This is a minimum exclusion
+		 * at the top of DSM, not an inventory of firmware users. */
+		uint32_t value = regs[(STOLEN_RESERVED - GGC) / 4];
+		if (value != UINT32_MAX)
+			*reserved = 1ULL << (20 + ((value >> 7) & 3U));
+	}
 	if (!pci_mmio_release(&mapping))
 		return "GGC unmap failed";
 	if (!*dsm_bytes || offset - DSM_BASE >= *dsm_bytes ||
 	    pages * PAGE_BYTES > *dsm_bytes - (offset - DSM_BASE))
 		return "unsupported GGC or framebuffer outside stolen memory";
+
+	if (!*reserved || *reserved >= *dsm_bytes)
+		return "invalid stolen memory reservation";
+	if (offset - DSM_BASE + pages * PAGE_BYTES > *dsm_bytes - *reserved)
+		return "boot framebuffer overlaps reserved stolen memory";
 
 	if (!pci_mmio_map_readonly(claim, mmio, GGTT_BASE + first * 8,
 	    pages * 8, &mapping))

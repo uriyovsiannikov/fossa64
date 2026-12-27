@@ -23,7 +23,7 @@ struct pci_device_lease;
 struct pci_bar_resource;
 const char *i915_check_ggtt(const struct pci_device_lease *claim,
 	const struct pci_bar_resource *mmio, const struct i915_plane *plane,
-	uint64_t offset, uint64_t *dsm_bytes, uint32_t *verified);
+	uint64_t offset, uint64_t *dsm_bytes, uint64_t *reserved, uint32_t *verified);
 
 struct i915_snapshot;
 const char *i915_frame_sample(const struct pci_device_lease *claim,

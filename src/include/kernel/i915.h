@@ -52,7 +52,7 @@ struct i915_snapshot {
 	const char *status;
 	uint32_t width, height, pitch, verified_pages;
 	uint32_t surface; /* kernel only, never exported through hw.i915 */
-	uint64_t stolen_bytes;
+	uint64_t stolen_bytes, reserved_bytes;
 	struct i915_panel panel;
 };
 

@@ -79,7 +79,7 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	uint64_t dsm_bytes;
 	uint32_t verified;
 	const char *status = i915_check_ggtt(claim, &mmio, &plane, offset,
-	    &dsm_bytes, &verified);
+	    &dsm_bytes, &snapshot.reserved_bytes, &verified);
 	snapshot.stolen_bytes = dsm_bytes;
 	snapshot.verified_pages = verified;
 	bool complete = verified && (uint64_t)verified * 4096 >= (uint64_t)plane.pitch * plane.height;
