@@ -9,6 +9,8 @@
 #include "limine.h"
 
 bool framebuffer_device_init(const struct limine_framebuffer *framebuffer);
+/* Called by the display owner during hardware initialization only. */
+void framebuffer_device_set_refresh(uint32_t millihz);
 bool framebuffer_device_info(struct os_framebuffer_info *info);
 /* Kernel-only boot metadata. Limine framebuffer.address uses the HHDM;
  * this is a CPU physical aperture address, not a GPU VRAM address. */

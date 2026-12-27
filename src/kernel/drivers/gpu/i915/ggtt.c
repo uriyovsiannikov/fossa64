@@ -77,5 +77,9 @@ i915_check_ggtt(const struct pci_device_lease *claim,
 			(*verified)++;
 		}
 	}
-	return pci_mmio_release(&mapping) ? status : "GGTT unmap failed";
+	if (!pci_mmio_release(&mapping)) {
+		*verified = 0;
+		return "GGTT unmap failed";
+	}
+	return status;
 }

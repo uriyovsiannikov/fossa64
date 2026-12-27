@@ -45,6 +45,12 @@ For a verified linear boot buffer matching the active dimensions the driver
 samples three full periods of the pipe A frame counter. A bounded 90 ms
 timeout, missed frame, or more than 2% period spread rejects the sample.
 The report distinguishes this measurement from the nominal link rate.
+When the counter agrees with a matching EDID timing and the link rate
+(if known), the nominal rate is published in the last four bytes of
+`os_framebuffer_info` as `refresh_millihz`. Zero means unknown. The struct
+remains 48 bytes. To test both rates with the host display data run
+`src/build/test-i915-pci /sys/class/drm/card1-eDP-1/edid` after the host tests.
+Only the EDID comes from the machine. All PCI and MMIO in this test are simulated.
 The console and userspace keep using the existing firmware framebuffer.
 
 ## Porting notes

@@ -3,6 +3,7 @@
  * with synthetic ECAM and register pages on the build host. */
 #include <assert.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
 #include "kernel/i915.h"
@@ -21,6 +22,14 @@ static _Alignas(PAGE) uint32_t ecam[(1 << 20) / 4];
 static _Alignas(PAGE) uint64_t window[16 * PAGE / 8];
 static uint64_t pages[16];
 static unsigned mapped, aux_maps, sends;
+static uint32_t published;
+static bool real_edid;
+
+void framebuffer_device_set_refresh(uint32_t millihz)
+{
+	assert(!published && millihz);
+	published = millihz;
+}
 static bool indexed, slow, zero_n;
 static volatile uint32_t *aux_regs, *frame_counter;
 static uint64_t frame_time;
@@ -250,7 +259,7 @@ static bool found(const struct pci_device_info *d, void *ctx)
 
 static void probe(bool accepted)
 {
-	mapped = 0;
+	mapped = published = 0;
 	assert(!mprotect(ecam, sizeof(ecam), PROT_READ));
 	i915_boot_probe(&device, mode, &boot);
 	assert(i915_boot_snapshot()->vbt.edp_count == (accepted ? 1 : 0));
@@ -265,8 +274,22 @@ static void probe(bool accepted)
 	assert(pci_device_release(&lease));
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+	uint8_t edid[256];
+	struct limine_memmap_entry e = {.base=4096, .length=sizeof(edid),
+	    .type=LIMINE_MEMMAP_BOOTLOADER_RECLAIMABLE};
+	struct limine_memmap_entry *entry = &e;
+	struct limine_memmap_response map = {.entry_count=1, .entries=&entry};
+	struct limine_framebuffer fb = {.edid=edid, .edid_size=sizeof(edid)};
+	if (argc == 2) {
+		FILE *file = fopen(argv[1], "rb");
+		assert(file && fread(edid, 1, sizeof(edid), file) == sizeof(edid));
+		fclose(file);
+		boot = (struct boot_info){.memmap=&map, .framebuffer=&fb,
+		    .hhdm_offset=(uintptr_t)edid - 4096};
+		real_edid = true;
+	}
 	memset(ecam, 0xff, sizeof(ecam));
 	uint32_t *cfg = ecam + (2U << 15) / 4;
 	memset(cfg, 0, PAGE);
@@ -285,10 +308,11 @@ int main(void)
 	const struct i915_snapshot *s = i915_boot_snapshot();
 	assert(s->link.lanes == 4 && s->link.h.active == 3120 && s->link.v.total == 2208);
 	assert(!aux_maps && !s->aux_status);
-	assert(s->measured_millihz == 120000 && !s->refresh_millihz);
+	assert(s->measured_millihz == 120000);
+	assert(published == (real_edid ? 120000U : 0U));
 	frame_step = 0;
 	probe(true);
-	assert(!s->measured_millihz);
+	assert(!s->measured_millihz && !published);
 	frame_step = 2;
 	probe(true);
 	assert(!s->measured_millihz);
@@ -303,6 +327,7 @@ int main(void)
 	assert(aux_maps == 2 && sends == 8 && s->sink.lane_kbps == 6000000);
 	assert(s->link.clock_khz == 900864 && s->link.millihz == 60000);
 	assert(s->measured_millihz == 60000);
+	assert(published == (real_edid ? 60000U : 0U));
 	zero_n = true;
 	probe(true);
 	assert(!s->link.clock_khz && !s->link.millihz);

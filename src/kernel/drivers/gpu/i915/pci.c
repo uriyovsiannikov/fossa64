@@ -118,8 +118,12 @@ i915_boot_probe(const struct pci_device_info *d, enum i915_probe_mode mode,
 		return;
 	}
 	const char *status = probe_display(boot, &claim, base - aperture.base, mode, &fb);
-	if (!pci_device_release(&claim))
+	if (!pci_device_release(&claim)) {
 		status = "PCI release failed";
+		snapshot.refresh_millihz = 0;
+	} else if (snapshot.refresh_millihz) {
+		framebuffer_device_set_refresh(snapshot.refresh_millihz);
+	}
 	snapshot.status = status;
 	klog("i915: ");
 	klog(status);

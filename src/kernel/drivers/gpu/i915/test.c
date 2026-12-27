@@ -64,6 +64,12 @@ void klog(const char *s)
 
 void klog_u64(uint64_t value) { (void)value; }
 
+void framebuffer_device_set_refresh(uint32_t millihz)
+{
+	(void)millihz;
+	abort(); /* No verified frame counter in this fixture. */
+}
+
 bool framebuffer_device_info(struct os_framebuffer_info *info)
 {
 	*info = fb;

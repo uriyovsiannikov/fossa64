@@ -11,6 +11,17 @@
 
 static const struct limine_framebuffer *active_framebuffer;
 static uint64_t active_framebuffer_size;
+static uint32_t active_refresh_millihz;
+
+_Static_assert(sizeof(struct os_framebuffer_info) == 48 &&
+    offsetof(struct os_framebuffer_info, refresh_millihz) == 44,
+    "framebuffer info ABI layout");
+
+void
+framebuffer_device_set_refresh(uint32_t millihz)
+{
+	active_refresh_millihz = millihz;
+}
 
 static bool
 may_present(void)
@@ -29,6 +40,7 @@ framebuffer_device_init(const struct limine_framebuffer *framebuffer)
 
 	active_framebuffer = NULL;
 	active_framebuffer_size = 0;
+	active_refresh_millihz = 0;
 	if (framebuffer == NULL || framebuffer->address == NULL ||
 	    framebuffer->width == 0 || framebuffer->height == 0 ||
 	    framebuffer->pitch == 0 ||
@@ -59,7 +71,8 @@ framebuffer_device_info(struct os_framebuffer_info *info)
 		.green_mask_shift = active_framebuffer->green_mask_shift,
 		.blue_mask_size = active_framebuffer->blue_mask_size,
 		.blue_mask_shift = active_framebuffer->blue_mask_shift,
-		.reserved = { 0 }
+		.reserved = { 0 },
+		.refresh_millihz = active_refresh_millihz
 	};
 	return true;
 }

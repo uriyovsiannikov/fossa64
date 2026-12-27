@@ -15,7 +15,10 @@ struct os_framebuffer_info {
 	uint8_t green_mask_shift;
 	uint8_t blue_mask_size;
 	uint8_t blue_mask_shift;
-	uint8_t reserved[6];
+	uint8_t reserved[2];
+	/* Verified nominal rate of the boot scanout. Zero if unknown.
+	 * Occupies the last four previously reserved bytes of this ABI. */
+	uint32_t refresh_millihz;
 };
 
 struct os_framebuffer_rect {
