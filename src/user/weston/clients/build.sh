@@ -6,7 +6,7 @@ cc=$root/src/build/musl/sysroot/bin/musl-gcc
 w=weston-10.0.1
 wl=wayland-1.21.0
 prefix=../x11/prefix
-flags=(-std=gnu11 -D_GNU_SOURCE= -DHAVE_XKBCOMMON_COMPOSE -O2 -ffunction-sections -fdata-sections -fno-stack-protector
+flags=(-std=gnu11 -D_GNU_SOURCE= -O2 -ffunction-sections -fdata-sections -fno-stack-protector
  -Igen -I"$root/src/include" -I"$wl/src" -I"$wl/cursor" -Ipixman-0.42.2/pixman -Ipix/pixman
  -Ilibxkbcommon-1.5.0/include -I"$w" -I"$w/include" -I"$w/clients"
  -Icairo/src -Icairo-1.18.4/src -I"$prefix/include" -I"$prefix/include/freetype2"

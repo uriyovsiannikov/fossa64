@@ -35,6 +35,22 @@
  	struct wl_list deferred_list;
  
  	int running;
+@@ -1291,12 +1294,12 @@
+ static const char *move_draggings[] = {
+-	"dnd-move"
++	"dnd-move", "left_ptr"
+ };
+ 
+ static const char *copy_draggings[] = {
+-	"dnd-copy"
++	"dnd-copy", "left_ptr"
+ };
+ 
+ static const char *forbidden_draggings[] = {
+ 	"dnd-none",
+-	"dnd-no-drop"
++	"dnd-no-drop", "left_ptr"
+ };
 @@ -3025,7 +3028,7 @@
  		return;
  	}
@@ -61,6 +77,17 @@
  }
  
  void
+@@ -5891,8 +5895,10 @@
+ static void
+ fini_xkb(struct input *input)
+ {
++#ifdef HAVE_XKBCOMMON_COMPOSE
+ 	xkb_compose_state_unref(input->xkb.compose_state);
+ 	xkb_compose_table_unref(input->xkb.compose_table);
++#endif
+ 	xkb_state_unref(input->xkb.state);
+ 	xkb_keymap_unref(input->xkb.keymap);
+ }
 @@ -6215,17 +6220,16 @@
  {
  	struct display *display =
