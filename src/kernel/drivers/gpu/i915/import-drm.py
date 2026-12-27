@@ -12,6 +12,7 @@ if sha256(archive.read_bytes()).hexdigest() != digest:
     raise SystemExit('Unexpected drm-kmod archive checksum')
 i915 = 'drivers/gpu/drm/i915/'
 files = {
+    'drivers/gpu/drm/drm_dumb_buffers.c': ((1, 24), (33, 150)),
     'drivers/gpu/drm/drm_rect.c': (),
     'include/drm/drm_rect.h': (),
     'include/uapi/drm/drm_mode.h': ((1, 25), (169, 214)),

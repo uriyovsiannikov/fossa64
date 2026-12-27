@@ -1,4 +1,5 @@
 e8a67d7c47a65dfa147e879ffe05e72bd74c8626e5c754bf86dd1c9c6228b95c  drivers/gpu/drm/display/drm_dp_helper.c.inc
+72fba7cda59362dc8eead776bc5748470e8fee398d9c6aa388dde5b6411fe52e  drivers/gpu/drm/drm_dumb_buffers.c.inc
 2fce0089dc7475a796dbc809aeb078dc859f13fdb1e8113fa483f37f7e73c44a  drivers/gpu/drm/drm_rect.c
 7dbebd08cf96dc463a715906c718f14d078bccb7d414db469c9be9ac097896bd  drivers/gpu/drm/i915/display/intel_display_reg_defs.h
 301472cd7061e523bd8bc6331dffa82349c391ae11a447245a1749e1e7455504  drivers/gpu/drm/i915/display/intel_dp_aux.c.inc

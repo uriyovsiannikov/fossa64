@@ -1,4 +1,5 @@
 #include <string.h>
+#include <linux/kernel.h>
 #include "abi/drm.h"
 #include "kernel/drm.h"
 #include "kernel/errno.h"
@@ -36,10 +37,23 @@ drm_card_available(void)
 	    s->verified_pages * SHM_PAGE_SIZE >= (uint64_t)s->height * s->pitch;
 }
 
+/* The drm-kmod core dispatches through these two driver callbacks. */
+struct drm_device;
+struct drm_driver {
+	int (*dumb_create)(struct drm_file *, struct drm_device *,
+	    struct drm_mode_create_dumb *);
+	int (*dumb_map_offset)(struct drm_file *, struct drm_device *, u32, u64 *);
+};
+struct drm_device {
+	const struct drm_driver *driver;
+};
+
 static int
-create_dumb(struct drm_file *file, struct drm_mode_create_dumb *req)
+i915_gem_dumb_create(struct drm_file *file, struct drm_device *dev,
+    struct drm_mode_create_dumb *req)
 {
-	if (req->flags || req->bpp != 32 || !req->width || !req->height ||
+	(void)dev;
+	if (req->flags || req->bpp != 32 ||
 	    req->width > 8192 || req->height > 8192)
 		return -EINVAL;
 	uint32_t pitch = (req->width * 4U + 63U) & ~63U;
@@ -83,7 +97,7 @@ create_dumb(struct drm_file *file, struct drm_mode_create_dumb *req)
 }
 
 static int
-handle_op(struct drm_file *file, uint32_t handle, struct drm_mode_map_dumb *map)
+handle_op(struct drm_file *file, uint32_t handle, uint64_t *offset)
 {
 	if (!handle)
 		return -ENOENT;
@@ -94,10 +108,10 @@ handle_op(struct drm_file *file, uint32_t handle, struct drm_mode_map_dumb *map)
 		struct dumb_buffer *b = &file->buffers[i];
 		if (b->handle != handle)
 			continue;
-		if (map) {
+		if (offset) {
 			/* File-local mmap cookies never identify physical pages. */
 			b->offset = handle * MAX_BUFFER;
-			map->offset = b->offset;
+			*offset = b->offset;
 		} else {
 			drop = b->pages;
 			file->bytes -= b->size;
@@ -113,6 +127,29 @@ handle_op(struct drm_file *file, uint32_t handle, struct drm_mode_map_dumb *map)
 }
 
 static int
+drm_gem_dumb_map_offset(struct drm_file *file, struct drm_device *dev,
+    u32 handle, u64 *offset)
+{
+	(void)dev;
+	return handle_op(file, handle, offset);
+}
+
+static int
+drm_gem_handle_delete(struct drm_file *file, u32 handle)
+{
+	return handle_op(file, handle, NULL);
+}
+
+static const struct drm_driver i915_driver = {
+	.dumb_create = i915_gem_dumb_create,
+};
+static struct drm_device card = { .driver = &i915_driver };
+
+#define PAGE_ALIGN(n) (((n) + 4095U) & ~4095U)
+#include "upstream/drivers/gpu/drm/drm_dumb_buffers.c.inc"
+#undef PAGE_ALIGN
+
+static int
 card_ioctl(void *context, uint64_t request, void *arg)
 {
 	switch (request) {
@@ -124,16 +161,16 @@ card_ioctl(void *context, uint64_t request, void *arg)
 		return 0;
 	}
 	case DRM_IOCTL_MODE_CREATE_DUMB:
-		return create_dumb(context, arg);
+		return drm_mode_create_dumb_ioctl(&card, arg, context);
 	case DRM_IOCTL_MODE_MAP_DUMB: {
 		struct drm_mode_map_dumb *map = arg;
-		return map->pad ? -EINVAL : handle_op(context, map->handle, map);
+		return map->pad ? -EINVAL : drm_mode_mmap_dumb_ioctl(&card, arg, context);
 	}
 	case DRM_IOCTL_MODE_DESTROY_DUMB:
-		return handle_op(context, ((struct drm_mode_destroy_dumb *)arg)->handle, NULL);
+		return drm_mode_destroy_dumb_ioctl(&card, arg, context);
 	case DRM_IOCTL_GEM_CLOSE:
 	case 0x40086409U: /* Linux _IOW */
-		return handle_op(context, ((struct drm_gem_close *)arg)->handle, NULL);
+		return drm_gem_handle_delete(context, ((struct drm_gem_close *)arg)->handle);
 	default:
 		return -ENOTTY;
 	}
