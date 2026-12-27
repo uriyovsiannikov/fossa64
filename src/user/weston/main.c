@@ -1,6 +1,7 @@
 #include "config.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/mman.h>
 #include <signal.h>
@@ -143,7 +144,9 @@ static void *shared_output;
 static bool batch_enabled;
 static size_t shared_length;
 static int drm_fd = -1;
-static uint32_t drm_fb;
+static uint32_t drm_fb, drm_crtc;
+static bool flip_complete, first_frame;
+static uint64_t flip_cookie;
 
 static void drm_output_release(void)
 {
@@ -151,13 +154,14 @@ static void drm_output_release(void)
 		ioctl(drm_fd, DRM_IOCTL_MODE_RMFB, &drm_fb);
 		close(drm_fd);
 		drm_fd = -1;
-		drm_fb = 0;
+		drm_fb = drm_crtc = 0;
+		flip_complete = false;
 	}
 }
 
 static void *drm_output_alloc(void)
 {
-	int fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
+	int fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC | O_NONBLOCK);
 	if (fd < 0)
 		return MAP_FAILED;
 	struct drm_get_cap cap = { .capability = DRM_CAP_DUMB_BUFFER };
@@ -183,6 +187,14 @@ static void *drm_output_alloc(void)
 			if (!ioctl(fd, DRM_IOCTL_MODE_ADDFB2, &cmd)) {
 				drm_fd = fd;
 				drm_fb = cmd.fb_id;
+				first_frame = true;
+				uint32_t crtc = 0;
+				struct drm_mode_card_res res = {
+					.count_crtcs = 1, .crtc_id_ptr = (uintptr_t)&crtc
+				};
+				if (!ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &res) &&
+				    res.count_crtcs == 1)
+					drm_crtc = crtc;
 			}
 		}
 		struct drm_gem_close release = { .handle = create.handle };
@@ -236,9 +248,48 @@ void os_output_free(void *pixels)
 	}
 }
 
+/* The current driver queues completion before returning from PAGE_FLIP.
+ * Never block the compositor on a missing event or a stale cookie. */
+static bool present_flip(void)
+{
+	struct drm_mode_crtc_page_flip flip = {
+		.crtc_id = drm_crtc, .fb_id = drm_fb,
+		.flags = DRM_MODE_PAGE_FLIP_EVENT, .user_data = ++flip_cookie,
+	};
+	if (ioctl(drm_fd, DRM_IOCTL_MODE_PAGE_FLIP, &flip) < 0) {
+		drm_crtc = 0;
+		return false;
+	}
+	struct pollfd pfd = { .fd = drm_fd, .events = POLLIN };
+	struct drm_event_vblank event;
+	if (poll(&pfd, 1, 0) == 1 && (pfd.revents & POLLIN) &&
+	    read(drm_fd, &event, sizeof(event)) == sizeof(event) &&
+	    event.base.length == sizeof(event) && event.base.type == DRM_EVENT_FLIP_COMPLETE &&
+	    event.user_data == flip.user_data && event.crtc_id == drm_crtc) {
+		static bool reported;
+		if (!reported)
+			fprintf(stderr, "weston: DRM flip event sequence %u\n", event.sequence);
+		reported = true;
+		flip_complete = true;
+		waiting_frame = false;
+	} else {
+		fprintf(stderr, "weston: missing DRM flip event, using damage updates\n");
+		drm_crtc = 0;
+	}
+	/* The ioctl already presented this frame, even on a read error. */
+	return true;
+}
+
 static int present_shared(uint32_t *pixels, const pixman_box32_t *boxes, int n)
 {
+	flip_complete = false;
 	if (drm_fd >= 0) {
+		bool full = first_frame || n > (int)OS_FB_MAX_DAMAGE ||
+		    (n == 1 && !boxes[0].x1 && !boxes[0].y1 &&
+		    boxes[0].x2 == (int)fb.width && boxes[0].y2 == (int)fb.height);
+		first_frame = false;
+		if (full && drm_crtc && present_flip())
+			return 0;
 		struct drm_clip_rect clips[OS_FB_MAX_DAMAGE];
 		struct drm_mode_fb_dirty_cmd cmd = { .fb_id = drm_fb };
 		if (n <= (int)OS_FB_MAX_DAMAGE) {
@@ -283,7 +334,8 @@ int present_frame(uint32_t *pixels, pixman_region32_t *damage)
 	pixman_box32_t *boxes = pixman_region32_rectangles(damage, &n);
 	if (n && batch_enabled && pixels == shared_output) {
 		if (present_shared(pixels, boxes, n) == 0) {
-			track_present();
+			if (!flip_complete)
+				track_present();
 			static bool reported;
 			if (!reported) {
 				fprintf(stderr, "weston: shared framebuffer active\n");
