@@ -5,6 +5,14 @@
 #include "arch/x86_64/pci_resource.h"
 #include "display.h"
 
+static struct i915_snapshot snapshot = {.status = "absent or disabled"};
+
+const struct i915_snapshot *
+i915_boot_snapshot(void)
+{
+	return &snapshot;
+}
+
 bool
 i915_matches(const struct pci_device_info *d)
 {
@@ -42,6 +50,9 @@ probe_display(const struct pci_device_lease *claim, uint64_t offset,
 	if (!valid)
 		return "plane 1A unavailable or unsupported";
 
+	snapshot.width = plane.width;
+	snapshot.height = plane.height;
+	snapshot.pitch = plane.pitch;
 	klog("i915: plane 1A ");
 	klog_u64(plane.width);
 	klog("x");
@@ -57,6 +68,8 @@ probe_display(const struct pci_device_lease *claim, uint64_t offset,
 	uint32_t verified;
 	const char *status = i915_check_ggtt(claim, &mmio, &plane, offset,
 	    &dsm_bytes, &verified);
+	snapshot.stolen_bytes = dsm_bytes;
+	snapshot.verified_pages = verified;
 	klog("i915: stolen bytes=");
 	klog_u64(dsm_bytes);
 	klog(" verified GGTT pages=");
@@ -73,6 +86,7 @@ i915_boot_probe(const struct pci_device_info *d, bool read_display)
 	struct os_framebuffer_info fb;
 	uint64_t base, size;
 
+	snapshot = (struct i915_snapshot){.status = "absent or disabled"};
 	if (!i915_matches(d))
 		return;
 	klog("i915: Intel Arrow Lake-P [8086:7d51] 0000:00:02.0\n");
@@ -82,21 +96,25 @@ i915_boot_probe(const struct pci_device_info *d, bool read_display)
 	    !framebuffer_device_info(&fb) || !framebuffer_device_boot_physical(&base, &size) ||
 	    base < aperture.base || base - aperture.base >= (256ULL << 20) ||
 	    !size || size != fb.size || size > (256ULL << 20) - (base - aperture.base)) {
+		snapshot.status = "no compatible boot aperture";
 		klog("i915: no compatible boot aperture\n");
 		return;
 	}
 	klog("i915: boot framebuffer offset from BAR2=");
 	klog_u64(base - aperture.base);
 	klog("\n");
+	snapshot.status = "8086:7d51 detected, display probe disabled";
 	if (!read_display)
 		return;
 	if (!pci_device_claim(d, &claim)) {
+		snapshot.status = "PCI claim failed";
 		klog("i915: PCI claim failed\n");
 		return;
 	}
 	const char *status = probe_display(&claim, base - aperture.base, &fb);
 	if (!pci_device_release(&claim))
-		klog("i915: PCI release failed\n");
+		status = "PCI release failed";
+	snapshot.status = status;
 	klog("i915: ");
 	klog(status);
 	klog("\n");

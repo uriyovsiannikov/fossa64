@@ -181,5 +181,11 @@ int main(void)
 	base -= 4096;
 	i915_boot_probe(&gpu, true);
 	assert(matched && !claimed && !mapped);
+	const struct i915_snapshot *s = i915_boot_snapshot();
+	assert(s->width == 3120 && s->height == 2080 && s->pitch == 12544);
+	assert(s->verified_pages == count && s->stolen_bytes == 32U << 20);
+	assert(!strcmp(s->status, "plane 1A matches boot framebuffer"));
+	i915_boot_probe(&gpu, false);
+	assert(!s->width && !s->stolen_bytes && !s->verified_pages);
 	return 0;
 }

@@ -18,6 +18,8 @@ registers. Run `make live-iso` to build `src/build/opensillicon-live.iso`.
   This can interrupt a live display. The MMIO mapping itself is read-only.
 * `i915=off` skips the probe, including when both options are present.
 
+Run `pciconf -g` to read the boot snapshot through the read-only BSD
+sysctl node `hw.i915`. Reading the report never touches hardware.
 Look for `i915:` in the boot log. A match requires the same linear layout, dimensions,
 pitch and RGB masks. For a GGTT-backed surface the driver checks every
 4 KiB translation against the framebuffer in BAR2, including the final

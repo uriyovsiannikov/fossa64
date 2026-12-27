@@ -34,6 +34,7 @@ enum os_sysctl_kind {
 	X(HW_DISKS, CTL_HW, 23, "hw.disks", OS_SYSCTL_STRING) \
 	X(HW_NETPCI, CTL_HW, 24, "hw.netpci", OS_SYSCTL_STRING) \
 	X(HW_AUDIOPCI, CTL_HW, 25, "hw.audiopci", OS_SYSCTL_STRING) \
+	X(HW_I915, CTL_HW, 26, "hw.i915", OS_SYSCTL_STRING) \
 	X(NET_INTERFACE, CTL_NET, 1, "net.interface", OS_SYSCTL_STRING) \
 	X(NET_IPV4_CONFIG, CTL_NET, 2, "net.inet.ip.config", OS_SYSCTL_BYTES) \
 	X(NET_WLAN, CTL_NET, 4, "net.wlan", OS_SYSCTL_BYTES) \

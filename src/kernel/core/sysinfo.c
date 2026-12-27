@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "kernel/sysinfo.h"
+#include "kernel/i915.h"
 #include "kernel/errno.h"
 #include "kernel/module.h"
 #include "kernel/block.h"
@@ -387,6 +388,26 @@ info_modules(struct kernel_info_report *node)
 	return 0;
 }
 
+static int
+info_i915(struct kernel_info_report *node)
+{
+	const struct i915_snapshot *s = i915_boot_snapshot();
+	if (!append_text(node, "i915: ") || !append_text(node, s->status) ||
+	    !append_text(node, "\n"))
+		return -EINVAL;
+	if (s->width && (!append_text(node, "plane 1A ") ||
+	    !append_u64(node, s->width) || !append_text(node, "x") ||
+	    !append_u64(node, s->height) || !append_text(node, " pitch=") ||
+	    !append_u64(node, s->pitch) || !append_text(node, "\n")))
+		return -EINVAL;
+	if (s->stolen_bytes && (!append_text(node, "stolen_bytes=") ||
+	    !append_u64(node, s->stolen_bytes) ||
+	    !append_text(node, " verified_pages=") ||
+	    !append_u64(node, s->verified_pages) || !append_text(node, "\n")))
+		return -EINVAL;
+	return 0;
+}
+
 int
 kernel_info_snapshot(
     enum kernel_info_kind kind, struct kernel_info_report *report)
@@ -410,6 +431,9 @@ kernel_info_snapshot(
 		break;
 	case KERNEL_INFO_AUDIOPCI:
 		result = info_audiopci(report);
+		break;
+	case KERNEL_INFO_I915:
+		result = info_i915(report);
 		break;
 	case KERNEL_INFO_USB:
 		result = info_usb(report);

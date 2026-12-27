@@ -146,6 +146,8 @@ static int sysctl_value(const int name[2], struct sysctl_value *value)
 			return sysctl_report(KERNEL_INFO_DISKS, value);
 		case HW_NETPCI:
 			return sysctl_report(KERNEL_INFO_NETPCI, value);
+		case HW_I915:
+			return sysctl_report(KERNEL_INFO_I915, value);
 		case HW_AUDIOPCI:
 			return sysctl_report(KERNEL_INFO_AUDIOPCI, value);
 		case HW_MACHINE:
