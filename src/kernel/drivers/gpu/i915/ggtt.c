@@ -178,7 +178,10 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 			count_run(index && !pte, &run, &result->largest_zero_run);
 			/* Restrict candidates to 256 MiB..2 GiB and leave a
 			 * zero guard entry on each side. Never claim these here. */
-			if (found < 2 && index >= 65536 && index < 524288 && !pte) {
+			/* The GuC binds later. Its apparently empty PTEs are
+			 * already reserved, including both GSM guard pages. */
+			if (found < 2 && index >= 65536 && index < 524288 && !pte &&
+			    (index < ARL_GUC_FIRST_PAGE || index >= ARL_GUC_END_PAGE)) {
 				/* Start the guard at a GSM page boundary, so two
 				 * independently leased windows never alias a page. */
 				if ((candidate_run || !(index % 512)) &&

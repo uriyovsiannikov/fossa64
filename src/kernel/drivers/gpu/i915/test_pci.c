@@ -556,8 +556,12 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		write_maps++;
 	} else if (writable) {
 		assert(runtime || writable_gsm || ((mode == I915_BIND || mode == I915_FLIP) && have_edid));
-		assert(pa >= GSM_BASE + 0x80000 && pa < GSM_BASE + 0x80000 + 26 * PAGE);
-		if (fail_second && pa == GSM_BASE + 0x80000 + 13 * PAGE)
+		uint64_t left = GSM_BASE + 0x10000 * 8, right = GSM_BASE + 0x13200 * 8;
+		assert((pa >= left && pa < left + 13 * PAGE) ||
+		    (pa >= right && pa < right + 13 * PAGE));
+		for (unsigned j = 0; j < 64; j++)
+			assert(pages[j] != pa);
+		if (fail_second && pa == right)
 			return false;
 		write_maps++;
 	}
@@ -823,6 +827,8 @@ static void test_gsm_window(void)
 	assert(pci_arl_p_display_current(&lease));
 	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 65537, 512, &mm));
 	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 65536, 8195, &mm));
+	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 0x11c00, 513, &mm));
+	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 0x13000, 512, &mm));
 	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 0xfee00, 512, &mm));
 	assert(!pci_arl_p_guc_window(&lease, &bar, &info, GSM_BASE, 0xfee00, 512, &mm));
 	assert(!pci_arl_p_guc_window(&lease, &bar, &info, GSM_BASE, 0xfedff, 515, &mm));
@@ -1427,7 +1433,7 @@ int main(int argc, char **argv)
 	assert(s->memory.largest_zero_run == (1U << 20) - 1 - 8194);
 	assert(s->memory.largest_unmapped_dsm_run == 63 * 256 - 10001);
 	assert(s->memory.candidate[0] == 65537);
-	assert(s->memory.candidate[1] == 65537 + 13 * 512);
+	assert(s->memory.candidate[1] == 0x13201);
 	assert(strstr(s->memory.buffer_status, "GGTT copies, restored and released"));
 	assert(s->memory.blt_status && strstr(s->memory.blt_status, "PPGTT and BCS0 ring verified in RAM, GuC registration encoded"));
 	assert(!strcmp(s->guc.status, "no module"));

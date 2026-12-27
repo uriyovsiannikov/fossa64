@@ -298,6 +298,7 @@ pci_arl_p_gsm_window(const struct pci_device_lease *device,
 	uint64_t gsm, uint32_t first, size_t count, struct pci_mmio_lease *lease)
 {
 	return !(first & 511) && first < 524288 && count <= 524288 - first &&
+	    (first + count <= ARL_GUC_FIRST_PAGE || first >= ARL_GUC_END_PAGE) &&
 	    arl_gsm_map(device, bar, boot, gsm, first, count, lease);
 }
 

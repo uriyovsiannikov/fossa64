@@ -42,6 +42,11 @@ bool pci_firmware_map_readonly(const struct pci_device_lease *device,
 	const struct pci_bar_resource *resource, uint64_t address, size_t length,
 	struct pci_mmio_lease *lease);
 struct boot_info;
+/* Signature, log, ADS, private data, BCS0 and CT. Round both limits
+ * out to complete 512-entry GSM mapping pages, including guards. */
+#define ARL_GUC_FIRST_PAGE 0x11e00U
+#define ARL_GUC_END_PAGE   0x13200U
+
 /* Only guarded GGTT windows on the claimed Arrow Lake-P display. */
 bool pci_arl_p_gsm_window(const struct pci_device_lease *device,
 	const struct pci_bar_resource *bar, const struct boot_info *boot,
