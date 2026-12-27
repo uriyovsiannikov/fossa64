@@ -135,12 +135,52 @@ static uint32_t *dma_ctrl, dma_initial, guc_initial = 0x8000f00a;
 static bool finish_dma;
 static struct boot_info boot;
 static unsigned expected_dma;
-static bool pin_mode(void) { return mode == I915_GUC_PIN || mode == I915_GUC_LOAD; }
+static bool load_mode(void) { return mode == I915_GUC_LOAD || mode == I915_GUC_CT; }
+static bool pin_mode(void) { return mode == I915_GUC_PIN || load_mode(); }
 static enum { PIN_ONLY, LOAD_OK, DMA_TIMEOUT, BOOT_TIMEOUT, BAD_AUTH } upload_case;
 static uint32_t *pm;
 static unsigned starts, clears, ticks;
 
 static uint32_t *gdrst, *guc_status;
+
+static enum { NO_CT, CT_OK, CT_FAIL, CT_TIMEOUT, CT_AUTH, CT_RETRY, CT_KEY } ct_case;
+static unsigned requests, ct_base;
+
+static void emulate_mailbox(void)
+{
+	uint32_t *notify = &tile[0x1f0 / 4], *msg = &tile[0x240 / 4];
+	if (!*notify) {
+		if (*msg == 0xb0000000)
+			*msg = 0xf0000001;
+		return;
+	}
+	assert(*notify == 1 && *guc_status == 0x8000f00a && !*dma_ctrl && !*gdrst);
+	assert((*render_ack & *wake_ack & 1) && *wake_req == 0x10001);
+	*notify = 0;
+	unsigned i = requests++;
+	if (ct_case == CT_RETRY)
+		i = 0;
+	assert(i <= 6);
+	if (i == 6) {
+		assert(msg[0] == 0x4509 && msg[1] == 1);
+		msg[0] = 0xf0000000;
+		return;
+	}
+	const unsigned keys[] = {0x906, 0x905, 0x907, 0x903, 0x902, 0x904};
+	const unsigned values[] = {ct_base + 2048, ct_base + 8192, 16384, ct_base, ct_base + 4096, 4096};
+	assert(msg[0] == 0x508 && msg[1] == ((keys[i] << 16) | (i % 3 == 2 ? 1 : 2)));
+	assert(msg[2] == values[i] && !msg[3]);
+	if (ct_case == CT_TIMEOUT)
+		return;
+	if (ct_case == CT_RETRY)
+		msg[0] = 0xd0000000;
+	else if (ct_case == CT_FAIL && i == 3)
+		msg[0] = 0xe0000002;
+	else if (ct_case == CT_KEY && i == 2)
+		msg[0] = 0xf0000000;
+	else
+		msg[0] = i == 1 ? 0xb0000000 : 0xf0000001;
+}
 
 static void emulate_upload(void)
 {
@@ -195,8 +235,10 @@ uint64_t timer_monotonic_ns(void)
 				assert(reset_reply == RESET_HANG || reset_reply == RESET_RACE);
 			}
 		}
-		if (mode == I915_GUC_LOAD)
+		if (load_mode())
 			emulate_upload();
+		if (mode == I915_GUC_CT && tile)
+			emulate_mailbox();
 		if (wake_case == RENDER_LOST && ++wake_ticks >= 2)
 			*render_ack &= ~1U;
 		if (wake_case == RESET_DONE && ++wake_ticks == 4)
@@ -364,11 +406,15 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		if (wake_case == MAP_FAIL)
 			return false;
 		wake_maps++;
+	} else if (writable && mode == I915_GUC_CT && pa == REG_BASE + 0x190000) {
+		assert(ct_case != CT_AUTH && clears && *guc_status == 0x8000f00a);
+		for (unsigned i = (guc_pages - 6) * PAGE; i < guc_pages * PAGE; i++)
+			assert(!test_ram[i]);
 	} else if (writable && (pa == REG_BASE + 0x70000 || pa == REG_BASE + 0x190000 ||
 	    pa == REG_BASE + 0x44000)) {
 		assert(mode == I915_FLIP && have_edid);
 	} else if (writable && (pa == REG_BASE + 0xc000 || pa == REG_BASE + 0x138000)) {
-		assert(mode == I915_GUC_LOAD);
+		assert(load_mode());
 	} else if (writable && pin_mode()) {
 		assert(pa >= GSM_BASE && pa < GSM_BASE + 0x800000);
 		unsigned first = (pa - GSM_BASE) / 8;
@@ -410,7 +456,7 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		*gdrst = wake_case == RESET_BUSY ? 8 : wake_case == RESET_DONE ? 1 :
 		    wake_case == RESET_INVALID ? UINT32_MAX : 0;
 	} else if (pa == REG_BASE + 0xc000) {
-		assert(writable == (mode == I915_GUC_LOAD) && (mode == I915_WOPCM || (mode == I915_GUC_RESET || pin_mode())));
+		assert(writable == (load_mode()) && (mode == I915_WOPCM || (mode == I915_GUC_RESET || pin_mode())));
 		guc_status = r;
 		r[0] = wake_case == BAD_READ ? UINT32_MAX : guc_initial;
 		dma_ctrl = &r[0x314 / 4];
@@ -753,6 +799,12 @@ static void test_guc_resident(unsigned fw)
 {
 	const struct i915_guc_info *g = &i915_boot_snapshot()->guc;
 	mode = upload_case == PIN_ONLY ? I915_GUC_PIN : I915_GUC_LOAD;
+	if (ct_case) {
+		mode = I915_GUC_CT;
+		ct_base = 0x12000000 + (guc_pages - fw - 276) * PAGE;
+		memset(test_ram + guc_pages * PAGE, 0xff, 6 * PAGE);
+		guc_pages += 6;
+	}
 	guc_initial = dma_initial = reset_commands = 0;
 	reset_reply = RESET_ACK;
 	fail_second = true;
@@ -789,6 +841,18 @@ static void test_guc_resident(unsigned fw)
 			    upload_case == BOOT_TIMEOUT ? "boot timeout" : "ready, authentication good"));
 		}
 	}
+	assert(!tile);
+	if (ct_case) {
+		const char *status[] = {NULL, "enabled, submission off", "request rejected",
+		    "reply timeout", "skipped, authenticated boot required", "retry limit",
+		    "invalid acknowledgement"};
+		const unsigned sent[] = {0, 7, 4, 1, 0, 3, 3};
+		const unsigned acked[] = {0, 7, 3, 0, 0, 0, 2};
+		assert(g->ct_status && !strcmp(g->ct_status, status[ct_case]));
+		assert(requests == sent[ct_case] && g->ct_acked == acked[ct_case]);
+	} else {
+		assert(!requests && !g->ct_status);
+	}
 	assert(reset_commands == 1 && pins == guc_pages && allocations == 1);
 	assert(!wake_req && !render_req && !gdrst && !dma_ctrl);
 	struct pci_device_lease other;
@@ -819,6 +883,14 @@ int main(int argc, char **argv)
 	if (!strcmp(trial, "--guc-timeout")) upload_case = DMA_TIMEOUT;
 	if (!strcmp(trial, "--guc-stall")) upload_case = BOOT_TIMEOUT;
 	if (!strcmp(trial, "--guc-auth")) upload_case = BAD_AUTH;
+	if (!strcmp(trial, "--guc-ct")) ct_case = CT_OK;
+	if (!strcmp(trial, "--ct-fail")) ct_case = CT_FAIL;
+	if (!strcmp(trial, "--ct-timeout")) ct_case = CT_TIMEOUT;
+	if (!strcmp(trial, "--ct-auth")) ct_case = CT_AUTH;
+	if (!strcmp(trial, "--ct-retry")) ct_case = CT_RETRY;
+	if (!strcmp(trial, "--ct-key")) ct_case = CT_KEY;
+	if (ct_case)
+		upload_case = ct_case == CT_AUTH ? BAD_AUTH : LOAD_OK;
 	bool resident = upload_case != PIN_ONLY || !strcmp(trial, "--guc-pin");
 	bool flip_test = timeout_irq || silent_irq || (argc == 2 && !strcmp(argv[1], "--flip"));
 	if (argc >= 2) {

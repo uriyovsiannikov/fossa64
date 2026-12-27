@@ -331,6 +331,12 @@ check-i915: | $(BUILD_DIR)
 	$(BUILD_DIR)/test-i915-pci --guc-timeout
 	$(BUILD_DIR)/test-i915-pci --guc-stall
 	$(BUILD_DIR)/test-i915-pci --guc-auth
+	$(BUILD_DIR)/test-i915-pci --guc-ct
+	$(BUILD_DIR)/test-i915-pci --ct-fail
+	$(BUILD_DIR)/test-i915-pci --ct-timeout
+	$(BUILD_DIR)/test-i915-pci --ct-auth
+	$(BUILD_DIR)/test-i915-pci --ct-retry
+	$(BUILD_DIR)/test-i915-pci --ct-key
 	$(BUILD_DIR)/test-i915-pci --flip
 	$(BUILD_DIR)/test-i915-pci --irq-timeout
 	$(BUILD_DIR)/test-i915-pci --irq-loss
