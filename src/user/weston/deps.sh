@@ -30,3 +30,21 @@ setup pix pixman-0.42.2 -Dtests=disabled -Dgtk=disabled -Dlibpng=disabled -Dopen
 ninja -C pix pixman/libpixman-1.a
 setup xkb libxkbcommon-1.5.0 -Denable-x11=false -Denable-tools=false -Denable-docs=false -Denable-wayland=false -Denable-xkbregistry=false
 ninja -C xkb libxkbcommon.a
+# Use the port's existing static PNG and FreeType libraries, without X11.
+mkdir -p pc
+cat >pc/zlib.pc <<PC
+Name: zlib
+Description: OpenSillicon zlib
+Version: $(awk '/^#define ZLIB_VERSION / { gsub(/"/,"",$3);print $3 }' ../../tools/pkg/repo/_src/twm/deps/libz/zlib.h)
+Libs: -L$build/../libz -lz
+Cflags: -I$build/../../tools/pkg/repo/_src/twm/deps/libz
+PC
+cat >cairo.ini <<CROSS
+[binaries]
+pkg-config = 'pkg-config'
+[properties]
+pkg_config_libdir = '$build/pc:$build/pix/meson-uninstalled:$build/../x11/prefix/lib/pkgconfig'
+CROSS
+setup cairo cairo-1.18.4 --cross-file cairo.ini --wrap-mode=nofallback \
+ -Dauto_features=disabled -Dfreetype=enabled -Dpng=enabled
+ninja -C cairo src/libcairo.a

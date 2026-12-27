@@ -106,7 +106,7 @@ WESTON_BIN := $(WESTON_DIR)/weston
 .PHONY: weston weston-package weston-iso weston-check run-weston
 weston: $(WESTON_BIN)
 
-$(WESTON_BIN): $(LIBC_ARCHIVE) $(wildcard src/user/weston/*) \
+$(WESTON_BIN): $(X11_PREFIX)/lib/libfreetype.a $(LIBC_ARCHIVE) $(wildcard src/user/weston/*) \
 		src/user/thirdparty/musl/opensillicon/linker.ld
 	bash src/user/weston/build.sh
 

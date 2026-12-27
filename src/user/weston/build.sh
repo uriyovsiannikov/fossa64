@@ -53,5 +53,5 @@ done
 xkbcli compile-keymap --layout us >gen/us.xkb
 xxd -i gen/us.xkb >gen/keymap.h
 cat "$w/COPYING" "$wl/COPYING" libffi-3.4.4/LICENSE pixman-0.42.2/COPYING \
- libxkbcommon-1.5.0/LICENSE >licenses.txt
+ libxkbcommon-1.5.0/LICENSE cairo-1.18.4/COPYING* >licenses.txt
 bash "$port/compile.sh"
