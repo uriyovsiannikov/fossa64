@@ -2,9 +2,13 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 
 base = Path('src/build/weston')
+drm = '--drm' in sys.argv
+if drm:
+    base /= 'drm-test'
 log = base / 'serial.log'
 shot = base / 'frame.ppm'
 log.write_bytes(b'')
@@ -83,6 +87,11 @@ try:
              'F12 did not return to sh')
     run_command('weston --check')
     wait_for(lambda: b'WESTON_PASS' in log.read_bytes(), 'Second session failed')
+    if drm:
+        serial = log.read_bytes()
+        if serial.count(b'weston: DRM DIRTYFB active') != 2 or b'DRM DIRTYFB:' in serial:
+            raise RuntimeError('Expected successful DRM damage in both sessions')
+        print('DRM_PASS: ADDFB2 and DIRTYFB in both sessions')
     print('WESTON_PASS: panel, mouse, terminal, PTY, xdg-shell, wl_shm, Pixman, framebuffer, F12 and restart')
 finally:
     if qemu.poll() is None:
