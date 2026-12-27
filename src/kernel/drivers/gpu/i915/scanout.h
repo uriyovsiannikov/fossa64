@@ -44,6 +44,8 @@ struct i915_flip {
 	uint32_t width, boot, surface[2], control, stride, size, color;
 	unsigned front, initialized; /* front == 2 denotes the firmware plane */
 	bool failed, armed;
+	uint32_t sequence;
+	uint64_t timestamp_ns;
 	uint64_t stream;
 	struct os_framebuffer_present previous;
 };

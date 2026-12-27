@@ -93,8 +93,17 @@ arm(struct i915_flip *f, uint32_t address)
 	for (unsigned i = 0; i < 500000; i++) {
 		if (f->pipe[SURF] != address || !active(f))
 			return false;
-		if (f->pipe[FRAME] != before && f->pipe[LIVE] == address)
-			return matches(f, address);
+		uint32_t sequence = f->pipe[FRAME];
+		if (sequence != before && f->pipe[LIVE] == address) {
+			uint64_t timestamp = timer_monotonic_ns();
+			if (f->pipe[FRAME] != sequence)
+				continue;
+			if (!matches(f, address))
+				return false;
+			f->sequence = sequence;
+			f->timestamp_ns = timestamp;
+			return true;
+		}
 		if (timer_monotonic_ns() - start >= 50000000ULL)
 			break;
 		__asm__ volatile ("pause");

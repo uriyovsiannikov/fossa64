@@ -230,6 +230,26 @@ i915_flip_present(const struct shm_object *source, const struct os_framebuffer_p
 	return i915_flip_at_boot(&flips) ? -EAGAIN : -EIO;
 }
 
+/* PAGE_FLIP has no damage list. The event describes the latch observed
+ * by arm(), even if another frame starts before userspace reads it. */
+int
+i915_page_flip(const struct shm_object *source, uint32_t pitch, uint32_t *sequence,
+    uint64_t *timestamp_ns)
+{
+	if (!flips.pipe || flips.failed)
+		return -EOPNOTSUPP;
+	struct os_framebuffer_present full = {
+		.pitch = pitch, .count = 1,
+		.damage = {{0, 0, flips.width, flips.buffers[0].height}}
+	};
+	int error = i915_flip_present(source, &full);
+	if (error)
+		return error;
+	*sequence = flips.sequence;
+	*timestamp_ns = flips.timestamp_ns;
+	return 0;
+}
+
 bool
 i915_flip_leave(const struct shm_object *source)
 {

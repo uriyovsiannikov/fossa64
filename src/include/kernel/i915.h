@@ -70,6 +70,8 @@ const struct i915_snapshot *i915_boot_snapshot(void);
 struct shm_object;
 struct os_framebuffer_present;
 int i915_flip_present(const struct shm_object *, const struct os_framebuffer_present *);
+int i915_page_flip(const struct shm_object *, uint32_t pitch, uint32_t *sequence,
+    uint64_t *timestamp_ns);
 bool i915_flip_leave(const struct shm_object *);
 bool i915_flip_attach(const struct pci_device_info *, const struct boot_info *);
 bool i915_frame_attach(const struct pci_device_info *device);

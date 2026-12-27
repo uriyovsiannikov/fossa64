@@ -450,7 +450,11 @@ static void test_persistent_flip(void)
 		assert(test_ram[(i % 2) * FRAME_PAGES * PAGE] == 42 + i);
 	}
 	assert(i915_flip_leave(NULL) && pipe[0x1ac / 4] == s->surface);
-	assert(!i915_flip_present(src, &damage) && i915_flip_leave(src));
+	uint64_t timestamp = 0;
+	uint32_t latched, current;
+	assert(!i915_page_flip(src, damage.pitch, &latched, &timestamp));
+	assert(timestamp && i915_frame_counter(&current) && current == latched);
+	assert(i915_flip_leave(src));
 	assert(pipe[0x19c / 4] == s->surface && pipe[0x1ac / 4] == s->surface);
 	assert(pins == 2 * FRAME_PAGES && allocations == 2);
 	free(src);
