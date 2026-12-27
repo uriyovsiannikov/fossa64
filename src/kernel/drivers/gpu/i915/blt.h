@@ -52,6 +52,8 @@ bool i915_blt_begin(struct i915_blt_batch *, const struct i915_gt_info *,
     struct i915_blt_surface src, struct i915_blt_surface dst);
 bool i915_blt_clear(struct i915_blt_batch *, uint32_t color);
 bool i915_blt_copy(struct i915_blt_batch *, struct os_framebuffer_damage rect);
+bool i915_blt_present(struct i915_blt_batch *, const struct os_framebuffer_present *,
+    const struct os_framebuffer_present *);
 bool i915_blt_end(struct i915_blt_batch *);
 
 #endif

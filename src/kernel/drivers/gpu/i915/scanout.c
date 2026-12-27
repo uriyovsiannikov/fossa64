@@ -149,6 +149,45 @@ covered(const struct os_framebuffer_damage *old, const struct os_framebuffer_pre
 	return false;
 }
 
+/* Translate validated screen coordinates only. The caller owns the PPGTT
+ * mappings and the present request's userspace base never enters a packet.
+ * As with i915_buffer_upload, a back buffer can be two frames old. */
+bool
+i915_blt_present(struct i915_blt_batch *batch, const struct os_framebuffer_present *update,
+    const struct os_framebuffer_present *previous)
+{
+	if (!batch || !batch->ready || batch->sealed ||
+	    !framebuffer_damage_valid(batch->src.width, batch->src.height, update) ||
+	    update->pitch != batch->src.pitch ||
+	    (previous && !framebuffer_damage_valid(batch->src.width, batch->src.height, previous)))
+		return false;
+
+	/* Reserve the terminator. If two valid lists exceed the one-page
+	 * command budget, emit one full copy instead of truncating damage. */
+	unsigned start = batch->used, count = update->count;
+	if (previous)
+		for (unsigned i = 0; i < previous->count; i++)
+			count += !covered(&previous->damage[i], update);
+	const unsigned capacity = sizeof(batch->words) / sizeof(batch->words[0]);
+	if (start > capacity - 12)
+		return false;
+	if (!previous || count > (capacity - start - 2) / 10) {
+		struct os_framebuffer_damage full = {0, 0, batch->src.width, batch->src.height};
+		return i915_blt_copy(batch, full);
+	}
+	for (unsigned i = 0; i < previous->count; i++)
+		if (!covered(&previous->damage[i], update) &&
+		    !i915_blt_copy(batch, previous->damage[i]))
+			goto rollback;
+	for (unsigned i = 0; i < update->count; i++)
+		if (!i915_blt_copy(batch, update->damage[i]))
+			goto rollback;
+	return true;
+rollback:
+	batch->used = start;
+	return false;
+}
+
 bool
 i915_buffer_upload(struct i915_buffer *buffer, uint32_t width,
 	const struct shm_object *source, const struct os_framebuffer_present *update,

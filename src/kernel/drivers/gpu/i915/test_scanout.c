@@ -295,6 +295,29 @@ static void test_ppgtt(void)
 	for (unsigned i = 0; i < 1024; i++)
 		assert(source[i] == (0x7d510000U | i) && !dest[i]);
 	assert(i915_buffer_release(&pool));
+	struct os_framebuffer_present now = {.base = UINT64_MAX, .pitch = src.pitch,
+	    .count = 1, .damage = {{10, 4, 20, 8}}};
+	struct os_framebuffer_present old = {.pitch = dst.pitch, .count = 2,
+	    .damage = {{15, 5, 2, 2}, {100, 30, 8, 4}}};
+	assert(i915_blt_begin(&batch, &gt, src, dst));
+	assert(i915_blt_present(&batch, &now, &old) && batch.used == 20);
+	assert(batch.words[2] == (30U << 16 | 100) && batch.words[12] == (4U << 16 | 10));
+	assert(batch.words[4] == dst.address && batch.words[8] == src.address);
+	assert(batch.words[7] == src.pitch && batch.words[1] == (0x3000000 | dst.pitch));
+	now.pitch += 4;
+	assert(!i915_blt_present(&batch, &now, &old) && batch.used == 20);
+	now.pitch = src.pitch;
+	old.damage[1].width = UINT32_MAX;
+	assert(!i915_blt_present(&batch, &now, &old) && batch.used == 20);
+	now.count = old.count = OS_FB_MAX_DAMAGE;
+	for (unsigned i = 0; i < now.count; i++) {
+		now.damage[i] = (struct os_framebuffer_damage){i, 1, 1, 1};
+		old.damage[i] = (struct os_framebuffer_damage){i, 2, 1, 1};
+	}
+	assert(i915_blt_begin(&batch, &gt, src, dst));
+	assert(i915_blt_present(&batch, &now, &old) && batch.used == 10);
+	assert(!batch.words[2] && batch.words[3] == (2080U << 16 | 3120));
+	assert(i915_blt_end(&batch));
 	assert(i915_buffer_create(&pair[0], src.pitch, src.height));
 	assert(i915_buffer_create(&pair[1], dst.pitch, dst.height));
 	assert(i915_blt_begin(&batch, &gt, src, dst));

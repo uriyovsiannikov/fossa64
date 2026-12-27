@@ -198,10 +198,12 @@ i915_blt_trial(const struct i915_snapshot *s, const struct i915_buffer *pair)
 	static struct i915_buffer pool;
 	struct i915_blt_surface src = {I915_BLT_SRC, pair[0].pinned, s->pitch, s->width, s->height};
 	struct i915_blt_surface dst = {I915_BLT_DST, pair[1].pinned, s->pitch, s->width, s->height};
-	struct os_framebuffer_damage full = {0, 0, s->width, s->height};
+	struct os_framebuffer_present frame = {
+		.pitch = src.pitch, .count = 1, .damage = {{0, 0, s->width, s->height}}
+	};
 	if (!i915_blt_begin(&batch, &s->gt, src, dst))
 		return "skipped (unverified GT or unsupported surface)";
-	if (!i915_blt_clear(&batch, 0) || !i915_blt_copy(&batch, full) || !i915_blt_end(&batch))
+	if (!i915_blt_clear(&batch, 0) || !i915_blt_present(&batch, &frame, NULL) || !i915_blt_end(&batch))
 		return "batch construction failed";
 	if (!i915_blt_stage(&pool, pair, &batch))
 		return "PPGTT or BCS0 context staging failed";
