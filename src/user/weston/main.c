@@ -1,0 +1,259 @@
+#include <errno.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/opensillicon.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <abi/ioctl.h>
+#include <linux/input.h>
+#include <libweston/libweston.h>
+#include <libweston/backend-headless.h>
+#include <libweston/windowed-output-api.h>
+#include "libweston-internal.h"
+#include "backend.h"
+#include "weston.h"
+#include "keymap.h"
+
+static struct os_framebuffer_info fb;
+static volatile sig_atomic_t stopping;
+static int failed, checking, painted;
+int demo_client(int check);
+
+static void stop(int sig)
+{
+	stopping = 1;
+}
+
+static int logger(const char *fmt, va_list args)
+{
+	return vfprintf(stderr, fmt, args);
+}
+
+struct weston_config *wet_get_config(struct weston_compositor *ec)
+{
+	return NULL;
+}
+
+int present_frame(uint32_t *pixels, pixman_region32_t *damage)
+{
+	int n;
+	pixman_box32_t *boxes = pixman_region32_rectangles(damage, &n);
+	for (int i = 0; i < n; i++) {
+		pixman_box32_t b = boxes[i];
+		struct os_framebuffer_rect rect = {
+			.source = (uintptr_t)(pixels + b.y1 * fb.width + b.x1),
+			.source_pitch = fb.width * 4,
+			.x = b.x1, .y = b.y1,
+			.width = b.x2 - b.x1, .height = b.y2 - b.y1,
+		};
+		if (os_framebuffer_present_rect(&rect) < 0) {
+			perror("weston: present");
+			failed = stopping = 1;
+			return -1;
+		}
+	}
+	if (checking && (pixels[fb.width * (fb.height / 2) + fb.width / 2] &
+			 0xffffff) == 0x28c4ac)
+		painted = 1;
+	return 0;
+}
+
+static int output_init(struct weston_compositor *ec)
+{
+	struct weston_headless_backend_config config = {
+		.base.struct_version = WESTON_HEADLESS_BACKEND_CONFIG_VERSION,
+		.base.struct_size = sizeof config,
+		.use_pixman = true,
+	};
+	if (weston_compositor_load_backend(ec, WESTON_BACKEND_HEADLESS, &config.base))
+		return -1;
+	const struct weston_windowed_output_api *api = weston_windowed_output_get_api(ec);
+	if (!api || api->create_head(ec, "OpenSillicon") < 0)
+		return -1;
+	struct weston_head *head = weston_compositor_iterate_heads(ec, NULL);
+	struct weston_output *out = weston_compositor_create_output_with_head(ec, head);
+	if (!out)
+		return -1;
+	weston_output_set_scale(out, 1);
+	weston_output_set_transform(out, WL_OUTPUT_TRANSFORM_NORMAL);
+	if (api->output_set_size(out, fb.width, fb.height) < 0)
+		return -1;
+	return weston_output_enable(out);
+}
+
+static int input_init(struct weston_seat *seat)
+{
+	struct weston_compositor *ec = seat->compositor;
+	ec->xkb_context = xkb_context_new(XKB_CONTEXT_NO_DEFAULT_INCLUDES);
+	if (!ec->xkb_context)
+		return -1;
+	if (weston_seat_init_pointer(seat) || weston_compositor_set_xkb_rule_names(ec, NULL))
+		return -1;
+	struct xkb_keymap *map = xkb_keymap_new_from_buffer(ec->xkb_context,
+		(const char *)gen_us_xkb, gen_us_xkb_len, XKB_KEYMAP_FORMAT_TEXT_V1, 0);
+	if (!map)
+		return -1;
+	int rc = weston_seat_init_keyboard(seat, map);
+	xkb_keymap_unref(map);
+	return rc;
+}
+
+static void input_poll(struct weston_seat *seat)
+{
+	static const unsigned char extended[128] = {
+		[0x1c]=KEY_KPENTER, [0x1d]=KEY_RIGHTCTRL, [0x35]=KEY_KPSLASH,
+		[0x37]=KEY_SYSRQ, [0x38]=KEY_RIGHTALT, [0x47]=KEY_HOME,
+		[0x48]=KEY_UP, [0x49]=KEY_PAGEUP, [0x4b]=KEY_LEFT,
+		[0x4d]=KEY_RIGHT, [0x4f]=KEY_END, [0x50]=KEY_DOWN,
+		[0x51]=KEY_PAGEDOWN, [0x52]=KEY_INSERT, [0x53]=KEY_DELETE,
+		[0x5b]=KEY_LEFTMETA, [0x5c]=KEY_RIGHTMETA, [0x5d]=KEY_COMPOSE,
+	};
+	static const int buttons[] = { BTN_LEFT, BTN_RIGHT, BTN_MIDDLE };
+	static int previous, x, y;
+	struct os_keyboard_event k;
+	struct os_mouse_event m;
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	for (int i = 0; i < 32 && os_keyboard_poll(&k) == 1; i++) {
+		if (k.scancode >= 128)
+			continue;
+		int key = k.extended ? extended[k.scancode] : k.scancode;
+		if (key == KEY_F12 && k.pressed)
+			stopping = 1;
+		else if (key)
+			notify_key(seat, &now, key, k.pressed, STATE_UPDATE_AUTOMATIC);
+	}
+	for (int i = 0; i < 32 && os_mouse_poll(&m) == 1; i++) {
+		x += m.dx;
+		y += m.dy;
+		if (x < 0) x = 0;
+		if (y < 0) y = 0;
+		if (x >= fb.width) x = fb.width - 1;
+		if (y >= fb.height) y = fb.height - 1;
+		notify_motion_absolute(seat, &now, x, y);
+		for (int b = 0; b < 3; b++)
+			if ((m.buttons ^ previous) & (1 << b))
+				notify_button(seat, &now, buttons[b], (m.buttons >> b) & 1);
+		previous = m.buttons;
+		notify_pointer_frame(seat);
+	}
+}
+
+int main(int argc, char **argv)
+{
+	int zero = 0, one = 1, rc = 1;
+	struct weston_seat seat;
+	pid_t child = -1;
+	checking = (argc == 2 && !strcmp(argv[1], "--check"));
+	int demo = checking || (argc == 2 && !strcmp(argv[1], "--demo"));
+	int launch = argc >= 3 && !strcmp(argv[1], "--");
+	if (argc == 2 && !strcmp(argv[1], "--client"))
+		return demo_client(0);
+	if (!demo && !launch && argc > 1) {
+		fprintf(stderr, "usage: weston [--demo | --check | --client | -- program [args...]]\n");
+		return 1;
+	}
+	if (os_framebuffer_info(&fb) || !fb.width || !fb.height ||
+	    fb.width > 8192 || fb.height > 8192 || fb.bits_per_pixel != 32 ||
+	    fb.red_mask_size != 8 || fb.green_mask_size != 8 || fb.blue_mask_size != 8 ||
+	    fb.red_mask_shift != 16 || fb.green_mask_shift != 8 || fb.blue_mask_shift) {
+		fprintf(stderr, "weston: requires a 32-bit XRGB framebuffer\n");
+		return 1;
+	}
+	char dir[64];
+	snprintf(dir, sizeof dir, "/tmp/weston-%u", getuid());
+	if (mkdir(dir, 0700) && errno != EEXIST) {
+		perror(dir);
+		return 1;
+	}
+	struct stat st;
+	if (lstat(dir, &st) || !S_ISDIR(st.st_mode) || st.st_uid != getuid() ||
+	    (st.st_mode & 077) || setenv("XDG_RUNTIME_DIR", dir, 1) ||
+	    setenv("WAYLAND_DISPLAY", "wayland-0", 1) || unsetenv("WAYLAND_SOCKET")) {
+		fprintf(stderr, "weston: cannot set up private runtime directory %s\n", dir);
+		return 1;
+	}
+	signal(SIGPIPE, SIG_IGN);
+	signal(SIGINT, stop);
+	signal(SIGTERM, stop);
+	weston_log_set_handler(logger, logger);
+	struct wl_display *display = wl_display_create();
+	struct weston_log_context *log = weston_log_ctx_create();
+	if (!display || !log)
+		return 1;
+	struct weston_compositor *ec = weston_compositor_create(display, log, NULL, NULL);
+	if (!ec || output_init(ec))
+		goto done;
+	ec->idle_time = 0;
+	ec->kb_repeat_rate = 25;
+	ec->kb_repeat_delay = 400;
+	weston_seat_init(&seat, ec, "seat0");
+	if (input_init(&seat) || wet_shell_init(ec, &argc, argv) ||
+	    wl_display_add_socket(display, "wayland-0")) {
+		perror("weston: session setup");
+		goto release;
+	}
+	if (ioctl(1, OS_TIOCSFB, &zero) < 0) {
+		perror("weston: console");
+		goto release;
+	}
+	if (ioctl(0, OS_TIOCSINPUT, &one) < 0) {
+		perror("weston: input");
+		goto restore;
+	}
+	fprintf(stderr, "Weston 10.0.1 Pixman %lux%lu %s/wayland-0 (F12 exits)\n",
+		fb.width, fb.height, dir);
+	weston_compositor_wake(ec);
+	if (demo || launch) {
+		child = fork();
+		if (!child) {
+			if (demo)
+				_exit(demo_client(checking));
+			signal(SIGPIPE, SIG_DFL);
+			execvp(argv[2], &argv[2]);
+			perror(argv[2]);
+			_exit(127);
+		}
+		if (child < 0)
+			failed = stopping = 1;
+	}
+	while (!stopping) {
+		input_poll(&seat);
+		wl_display_flush_clients(display);
+		if (wl_event_loop_dispatch(wl_display_get_event_loop(display), 8) < 0 &&
+		    errno != EINTR) {
+			perror("weston: dispatch");
+			failed = 1;
+			break;
+		}
+		int status;
+		if (child > 0 && waitpid(child, &status, WNOHANG) == child) {
+			child = -1;
+			failed |= !WIFEXITED(status) || WEXITSTATUS(status);
+			break;
+		}
+	}
+	rc = failed || (checking && (!painted || child > 0));
+	if (child > 0) {
+		kill(child, SIGKILL);
+		waitpid(child, NULL, 0);
+	}
+	ioctl(0, OS_TIOCSINPUT, &zero);
+restore:
+	ioctl(1, OS_TIOCSFB, &one);
+release:
+	wl_display_destroy_clients(display);
+	weston_seat_release(&seat);
+done:
+	if (ec)
+		weston_compositor_destroy(ec);
+	wl_display_destroy(display);
+	weston_log_ctx_destroy(log);
+	if (checking && !rc)
+		fprintf(stderr, "WESTON_PASS\n");
+	return rc;
+}

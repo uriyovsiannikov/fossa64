@@ -36,6 +36,46 @@ make root      # build the root filesystem
 make run-gui   # graphical display
 ```
 
+## Weston on Wayland
+
+The optional Weston 10.0.1 port runs the upstream kiosk shell on libweston
+with an OpenSillicon console frontend. Pixman renders one XRGB8888 output.
+The adapted headless backend presents damaged rectangles to the framebuffer.
+The regular root image and TinyX session are unchanged.
+
+On the Linux build host also install Bash, curl, patch, tar with gzip and xz,
+Meson, Ninja, Bison, xxd, Linux UAPI and libdrm headers, wayland-scanner,
+wayland-protocols, xkbcli and xkeyboard-config. The first build downloads
+the tarballs listed in [sources](src/user/weston/sources) from Debian and
+checks SHA-256 before extraction. For offline builds place those archives
+in `src/build/weston/` first.
+
+```sh
+make weston           # static guest executable in src/build/weston/weston
+make weston-package   # src/build/weston/weston-10.0.1.spkg
+make weston-check     # QEMU test with the normal unprivileged console shell
+make run-weston       # boot the separate minimal ISO in a graphical QEMU window
+```
+
+At the guest prompt run `weston --demo`. A teal disk with a thin ring
+should appear. F12 closes the session and restores the console.
+Use `weston -- program [args...]` to start a native client with the
+session environment. For example, `weston -- weston --client` launches
+the demo through exec. Plain `weston` waits for clients on
+`/tmp/weston-<uid>/wayland-0` and initially shows a black background.
+
+The port uses poll and monotonic deadlines, Unix sockets with SCM_RIGHTS,
+and an embedded US keyboard map. OpenSillicon musl only maps anonymous
+memory. Clients must write pixels to a seekable regular file before
+committing a buffer. The server copies the pixels before rendering and
+supports ARGB8888 and XRGB8888 pools up to 64 MiB. Clients expecting
+file-backed MAP_SHARED need adaptation. There is no DRM, GL, Xwayland
+or desktop panel in this build.
+
+The check samples the actual QEMU screen in `src/build/weston/frame.ppm`,
+sends F12, then runs `weston --check` to verify a second session, pool
+resize, frame callback and compositor pixel. See `src/build/weston/serial.log`.
+
 ## NVMe storage
 
 The x86_64 kernel probes PCIe NVMe controllers at boot. It exposes namespace

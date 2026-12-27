@@ -99,3 +99,34 @@ madt-check: | $(BUILD_DIR)
 	$(CC) -std=c11 -Wall -Wextra -Werror -Isrc/include -Wl,--gc-sections \
 		src/tools/test_madt.c $(BUILD_DIR)/test_acpi.o -o $(BUILD_DIR)/test_madt
 	$(BUILD_DIR)/test_madt
+
+# Optional Wayland session. Keep third-party downloads out of the base build.
+WESTON_DIR := $(BUILD_DIR)/weston
+WESTON_BIN := $(WESTON_DIR)/weston
+.PHONY: weston weston-package weston-iso weston-check run-weston
+weston: $(WESTON_BIN)
+
+$(WESTON_BIN): $(LIBC_ARCHIVE) $(wildcard src/user/weston/*) \
+		src/user/thirdparty/musl/opensillicon/linker.ld
+	bash src/user/weston/build.sh
+
+weston-package: $(WESTON_BIN) $(BUILD_DIR)/pkg/pkg-build
+	mkdir -p $(WESTON_DIR)/stage/usr/bin $(WESTON_DIR)/stage/usr/share/licenses/weston
+	cp $(WESTON_BIN) $(WESTON_DIR)/stage/usr/bin/
+	cp $(WESTON_DIR)/licenses.txt $(WESTON_DIR)/stage/usr/share/licenses/weston/
+	$(BUILD_DIR)/pkg/pkg-build weston 10.0.1 $(WESTON_DIR)/stage \
+		$(WESTON_DIR)/weston-10.0.1.spkg 'Weston kiosk compositor with Pixman'
+
+weston-iso: $(WESTON_DIR)/check.iso
+
+$(WESTON_DIR)/check.iso: $(WESTON_BIN) $(BUILD_DIR)/populate_root $(RUNTIME_FILES) \
+		$(BUILD_DIR)/init.elf $(BUILD_DIR)/shell.elf src/user/init/console.conf \
+		$(BUILD_DIR)/kernel.elf $(BUILD_DIR)/initramfs.cpio src/tools/packers/mksilliconfs.py
+	sh src/user/weston/iso.sh
+
+weston-check: check-ovmf weston-iso
+	python3 src/user/weston/check.py
+
+run-weston: check-ovmf weston-iso
+	$(QEMU) -cpu $(QEMU_CPU) -m 1024 -smp 2 -nic none -serial stdio \
+		-drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -cdrom $(WESTON_DIR)/check.iso

@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+d=src/build/weston
+iso=$d/iso
+mkdir -p "$iso/EFI/BOOT" "$iso/boot"
+python3 src/tools/packers/mksilliconfs.py "$d/root.img" --inodes 1024 --reserve-mib 32 --size-from "$d/weston"
+src/build/populate_root "$d/root.img" src/build/init.elf src/build/shell.elf --weston "$d/weston" --service src/user/init/console.conf --runtime \
+ src/build/ld-opensillicon.so.1 src/build/musl/sysroot/lib/libc.so.1 src/build/rescue-sh.elf
+cp src/limine/BOOTX64.EFI "$iso/EFI/BOOT/"
+cp src/limine/limine-uefi-cd.bin src/build/kernel.elf src/build/initramfs.cpio "$d/root.img" "$iso/boot/"
+cat >"$iso/limine.conf" <<'CONF'
+timeout: 0
+/Weston check
+ protocol: limine
+ path: boot():/boot/kernel.elf
+ module_path: boot():/boot/initramfs.cpio
+ module_string: initramfs
+ module_path: boot():/boot/root.img
+ module_string: live-root
+ resolution: 1024x768x32
+CONF
+xorriso -as mkisofs -R -r -J --efi-boot boot/limine-uefi-cd.bin -efi-boot-part \
+ --efi-boot-image --protective-msdos-label "$iso" -o "$d/check.iso"
