@@ -59,20 +59,40 @@ framebuffer_damage_valid(uint64_t width, uint64_t height,
 	return true;
 }
 
-int
-framebuffer_blit_shared(const struct limine_framebuffer *fb,
+static bool
+valid_target(const struct limine_framebuffer *fb,
 	const struct os_framebuffer_present *req)
 {
 	if (!fb || !fb->address || fb->bpp != 32 ||
 	    !framebuffer_damage_valid(fb->width, fb->height, req) ||
 	    ((uintptr_t)fb->address | fb->pitch) & 3 || fb->width > fb->pitch / 4 ||
 	    fb->pitch > (UINTPTR_MAX - (uintptr_t)fb->address) / fb->height)
-		return -EINVAL;
+		return false;
+	return true;
+}
 
+int
+framebuffer_blit_shared(const struct limine_framebuffer *fb,
+	const struct os_framebuffer_present *req)
+{
+	if (!valid_target(fb, req))
+		return -EINVAL;
 	struct shm_object *object = vmm_shm_acquire(vmm_active_address_space(),
 	    req->base, req->pitch * fb->height);
 	if (!object)
 		return -EFAULT;
+	int error = framebuffer_blit_object(fb, req, object);
+	return shm_object_release(object) ? error : -EIO;
+}
+
+/* The caller retains the backing pages until the last store completes. */
+int
+framebuffer_blit_object(const struct limine_framebuffer *fb,
+	const struct os_framebuffer_present *req, const struct shm_object *object)
+{
+	if (!valid_target(fb, req) || !object ||
+	    object->page_count < (req->pitch * fb->height + SHM_PAGE_SIZE - 1) / SHM_PAGE_SIZE)
+		return -EINVAL;
 	uint64_t hhdm = vmm_hhdm_offset();
 	for (unsigned i = 0; i < req->count; i++) {
 		const struct os_framebuffer_damage *r = &req->damage[i];
@@ -83,5 +103,5 @@ framebuffer_blit_shared(const struct limine_framebuffer *fb,
 		}
 	}
 	__asm__ volatile ("sfence" ::: "memory");
-	return shm_object_release(object) ? 0 : -EIO;
+	return 0;
 }

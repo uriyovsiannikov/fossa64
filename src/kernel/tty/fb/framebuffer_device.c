@@ -110,6 +110,17 @@ framebuffer_device_boot_read(uint64_t offset, uint32_t *words, size_t count)
 }
 
 int
+framebuffer_device_present_object(const struct os_framebuffer_present *request,
+	const struct shm_object *object)
+{
+	if (!may_present())
+		return -EPERM;
+	if (!active_framebuffer)
+		return -ENODEV;
+	return framebuffer_blit_object(active_framebuffer, request, object);
+}
+
+int
 framebuffer_device_present_shared(const struct os_framebuffer_present *request)
 {
 	if (!may_present())

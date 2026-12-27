@@ -19,6 +19,11 @@ bool framebuffer_device_boot_physical(uint64_t *base, uint64_t *size);
 bool framebuffer_device_boot_read(uint64_t offset, uint32_t *words, size_t count);
 bool framebuffer_damage_valid(uint64_t width, uint64_t height,
 	const struct os_framebuffer_present *request);
+struct shm_object;
+int framebuffer_blit_object(const struct limine_framebuffer *fb,
+	const struct os_framebuffer_present *request, const struct shm_object *object);
+int framebuffer_device_present_object(const struct os_framebuffer_present *request,
+	const struct shm_object *object);
 int framebuffer_blit_shared(const struct limine_framebuffer *fb,
 	const struct os_framebuffer_present *request);
 int framebuffer_device_present_shared(const struct os_framebuffer_present *request);
