@@ -41,6 +41,7 @@ static void write_reg(void *ctx, unsigned reg, uint32_t v)
 		return;
 	assert(m->ns >= 600000 && (v & REQUEST));
 	assert(((v >> 20) & 31) == 4 && (m->header >> 28) == 9);
+	assert((v & 0x3ff) == ((17U << 5) | 31U));
 	m->sends++;
 	if (m->stalled)
 		return;
@@ -67,6 +68,14 @@ int main(void)
 	assert(m.header == 0x9022000f && m.sends == 3 && !m.ctl);
 	for (unsigned i = 0; i < 16; i++)
 		assert(data[i] == i + 1);
+	for (unsigned n = 1; n <= 16; n++) {
+		m = (struct mock){.size = n + 1};
+		uint8_t reply[17] = {0};
+		assert(i915_aux_read(&io, 0xabcde, reply, n) == AUX_OK);
+		assert(m.header == (0x9abcde00U | (n - 1)) && !reply[n]);
+		for (unsigned i = 0; i < n; i++)
+			assert(reply[i] == i + 1);
+	}
 	m = (struct mock){.ctl = REQUEST | POWERED, .size = 2};
 	assert(i915_aux_read(&io, 0x100, data, 1) == AUX_OK);
 	assert(m.ctl == (REQUEST | POWERED) && m.header == 0x90010000);

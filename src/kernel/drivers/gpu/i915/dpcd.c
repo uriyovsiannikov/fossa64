@@ -4,7 +4,7 @@
 #include "arch/x86_64/pci_resource.h"
 #include "kernel/timer.h"
 
-#define AUX_A 0x64010U
+#include "display/intel_dp_aux_regs.h"
 
 static uint32_t
 read_reg(void *ctx, unsigned reg)
@@ -149,7 +149,7 @@ i915_aux_probe(const struct pci_device_lease *claim, const struct pci_bar_resour
 		return "skipped, panel self-refresh owns AUX A";
 	if (!timer_tsc_frequency())
 		return "skipped, no calibrated TSC";
-	if (!pci_mmio_map(claim, bar, AUX_A, 6 * sizeof(uint32_t), &map))
+	if (!pci_mmio_map(claim, bar, _DPA_AUX_CH_CTL, 6 * sizeof(uint32_t), &map))
 		return "AUX A mapping failed";
 	const char *status = "AUX A address unavailable";
 	if (pci_mmio_lease_address(&map, &ptr)) {

@@ -2,16 +2,21 @@
 /* Single-owner, polled native AUX reads on Arrow Lake-P. */
 #include "aux.h"
 
-#define SEND (1U << 31)
-#define DONE (1U << 30)
-#define TIMEOUT (1U << 28)
-#define RX_ERROR (1U << 25)
+#include <drm/display/drm_dp.h>
+#include "display/intel_dp_aux_regs.h"
+#include "display/intel_dp_aux.c.inc"
+
+#define SEND DP_AUX_CH_CTL_SEND_BUSY
+#define DONE DP_AUX_CH_CTL_DONE
+#define TIMEOUT DP_AUX_CH_CTL_TIME_OUT_ERROR
+#define RX_ERROR DP_AUX_CH_CTL_RECEIVE_ERROR
 #define W1C (DONE | TIMEOUT | RX_ERROR)
-#define REQUEST (1U << 19)
-#define POWERED (1U << 18)
-#define SIZE_MASK (31U << 20)
-#define SPECIAL (31U << 11) /* AKSV, PSR, fast sync, GTC and TBT */
-#define SYNC ((17U << 5) | 31U)
+#define REQUEST XELPDP_DP_AUX_CH_CTL_POWER_REQUEST
+#define POWERED XELPDP_DP_AUX_CH_CTL_POWER_STATUS
+#define SPECIAL (DP_AUX_CH_CTL_AUX_AKSV_SELECT | DP_AUX_CH_CTL_PSR_DATA_AUX_REG_SKL | \
+    DP_AUX_CH_CTL_FS_DATA_AUX_REG_SKL | DP_AUX_CH_CTL_GTC_DATA_AUX_REG_SKL | DP_AUX_CH_CTL_TBT_IO)
+#define SYNC (DP_AUX_CH_CTL_FW_SYNC_PULSE_SKL(18) | \
+    DP_AUX_CH_CTL_SYNC_PULSE_SKL(intel_dp_aux_sync_len()))
 #define POLL_LIMIT 1000000U
 
 static bool
@@ -37,8 +42,11 @@ transfer(const struct i915_aux_io *io, uint32_t address, uint8_t *data, size_t c
 		return AUX_POWER;
 
 	/* Four-byte native read header, big-endian in DATA1. No sink writes. */
-	io->write(ctx, 1, 0x90000000U | (address << 8) | (uint32_t)(count - 1));
-	io->write(ctx, 0, SEND | W1C | (3U << 26) | (4U << 20) | REQUEST | SYNC);
+	uint8_t header[] = {(DP_AUX_NATIVE_READ << 4) | (address >> 16),
+	    address >> 8, address, count - 1};
+	io->write(ctx, 1, intel_dp_aux_pack(header, sizeof(header)));
+	io->write(ctx, 0, SEND | W1C | DP_AUX_CH_CTL_TIME_OUT_MAX |
+	    DP_AUX_CH_CTL_MESSAGE_SIZE(sizeof(header)) | REQUEST | SYNC);
 	uint64_t start = io->now_ns(ctx);
 	for (unsigned i = 0; ; i++) {
 		ctl = io->read(ctx, 0);
@@ -53,23 +61,24 @@ transfer(const struct i915_aux_io *io, uint32_t address, uint8_t *data, size_t c
 		return AUX_TIMEOUT;
 	if ((ctl & RX_ERROR) || !(ctl & DONE))
 		return AUX_RECEIVE;
-	unsigned bytes = (ctl & SIZE_MASK) >> 20;
+	unsigned bytes = REG_FIELD_GET(DP_AUX_CH_CTL_MESSAGE_SIZE_MASK, ctl);
 	if (!bytes || bytes > 20)
 		return AUX_MALFORMED;
 	uint32_t word = io->read(ctx, 1);
 	switch (word >> 28) {
-	case 1: return AUX_NACK;
-	case 2: return AUX_DEFER;
-	case 0: break;
+	case DP_AUX_NATIVE_REPLY_NACK: return AUX_NACK;
+	case DP_AUX_NATIVE_REPLY_DEFER: return AUX_DEFER;
+	case DP_AUX_NATIVE_REPLY_ACK: break;
 	default: return AUX_MALFORMED;
 	}
 	if (bytes != count + 1)
 		return AUX_MALFORMED;
-	for (unsigned i = 1; i < bytes; i++) {
-		if (!(i & 3))
-			word = io->read(ctx, 1 + i / 4);
-		data[i - 1] = word >> (24 - 8 * (i & 3));
-	}
+	uint8_t reply[17];
+	intel_dp_aux_unpack(word, reply, bytes);
+	for (unsigned i = 4; i < bytes; i += 4)
+		intel_dp_aux_unpack(io->read(ctx, 1 + i / 4), reply + i, bytes - i);
+	for (unsigned i = 0; i < count; i++)
+		data[i] = reply[i + 1];
 	return AUX_OK;
 }
 
