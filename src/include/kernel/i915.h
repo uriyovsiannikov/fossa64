@@ -55,6 +55,12 @@ struct i915_gt_info {
 	uint8_t release, step, uc_index;
 	bool estimated;
 };
+struct intel_uc_fw_ver { uint8_t major, minor, patch; };
+struct i915_guc_info {
+	const char *status;
+	struct intel_uc_fw_ver fw, api;
+	uint32_t dma_bytes, signature_bytes, private_bytes;
+};
 struct i915_snapshot {
 	struct i915_gt_info gt;
 	struct i915_memory memory;
@@ -70,6 +76,7 @@ struct i915_snapshot {
 	uint32_t surface; /* kernel only, never exported through hw.i915 */
 	uint64_t stolen_bytes, reserved_bytes;
 	struct i915_panel panel;
+	struct i915_guc_info guc;
 };
 
 const struct i915_snapshot *i915_boot_snapshot(void);
