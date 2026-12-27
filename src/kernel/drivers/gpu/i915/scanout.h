@@ -35,4 +35,21 @@ bool i915_buffer_upload(struct i915_buffer *buffer, uint32_t width,
 	const struct shm_object *source, const struct os_framebuffer_present *update,
 	const struct os_framebuffer_present *previous);
 
+/* The display owner serializes presentation and console handoff. A
+ * surface remains pinned even if completion or recovery times out. */
+struct i915_flip {
+	struct i915_buffer buffers[2];
+	struct i915_binding windows[2];
+	volatile uint32_t *pipe; /* TRANS_A_CONF through PLANE_COLOR_CTL */
+	uint32_t width, boot, surface[2], control;
+	unsigned front, initialized; /* front == 2 denotes the firmware plane */
+	bool failed, armed;
+	uint64_t stream;
+	struct os_framebuffer_present previous;
+};
+bool i915_flip_prepare(struct i915_flip *f);
+bool i915_flip_show(struct i915_flip *f, uint64_t stream,
+	const struct shm_object *source, const struct os_framebuffer_present *update);
+bool i915_flip_restore(struct i915_flip *f);
+
 #endif
