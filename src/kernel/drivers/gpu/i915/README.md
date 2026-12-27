@@ -337,7 +337,7 @@ from `/usr/share/licenses/linux-firmware-intel/LICENSE.i915`. Override
 `I915_GUC_FW` and `I915_GUC_LICENSE` for other host layouts. The regular
 `weston-i915-iso` target has no firmware dependency.
 
-Only the fourth entry passes the decompressed binary through Limine as
+Each of entries four and seven passes the decompressed binary through Limine as
 `i915/mtl_guc_70.bin`. On the verified board with a complete memory probe,
 `pciconf -g` shows the CSS firmware version, submission API, DMA length
 and signature size. The trial accepts GuC 70.12.1 or later in the 70
@@ -345,6 +345,29 @@ series with API major 1 and the MTL CSS layout. It stages the CSS header,
 microcode and signature in pinned pages and releases them immediately.
 Private data size is metadata only. The driver neither authenticates the
 binary nor starts GuC. No firmware is stored in the repository.
+
+## Experimental GT forcewake and WOPCM probe
+
+Entry seven in `i915-guc.iso` selects `i915=wopcm`. Use entry four for
+the RAM-only firmware trial. Entry seven additionally writes the GT
+forcewake request bit. A hardware fault can hang the machine. Select
+this mode alone. Combining it with a display, memory, AUX, bind, flip
+or MSI probe falls back to display inspection.
+
+After successful firmware staging the driver requests the primary GT
+domain at BAR0 + 0xa188 and checks the MTL acknowledgement at 0xdfc.
+It leaves an existing kernel acknowledgement alone. Both handshake
+waits have a 50 ms deadline and a poll limit. The only writable lease
+covers the request register. WOPCM and GuC status use a read-only lease.
+The driver drops its request even on acquisition timeout.
+
+`pciconf -g` reports the firmware lock and partition capacity. The
+drm-kmod layout check reserves 36 KiB for hardware contexts and 24 KiB
+for GuC reserved space and stack. The firmware-managed partition may
+extend beyond the default 2 MiB bound, up to 8 MiB. The reported boot
+ROM, microkernel and authentication fields are sampled raw status codes.
+A fit only confirms capacity. The driver leaves the BIOS partition,
+DMA controls, GuC reset state and command queues untouched.
 
 ## Experimental fixed-mode flips
 

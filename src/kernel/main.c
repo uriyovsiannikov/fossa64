@@ -662,10 +662,18 @@ _start(void)
 	}
 	klog_status("PCI", true, NULL);
 	if (!boot_has_option("i915=off")) {
-		bool flip = boot_has_option("i915=flip") && !boot_has_option("i915=probe") &&
+		bool wopcm = boot_has_option("i915=wopcm");
+		bool conflict = wopcm && (boot_has_option("i915=flip") || boot_has_option("i915=probe") ||
+		    boot_has_option("i915=memory") || boot_has_option("i915=aux") ||
+		    boot_has_option("i915=bind") || boot_has_option("i915_irq=msi"));
+		if (wopcm)
+			klog(conflict ? "i915: conflicting modes, display probe only\n" :
+			    "i915: GT forcewake and WOPCM probe selected\n");
+		bool flip = !wopcm && boot_has_option("i915=flip") && !boot_has_option("i915=probe") &&
 		    !boot_has_option("i915=memory") && !boot_has_option("i915=aux") &&
 		    !boot_has_option("i915=bind");
-		i915_boot_probe(&intel_gpu, flip ? I915_FLIP : boot_has_option("i915=memory") ? I915_MEMORY :
+		i915_boot_probe(&intel_gpu, conflict ? I915_DISPLAY : wopcm ? I915_WOPCM :
+		    flip ? I915_FLIP : boot_has_option("i915=memory") ? I915_MEMORY :
 		    boot_has_option("i915=probe") ? I915_DISPLAY :
 		    boot_has_option("i915=bind") ? I915_BIND :
 		    boot_has_option("i915=aux") ? I915_AUX : I915_IDENTIFY, &info);
@@ -769,7 +777,7 @@ virtio_rng_probe_done:
 	}
 	klog_status("scheduler", true, NULL);
 	__asm__ volatile ("sti" : : : "memory");
-	if (boot_has_option("i915_irq=msi")) {
+	if (boot_has_option("i915_irq=msi") && !boot_has_option("i915=wopcm")) {
 		if (i915_vblank_attach())
 			klog("i915: pipe A vblank MSI verified\n");
 		else

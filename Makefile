@@ -161,7 +161,7 @@ $(WESTON_DIR)/i915.iso $(WESTON_DIR)/i915-guc.iso: $(WESTON_DIR)/check.iso Makef
 		printf '/%s\n    protocol: limine\n    path: boot():/boot/kernel.elf\n' "$$1"; \
 		printf '    module_path: boot():/boot/initramfs.cpio\n    module_string: initramfs\n'; \
 		printf '    module_path: boot():/boot/root.img\n    module_string: live-root\n'; \
-		if [ "$$3" = i915=memory ] && [ -f "$$tree/boot/mtl_guc_70.bin" ]; then \
+		if { [ "$$3" = i915=memory ] || [ "$$3" = i915=wopcm ]; } && [ -f "$$tree/boot/mtl_guc_70.bin" ]; then \
 			printf '    module_path: boot():/boot/mtl_guc_70.bin\n    module_string: i915/mtl_guc_70.bin\n'; \
 		fi; \
 		printf '    resolution: %s\n    cmdline: %s\n' "$$2" "$$3"; \
@@ -172,7 +172,10 @@ $(WESTON_DIR)/i915.iso $(WESTON_DIR)/i915-guc.iso: $(WESTON_DIR)/check.iso Makef
 	  entry 'Weston Live (fallback)' 1024x768x32 i915=off; \
 	  entry 'Weston Live (Intel 7d51 memory scan)' 3120x2080x32 i915=memory; \
 	  entry 'Weston Live (EXPERIMENTAL Intel 7d51 hardware flips)' 3120x2080x32 i915=flip; \
-	  entry 'Weston Live (EXPERIMENTAL Intel 7d51 flips + vblank MSI)' 3120x2080x32 'i915=flip i915_irq=msi'; } > "$$tree/limine.conf"; \
+	  entry 'Weston Live (EXPERIMENTAL Intel 7d51 flips + vblank MSI)' 3120x2080x32 'i915=flip i915_irq=msi'; \
+	  if [ '$(@F)' = i915-guc.iso ]; then \
+		entry 'Weston Live (EXPERIMENTAL Intel 7d51 GT forcewake + WOPCM)' 3120x2080x32 i915=wopcm; \
+	  fi; } > "$$tree/limine.conf"; \
 	$(XORRISO) -as mkisofs -R -r -J --efi-boot boot/limine-uefi-cd.bin \
 		-efi-boot-part --efi-boot-image --protective-msdos-label "$$tree" -o "$$image"; \
 	mv "$$image" "$@"
