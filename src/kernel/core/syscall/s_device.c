@@ -2,6 +2,8 @@
 #include <string.h>
 
 #include "abi/disk.h"
+#include "abi/drm.h"
+#include "kernel/drm.h"
 #include "abi/audio.h"
 #include "kernel/hda_audio.h"
 #include "kernel/fd.h"
@@ -22,6 +24,48 @@
 #include "kernel/vmm.h"
 #include "kernel/heap.h"
 #include "abi/hda.h"
+
+static int
+drm_user_ioctl(struct fd_object *fd, uint64_t request, uint64_t address)
+{
+	union {
+		struct drm_get_cap cap;
+		struct drm_mode_create_dumb create;
+		struct drm_mode_map_dumb map;
+		struct drm_mode_destroy_dumb destroy;
+		struct drm_gem_close close;
+	} arg;
+	size_t size;
+	bool output = true;
+	switch (request) {
+	case DRM_IOCTL_GET_CAP: size = sizeof(arg.cap); break;
+	case DRM_IOCTL_MODE_CREATE_DUMB: size = sizeof(arg.create); break;
+	case DRM_IOCTL_MODE_MAP_DUMB: size = sizeof(arg.map); break;
+	case DRM_IOCTL_MODE_DESTROY_DUMB:
+		size = sizeof(arg.destroy);
+		output = false;
+		break;
+	case 0x40086409U:
+	case DRM_IOCTL_GEM_CLOSE:
+		size = sizeof(arg.close);
+		output = false;
+		break;
+	default:
+		return -ENOTTY;
+	}
+	if (!vmm_copy_from_user(vmm_active_address_space(), &arg, address, size))
+		return -EFAULT;
+	int error = fd->operations->ioctl(fd->context, request, &arg);
+	if (error || !output)
+		return error;
+	if (vmm_copy_to_user(vmm_active_address_space(), address, &arg, size))
+		return 0;
+	if (request == DRM_IOCTL_MODE_CREATE_DUMB) {
+		struct drm_mode_destroy_dumb undo = { .handle = arg.create.handle };
+		fd->operations->ioctl(fd->context, DRM_IOCTL_MODE_DESTROY_DUMB, &undo);
+	}
+	return -EFAULT;
+}
 
 struct interrupt_frame *
 syscall_device_bsp(struct interrupt_frame *frame)
@@ -180,6 +224,14 @@ syscall_device_bsp(struct interrupt_frame *frame)
 
 			if (object == NULL) {
 				syscall_error(frame, 9);
+				goto ioctl_done;
+			}
+			if (drm_card_is_object(object)) {
+				int error = drm_user_ioctl(object, frame->rsi, frame->rdx);
+				if (error)
+					syscall_error(frame, errno_from_kernel(error));
+				else
+					frame->rax = 0;
 				goto ioctl_done;
 			}
 			if (frame->rsi == OS_HDA_PROBE || frame->rsi == OS_HDA_TONE) {

@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "kernel/devfs.h"
+#include "kernel/drm.h"
 #include "kernel/block.h"
 #include "kernel/gpt.h"
 #include "abi/disk.h"
@@ -25,6 +26,7 @@ enum devfs_device {
 	DEVFS_URANDOM,
 	DEVFS_DISK,
 	DEVFS_AUDIO,
+	DEVFS_DRM,
 	DEVFS_HDA_CONTROL
 };
 
@@ -54,6 +56,11 @@ static const struct vnode_operations devfs_operations = {
 	.readdir = devfs_readdir,
 	.destroy = devfs_destroy,
 	.ioctl = devfs_control_ioctl
+};
+
+static const struct vnode_operations devfs_drm_operations = {
+	.open_device = drm_card_open,
+	.destroy = devfs_destroy,
 };
 
 static const struct vnode_operations devfs_audio_operations = {
@@ -218,6 +225,11 @@ devfs_allocate(const char *name, enum devfs_device device)
 		.private_data = node
 	};
 	if (device == DEVFS_HDA_CONTROL) node->vnode.mode = 0600;
+	if (device == DEVFS_DRM) {
+		node->vnode.operations = &devfs_drm_operations;
+		node->vnode.mode = 0660;
+		node->vnode.gid = 1000;
+	}
     if (device == DEVFS_AUDIO) {
         node->vnode.operations = &devfs_audio_operations;
         node->vnode.mode = 0660;
@@ -309,6 +321,7 @@ devfs_read(struct vnode *vnode, uint64_t offset, void *buffer, size_t length,
 		return devfs_disk_io(node, offset, buffer, length, read_length, false);
 	case DEVFS_HDA_CONTROL:
 	case DEVFS_AUDIO:
+	case DEVFS_DRM:
 	case DEVFS_DIRECTORY:
 		return -EINVAL;
 	}
@@ -345,6 +358,7 @@ devfs_write(struct vnode *vnode, uint64_t offset, const void *buffer,
 		return devfs_disk_io(node, offset, (void *)buffer, length, write_length, true);
 	case DEVFS_HDA_CONTROL:
 	case DEVFS_AUDIO:
+	case DEVFS_DRM:
 	case DEVFS_DIRECTORY:
 		return -EINVAL;
 	}
@@ -470,6 +484,16 @@ devfs_create_root(void)
 		}
 		*tail = child;
 		tail = &child->next;
+	}
+	if (drm_card_available()) {
+		struct devfs_node *dri = devfs_allocate("dri", DEVFS_DIRECTORY);
+		*tail = dri;
+		if (dri)
+			dri->children = devfs_allocate("card0", DEVFS_DRM);
+		if (!dri || !dri->children) {
+			vnode_put(&root->vnode);
+			return NULL;
+		}
 	}
 	return &root->vnode;
 }

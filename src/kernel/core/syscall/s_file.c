@@ -1,5 +1,6 @@
 #include "syscall_internal.h"
 #include "abi/stat.h"
+#include "kernel/drm.h"
 #include "abi/exec.h"
 #include "kernel/heap.h"
 #include "kernel/log.h"
@@ -282,6 +283,8 @@ syscall_file_bsp(struct interrupt_frame *frame)
 		int error;
 		if (frame->rax == SYSCALL_SHM_TRUNCATE)
 			error = shm_file_resize(file, frame->rsi);
+		else if (drm_card_is_object(file))
+			error = drm_card_view(file, frame->rsi, frame->rdx, frame->r10, &view);
 		else
 			error = shm_file_view(file, frame->rsi, frame->rdx, frame->r10, &view);
 		fd_object_put(file);
