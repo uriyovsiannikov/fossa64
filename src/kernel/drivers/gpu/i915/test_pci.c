@@ -133,7 +133,36 @@ static volatile uint32_t *wake_ack, *wake_req, *render_ack, *render_req;
 static unsigned wake_maps, wake_ticks;
 static uint32_t *dma_ctrl, dma_initial, guc_initial = 0x8000f00a;
 static bool finish_dma;
+static struct boot_info boot;
+static unsigned expected_dma;
+static bool pin_mode(void) { return mode == I915_GUC_PIN || mode == I915_GUC_LOAD; }
+static enum { PIN_ONLY, LOAD_OK, DMA_TIMEOUT, BOOT_TIMEOUT, BAD_AUTH } upload_case;
+static uint32_t *pm;
+static unsigned starts, clears, ticks;
+
 static uint32_t *gdrst, *guc_status;
+
+static void emulate_upload(void)
+{
+	if (*dma_ctrl == 0x110011) {
+		assert(!starts++ && !*gdrst && *guc_status == 1 && pm && *pm == 1);
+		assert((*render_ack & *wake_ack & 1) && *wake_req == 0x10001);
+		assert(guc_status[0x64 / 4] == 0x8602);
+		assert(guc_status[0x180 / 4 + 5] == (0x12000000 >> 11));
+		assert(guc_status[0x200 / 4] == (0x12000 - 276) * PAGE);
+		assert(dma_ctrl[-5] == 0xfee00000 && !dma_ctrl[-4]);
+		assert(dma_ctrl[-3] == 0x2000 && dma_ctrl[-2] == 0x70000);
+		assert(dma_ctrl[-1] == expected_dma);
+		*dma_ctrl = upload_case == DMA_TIMEOUT ? 0x11 : 0x10;
+	} else if (*dma_ctrl == 0x100000) {
+		assert(starts == 1 && !clears++);
+		*dma_ctrl = upload_case == DMA_TIMEOUT ? 1 : 0;
+	} else if (clears && ++ticks == 4 && upload_case != BOOT_TIMEOUT) {
+		*guc_status = upload_case == BAD_AUTH ? 0x400000a0 : 0x8000f00a;
+	}
+}
+
+
 static unsigned reset_commands;
 static bool guc_occupied;
 static enum { RESET_ACK, RESET_HANG, RESET_NO_MIA, RESET_RACE } reset_reply;
@@ -152,7 +181,7 @@ uint64_t timer_monotonic_ns(void)
 			*render_ack |= 1;
 		if (*render_req == 0x10000 && wake_case != RENDER_STUCK)
 			*render_ack &= ~1U;
-		if ((mode == I915_GUC_RESET || mode == I915_GUC_PIN) && *gdrst && *wake_req == 0x10001) {
+		if ((mode == I915_GUC_RESET || pin_mode()) && *gdrst && *wake_req == 0x10001) {
 			assert(*gdrst == 8 || (reset_reply == RESET_RACE && *gdrst == 1));
 			if (!reset_commands) {
 				assert(*gdrst == 8 && (*wake_ack & *render_ack & 1));
@@ -166,6 +195,8 @@ uint64_t timer_monotonic_ns(void)
 				assert(reset_reply == RESET_HANG || reset_reply == RESET_RACE);
 			}
 		}
+		if (mode == I915_GUC_LOAD)
+			emulate_upload();
 		if (wake_case == RENDER_LOST && ++wake_ticks >= 2)
 			*render_ack &= ~1U;
 		if (wake_case == RESET_DONE && ++wake_ticks == 4)
@@ -231,7 +262,6 @@ uint64_t timer_monotonic_ns(void)
 static uint32_t power = 0x80000008, ddi = 0x8a000006;
 static uint32_t conf = 0xc0000000;
 static uint8_t nvs[3 * PAGE];
-static struct boot_info boot;
 
 void *kheap_alloc(size_t bytes) { return malloc(bytes); }
 bool kheap_free(void *ptr) { free(ptr); return true; }
@@ -328,16 +358,18 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	}
 	bool writable = (flags & VMM_WRITE) && pa != REG_BASE + 0x64000;
 	if (writable && pa == REG_BASE + 0x9000) {
-		assert((mode == I915_GUC_RESET || mode == I915_GUC_PIN));
+		assert((mode == I915_GUC_RESET || pin_mode()));
 	} else if (writable && pa == REG_BASE + 0xa000) {
-		assert((mode == I915_WOPCM || (mode == I915_GUC_RESET || mode == I915_GUC_PIN)) && wake_ack);
+		assert((mode == I915_WOPCM || (mode == I915_GUC_RESET || pin_mode())) && wake_ack);
 		if (wake_case == MAP_FAIL)
 			return false;
 		wake_maps++;
 	} else if (writable && (pa == REG_BASE + 0x70000 || pa == REG_BASE + 0x190000 ||
 	    pa == REG_BASE + 0x44000)) {
 		assert(mode == I915_FLIP && have_edid);
-	} else if (writable && mode == I915_GUC_PIN) {
+	} else if (writable && (pa == REG_BASE + 0xc000 || pa == REG_BASE + 0x138000)) {
+		assert(mode == I915_GUC_LOAD);
+	} else if (writable && pin_mode()) {
 		assert(pa >= GSM_BASE && pa < GSM_BASE + 0x800000);
 		unsigned first = (pa - GSM_BASE) / 8;
 		assert((first >= 0x12000 - 512 && first < 0x12000 + 4106) ||
@@ -373,12 +405,12 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		wake_req = &r[0x188 / 4];
 		render_req = &r[0x278 / 4];
 	} else if (pa == REG_BASE + 0x9000) {
-		assert((mode == I915_WOPCM && !writable) || ((mode == I915_GUC_RESET || mode == I915_GUC_PIN) && writable));
+		assert((mode == I915_WOPCM && !writable) || ((mode == I915_GUC_RESET || pin_mode()) && writable));
 		gdrst = &r[0x41c / 4];
 		*gdrst = wake_case == RESET_BUSY ? 8 : wake_case == RESET_DONE ? 1 :
 		    wake_case == RESET_INVALID ? UINT32_MAX : 0;
 	} else if (pa == REG_BASE + 0xc000) {
-		assert(!writable && (mode == I915_WOPCM || (mode == I915_GUC_RESET || mode == I915_GUC_PIN)));
+		assert(writable == (mode == I915_GUC_LOAD) && (mode == I915_WOPCM || (mode == I915_GUC_RESET || pin_mode())));
 		guc_status = r;
 		r[0] = wake_case == BAD_READ ? UINT32_MAX : guc_initial;
 		dma_ctrl = &r[0x314 / 4];
@@ -426,11 +458,13 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		r[0xc0 / 4] = GSM_BASE + 0x800000;
 		r[0x100 / 4] = GSM_BASE;
 	} else if (pa == REG_BASE + 0x138000) {
+		if (writable)
+			pm = &r[0x16c / 4];
 		r[0x914 / 4] = 1;
 	} else {
 		assert(pa >= GSM_BASE && pa < GSM_BASE + 0x800000);
 		unsigned first = (pa - GSM_BASE) / 8;
-		if ((mode == I915_MEMORY || (mode == I915_WOPCM || (mode == I915_GUC_RESET || mode == I915_GUC_PIN)) || mode == I915_BIND || mode == I915_FLIP) && (!first || scan_pages))
+		if ((mode == I915_MEMORY || (mode == I915_WOPCM || (mode == I915_GUC_RESET || pin_mode())) || mode == I915_BIND || mode == I915_FLIP) && (!first || scan_pages))
 			scan_pages++;
 		for (unsigned i = 0; i < PAGE / 8; i++) {
 			unsigned index = first + i;
@@ -474,7 +508,14 @@ bool vmm_unmap_page(struct address_space *space, uint64_t va, uint64_t *pa)
 	}
 	if (*pa == REG_BASE + 0x9000)
 		gdrst = NULL;
-	if (*pa == REG_BASE + 0xc000) {
+	if (*pa == REG_BASE + 0x138000 && pm) {
+		assert(*pm == starts);
+		pm = NULL;
+	}
+	if (*pa == REG_BASE + 0xc000 && starts) {
+		assert(clears == 1 && *dma_ctrl == (upload_case == DMA_TIMEOUT));
+		dma_ctrl = guc_status = NULL;
+	} else if (*pa == REG_BASE + 0xc000) {
 		assert(*dma_ctrl == (finish_dma ? dma_initial & ~1U : dma_initial));
 		dma_ctrl = guc_status = NULL;
 	}
@@ -711,7 +752,7 @@ static uint64_t guc_entry(unsigned index)
 static void test_guc_resident(unsigned fw)
 {
 	const struct i915_guc_info *g = &i915_boot_snapshot()->guc;
-	mode = I915_GUC_PIN;
+	mode = upload_case == PIN_ONLY ? I915_GUC_PIN : I915_GUC_LOAD;
 	guc_initial = dma_initial = reset_commands = 0;
 	reset_reply = RESET_ACK;
 	fail_second = true;
@@ -729,12 +770,25 @@ static void test_guc_resident(unsigned fw)
 	reset_reply = RESET_NO_MIA;
 	probe(true);
 	assert(reset_commands == 1 && !g->retained && !strcmp(g->reset_status, "MIA reset unconfirmed"));
+	assert(!starts && !clears && !pm);
 	reset_commands = 0;
 	reset_reply = RESET_ACK;
 	mapped = published = scan_pages = write_maps = 0;
 	assert(!mprotect(ecam, sizeof(ecam), PROT_READ));
 	i915_boot_probe(&device, mode, &boot);
-	assert(g->retained && !strcmp(g->pin_status, "GGTT pinned, DMA off"));
+	assert(g->retained && !pm);
+	if (upload_case == PIN_ONLY) {
+		assert(!starts && !g->upload_status && !strcmp(g->pin_status, "GGTT pinned, DMA off"));
+	} else {
+		assert(starts == 1 && clears == 1 && !strcmp(g->pin_status, "GGTT pinned"));
+		if (upload_case == DMA_TIMEOUT) {
+			assert(!strcmp(g->upload_status, "DMA timeout") && !g->observed_load);
+		} else {
+			assert(!strcmp(g->upload_status, "DMA complete"));
+			assert(!strcmp(g->observed_load, upload_case == BAD_AUTH ? "authentication failed" :
+			    upload_case == BOOT_TIMEOUT ? "boot timeout" : "ready, authentication good"));
+		}
+	}
 	assert(reset_commands == 1 && pins == guc_pages && allocations == 1);
 	assert(!wake_req && !render_req && !gdrst && !dma_ctrl);
 	struct pci_device_lease other;
@@ -760,9 +814,15 @@ int main(int argc, char **argv)
 	struct limine_framebuffer fb = {.edid=edid, .edid_size=sizeof(edid)};
 	timeout_irq = argc == 2 && !strcmp(argv[1], "--irq-timeout");
 	silent_irq = argc == 2 && !strcmp(argv[1], "--irq-loss");
+	const char *trial = argc == 2 || argc == 4 ? argv[argc - 1] : "";
+	if (!strcmp(trial, "--guc-load")) upload_case = LOAD_OK;
+	if (!strcmp(trial, "--guc-timeout")) upload_case = DMA_TIMEOUT;
+	if (!strcmp(trial, "--guc-stall")) upload_case = BOOT_TIMEOUT;
+	if (!strcmp(trial, "--guc-auth")) upload_case = BAD_AUTH;
+	bool resident = upload_case != PIN_ONLY || !strcmp(trial, "--guc-pin");
 	bool flip_test = timeout_irq || silent_irq || (argc == 2 && !strcmp(argv[1], "--flip"));
 	if (argc >= 2) {
-		if (flip_test || !strcmp(argv[1], "--synthetic") || !strcmp(argv[1], "--guc-pin")) {
+		if (flip_test || !strcmp(argv[1], "--synthetic") || (argc == 2 && resident)) {
 			test_edid(edid);
 		} else {
 			FILE *file = fopen(argv[1], "rb");
@@ -936,8 +996,9 @@ int main(int argc, char **argv)
 	guc.size = 4611;
 	probe(true);
 	assert(!strcmp(s->guc.status, "invalid CSS layout") && wake_maps == before);
-	if (argc == 2 && !strcmp(argv[1], "--guc-pin")) {
+	if (argc == 2 && resident) {
 		guc.size = sizeof(image);
+		expected_dma = 4228;
 		test_guc_resident(2);
 		return 0;
 	}
@@ -966,7 +1027,8 @@ int main(int argc, char **argv)
 			assert(!test_ram[i]);
 		assert(!memcmp(test_ram + rsa * PAGE,
 		    blob + s->guc.dma_bytes, s->guc.signature_bytes));
-		if (argc == 4 && !strcmp(argv[3], "--guc-pin")) {
+		if (argc == 4 && resident) {
+			expected_dma = parsed.dma_bytes;
 			test_guc_resident(rsa);
 			return 0;
 		}
