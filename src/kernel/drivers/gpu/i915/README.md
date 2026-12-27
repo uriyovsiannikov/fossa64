@@ -56,6 +56,23 @@ remains 48 bytes. To test both rates with the host display data run
 Only the EDID comes from the machine. All PCI and MMIO in this test are simulated.
 The console and userspace keep using the existing firmware framebuffer.
 
+## Console presentation
+
+After verifying the refresh rate, the driver tries to retain a PCI claim
+and one read-only MMIO page for the lifetime of the integrated display.
+Only the graphics owner can use the console ioctl `OS_TIOCGFRAME` to read
+the 32-bit pipe A frame count. The count wraps through zero. The call
+returns immediately and reports ENODEV when no counter is attached.
+
+Weston submits its Pixman buffer with `OS_TIOCPRESENT`. The console checks
+the entire damage list before drawing, retains the shared memory object
+during the CPU copy and fences the stores before returning. Weston samples
+the frame count after the copy and checks again on its completion timer.
+It schedules one retry per millisecond with a limit based on two frame
+periods, then disables tracking if the count stays unchanged.
+The counter provides a pacing signal. The copy can still tear and the
+driver has no page flip completion event.
+
 ## Porting notes
 
 The decoder adapts the linear 32-bit RGB subset of Linux v6.12
@@ -89,8 +106,9 @@ See [i915 clock calculation](https://codebrowser.dev/linux/linux/drivers/gpu/drm
 [DP AUX](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_dp_aux.c)
 and [power wells](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_display_power_well.c).
 
-Next steps include display page table checks. Native eDP modesetting, buffer allocation, command submission
-and a userspace rendering interface remain unimplemented.
+Next steps include display page table checks. Native eDP modesetting,
+GPU buffer allocation, command submission and a userspace rendering
+interface remain unimplemented.
 
 
 Memory layout references in Linux v6.12 i915 are

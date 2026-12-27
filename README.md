@@ -40,7 +40,10 @@ make run-gui   # graphical display
 
 The optional Weston 10.0.1 port runs the upstream desktop shell on libweston
 with an OpenSillicon console frontend. Pixman renders one XRGB8888 output.
-The adapted headless backend presents damaged rectangles to the framebuffer.
+Pixman draws into a shared memory buffer. The console accepts up to 64
+damaged rectangles per ioctl and copies them into the firmware framebuffer.
+Larger batches trigger a full buffer copy. If shared presentation is unavailable,
+Weston can still submit individual rectangles.
 The regular root image and TinyX session are unchanged.
 
 On the Linux build host also install Bash, curl, patch, tar with gzip and xz,
@@ -67,8 +70,10 @@ The optional Intel ISO starts at the same shell. Its first entry requests
 experimental AUX transactions. The third disables i915 and requests 1024×768.
 Run `pciconf -g` before `weston` to see the boot report. When the measured
 frame rate matches the panel timing, Weston uses it for the Wayland output
-and repaint timer. Otherwise it retains its 60 Hz default. Pixman still
-renders in software. See the [Intel driver notes](src/kernel/drivers/gpu/i915/README.md).
+and repaint timer. Otherwise it retains its 60 Hz default. The message
+`weston: scanout frame counter active` means Weston also checks for a new
+frame after each shared presentation. If the counter stops advancing,
+Weston falls back to the timer. Rendering and copying still use the CPU. See the [Intel driver notes](src/kernel/drivers/gpu/i915/README.md).
 
 ![OpenSillicon running Weston and its terminal in QEMU](other/weston.png)
 
