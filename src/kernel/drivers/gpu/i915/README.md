@@ -10,7 +10,8 @@ Passing `i915=aux` alone leaves resolution selection to the bootloader.
 ## Testing
 
 Run `make check-i915` for the host tests with synthetic PCI and display
-registers. Run `make live-iso` to build `src/build/opensillicon-live.iso`.
+registers. The PCI test covers missing EDID and synthetic 3120×2080
+timings at 60 and 120 Hz. Run `make live-iso` to build `src/build/opensillicon-live.iso`.
 
 * Default boot identifies the device and reports the boot buffer offset
   relative to the assigned BAR2 base when it fits the target profile.
@@ -42,10 +43,17 @@ Look for `i915:` in the boot log. A match requires the same linear layout, dimen
 pitch and RGB masks. For a GGTT-backed surface the driver checks every
 4 KiB translation against the framebuffer in BAR2, including the final
 partial page. It requires local pages inside the GGC stolen memory bounds.
-This checks the programmed GGTT mapping only. Display page tables, routing,
-scaling and flip completion remain unverified. Other planes and power domains are left alone.
+The driver compares PLANE_SURF with PLANE_SURFLIVE and rechecks the
+address and layout after the GGTT walk and optional frame measurement.
+The [i915 framebuffer implementation](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_fb.c)
+excludes linear surfaces from display page table translation. Tiled
+surfaces remain unsupported.
+
 For a verified linear boot buffer matching the active dimensions the driver
-samples three full periods of the pipe A frame counter. A bounded 90 ms
+samples three full periods of the pipe A frame counter. It checks PIPESRC
+and both pipe A scaler controls before and after measurement. It skips
+fixed-rate publication when scaling is enabled or the source dimensions
+differ from the active timing. A bounded 90 ms
 timeout, missed frame, or more than 2% period spread rejects the sample.
 The report distinguishes this measurement from the nominal link rate.
 When the counter agrees with a matching EDID timing and the link rate
@@ -62,7 +70,10 @@ After verifying the refresh rate, the driver tries to retain a PCI claim
 and one read-only MMIO page for the lifetime of the integrated display.
 Only the graphics owner can use the console ioctl `OS_TIOCGFRAME` to read
 the 32-bit pipe A frame count. The count wraps through zero. The call
-returns immediately and reports ENODEV when no counter is attached.
+returns immediately and reports ENODEV when no counter is attached,
+the transcoder is inactive or interlaced, the plane is disabled, or
+either surface register differs from the verified boot address. These
+checks do not detect a change that was reversed between samples.
 
 Weston submits its Pixman buffer with `OS_TIOCPRESENT`. The console checks
 the entire damage list before drawing, retains the shared memory object
@@ -106,7 +117,7 @@ See [i915 clock calculation](https://codebrowser.dev/linux/linux/drivers/gpu/drm
 [DP AUX](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_dp_aux.c)
 and [power wells](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_display_power_well.c).
 
-Next steps include display page table checks. Native eDP modesetting,
+Native eDP modesetting,
 GPU buffer allocation, command submission and a userspace rendering
 interface remain unimplemented.
 
