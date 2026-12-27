@@ -255,6 +255,9 @@ static void test_gem(void)
 	struct drm_mode_create_dumb req = { .width = UINT32_MAX, .height = 2080, .bpp = 32 };
 	assert(cmd(a->context, DRM_IOCTL_MODE_CREATE_DUMB, &req) == -EINVAL);
 	req.width = 3120;
+	req.bpp = UINT32_MAX;
+	assert(cmd(a->context, DRM_IOCTL_MODE_CREATE_DUMB, &req) == -EINVAL);
+	req.bpp = 32;
 	alloc_limit = 5;
 	assert(cmd(a->context, DRM_IOCTL_MODE_CREATE_DUMB, &req) == -ENOMEM);
 	assert(!allocs);
@@ -275,8 +278,19 @@ static void test_gem(void)
 	assert(cmd(a->context, DRM_IOCTL_GEM_CLOSE, &close) == -ENOENT);
 	assert(!cmd(a->context, DRM_IOCTL_MODE_CREATE_DUMB, &req));
 	assert(req.handle != close.handle);
+	uint32_t second = req.handle;
 	assert(drm_card_view(a, req.size, rw, map.offset, &invalid) == -EINVAL);
 	assert(cmd(a->context, DRM_IOCTL_MODE_CREATE_DUMB, &req) == -ENOMEM);
+	struct drm_mode_destroy_dumb destroy = { .handle = second };
+	assert(!cmd(a->context, DRM_IOCTL_MODE_DESTROY_DUMB, &destroy));
+	assert(cmd(a->context, DRM_IOCTL_MODE_DESTROY_DUMB, &destroy) == -ENOENT);
+	req.width = req.height = 1;
+	for (unsigned i = 0; i < 16; i++) {
+		assert(!cmd(a->context, DRM_IOCTL_MODE_CREATE_DUMB, &req));
+		assert(req.size == SHM_PAGE_SIZE && req.pitch == 64);
+	}
+	assert(cmd(a->context, DRM_IOCTL_MODE_CREATE_DUMB, &req) == -ENOSPC);
+	assert(!req.handle && !req.size && !req.pitch);
 	a->operations->close(a->context);
 	b->operations->close(b->context);
 	kheap_free(a);
