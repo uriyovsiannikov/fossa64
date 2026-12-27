@@ -42,7 +42,15 @@ The decoder adapts the linear 32-bit RGB subset of Linux v6.12
 and [universal plane registers](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/skl_universal_plane_regs.h).
 The PCI transport uses OpenSillicon leases.
 
-Next steps are to read display power and routing state, parse the firmware VBT and check
+The optional board probe reads the Intel OpRegion from ACPI NVS. It tries
+the raw VBT (absolute in 2.0, relative in 2.1 and 3.x), then mailbox 4.
+A valid VBT checksum and bounded BDB child records are required. The report
+shows raw DVO and AUX codes only for a single internal DP connector.
+Firmware routing still needs confirmation against live hardware.
+See [OpRegion](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_opregion.c)
+and [VBT definitions](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_vbt_defs.h).
+
+Next steps are to read display power and routing state and check
 display page table selection. Native eDP modesetting, buffer allocation, command submission
 and a userspace rendering interface remain unimplemented.
 

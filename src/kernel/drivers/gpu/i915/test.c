@@ -30,6 +30,12 @@ static unsigned claims, maps;
 static bool board_supported = true;
 static uint64_t base = 0x4000800000ULL;
 
+void i915_vbt_boot(const struct boot_info *boot, struct i915_vbt *out)
+{
+	(void)boot;
+	*out = (struct i915_vbt){0};
+}
+
 void klog(const char *s)
 {
 	if (!strcmp(s, "plane 1A matches boot framebuffer"))

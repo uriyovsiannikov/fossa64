@@ -25,6 +25,8 @@ const char *i915_check_ggtt(const struct pci_device_lease *claim,
 	uint64_t offset, uint64_t *dsm_bytes, uint32_t *verified);
 
 struct boot_info;
+struct i915_vbt;
+void i915_vbt_boot(const struct boot_info *boot, struct i915_vbt *out);
 struct i915_panel;
 bool i915_panel_parse(const uint8_t *edid, size_t bytes, struct i915_panel *out);
 void i915_panel_boot(const struct boot_info *boot, struct i915_panel *out);

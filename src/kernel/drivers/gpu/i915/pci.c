@@ -23,7 +23,8 @@ i915_matches(const struct pci_device_info *d)
 }
 
 static const char *
-probe_display(const struct pci_device_lease *claim, uint64_t offset,
+probe_display(const struct boot_info *boot, const struct pci_device_lease *claim,
+	uint64_t offset,
 	const struct os_framebuffer_info *fb)
 {
 	struct pci_bar_resource mmio;
@@ -33,6 +34,7 @@ probe_display(const struct pci_device_lease *claim, uint64_t offset,
 
 	if (!pci_arl_p_display_bar(claim, &mmio))
 		return "unsupported board or display BAR layout";
+	i915_vbt_boot(boot, &snapshot.vbt);
 	if (!pci_mmio_map_readonly(claim, &mmio, I915_PLANE_A_BASE,
 	    I915_PLANE_LENGTH, &mapping))
 		return "display mapping failed";
@@ -106,7 +108,7 @@ i915_boot_probe(const struct pci_device_info *d, bool read_display,
 		klog("i915: PCI claim failed\n");
 		return;
 	}
-	const char *status = probe_display(&claim, base - aperture.base, &fb);
+	const char *status = probe_display(boot, &claim, base - aperture.base, &fb);
 	if (!pci_device_release(&claim))
 		status = "PCI release failed";
 	snapshot.status = status;

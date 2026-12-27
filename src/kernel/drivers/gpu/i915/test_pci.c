@@ -8,6 +8,8 @@
 #include "kernel/i915.h"
 #include "kernel/framebuffer_device.h"
 #include "kernel/log.h"
+#include "kernel/heap.h"
+#include "display.h"
 #include "kernel/vmm.h"
 
 #define ECAM_BASE 0xe0000000U
@@ -18,6 +20,72 @@ static _Alignas(PAGE) uint32_t ecam[(1 << 20) / 4];
 static _Alignas(PAGE) uint64_t window[16 * PAGE / 8];
 static uint64_t pages[16];
 static unsigned mapped;
+static uint8_t nvs[3 * PAGE];
+static struct boot_info boot;
+
+void *kheap_alloc(size_t bytes) { return malloc(bytes); }
+bool kheap_free(void *ptr) { free(ptr); return true; }
+
+bool acpi_nvs_read(const struct boot_info *info, uint64_t address,
+	void *dest, size_t bytes)
+{
+	assert(info == &boot);
+	if (address < 0x90000000 || address - 0x90000000 >= sizeof(nvs) ||
+	    bytes > sizeof(nvs) - (address - 0x90000000))
+		return false;
+	memcpy(dest, nvs + (address - 0x90000000), bytes);
+	return true;
+}
+
+static void make_vbt(uint8_t *p)
+{
+	memcpy(p, "$VBT", 4);
+	p[22] = 48;
+	p[24] = 108;
+	p[28] = 48;
+	memcpy(p + 48, "BIOS_DATA_BLOCK", 15);
+	p[64] = 244;
+	p[66] = 22;
+	p[68] = 60;
+	p[70] = 2;
+	p[71] = 35;
+	p[77] = 30;
+	p[80] = 4;
+	p[81] = 16;
+	p[94] = 10;
+	p[103] = 0x40;
+	uint8_t sum = 0;
+	for (unsigned i = 0; i < 108; i++)
+		sum += p[i];
+	p[26] -= sum;
+}
+
+static void test_firmware(void)
+{
+	struct i915_vbt vbt;
+	memcpy(nvs, "IntelGraphicsMem", 16);
+	nvs[16] = 8;
+	nvs[23] = 3;
+	nvs[88] = 4;
+	nvs[0x3bb] = 0x20;
+	nvs[0x3c2] = 108;
+	make_vbt(nvs + 8192);
+	i915_vbt_boot(&boot, &vbt);
+	assert(vbt.version == 244 && vbt.edp_count == 1 &&
+	    vbt.port == 10 && vbt.aux == 0x40);
+	nvs[8192 + 26]++;
+	i915_vbt_boot(&boot, &vbt);
+	assert(!vbt.version);
+	make_vbt(nvs + 0x400);
+	i915_vbt_boot(&boot, &vbt);
+	assert(vbt.version == 244 && vbt.edp_count == 1);
+	/* Reject an oversized child even with a correct VBT checksum. */
+	nvs[0x400 + 77]++;
+	nvs[0x400 + 26]--;
+	i915_vbt_boot(&boot, &vbt);
+	assert(!vbt.version);
+	nvs[8192 + 26]--;
+}
 static struct pci_device_info device;
 
 size_t acpi_mcfg_regions(struct acpi_mcfg_region *out, size_t capacity)
@@ -113,7 +181,8 @@ static void probe(bool accepted)
 {
 	mapped = 0;
 	assert(!mprotect(ecam, sizeof(ecam), PROT_READ));
-	i915_boot_probe(&device, true, NULL);
+	i915_boot_probe(&device, true, &boot);
+	assert(i915_boot_snapshot()->vbt.edp_count == (accepted ? 1 : 0));
 	assert(!mprotect(ecam, sizeof(ecam), PROT_READ | PROT_WRITE));
 	assert((mapped != 0) == accepted);
 	assert(i915_boot_snapshot()->verified_pages ==
@@ -138,7 +207,9 @@ int main(void)
 	cfg[6] = 0x0c;
 	cfg[7] = 0x40;
 	cfg[11] = 0x20651ee7;
+	cfg[0xfc / 4] = 0x90000000;
 	assert(pci_enumerate(found, NULL));
+	test_firmware();
 	probe(true);
 	cfg[11]++;
 	probe(false);

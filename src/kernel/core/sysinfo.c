@@ -395,6 +395,17 @@ info_i915(struct kernel_info_report *node)
 	if (!append_text(node, "i915: ") || !append_text(node, s->status) ||
 	    !append_text(node, "\n"))
 		return -EINVAL;
+	if (s->vbt.version) {
+		if (!append_text(node, "VBT BDB=") || !append_u64(node, s->vbt.version) ||
+		    !append_text(node, " eDP connectors=") || !append_u64(node, s->vbt.edp_count))
+			return -EINVAL;
+		if (s->vbt.edp_count == 1 && (!append_text(node, " DVO=0x") ||
+		    !append_hex(node, s->vbt.port, 2) || !append_text(node, " AUX=0x") ||
+		    !append_hex(node, s->vbt.aux, 2)))
+			return -EINVAL;
+		if (!append_text(node, "\n"))
+			return -EINVAL;
+	}
 	for (unsigned i = 0; i < s->panel.count; i++) {
 		const struct i915_mode *m = &s->panel.modes[i];
 		if (!append_text(node, "firmware EDID ") ||

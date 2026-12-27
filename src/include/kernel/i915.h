@@ -20,7 +20,12 @@ struct i915_panel {
 };
 
 /* Set during single-threaded boot. No MMIO or physical addresses in sysctl. */
+struct i915_vbt {
+	uint16_t version, edp_count;
+	uint8_t port, aux;
+};
 struct i915_snapshot {
+	struct i915_vbt vbt;
 	const char *status;
 	uint32_t width, height, pitch, verified_pages;
 	uint64_t stolen_bytes;
