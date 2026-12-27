@@ -26,6 +26,9 @@ const char *i915_check_ggtt(const struct pci_device_lease *claim,
 	uint64_t offset, uint64_t *dsm_bytes, uint64_t *reserved, uint32_t *verified, uint64_t *gsm);
 
 struct i915_snapshot;
+struct i915_gt_info;
+void i915_gt_probe(const struct pci_device_lease *, const struct pci_bar_resource *,
+    struct i915_gt_info *);
 struct boot_info;
 const char *i915_live_trial(const struct pci_device_lease *claim,
 	const struct pci_bar_resource *bar, const struct boot_info *boot,

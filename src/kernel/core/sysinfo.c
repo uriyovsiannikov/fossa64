@@ -395,6 +395,13 @@ info_i915(struct kernel_info_report *node)
 	if (!append_text(node, "i915: ") || !append_text(node, s->status) ||
 	    !append_text(node, "\n"))
 		return -EINVAL;
+	if (s->gt.major && (!append_text(node, "GT IP=") ||
+	    !append_u64(node, s->gt.major) || !append_text(node, ".") ||
+	    !append_u64(node, s->gt.release) || !append_text(node, " step=") ||
+	    !append_u64(node, s->gt.step) ||
+	    !append_text(node, s->gt.estimated ? " (estimated)" : "") ||
+	    !append_text(node, " BCS0 submission=off\n")))
+		return -EINVAL;
 	bool enabled;
 	uint64_t vblanks = i915_vblank_count(&enabled);
 	if ((enabled || vblanks || s->memory.flip_gsm) &&

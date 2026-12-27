@@ -50,7 +50,13 @@ struct i915_memory {
 	uint64_t flip_gsm; /* kernel only, explicit flip probe */
 	const char *buffer_status;
 };
+struct i915_gt_info {
+	uint16_t major;
+	uint8_t release, step, uc_index;
+	bool estimated;
+};
 struct i915_snapshot {
+	struct i915_gt_info gt;
 	struct i915_memory memory;
 	const char *frame_status;
 	uint32_t measured_millihz, refresh_millihz;

@@ -295,7 +295,9 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	mapped++;
 	uint32_t *r = (uint32_t *)(uintptr_t)va;
 	memset(r, 0, PAGE);
-	if (pa == REG_BASE + 0x190000) {
+	if (pa == REG_BASE) {
+		r[0xd8c / 4] = (12U << 22) | (71U << 14) | 3;
+	} else if (pa == REG_BASE + 0x190000) {
 		tile = r;
 	} else if (pa == REG_BASE + 0x44000) {
 		de = r;
@@ -631,6 +633,8 @@ int main(int argc, char **argv)
 	}
 	probe(true);
 	const struct i915_snapshot *s = i915_boot_snapshot();
+	assert(s->gt.major == 12 && s->gt.release == 71 && s->gt.step == 3 &&
+	    !s->gt.estimated && s->gt.uc_index == 9);
 	assert(s->link.lanes == 4 && s->link.h.active == 3120 && s->link.v.total == 2208);
 	assert(!aux_maps && !s->aux_status);
 	assert(s->measured_millihz == 120000);

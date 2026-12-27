@@ -143,12 +143,15 @@ bool pci_arl_p_display_bar(const struct pci_device_lease *lease,
 	return true;
 }
 
+static uint32_t gmd;
 bool pci_mmio_map_readonly(const struct pci_device_lease *lease,
 	const struct pci_bar_resource *bar, uint64_t offset, size_t length,
 	struct pci_mmio_lease *mapping)
 {
 	assert(claimed && lease->generation == 1 && !mapped && bar->index == 0);
-	if (offset == 0x70180 && length == sizeof(regs))
+	if (offset == 0xd8c && length == 4)
+		window = &gmd;
+	else if (offset == 0x70180 && length == sizeof(regs))
 		window = regs;
 	else if (offset == 0x108040 && length == sizeof(config))
 		window = &ggc;
@@ -295,8 +298,21 @@ int main(int argc, char **argv)
 	board_supported = true;
 	fail_address = true;
 	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
-	assert(maps == 1 && !mapped && !claimed && !matched);
+	assert(maps == 2 && !mapped && !claimed && !matched);
 	fail_address = false;
+	struct pci_device_lease lease;
+	struct pci_bar_resource bar;
+	struct i915_gt_info gt;
+	assert(pci_device_claim(&gpu, &lease) && pci_arl_p_display_bar(&lease, &bar));
+	i915_gt_probe(&lease, &bar, &gt);
+	assert(gt.estimated && gt.major == 12 && gt.release == 70 && !gt.uc_index);
+	gmd = UINT32_MAX;
+	i915_gt_probe(&lease, &bar, &gt);
+	assert(!gt.major && !gt.uc_index);
+	gmd = (12U << 22) | (75U << 14);
+	i915_gt_probe(&lease, &bar, &gt);
+	assert(gt.major == 12 && gt.release == 75 && !gt.uc_index);
+	assert(pci_device_release(&lease));
 	unsigned count = sizeof(entries) / sizeof(*entries);
 	for (unsigned i = 0; i < count; i++)
 		entries[i] = (3ULL << 52) | (0x800003ULL + i * 4096);

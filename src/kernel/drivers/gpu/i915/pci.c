@@ -62,6 +62,7 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 
 	if (!pci_arl_p_display_bar(claim, &mmio))
 		return "unsupported board or display BAR layout";
+	i915_gt_probe(claim, &mmio, &snapshot.gt);
 	i915_vbt_boot(boot, &snapshot.vbt);
 	snapshot.link_status = i915_link_read(claim, &mmio, &snapshot.vbt,
 	    &snapshot.panel, &snapshot.link);
