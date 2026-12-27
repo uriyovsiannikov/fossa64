@@ -111,16 +111,29 @@ $(WESTON_BIN) $(WESTON_CLIENTS) &: $(X11_PREFIX)/lib/libfreetype.a $(LIBC_ARCHIV
 		src/user/thirdparty/musl/opensillicon/linker.ld
 	bash src/user/weston/build.sh
 
-weston-package: $(WESTON_BIN) $(BUILD_DIR)/pkg/pkg-build
-	mkdir -p $(WESTON_DIR)/stage/usr/bin $(WESTON_DIR)/stage/usr/share/licenses/weston
-	cp $(WESTON_BIN) $(WESTON_DIR)/stage/usr/bin/
-	cp $(WESTON_DIR)/licenses.txt $(WESTON_DIR)/stage/usr/share/licenses/weston/
+WESTON_FONTS := src/tools/pkg/repo/_src/twm/fonts/truetype/liberation
+WESTON_DEPS := src/tools/pkg/repo/_src/twm/deps
+WESTON_DATA := $(WESTON_DIR)/weston-10.0.1/data
+$(WESTON_DIR)/stage.ready: $(WESTON_BIN) $(WESTON_CLIENTS) Makefile \
+		$(wildcard $(WESTON_FONTS)/Liberation*.ttf)
+	mkdir -p $(WESTON_DIR)/stage/usr/bin $(WESTON_DIR)/stage/usr/share/weston
+	cp $(WESTON_BIN) $(WESTON_CLIENTS) $(WESTON_DIR)/stage/usr/bin/
+	cp $(addprefix $(WESTON_DATA)/,terminal.png icon_window.png sign_close.png sign_minimize.png sign_maximize.png pattern.png) \
+		$(WESTON_FONTS)/LiberationMono-Regular.ttf $(WESTON_FONTS)/LiberationMono-Bold.ttf \
+		$(WESTON_FONTS)/LiberationSans-Regular.ttf $(WESTON_FONTS)/LiberationSans-Bold.ttf \
+		$(WESTON_DIR)/stage/usr/share/weston/
+	cat $(WESTON_DIR)/licenses.txt $(WESTON_DATA)/COPYING $(WESTON_FONTS)/OFL.txt \
+		$(WESTON_DEPS)/freetype/docs/FTL.TXT $(WESTON_DEPS)/libpng/LICENSE $(WESTON_DEPS)/libz/LICENSE \
+		>$(WESTON_DIR)/stage/usr/share/weston/licenses.txt
+	touch $@
+
+weston-package: $(WESTON_DIR)/stage.ready $(BUILD_DIR)/pkg/pkg-build
 	$(BUILD_DIR)/pkg/pkg-build weston 10.0.1 $(WESTON_DIR)/stage \
-		$(WESTON_DIR)/weston-10.0.1.spkg 'Weston kiosk compositor with Pixman'
+		$(WESTON_DIR)/weston-10.0.1.spkg 'Weston desktop with Pixman and terminal'
 
 weston-iso: $(WESTON_DIR)/check.iso
 
-$(WESTON_DIR)/check.iso: $(WESTON_BIN) $(BUILD_DIR)/populate_root $(RUNTIME_FILES) \
+$(WESTON_DIR)/check.iso: $(WESTON_DIR)/stage.ready $(BUILD_DIR)/populate_root $(RUNTIME_FILES) \
 		$(BUILD_DIR)/init.elf $(BUILD_DIR)/shell.elf src/user/init/console.conf \
 		$(BUILD_DIR)/kernel.elf $(BUILD_DIR)/initramfs.cpio src/tools/packers/mksilliconfs.py
 	sh src/user/weston/iso.sh

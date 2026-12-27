@@ -27,7 +27,6 @@ static int failed, checking, painted;
 int demo_client(int check);
 
 int kiosk_shell_init(struct weston_compositor *, int *, char **);
-int panel_main(void);
 static pid_t panel_pid = -1;
 
 static void compositor_exit(struct weston_compositor *ec)
@@ -56,7 +55,7 @@ struct wl_client *weston_client_start(struct weston_compositor *ec, const char *
 		snprintf(socket_fd, sizeof socket_fd, "%d", pair[1]);
 		if (fcntl(pair[1], F_SETFD, 0) || setenv("WAYLAND_SOCKET", socket_fd, 1))
 			_exit(126);
-		execl("/usr/bin/weston", "weston", "--panel", (char *)NULL);
+		execl("/usr/bin/weston-desktop-shell", WESTON_SHELL_CLIENT, (char *)NULL);
 		_exit(127);
 	}
 	close(pair[1]);
@@ -197,8 +196,6 @@ int main(int argc, char **argv)
 	int zero = 0, one = 1, rc = 1;
 	struct weston_seat seat;
 	pid_t child = -1;
-	if (argc == 2 && !strcmp(argv[1], "--panel"))
-		return panel_main();
 	int kiosk = argc > 1 && !strcmp(argv[1], "--kiosk");
 	if (kiosk) {
 		argv++;

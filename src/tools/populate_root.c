@@ -151,7 +151,7 @@ main(int argc, char **argv)
 
 	if (argc < 4) {
 		fprintf(stderr,
-		    "usage: %s image init-elf shell-elf [--runtime rtld libc rescue-sh] [--libc test] [--test-library so] [--nano elf] [--htop elf] [--weston elf] [--pkg-ca file.pem] [--svctl elf] [--scinstall elf] [--service file.conf] [--boot-files loader kernel initramfs] [--iwl-firmware image notice] [--iwl-pnvm file] [--module file.ko] [--coreutils coreutils...]\n",
+		    "usage: %s image init-elf shell-elf [--runtime rtld libc rescue-sh] [--libc test] [--test-library so] [--nano elf] [--htop elf] [--weston-stage directory] [--pkg-ca file.pem] [--svctl elf] [--scinstall elf] [--service file.conf] [--boot-files loader kernel initramfs] [--iwl-firmware image notice] [--iwl-pnvm file] [--module file.ko] [--coreutils coreutils...]\n",
 		    argv[0]);
 		return 2;
 	}
@@ -164,7 +164,7 @@ main(int argc, char **argv)
 		} else if (strcmp(argv[arg], "--nano") == 0 && arg + 1 < argc) {
 			if (nano_path != NULL) return 2;
 			nano_path = argv[++arg];
-		} else if (strcmp(argv[arg], "--weston") == 0 && arg + 1 < argc) {
+		} else if (strcmp(argv[arg], "--weston-stage") == 0 && arg + 1 < argc) {
 			if (weston_path != NULL) return 2;
 			weston_path = argv[++arg];
 		} else if (strcmp(argv[arg], "--htop") == 0 && arg + 1 < argc) {
@@ -382,11 +382,30 @@ main(int argc, char **argv)
 		fclose(image);
 		return 1;
 	}
-	if (weston_path != NULL &&
-	    (error = add_file("/usr/bin/weston", weston_path, 0755)) != 0) {
-		fprintf(stderr, "SilliconFS Weston population failed: %d\n", error);
-		fclose(image);
-		return 1;
+	if (weston_path != NULL) {
+		static const char *files[] = {
+			"/usr/bin/weston", "/usr/bin/weston-terminal", "/usr/bin/weston-desktop-shell",
+			"/usr/share/weston/terminal.png", "/usr/share/weston/icon_window.png",
+			"/usr/share/weston/sign_close.png", "/usr/share/weston/sign_minimize.png",
+			"/usr/share/weston/sign_maximize.png", "/usr/share/weston/pattern.png",
+			"/usr/share/weston/LiberationMono-Regular.ttf", "/usr/share/weston/LiberationMono-Bold.ttf",
+			"/usr/share/weston/LiberationSans-Regular.ttf", "/usr/share/weston/LiberationSans-Bold.ttf",
+			"/usr/share/weston/licenses.txt"
+		};
+		error = add_directory("/usr/share", 0755);
+		if (!error)
+			error = add_directory("/usr/share/weston", 0755);
+		for (size_t i = 0; !error && i < sizeof(files) / sizeof(files[0]); i++) {
+			char path[1024];
+			int n = snprintf(path, sizeof(path), "%s%s", weston_path, files[i]);
+			error = n < 0 || (size_t)n >= sizeof(path) ? -ENAMETOOLONG :
+			    add_file(files[i], path, !strncmp(files[i], "/usr/bin/", 9) ? 0755 : 0644);
+		}
+		if (error) {
+			fprintf(stderr, "SilliconFS Weston population failed: %d\n", error);
+			fclose(image);
+			return 1;
+		}
 	}
 	if (htop_path != NULL &&
 	    (error = add_file("/bin/htop", htop_path, 0755)) != 0) {
