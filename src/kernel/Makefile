@@ -284,10 +284,16 @@ I915_DIR := src/kernel/drivers/gpu/i915
 $(BUILD_DIR)/i915_%.o: $(I915_DIR)/%.c $(I915_DIR)/display.h src/include/kernel/i915.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
+I915_CHECK_FLAGS := -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine
+I915_CHECK_SRC := $(addprefix $(I915_DIR)/,display.c panel.c ggtt.c pci.c)
 .PHONY: check-i915
 check-i915: | $(BUILD_DIR)
-	$(CC) -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine $(I915_DIR)/test.c $(I915_DIR)/display.c $(I915_DIR)/panel.c $(I915_DIR)/ggtt.c $(I915_DIR)/pci.c -o $(BUILD_DIR)/test-i915
+	$(CC) $(I915_CHECK_FLAGS) $(I915_DIR)/test.c $(I915_CHECK_SRC) -o $(BUILD_DIR)/test-i915
 	$(BUILD_DIR)/test-i915
+	$(CC) $(I915_CHECK_FLAGS) -DKERNEL_SPINLOCK_HOST_TEST $(I915_DIR)/test_pci.c \
+		$(I915_CHECK_SRC) src/kernel/drivers/bus/pci/pci.c \
+		src/kernel/drivers/bus/pci/pci_resource.c -o $(BUILD_DIR)/test-i915-pci
+	$(BUILD_DIR)/test-i915-pci
 
 $(BUILD_DIR)/nouveau_device.o: src/kernel/drivers/gpu/nouveau/device.c \
 		src/include/kernel/nouveau.h | $(BUILD_DIR)
