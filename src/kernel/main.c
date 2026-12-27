@@ -662,20 +662,24 @@ _start(void)
 	}
 	klog_status("PCI", true, NULL);
 	if (!boot_has_option("i915=off")) {
-		bool reset_guc = boot_has_option("i915=guc-reset");
+		bool pin_guc = boot_has_option("i915=guc-pin");
+		bool reset_guc = pin_guc || boot_has_option("i915=guc-reset");
 		bool wopcm = reset_guc || boot_has_option("i915=wopcm");
-		bool conflict = wopcm && ((reset_guc && boot_has_option("i915=wopcm")) ||
+		bool conflict = wopcm && ((pin_guc && boot_has_option("i915=guc-reset")) ||
+		    (reset_guc && boot_has_option("i915=wopcm")) ||
 		    boot_has_option("i915=flip") || boot_has_option("i915=probe") ||
 		    boot_has_option("i915=memory") || boot_has_option("i915=aux") ||
 		    boot_has_option("i915=bind") || boot_has_option("i915_irq=msi"));
 		if (wopcm)
 			klog(conflict ? "i915: conflicting modes, display probe only\n" :
+			    pin_guc ? "i915: persistent GuC GGTT trial selected\n" :
 			    reset_guc ? "i915: guarded GuC reset trial selected\n" :
 			    "i915: GT forcewake and WOPCM probe selected\n");
 		bool flip = !wopcm && boot_has_option("i915=flip") && !boot_has_option("i915=probe") &&
 		    !boot_has_option("i915=memory") && !boot_has_option("i915=aux") &&
 		    !boot_has_option("i915=bind");
-		i915_boot_probe(&intel_gpu, conflict ? I915_DISPLAY : reset_guc ? I915_GUC_RESET :
+		i915_boot_probe(&intel_gpu, conflict ? I915_DISPLAY : pin_guc ? I915_GUC_PIN :
+		    reset_guc ? I915_GUC_RESET :
 		    wopcm ? I915_WOPCM :
 		    flip ? I915_FLIP : boot_has_option("i915=memory") ? I915_MEMORY :
 		    boot_has_option("i915=probe") ? I915_DISPLAY :
@@ -685,7 +689,7 @@ _start(void)
 		if (flip)
 			klog(attached ? "i915: persistent GGTT pair ready\n" :
 			    "i915: flip unavailable, keeping firmware framebuffer\n");
-		if (attached || i915_frame_attach(&intel_gpu))
+		if (attached || (!i915_boot_snapshot()->guc.retained && i915_frame_attach(&intel_gpu)))
 			klog("i915: pipe A frame counter attached\n");
 	}
 	if (!boot_has_option("nouveau=off"))
@@ -782,7 +786,7 @@ virtio_rng_probe_done:
 	klog_status("scheduler", true, NULL);
 	__asm__ volatile ("sti" : : : "memory");
 	if (boot_has_option("i915_irq=msi") && !boot_has_option("i915=wopcm") &&
-	    !boot_has_option("i915=guc-reset")) {
+	    !boot_has_option("i915=guc-reset") && !boot_has_option("i915=guc-pin")) {
 		if (i915_vblank_attach())
 			klog("i915: pipe A vblank MSI verified\n");
 		else
