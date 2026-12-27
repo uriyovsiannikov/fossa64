@@ -7,6 +7,37 @@ from Limine. Other entries still request 1920×1080. The firmware may
 select a fallback. The kernel uses the dimensions actually supplied at boot.
 Passing `i915=aux` alone leaves resolution selection to the bootloader.
 
+## FreeBSD drm-kmod port
+
+The first imported modules come from the FreeBSD
+[6.12-lts tree at 1d7e0340](https://github.com/freebsd/drm-kmod/tree/1d7e0340741b8634b7348c66e16d6aedf3c64060).
+The Intel PCI definitions group device 7d51 under ARL_H.
+OpenSillicon still requires the exact target board before mapping registers.
+The driver builds the original `drm_rect.c` translation unit and selected
+function bodies from `intel_dp_aux.c` and `drm_dp_helper.c`. The latter
+are extracted into include files with their copyright notices. Register
+definitions, PCI IDs and DP definitions come from the same commit.
+
+Only i915 uses the private `linuxkpi/` include path. It provides the small
+subset of types, register bitfields, arithmetic and diagnostic macros used
+by these modules. The kernel links the functions statically. PCI leases,
+page ownership, timer polling, framebuffer and sysctl remain native.
+This does not yet provide a DRM device node, GEM or the KMS ioctl ABI.
+
+All imported source is in the repository. To reproduce it from the pinned
+archive, run the following in `src/kernel/drivers/gpu/i915`.
+
+```sh
+curl -fL https://codeload.github.com/freebsd/drm-kmod/tar.gz/1d7e0340741b8634b7348c66e16d6aedf3c64060 -o /tmp/drm-kmod.tar.gz
+python3 import-drm.py /tmp/drm-kmod.tar.gz
+git diff --exit-code -- upstream
+```
+
+The importer verifies the archive SHA-256 before reading any files.
+`make check-i915` verifies the individual imported files offline.
+An update requires reviewing the source spans and the checksum in the
+importer, then rebuilding and testing the port.
+
 ## Testing
 
 Run `make check-i915` for the host tests with synthetic PCI and display
@@ -33,6 +64,13 @@ timings at 60 and 120 Hz. Run `make live-iso` to build `src/build/opensillicon-l
 * **Intel 7d51 memory scan** or `i915=memory` adds a full read-only GGTT
   scan to the display probe. This mode takes precedence over AUX and
   sends no AUX requests.
+* The experimental manual boot option `i915=bind` can temporarily write
+  two actual GGTT ranges on the verified board. It requires direct GSM
+  permission, explicit firmware reservation, native timing and identity
+  DMA. It attempts to restore the entries before freeing the pages.
+  It never switches the active plane. This option is absent from the ISO
+  menus and has only been tested against simulated registers. A hardware
+  fault may hang the machine. Use `i915=memory` for the read-only trial.
 * `i915=off` takes precedence over all probes.
 
 Run `pciconf -g` to read the boot snapshot through the read-only BSD
@@ -162,6 +200,10 @@ does not measure pixel clock or refresh rate.
 See [OpRegion](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_opregion.c)
 and [VBT definitions](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_vbt_defs.h).
 
+In AUX mode the DRM helpers check the six-byte link status starting at
+DPCD 0x202 for clock recovery, channel equalization and lane alignment.
+If that read fails the report keeps the negotiated lane rate and omits
+the status verdict. The driver never initiates link training.
 The AUX report includes the DPCD revision, maximum receiver lane count
 and configured line rate per lane in kbit/s. The latter can use the eDP
 1.4 indexed rate table. With valid LINK_M/N the driver also derives nominal
@@ -176,7 +218,7 @@ See [i915 clock calculation](https://codebrowser.dev/linux/linux/drivers/gpu/drm
 [DP AUX](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_dp_aux.c)
 and [power wells](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_display_power_well.c).
 
-Native eDP modesetting, binding new GGTT entries, hardware page flips,
+Native eDP modesetting, persistent GGTT bindings, hardware page flips,
 GPU command submission and a userspace rendering interface remain
 unimplemented.
 
