@@ -14,8 +14,13 @@ struct i915_plane {
 };
 
 bool i915_read_plane_a(const volatile uint32_t *regs, struct i915_plane *plane);
-bool i915_plane_matches(const struct i915_plane *plane,
-	const struct os_framebuffer_info *fb, uint64_t aperture_size,
-	uint64_t fb_offset);
+bool i915_layout_matches(const struct i915_plane *plane,
+	const struct os_framebuffer_info *fb);
+
+struct pci_device_lease;
+struct pci_bar_resource;
+const char *i915_check_ggtt(const struct pci_device_lease *claim,
+	const struct pci_bar_resource *mmio, const struct i915_plane *plane,
+	uint64_t offset, uint64_t *dsm_bytes, uint32_t *verified);
 
 #endif

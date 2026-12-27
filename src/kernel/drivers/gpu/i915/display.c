@@ -48,13 +48,11 @@ i915_read_plane_a(const volatile uint32_t *regs, struct i915_plane *plane)
 }
 
 bool
-i915_plane_matches(const struct i915_plane *plane,
-	const struct os_framebuffer_info *fb, uint64_t aperture_size,
-	uint64_t fb_offset)
+i915_layout_matches(const struct i915_plane *plane,
+	const struct os_framebuffer_info *fb)
 {
 	uint64_t bytes = (uint64_t)plane->pitch * plane->height;
-	return fb_offset == plane->surface && fb_offset < aperture_size &&
-	    bytes <= aperture_size - fb_offset && bytes <= fb->size &&
+	return bytes <= fb->size &&
 	    fb->width == plane->width && fb->height == plane->height &&
 	    fb->pitch == plane->pitch && fb->bits_per_pixel == 32 &&
 	    fb->red_mask_size == 8 && fb->green_mask_size == 8 &&

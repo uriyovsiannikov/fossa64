@@ -51,8 +51,18 @@ probe_display(const struct pci_device_lease *claim, uint64_t offset,
 	klog(" surface=");
 	klog_u64(plane.surface);
 	klog("\n");
-	return i915_plane_matches(&plane, fb, aperture.aperture_size, offset) ?
-	    "plane 1A matches boot framebuffer" : "plane 1A differs from boot framebuffer";
+	if (!i915_layout_matches(&plane, fb))
+		return "plane 1A layout differs from boot framebuffer";
+	uint64_t dsm_bytes;
+	uint32_t verified;
+	const char *status = i915_check_ggtt(claim, &mmio, &plane, offset,
+	    &dsm_bytes, &verified);
+	klog("i915: stolen bytes=");
+	klog_u64(dsm_bytes);
+	klog(" verified GGTT pages=");
+	klog_u64(verified);
+	klog("\n");
+	return status;
 }
 
 void

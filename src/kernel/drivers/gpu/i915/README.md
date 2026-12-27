@@ -18,11 +18,12 @@ registers. Run `make live-iso` to build `src/build/opensillicon-live.iso`.
   This can interrupt a live display. The MMIO mapping itself is read-only.
 * `i915=off` skips the probe, including when both options are present.
 
-Look for `i915:` in the boot log. A match means that the programmed surface
-offset, linear layout, dimensions, pitch and RGB masks agree with the
-boot framebuffer within the measured aperture. This assumes a GGTT-backed
-surface. It does not verify translation entries, panel routing, scaling or
-a completed flip. Other planes and power domains are left alone.
+Look for `i915:` in the boot log. A match requires the same linear layout, dimensions,
+pitch and RGB masks. For a GGTT-backed surface the driver checks every
+4 KiB translation against the framebuffer in BAR2, including the final
+partial page. It requires local pages inside the GGC stolen memory bounds.
+This checks the programmed GGTT mapping only. Display page tables, routing,
+scaling and flip completion remain unverified. Other planes and power domains are left alone.
 The console and userspace keep using the existing firmware framebuffer.
 
 ## Porting notes
@@ -33,6 +34,12 @@ and [universal plane registers](https://github.com/torvalds/linux/blob/v6.12/dri
 The PCI transport uses OpenSillicon leases.
 
 Next steps are to obtain register bounds without disrupting PCI decode,
-read display power and routing state, parse the firmware VBT and verify
-GGTT mappings. Native eDP modesetting, buffer allocation, command submission
+read display power and routing state, parse the firmware VBT and check
+display page table selection. Native eDP modesetting, buffer allocation, command submission
 and a userspace rendering interface remain unimplemented.
+
+
+Memory layout references in Linux v6.12 i915 are
+[GGTT access](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/gt/intel_ggtt.c),
+[PTE fields](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/gt/intel_gtt.h)
+and [stolen memory](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/gem/i915_gem_stolen.c).

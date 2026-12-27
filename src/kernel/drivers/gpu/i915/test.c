@@ -20,10 +20,13 @@ static uint32_t regs[0x50 / 4] = {
 	[0] = 0x84000000, [2] = 196, [4] = (2079U << 16) | 3119,
 	[7] = 0x200000,
 };
+static uint16_t ggc = 0x02c0;
+static uint64_t entries[(12544 * 2080 + 4095) / 4096];
+static volatile void *window;
 static bool claimed, mapped, fail_address, matched;
 static unsigned claims, maps;
 static uint64_t mmio_size = 16U << 20;
-static uint64_t base = 0x4000200000ULL;
+static uint64_t base = 0x4000800000ULL;
 
 void klog(const char *s)
 {
@@ -86,7 +89,14 @@ bool pci_mmio_map_readonly(const struct pci_device_lease *lease,
 	struct pci_mmio_lease *mapping)
 {
 	assert(claimed && lease->generation == 1 && !mapped && bar->index == 0);
-	assert(offset == 0x70180 && length == sizeof(regs));
+	if (offset == 0x70180 && length == sizeof(regs))
+		window = regs;
+	else if (offset == 0x108040 && length == 2)
+		window = &ggc;
+	else {
+		assert(offset == 0x801000 && length == sizeof(entries));
+		window = entries;
+	}
 	mapping->generation = 2;
 	maps++;
 	return mapped = true;
@@ -95,7 +105,7 @@ bool pci_mmio_map_readonly(const struct pci_device_lease *lease,
 bool pci_mmio_lease_address(const struct pci_mmio_lease *mapping, volatile void **p)
 {
 	assert(mapped && mapping->generation == 2);
-	*p = regs;
+	*p = window;
 	return !fail_address;
 }
 
@@ -111,9 +121,10 @@ int main(void)
 	struct i915_plane p;
 	assert(i915_read_plane_a(regs, &p));
 	assert(p.width == 3120 && p.height == 2080 && p.pitch == 12544);
-	assert(i915_plane_matches(&p, &fb, 0x200000 + fb.size, 0x200000));
-	assert(!i915_plane_matches(&p, &fb, 0x200000 + fb.size - 1, 0x200000));
-	assert(!i915_plane_matches(&p, &fb, 1U << 28, 0));
+	assert(i915_layout_matches(&p, &fb));
+	fb.size--;
+	assert(!i915_layout_matches(&p, &fb));
+	fb.size++;
 	uint32_t bad[] = {0, 0xffffffff, 0x84800000, 0x84000400, 0x84008000,
 	    0x84000010, 0x84000100, 0x84000002};
 	for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); i++) {
@@ -122,7 +133,7 @@ int main(void)
 	}
 	regs[0] = 0x84100000;
 	assert(i915_read_plane_a(regs, &p));
-	assert(!i915_plane_matches(&p, &fb, 1U << 28, 0x200000));
+	assert(!i915_layout_matches(&p, &fb));
 	regs[0] = 0x84000000;
 	regs[2] = 194;
 	assert(!i915_read_plane_a(regs, &p));
@@ -147,6 +158,23 @@ int main(void)
 	i915_boot_probe(&gpu, true);
 	assert(maps == 1 && !mapped && !claimed && !matched);
 	fail_address = false;
+	unsigned count = sizeof(entries) / sizeof(*entries);
+	for (unsigned i = 0; i < count; i++)
+		entries[i] = (3ULL << 52) | (0x800003ULL + i * 4096);
+	ggc = 0x0200;
+	i915_boot_probe(&gpu, true);
+	assert(!matched && !claimed && !mapped);
+	ggc = 0xf7c0;
+	regs[7] = 0xfffff000;
+	i915_boot_probe(&gpu, true);
+	assert(!matched && !claimed && !mapped);
+	regs[7] = 0x200000;
+	for (unsigned bit = 0; bit < 3; bit++) {
+		entries[count - 1] ^= 1ULL << bit;
+		i915_boot_probe(&gpu, true);
+		assert(!matched && !claimed && !mapped);
+		entries[count - 1] ^= 1ULL << bit;
+	}
 	base += 4096;
 	i915_boot_probe(&gpu, true);
 	assert(!matched && !claimed && !mapped);
