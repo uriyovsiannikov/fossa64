@@ -26,6 +26,7 @@ struct i915_vbt {
 };
 struct i915_link {
 	struct i915_axis h, v;
+	uint32_t m, n, clock_khz, millihz;
 	unsigned lanes, edid_index; /* one-based timing match, zero if unknown */
 };
 struct i915_sink {

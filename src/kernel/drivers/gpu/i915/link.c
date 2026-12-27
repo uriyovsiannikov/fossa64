@@ -62,6 +62,8 @@ timings(const volatile uint32_t *regs, struct i915_link *link)
 	    !axis(&link->v, regs[3], regs[5], ddi & (1U << 17)) ||
 	    regs[DDI_FUNC / 4] != ddi)
 		return false;
+	link->m = regs[0x40 / 4] & 0xffffffU;
+	link->n = regs[0x44 / 4] & 0xffffffU;
 	link->lanes = lanes;
 	return true;
 }

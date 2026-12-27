@@ -21,7 +21,7 @@ static _Alignas(PAGE) uint32_t ecam[(1 << 20) / 4];
 static _Alignas(PAGE) uint64_t window[16 * PAGE / 8];
 static uint64_t pages[16];
 static unsigned mapped, aux_maps, sends;
-static bool indexed;
+static bool indexed, slow, zero_n;
 static volatile uint32_t *aux_regs;
 static enum i915_probe_mode mode = I915_DISPLAY;
 
@@ -177,8 +177,10 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		r[0x400 / 4] = ddi;
 		r[0] = (3399U << 16) | 3119;
 		r[2] = (3335U << 16) | 3331;
-		r[3] = (2207U << 16) | 2079;
-		r[5] = (2202U << 16) | 2201;
+		r[3] = ((slow ? 4415U : 2207U) << 16) | 2079;
+		r[5] = ((slow ? 4410U : 2202U) << 16) | (slow ? 4409U : 2201U);
+		r[0x40 / 4] = 900864;
+		r[0x44 / 4] = zero_n ? 0 : (indexed ? 600000 : 540000);
 	} else if (pa == REG_BASE + 0x108000) {
 		r[0x40 / 4] = 0x02c0;
 	} else {
@@ -274,9 +276,14 @@ int main(void)
 	probe(true);
 	assert(aux_maps == 1 && sends == 3 && s->sink.revision == 0x14);
 	assert(s->sink.max_lanes == 4 && s->sink.lane_kbps == 5400000);
-	indexed = true;
+	assert(s->link.clock_khz == 900864 && s->link.millihz == 120000);
+	slow = indexed = true;
 	probe(true);
 	assert(aux_maps == 2 && sends == 8 && s->sink.lane_kbps == 6000000);
+	assert(s->link.clock_khz == 900864 && s->link.millihz == 60000);
+	zero_n = true;
+	probe(true);
+	assert(!s->link.clock_khz && !s->link.millihz);
 	power |= 1U << 28;
 	probe(true);
 	assert(!s->link.lanes);
@@ -299,6 +306,6 @@ int main(void)
 	probe(false);
 	cfg[4] = device.bars[0] = 0x1800100c;
 	probe(false);
-	assert(aux_maps == 2 && sends == 8);
+	assert(aux_maps == 3 && sends == 13);
 	return 0;
 }

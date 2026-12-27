@@ -436,6 +436,10 @@ info_i915(struct kernel_info_report *node)
 	    !append_text(node, " lane_kbps=") || !append_u64(node, s->sink.lane_kbps) ||
 	    !append_text(node, "\n")))
 		return -EINVAL;
+	if (s->link.clock_khz && (!append_text(node, "programmed pixel clock=") ||
+	    !append_u64(node, s->link.clock_khz) || !append_text(node, " kHz nominal refresh=") ||
+	    !append_u64(node, s->link.millihz) || !append_text(node, " mHz\n")))
+		return -EINVAL;
 	if (s->width && (!append_text(node, "plane 1A ") ||
 	    !append_u64(node, s->width) || !append_text(node, "x") ||
 	    !append_u64(node, s->height) || !append_text(node, " pitch=") ||

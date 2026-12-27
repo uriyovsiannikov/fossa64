@@ -96,6 +96,27 @@ i915_dpcd_read(const struct i915_aux_io *io, unsigned lanes, struct i915_sink *s
 	return "receiver configuration read";
 }
 
+/* For 8b/10b SST, LINK_M/N relates pixel clock to the per-lane
+ * symbol clock. These are nominal programmed timings, not vblank samples. */
+static void
+link_clock(struct i915_snapshot *snapshot)
+{
+	struct i915_link *link = &snapshot->link;
+	if (!link->m || !link->n || !link->h.total || !link->v.total)
+		return;
+	uint64_t numerator = (uint64_t)link->m * snapshot->sink.lane_kbps;
+	uint64_t denominator = 10ULL * link->n;
+	uint64_t khz = (numerator + denominator / 2) / denominator;
+	if (!khz || khz > UINT32_MAX)
+		return;
+	uint64_t pixels = (uint64_t)link->h.total * link->v.total;
+	uint64_t rate = (khz * 1000000ULL + pixels / 2) / pixels;
+	if (rate < 1000 || rate > 1000000)
+		return;
+	link->clock_khz = khz;
+	link->millihz = rate;
+}
+
 const char *
 i915_aux_probe(const struct pci_device_lease *claim, const struct pci_bar_resource *bar,
 	struct i915_snapshot *snapshot)
@@ -115,5 +136,9 @@ i915_aux_probe(const struct pci_device_lease *claim, const struct pci_bar_resour
 		};
 		status = i915_dpcd_read(&io, snapshot->link.lanes, &snapshot->sink);
 	}
-	return pci_mmio_release(&map) ? status : "AUX A unmap failed";
+	if (!pci_mmio_release(&map))
+		return "AUX A unmap failed";
+	if (snapshot->sink.lane_kbps)
+		link_clock(snapshot);
+	return status;
 }
