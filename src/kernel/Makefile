@@ -280,6 +280,15 @@ $(BUILD_DIR)/pci_resource.o: src/kernel/drivers/bus/pci/pci_resource.c \
 		src/include/kernel/vmm.h src/include/kernel/log.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
 
+I915_DIR := src/kernel/drivers/gpu/i915
+$(BUILD_DIR)/i915_%.o: $(I915_DIR)/%.c $(I915_DIR)/display.h src/include/kernel/i915.h | $(BUILD_DIR)
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
+
+.PHONY: check-i915
+check-i915: | $(BUILD_DIR)
+	$(CC) -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine $(I915_DIR)/test.c $(I915_DIR)/display.c $(I915_DIR)/pci.c -o $(BUILD_DIR)/test-i915
+	$(BUILD_DIR)/test-i915
+
 $(BUILD_DIR)/nouveau_device.o: src/kernel/drivers/gpu/nouveau/device.c \
 		src/include/kernel/nouveau.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
@@ -498,6 +507,7 @@ KERNEL_OBJECTS := $(BUILD_DIR)/main.o $(BUILD_DIR)/boot.o $(BUILD_DIR)/boot_entr
 	$(BUILD_DIR)/ioapic.o $(BUILD_DIR)/reset.o $(BUILD_DIR)/ahci.o $(BUILD_DIR)/nvme.o $(BUILD_DIR)/block.o \
 	$(BUILD_DIR)/block_silliconfs.o $(BUILD_DIR)/gpt.o $(BUILD_DIR)/root_device.o $(BUILD_DIR)/mount.o \
 	$(BUILD_DIR)/pci.o $(BUILD_DIR)/pci_resource.o $(BUILD_DIR)/dma.o \
+	$(BUILD_DIR)/i915_display.o $(BUILD_DIR)/i915_pci.o \
 	$(BUILD_DIR)/nouveau_device.o $(BUILD_DIR)/nouveau_pci.o \
 	$(BUILD_DIR)/nouveau_bios.o $(BUILD_DIR)/nouveau_bios_shadow.o \
 	$(BUILD_DIR)/nouveau_edid.o $(BUILD_DIR)/nouveau_ddc.o $(BUILD_DIR)/nouveau_ddc_pci.o \
@@ -578,6 +588,7 @@ $(BUILD_DIR)/opensillicon.iso $(BUILD_DIR)/opensillicon-live.iso: \
 		      entry 'OpenSillicon Live (Intel Wi-Fi firmware test)' iwl-selfload; \
 		      entry 'OpenSillicon Live (Intel AX201 passive scan)' iwl-scan; \
 		  fi; \
+	  entry 'OpenSillicon Live (Intel 7d51 display probe)' i915=probe; \
 		  entry 'OpenSillicon Dual Boot (prepared partitions)' installer-dual; \
 		  entry 'OpenSillicon Installer (erase whole disk)' installer; } > "$$tree/limine.conf"; \
 	else \

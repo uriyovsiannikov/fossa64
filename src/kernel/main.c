@@ -41,6 +41,7 @@
 #include "kernel/tty.h"
 #include "kernel/framebuffer.h"
 #include "kernel/framebuffer_device.h"
+#include "kernel/i915.h"
 #include "kernel/nouveau.h"
 #include "arch/x86_64/ahci.h"
 #include "arch/x86_64/nvme.h"
@@ -256,6 +257,7 @@ mount_system_root(const struct limine_file *live_root)
 }
 
 static bool boot_has_option(const char *option);
+static struct pci_device_info intel_gpu;
 static uint64_t pci_device_count;
 static bool qemu_e1000_present;
 static bool i219_present;
@@ -272,6 +274,8 @@ record_pci_device(const struct pci_device_info *device, void *context)
 {
 	(void)context;
 	pci_device_count++;
+	if (i915_matches(device))
+		intel_gpu = *device;
 	if (iwl_ax201_matches(device))
 		iwl_present = true;
 	if (device->vendor_id == E1000_QEMU_VENDOR_ID &&
@@ -652,6 +656,8 @@ _start(void)
 		kernel_halt();
 	}
 	klog_status("PCI", true, NULL);
+	if (!boot_has_option("i915=off"))
+		i915_boot_probe(&intel_gpu, boot_has_option("i915=probe"));
 	if (!boot_has_option("nouveau=off"))
 		nouveau_boot_probe(!boot_has_option("nouveau=nobios"),
 		    !boot_has_option("nouveau=noedid"), !boot_has_option("nouveau=nodisplay"));

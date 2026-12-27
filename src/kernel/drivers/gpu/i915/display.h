@@ -1,0 +1,21 @@
+#ifndef I915_DISPLAY_H
+#define I915_DISPLAY_H
+
+#include <stdbool.h>
+#include "abi/framebuffer.h"
+
+#define I915_PLANE_A_BASE 0x70180U
+#define I915_PLANE_LENGTH 0x50U
+
+struct i915_plane {
+	uint32_t width, height, pitch;
+	uint32_t surface;
+	bool rgbx;
+};
+
+bool i915_read_plane_a(const volatile uint32_t *regs, struct i915_plane *plane);
+bool i915_plane_matches(const struct i915_plane *plane,
+	const struct os_framebuffer_info *fb, uint64_t aperture_size,
+	uint64_t fb_offset);
+
+#endif
