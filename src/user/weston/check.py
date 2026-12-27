@@ -43,7 +43,7 @@ def wait_for(predicate, description):
 
 def run_command(command):
     for char in command + '\n':
-        key = {' ': 'spc', '-': 'minus', '\n': 'ret'}.get(char, char)
+        key = {'.': 'dot', '/': 'slash', ' ': 'spc', '-': 'minus', '\n': 'ret'}.get(char, char)
         monitor('sendkey ' + key + ' 30')
         time.sleep(0.10)
 
