@@ -3,6 +3,7 @@
 #define I915_SCANOUT_H
 
 #include "kernel/shm.h"
+#include "abi/framebuffer.h"
 
 /* A private, zero-initialized object. No process may obtain a mapping
  * or a handle to these pages. Only the display owner changes its state. */
@@ -16,5 +17,11 @@ struct i915_buffer {
 bool i915_buffer_create(struct i915_buffer *buffer, uint32_t pitch, uint32_t height);
 bool i915_buffer_release(struct i915_buffer *buffer);
 bool i915_buffer_pte(const struct i915_buffer *buffer, size_t index, uint64_t *pte);
+
+/* Source is a retained, complete frame. Pass NULL history the first
+ * time each target is filled, then alternate the two targets. */
+bool i915_buffer_upload(struct i915_buffer *buffer, uint32_t width,
+	const struct shm_object *source, const struct os_framebuffer_present *update,
+	const struct os_framebuffer_present *previous);
 
 #endif

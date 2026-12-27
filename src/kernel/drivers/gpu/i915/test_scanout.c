@@ -115,8 +115,52 @@ static void test_alloc(void)
 	assert(!allocs && !pins && !objects);
 }
 
+static uint32_t *pixel(struct shm_object *object, size_t pitch, unsigned x, unsigned y)
+{
+	size_t offset = pitch * y + x * 4;
+	return (uint32_t *)((uintptr_t)ram + object->pages[offset / 4096] + offset % 4096);
+}
+
+static void test_damage(void)
+{
+	enum { WIDTH = 1031, HEIGHT = 12, PITCH = 4160 };
+	struct i915_buffer buffers[2] = {0};
+	struct shm_object *src;
+	assert(shm_object_create(13, &src));
+	for (unsigned i = 0; i < 2; i++)
+		assert(i915_buffer_create(&buffers[i], PITCH, HEIGHT));
+	struct os_framebuffer_present prev = {0};
+	for (unsigned frame = 0; frame < 12; frame++) {
+		struct os_framebuffer_present req = {.pitch = WIDTH * 4, .count = 2,
+		    .damage = {{1001, frame, 30, 1}, {frame, 0, 3, HEIGHT}}};
+		for (unsigned y = 0; y < HEIGHT; y++)
+			for (unsigned x = 0; x < WIDTH; x++)
+				if (!frame || (y == frame && x >= 1001) || (x >= frame && x < frame + 3))
+					*pixel(src, req.pitch, x, y) = (frame + 1) * 20000 + y * WIDTH + x;
+		struct i915_buffer *dst = &buffers[frame % 2];
+		assert(i915_buffer_upload(dst, WIDTH, src, &req, frame < 2 ? NULL : &prev));
+		for (unsigned y = 0; y < HEIGHT; y++)
+			for (unsigned x = 0; x < PITCH / 4; x++)
+				assert(*pixel(dst->object, PITCH, x, y) ==
+				    (x < WIDTH ? *pixel(src, req.pitch, x, y) : 0));
+		prev = req;
+	}
+	struct os_framebuffer_present invalid = prev;
+	invalid.damage[1].height++;
+	assert(!i915_buffer_upload(buffers, WIDTH, src, &invalid, NULL));
+	assert(!i915_buffer_upload(buffers, WIDTH, src, &prev, &invalid));
+	invalid = prev;
+	invalid.pitch = 8192;
+	assert(!i915_buffer_upload(buffers, WIDTH, src, &invalid, NULL));
+	assert(!i915_buffer_upload(buffers, WIDTH, buffers[0].object, &prev, NULL));
+	assert(shm_object_release(src));
+	assert(i915_buffer_release(&buffers[0]) && i915_buffer_release(&buffers[1]));
+	assert(!allocs && !pins && !objects);
+}
+
 int main(void)
 {
 	test_alloc();
+	test_damage();
 	return 0;
 }

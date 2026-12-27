@@ -3,6 +3,9 @@
 #include "scanout.h"
 #include "kernel/dma.h"
 #include "kernel/pmm.h"
+#include "kernel/vmm.h"
+#include "kernel/framebuffer_device.h"
+#include "arch/x86_64/copy.h"
 
 #define SCANOUT_MAX (32U << 20)
 #define DMA_LIMIT (1ULL << 46)
@@ -66,5 +69,78 @@ i915_buffer_pte(const struct i915_buffer *buffer, size_t index, uint64_t *pte)
 		return false;
 	/* The LM bit stays clear. The CPU must flush WB stores before scanout. */
 	*pte = buffer->object->pages[index] | PAT_UC | PRESENT;
+	return true;
+}
+
+#define CACHE_LINE 64U
+
+static bool
+cache_flush_available(void)
+{
+	uint32_t a = 1, b, c, d;
+	__asm__ volatile ("cpuid" : "+a"(a), "=b"(b), "=c"(c), "=d"(d));
+	return (d & (1U << 19)) && ((b >> 8) & 255U) * 8 == CACHE_LINE;
+}
+
+static uintptr_t
+page_address(const struct shm_object *object, uint64_t base, size_t offset)
+{
+	return base + object->pages[offset / SHM_PAGE_SIZE] + offset % SHM_PAGE_SIZE;
+}
+
+static void
+upload_rect(struct i915_buffer *buffer, const struct shm_object *source,
+	uint64_t base, size_t pitch, const struct os_framebuffer_damage *rect)
+{
+	for (size_t y = rect->y; y < (size_t)rect->y + rect->height; y++) {
+		size_t src = y * pitch + (size_t)rect->x * 4;
+		size_t dst = y * buffer->pitch + (size_t)rect->x * 4;
+		size_t left = (size_t)rect->width * 4;
+		while (left) {
+			size_t bytes = SHM_PAGE_SIZE - src % SHM_PAGE_SIZE;
+			size_t room = SHM_PAGE_SIZE - dst % SHM_PAGE_SIZE;
+			if (bytes > room)
+				bytes = room;
+			if (bytes > left)
+				bytes = left;
+			uintptr_t to = page_address(buffer->object, base, dst);
+			x86_copy_ram((void *)to, (const void *)page_address(source, base, src), bytes);
+			/* The display can bypass the CPU's write-back cache. */
+			for (uintptr_t line = to & ~(uintptr_t)(CACHE_LINE - 1);
+			    line < to + bytes; line += CACHE_LINE)
+				__asm__ volatile ("clflush (%0)" : : "r"(line) : "memory");
+			src += bytes;
+			dst += bytes;
+			left -= bytes;
+		}
+	}
+}
+
+bool
+i915_buffer_upload(struct i915_buffer *buffer, uint32_t width,
+	const struct shm_object *source, const struct os_framebuffer_present *update,
+	const struct os_framebuffer_present *previous)
+{
+	if (!buffer || !buffer->object || !source || source == buffer->object ||
+	    width > buffer->pitch / 4 || buffer->object->page_count != buffer->pinned ||
+	    !framebuffer_damage_valid(width, buffer->height, update) ||
+	    (previous && !framebuffer_damage_valid(width, buffer->height, previous)) ||
+	    source->page_count < (update->pitch * buffer->height + SHM_PAGE_SIZE - 1) / SHM_PAGE_SIZE ||
+	    !cache_flush_available())
+		return false;
+
+	uint64_t base = vmm_hhdm_offset();
+	if (!previous) {
+		struct os_framebuffer_damage full = {0, 0, width, buffer->height};
+		upload_rect(buffer, source, base, update->pitch, &full);
+	} else {
+		/* The inactive surface is two frames old. Both damage lists
+		 * refer to screen coordinates in the newest source image. */
+		for (unsigned i = 0; i < previous->count; i++)
+			upload_rect(buffer, source, base, update->pitch, &previous->damage[i]);
+		for (unsigned i = 0; i < update->count; i++)
+			upload_rect(buffer, source, base, update->pitch, &update->damage[i]);
+	}
+	__asm__ volatile ("mfence" ::: "memory");
 	return true;
 }
