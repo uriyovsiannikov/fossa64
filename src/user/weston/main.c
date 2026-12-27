@@ -142,6 +142,18 @@ int os_finish_delay_ms(void)
 static void *shared_output;
 static bool batch_enabled;
 static size_t shared_length;
+static int drm_fd = -1;
+static uint32_t drm_fb;
+
+static void drm_output_release(void)
+{
+	if (drm_fd >= 0) {
+		ioctl(drm_fd, DRM_IOCTL_MODE_RMFB, &drm_fb);
+		close(drm_fd);
+		drm_fd = -1;
+		drm_fb = 0;
+	}
+}
 
 static void *drm_output_alloc(void)
 {
@@ -162,12 +174,24 @@ static void *drm_output_alloc(void)
 		    !ioctl(fd, DRM_IOCTL_MODE_MAP_DUMB, &map))
 			pixels = mmap(NULL, create.size, PROT_READ | PROT_WRITE,
 			    MAP_SHARED, fd, map.offset);
+		if (pixels != MAP_FAILED) {
+			struct drm_mode_fb_cmd2 cmd = {
+				.width = create.width, .height = create.height,
+				.pixel_format = DRM_FORMAT_XRGB8888,
+				.handles = { create.handle }, .pitches = { create.pitch },
+			};
+			if (!ioctl(fd, DRM_IOCTL_MODE_ADDFB2, &cmd)) {
+				drm_fd = fd;
+				drm_fb = cmd.fb_id;
+			}
+		}
 		struct drm_gem_close release = { .handle = create.handle };
 		ioctl(fd, DRM_IOCTL_GEM_CLOSE, &release);
 		if (pixels != MAP_FAILED)
 			shared_length = create.size;
 	}
-	close(fd);
+	if (drm_fd < 0)
+		close(fd);
 	return pixels;
 }
 
@@ -202,6 +226,7 @@ void *os_output_alloc(size_t bytes)
 void os_output_free(void *pixels)
 {
 	if (pixels && pixels == shared_output) {
+		drm_output_release();
 		munmap(pixels, shared_length);
 		shared_length = 0;
 		shared_output = NULL;
@@ -213,6 +238,27 @@ void os_output_free(void *pixels)
 
 static int present_shared(uint32_t *pixels, const pixman_box32_t *boxes, int n)
 {
+	if (drm_fd >= 0) {
+		struct drm_clip_rect clips[OS_FB_MAX_DAMAGE];
+		struct drm_mode_fb_dirty_cmd cmd = { .fb_id = drm_fb };
+		if (n <= (int)OS_FB_MAX_DAMAGE) {
+			cmd.num_clips = n;
+			cmd.clips_ptr = (uintptr_t)clips;
+			for (int i = 0; i < n; i++)
+				clips[i] = (struct drm_clip_rect){
+					boxes[i].x1, boxes[i].y1, boxes[i].x2, boxes[i].y2
+				};
+		}
+		if (!ioctl(drm_fd, DRM_IOCTL_MODE_DIRTYFB, &cmd)) {
+			static bool reported;
+			if (!reported)
+				fprintf(stderr, "weston: DRM DIRTYFB active\n");
+			reported = true;
+			return 0;
+		}
+		perror("weston: DRM DIRTYFB");
+		drm_output_release();
+	}
 	struct os_framebuffer_present req = {
 		.base = (uintptr_t)pixels, .pitch = fb.width * 4,
 	};
