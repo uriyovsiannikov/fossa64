@@ -46,3 +46,7 @@
 #define  GEN11_DISPLAY_IRQ_ENABLE	(1 << 31)
 
 #define  GEN11_DE_PIPE_A		(1 << 16)
+
+#define   GMD_ID_ARCH_MASK			REG_GENMASK(31, 22)
+#define   GMD_ID_RELEASE_MASK			REG_GENMASK(21, 14)
+#define   GMD_ID_STEP				REG_GENMASK(5, 0)

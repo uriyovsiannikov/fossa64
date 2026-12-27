@@ -20,7 +20,11 @@ files = {
     'include/drm/display/drm_dp.h': (),
     i915 + 'i915_reg_defs.h': (),
     i915 + 'i915_reg.h': ((1, 23), (2499, 2502), (2541, 2541),
-                         (2599, 2613), (2621, 2621)),
+                         (2599, 2613), (2621, 2621), (2887, 2889)),
+    i915 + 'gt/intel_gt_regs.h': ((1, 4), (65, 65)),
+    i915 + 'gt/intel_gpu_commands.h': ((1, 4), (21, 22), (32, 42), (62, 62),
+                                       (239, 245), (268, 270), (272, 280)),
+    i915 + 'gt/intel_migrate.c': ((1, 4), (478, 486), (581, 626), (917, 981)),
     i915 + 'i915_irq.c': ((1, 27), (601, 621)),
     i915 + 'display/intel_display_reg_defs.h': (),
     i915 + 'display/intel_dp_aux_regs.h': (),
@@ -35,6 +39,9 @@ with tarfile.open(archive) as source:
         if spans:
             lines = data.splitlines(keepends=True)
             data = b'\n'.join(b''.join(lines[a-1:b]) for a, b in spans)
+            if name == i915 + 'gt/intel_migrate.c':
+                # The native compiler uses ISO C signed shift semantics.
+                data = data.replace(b'!is_lmem <<', b'(u32)!is_lmem <<')
             name += '.inc'
         path = out / name
         path.parent.mkdir(parents=True, exist_ok=True)
