@@ -146,6 +146,33 @@ static uint32_t *gdrst, *guc_status;
 static enum { NO_CT, CT_OK, CT_FAIL, CT_TIMEOUT, CT_AUTH, CT_RETRY, CT_KEY } ct_case;
 static unsigned requests, ct_base;
 
+static enum { RING_OK, RING_FENCE, RING_SHORT, RING_OVERFLOW, RING_TIMEOUT,
+    RING_FAILURE, RING_ORIGIN, RING_RETRY, RING_STATUS } ring_case;
+static unsigned sends;
+
+static uint32_t *ct_page(unsigned index)
+{
+	return (void *)(test_ram + (guc_pages - 6 + index) * PAGE);
+}
+
+static void emulate_ring(void)
+{
+	uint32_t *tx = ct_page(0), *rx = tx + 512;
+	uint32_t *send = ct_page(1), *recv = ct_page(2);
+	assert(!sends++ && ct_case == CT_OK);
+	assert(!tx[0] && tx[1] == 3 && !tx[2] && !rx[0] && !rx[1] && !rx[2]);
+	assert(send[0] == 0x10002 && send[1] == 0x40 && !send[2] && !send[3]);
+	tx[0] = 3;
+	if (ring_case == RING_TIMEOUT)
+		return;
+	recv[0] = ring_case == RING_FENCE ? 0x20001 : 0x10001;
+	recv[1] = ring_case == RING_FAILURE ? 0xe0000002 :
+	    ring_case == RING_ORIGIN ? 0x70000000 :
+	    ring_case == RING_RETRY ? 0xd0000000 : 0xf0000000;
+	rx[2] = ring_case == RING_STATUS;
+	rx[1] = ring_case == RING_SHORT ? 1 : ring_case == RING_OVERFLOW ? 4096 : 2;
+}
+
 static void emulate_mailbox(void)
 {
 	uint32_t *notify = &tile[0x1f0 / 4], *msg = &tile[0x240 / 4];
@@ -157,6 +184,10 @@ static void emulate_mailbox(void)
 	assert(*notify == 1 && *guc_status == 0x8000f00a && !*dma_ctrl && !*gdrst);
 	assert((*render_ack & *wake_ack & 1) && *wake_req == 0x10001);
 	*notify = 0;
+	if (requests == 7) {
+		emulate_ring();
+		return;
+	}
 	unsigned i = requests++;
 	if (ct_case == CT_RETRY)
 		i = 0;
@@ -842,6 +873,19 @@ static void test_guc_resident(unsigned fw)
 		}
 	}
 	assert(!tile);
+	if (ct_case == CT_OK) {
+		const char *outcomes[] = {"log control acknowledged", "unexpected fence",
+		    "invalid response frame", "invalid queue descriptor", "response timeout",
+		    "log control rejected", "unexpected HXG response", "retry requested",
+		    "invalid queue descriptor"};
+		assert(sends == 1 && g->ct_exchange && !strcmp(g->ct_exchange, outcomes[ring_case]));
+		bool consumed = ring_case == RING_OK || ring_case == RING_FAILURE || ring_case == RING_RETRY;
+		assert(ct_page(0)[512] == (consumed ? 2U : 0U));
+		if (consumed)
+			assert(g->ct_response == ct_page(2)[1]);
+	} else {
+		assert(!sends && !g->ct_exchange);
+	}
 	if (ct_case) {
 		const char *status[] = {NULL, "enabled, submission off", "request rejected",
 		    "reply timeout", "skipped, authenticated boot required", "retry limit",
@@ -883,7 +927,15 @@ int main(int argc, char **argv)
 	if (!strcmp(trial, "--guc-timeout")) upload_case = DMA_TIMEOUT;
 	if (!strcmp(trial, "--guc-stall")) upload_case = BOOT_TIMEOUT;
 	if (!strcmp(trial, "--guc-auth")) upload_case = BAD_AUTH;
-	if (!strcmp(trial, "--guc-ct")) ct_case = CT_OK;
+	const char *ring_tests[] = {"--guc-ct", "--ring-fence", "--ring-short",
+	    "--ring-overflow", "--ring-timeout", "--ring-failure", "--ring-origin",
+	    "--ring-retry", "--ring-status"};
+	for (unsigned i = 0; i < sizeof(ring_tests) / sizeof(ring_tests[0]); i++) {
+		if (!strcmp(trial, ring_tests[i])) {
+			ct_case = CT_OK;
+			ring_case = i;
+		}
+	}
 	if (!strcmp(trial, "--ct-fail")) ct_case = CT_FAIL;
 	if (!strcmp(trial, "--ct-timeout")) ct_case = CT_TIMEOUT;
 	if (!strcmp(trial, "--ct-auth")) ct_case = CT_AUTH;

@@ -62,7 +62,8 @@ struct i915_guc_info {
 	uint32_t dma_bytes, signature_bytes, private_bytes;
 	bool staged, retained;
 	const char *pin_status, *upload_status, *ct_status;
-	uint32_t ct_reply, ct_acked;
+	const char *ct_exchange;
+	uint32_t ct_reply, ct_acked, ct_response;
 	const char *wopcm_status, *observed_load, *reset_status;
 	uint32_t wopcm_base, wopcm_size;
 	uint8_t bootrom, ukernel, auth;

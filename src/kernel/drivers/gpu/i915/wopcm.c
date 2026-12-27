@@ -2,6 +2,7 @@
 /* Single-owner, boot-only MTL primary GT probe. IFWI owns partitioning
  * on devices with a separate media GT. Never program the lock registers. */
 #include "kernel/timer.h"
+#include "kernel/vmm.h"
 #include "arch/x86_64/pci_resource.h"
 #include "guc.h"
 #include "scanout.h"
@@ -245,7 +246,7 @@ reset_idle_guc(struct intel_uncore *uc, struct i915_guc_info *g)
 	return "MIA reset confirmed";
 }
 
-#include "upstream/drivers/gpu/drm/i915/gt/uc/abi/guc_messages_abi.h"
+#include "upstream/drivers/gpu/drm/i915/gt/uc/abi/guc_communication_ctb_abi.h"
 #include "upstream/drivers/gpu/drm/i915/gt/uc/abi/guc_actions_abi.h.inc"
 #include "upstream/drivers/gpu/drm/i915/gt/uc/abi/guc_klvs_abi.h.inc"
 
@@ -318,6 +319,92 @@ ct_request(struct intel_uncore *uc, struct i915_guc_info *g,
 	return "retry limit";
 }
 
+/* One synchronous exchange on freshly enabled CTBs. No IRQ consumer or
+ * scheduler can race us. Leave unsolicited messages for a future consumer. */
+static void
+ct_sync(const volatile void *line)
+{
+	/* The staging flush already checked CLFLUSH and 64-byte cache lines.
+	 * Publish CPU writes or discard stale reads of GuC-owned fields. */
+	__asm__ volatile ("clflush (%0); mfence" : : "r"(line) : "memory");
+}
+
+static const char *
+ct_exchange(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *notify)
+{
+	const struct i915_buffer *pool = uc->pool;
+	if (!pool->bound || pool->pinned < I915_GUC_CT_PAGES ||
+	    !pci_arl_p_display_current(uc->owner) || !ct_ready(uc))
+		return "transport unavailable";
+
+	/* GGTT adjacency does not imply physical adjacency. This single
+	 * transaction uses only the first cache line of either command ring. */
+	size_t first = pool->pinned - I915_GUC_CT_PAGES;
+	uintptr_t base = vmm_hhdm_offset();
+	volatile u8 *desc = (void *)(base + pool->object->pages[first]);
+	volatile struct guc_ct_buffer_desc *tx = (volatile void *)desc;
+	volatile struct guc_ct_buffer_desc *rx = (volatile void *)(desc + 2048);
+	volatile u32 *send = (void *)(base + pool->object->pages[first + 1]);
+	volatile u32 *recv = (void *)(base + pool->object->pages[first + 2]);
+	ct_sync(tx);
+	ct_sync(rx);
+	if (tx->status || rx->status || tx->head || tx->tail || rx->head || rx->tail)
+		return "queues not empty";
+
+	/* drm-kmod guc_action_control_log(false, false, 0). Preserve the
+	 * disabled log level. Fence 1 is unique for this boot-only request. */
+	send[0] = (1U << 16) | 2U;
+	send[1] = INTEL_GUC_ACTION_UK_LOG_ENABLE_LOGGING;
+	send[2] = 0;
+	ct_sync(send);
+	if (!ct_ready(uc))
+		return "GT changed before send";
+	tx->tail = 3;
+	ct_sync(tx);
+	*notify = GUC_SEND_TRIGGER;
+	uint64_t start = timer_monotonic_ns();
+	for (unsigned i = 0; i < 2000000; i++) {
+		if (!ct_ready(uc))
+			return "GT changed during exchange";
+		ct_sync(rx);
+		ct_sync(tx);
+		u32 tail = rx->tail;
+		if (rx->status || tx->status || tx->tail != 3 || tx->head > 3 ||
+		    rx->head || tail >= 4 * SZ_4K / sizeof(u32))
+			return "invalid queue descriptor";
+		if (tail) {
+			ct_sync(recv);
+			u32 header = recv[0];
+			if (tail < GUC_CTB_HXG_MSG_MIN_LEN ||
+			    (header & (GUC_CTB_MSG_0_FORMAT | GUC_CTB_MSG_0_RESERVED)) ||
+			    (header & GUC_CTB_MSG_0_NUM_DWORDS) != 1)
+				return "invalid response frame";
+			if (REG_FIELD_GET(GUC_CTB_MSG_0_FENCE, header) != 1)
+				return "unexpected fence";
+			u32 reply = recv[1];
+			g->ct_response = reply;
+			u32 type = REG_FIELD_GET(GUC_HXG_MSG_0_TYPE, reply);
+			if (!(reply & GUC_HXG_MSG_0_ORIGIN) ||
+			    (type != GUC_HXG_TYPE_RESPONSE_SUCCESS &&
+			    type != GUC_HXG_TYPE_RESPONSE_FAILURE &&
+			    type != GUC_HXG_TYPE_NO_RESPONSE_RETRY))
+				return "unexpected HXG response";
+			rx->head = 2;
+			ct_sync(rx);
+			if (type == GUC_HXG_TYPE_RESPONSE_FAILURE)
+				return "log control rejected";
+			if (type == GUC_HXG_TYPE_NO_RESPONSE_RETRY)
+				return "retry requested";
+			return (reply & GUC_HXG_MSG_0_AUX) ?
+			    "unexpected response data" : "log control acknowledged";
+		}
+		if (timer_monotonic_ns() - start >= 100000000ULL)
+			break;
+		__asm__ volatile ("pause");
+	}
+	return "response timeout";
+}
+
 static const char *
 ct_enable(struct intel_uncore *uc, struct i915_guc_info *g)
 {
@@ -351,6 +438,8 @@ ct_enable(struct intel_uncore *uc, struct i915_guc_info *g)
 		}
 		const u32 enable[] = { GUC_ACTION_HOST2GUC_CONTROL_CTB, GUC_CTB_CONTROL_ENABLE };
 		error = ct_request(uc, g, ptr, enable, HOST2GUC_CONTROL_CTB_REQUEST_MSG_LEN, 0);
+		if (!error)
+			g->ct_exchange = ct_exchange(uc, g, ptr);
 	}
 out:
 	if (!pci_mmio_release(&mailbox))
