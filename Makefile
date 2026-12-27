@@ -156,7 +156,8 @@ $(WESTON_DIR)/i915.iso: $(WESTON_DIR)/check.iso Makefile
 	  entry 'Weston Live (Intel 7d51 display probe)' 3120x2080x32 i915=probe; \
 	  entry 'Weston Live (Intel 7d51 AUX probe)' 3120x2080x32 i915=aux; \
 	  entry 'Weston Live (fallback)' 1024x768x32 i915=off; \
-	  entry 'Weston Live (Intel 7d51 memory scan)' 3120x2080x32 i915=memory; } > "$$tree/limine.conf"; \
+	  entry 'Weston Live (Intel 7d51 memory scan)' 3120x2080x32 i915=memory; \
+	  entry 'Weston Live (EXPERIMENTAL Intel 7d51 hardware flips)' 3120x2080x32 i915=flip; } > "$$tree/limine.conf"; \
 	$(XORRISO) -as mkisofs -R -r -J --efi-boot boot/limine-uefi-cd.bin \
 		-efi-boot-part --efi-boot-image --protective-msdos-label "$$tree" -o "$$image"; \
 	mv "$$image" "$@"
