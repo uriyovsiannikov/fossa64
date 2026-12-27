@@ -709,7 +709,10 @@ upload_guc(struct intel_uncore *uc, struct i915_guc_info *g)
 		return "skipped, GT changed";
 
 	volatile u32 *base = uc->write_regs;
-	for (unsigned i = 0; i < 15; i++)
+	/* guc_ggtt_invalidate(): the firmware and ADS PTEs were installed
+	 * after reset, before CT exists. Use the Gen12 MMIO path once. */
+	base[(GEN12_GUC_TLB_INV_CR.reg - GUC_STATUS.reg) / 4] = GEN12_GUC_TLB_INV_CR_INVALIDATE;
+	for (unsigned i = 0; i <= GUC_CTL_MAX_DWORDS; i++)
 		base[(SOFT_SCRATCH(i).reg - GUC_STATUS.reg) / 4] = prep->writes[i].value;
 	base[(GUC_SHIM_CONTROL.reg - GUC_STATUS.reg) / 4] = prep->writes[15].value;
 	*uc->pm = prep->writes[16].value;
@@ -890,7 +893,7 @@ i915_wopcm_probe(const struct pci_device_lease *owner, const struct pci_bar_reso
 	        FORCEWAKE_ACK_GT_MTL.reg - FORCEWAKE_ACK_RENDER_GEN9.reg + 4, &ack) &&
 	    (request_reset ? pci_mmio_map : pci_mmio_map_readonly)(owner, bar, GEN6_GDRST.reg, 4, &reset) &&
 	    (upload ? pci_mmio_map : pci_mmio_map_readonly)(owner, bar, GUC_STATUS.reg,
-	        DMA_GUC_WOPCM_OFFSET.reg - GUC_STATUS.reg + 4, &regs) &&
+	        (upload ? GEN12_GUC_TLB_INV_CR.reg : DMA_GUC_WOPCM_OFFSET.reg) - GUC_STATUS.reg + 4, &regs) &&
 	    (!upload || (pci_mmio_map(owner, bar, GEN9_GT_PM_CONFIG.reg, 4, &pm) &&
 	        pci_mmio_lease_address(&pm, &doorbell))) &&
 	    pci_mmio_map(owner, bar, FORCEWAKE_GT_GEN9.reg,

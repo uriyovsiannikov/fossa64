@@ -308,6 +308,7 @@ static void emulate_upload(void)
 	if (*dma_ctrl == 0x110011) {
 		assert(!starts++ && !*gdrst && *guc_status == 1 && pm && *pm == 1);
 		assert((*render_ack & *wake_ack & 1) && *wake_req == 0x10001);
+		assert(guc_status[0xee8 / 4] == 1); /* Gen12 pre-CT GGTT invalidation */
 		assert(guc_status[0x64 / 4] == 0x8602);
 		assert(guc_status[0x180 / 4 + 3] == (registration_mode() ? 0U : 0x4000U));
 		assert(guc_status[0x180 / 4 + 5] == (0x12000000 >> 11));
