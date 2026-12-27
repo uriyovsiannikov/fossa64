@@ -9,6 +9,10 @@
 
 #define GMD_ID_GRAPHICS				_MMIO(0xd8c)
 
+#define GEN12_BCS0_AUX_INV			_MMIO(0x4248)
+
+#define   AUX_INV				REG_BIT(0)
+
 #define GEN6_GDRST				_MMIO(0x941c)
 #define   GEN6_GRDOM_FULL			(1 << 0)
 

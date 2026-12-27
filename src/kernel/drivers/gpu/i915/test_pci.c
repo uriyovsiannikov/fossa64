@@ -528,7 +528,9 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		return true;
 	}
 	bool writable = (flags & VMM_WRITE) && pa != REG_BASE + 0x64000;
-	if (writable && pa == REG_BASE + 0x9000) {
+	if (writable && pa == REG_BASE + 0x22000) {
+		assert(registration_mode() && (*wake_ack & *render_ack & 1));
+	} else if (writable && pa == REG_BASE + 0x9000) {
 		assert((mode == I915_GUC_RESET || pin_mode()));
 	} else if (writable && pa == REG_BASE + 0xa000) {
 		assert((mode == I915_WOPCM || (mode == I915_GUC_RESET || pin_mode())) && wake_ack);
@@ -597,6 +599,8 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		r[0x68 / 4] = wake_case == PRIVILEGED ? 1U << 29 : 0;
 	} else if (pa == REG_BASE + 0x190000) {
 		tile = r;
+	} else if (pa == REG_BASE + 0x22000) {
+		assert(writable);
 	} else if (pa == REG_BASE + 0x44000) {
 		de = r;
 		de[0x404 / 4] = UINT32_MAX;
@@ -681,6 +685,8 @@ bool vmm_unmap_page(struct address_space *space, uint64_t va, uint64_t *pa)
 			    (guc_occupied && *pa == GSM_BASE + 0x12000 * 8)) && !j ? 2U : 0U));
 		written[n] = false;
 	}
+	if (*pa == REG_BASE + 0x22000)
+		assert(((uint32_t *)(uintptr_t)va)[0x1d0 / 4] == 0x18000800);
 	if (*pa == REG_BASE + 0x9000)
 		gdrst = NULL;
 	if (*pa == REG_BASE + 0x138000 && pm) {
@@ -994,6 +1000,9 @@ static void test_pinned_copy(void)
 	const uint32_t *regs = model_ggtt(lrc + PAGE);
 	uint64_t root = ((uint64_t)regs[49] << 32) | regs[51];
 	assert(!regs[5] && regs[7] == 88 && regs[11] == 1);
+	const uint32_t *wa = model_ggtt(regs[19] & ~4095U);
+	assert(wa[0] == 0x5100000e && wa[4] == 0x3ff000 && wa[16] == 0x5000000);
+	assert(model_ppgtt(root, wa[4], true) != model_ppgtt(root, 0x8000000, true));
 	const uint32_t *ring = model_ggtt(regs[9]);
 	assert(ring[5] == 0x18800101 && !ring[7]);
 	const uint32_t *cmd = model_ppgtt(root, ring[6], false);

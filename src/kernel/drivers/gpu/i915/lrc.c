@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Single fresh BCS0 image. All GGTT addresses refer to a private RAM model. */
+/* Single fresh BCS0 image. The caller owns the GGTT mapping. */
 #include <string.h>
 #include "blt.h"
 #include "kernel/errno.h"
 #include "i915_reg_defs.h"
+#include "upstream/drivers/gpu/drm/i915/gt/intel_gt_regs.h.inc"
 #include "upstream/drivers/gpu/drm/i915/i915_reg.h.inc"
 #include "upstream/drivers/gpu/drm/i915/gt/intel_engine_regs.h.inc"
 #include "upstream/drivers/gpu/drm/i915/gt/intel_gpu_commands.h.inc"
@@ -21,7 +22,14 @@
 #define PTR_ERR(p) (-ENOSPC)
 
 struct intel_engine_cs { u32 mmio_base; const struct i915_gt_info *i915; };
-struct intel_context { u32 wa_bb_page, base; };
+struct intel_context { u32 wa_bb_page, state; const struct intel_engine_cs *engine; };
+#define LRC_STATE_OFFSET PAGE_SIZE
+#define i915_ggtt_offset(state) (state)
+static int lrc_ring_gpr0(const struct intel_engine_cs *engine)
+{
+	(void)engine;
+	return 0x84; /* graphics IP >= 12.55 */
+}
 struct i915_request {
 	struct intel_context *context;
 	struct { u32 seqno; } fence;
@@ -31,7 +39,7 @@ struct i915_request {
 
 static u32 lrc_indirect_bb(const struct intel_context *ce)
 {
-	return ce->base + ce->wa_bb_page * PAGE_SIZE;
+	return ce->state + ce->wa_bb_page * PAGE_SIZE;
 }
 
 #define GEM_BUG_ON(x) do { if (x) __builtin_trap(); } while (0)
@@ -52,6 +60,44 @@ static u32 *intel_ring_begin(struct i915_request *rq, unsigned count)
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #include "upstream/drivers/gpu/drm/i915/gt/gen8_engine_cs.c.inc"
 #pragma GCC diagnostic pop
+
+/* intel_lrc.c setup_indirect_ctx_bb and setup_per_ctx_bb specialized
+ * for primary BCS0. MTL has no flat CCS and its GSI offset is zero. */
+static void
+setup_bcs_workarounds(const struct intel_context *ce, u32 *const pages[])
+{
+	u32 *regs = pages[I915_LRC_REGS];
+	u32 *start = pages[I915_LRC_INDIRECT];
+	u32 *cs = gen12_emit_restore_scratch(ce, gen12_emit_timestamp_wa(ce, start));
+	*cs++ = MI_LOAD_REGISTER_IMM(1) | MI_LRI_MMIO_REMAP_EN;
+	*cs++ = GEN12_BCS0_AUX_INV.reg;
+	*cs++ = AUX_INV;
+	*cs++ = MI_SEMAPHORE_WAIT_TOKEN | MI_SEMAPHORE_REGISTER_POLL |
+	    MI_SEMAPHORE_POLL | MI_SEMAPHORE_SAD_EQ_SDD;
+	*cs++ = 0;
+	*cs++ = GEN12_BCS0_AUX_INV.reg;
+	*cs++ = 0;
+	*cs++ = 0;
+	while (offset_in_page(cs) % 64)
+		*cs++ = MI_NOOP;
+	regs[0x15] = lrc_indirect_bb(ce) | (u32)((cs - start) / 16);
+	regs[0x17] = GEN12_CTX_RCS_INDIRECT_CTX_OFFSET_DEFAULT << 6;
+	setup_predicate_disable_wa(ce, start + DG2_PREDICATE_RESULT_BB / sizeof(u32));
+
+	cs = pages[I915_LRC_PER_CTX];
+	if (ce->engine->i915->release <= 71) {
+		/* Wa_16018031267 and Wa_16018063123. Remaining words are zero. */
+		cs[0] = XY_FAST_COLOR_BLT_CMD | (16 - 2);
+		cs[1] = REG_FIELD_PREP(XY_FAST_COLOR_BLT_MOCS_MASK, ce->engine->i915->uc_index << 1) | 0x3f;
+		cs[3] = 4 << 16 | 1;
+		cs[4] = I915_BLT_WA;
+		cs[13] = 0x20004004;
+		cs[14] = 0x10;
+		cs += 16;
+	}
+	*cs = MI_BATCH_BUFFER_END;
+	regs[0x13] = (lrc_indirect_bb(ce) + PAGE_SIZE) | PER_CTX_BB_FORCE | PER_CTX_BB_VALID;
+}
 
 bool
 i915_lrc_build(const struct i915_gt_info *gt, u64 root, u32 base,
@@ -74,7 +120,7 @@ i915_lrc_build(const struct i915_gt_info *gt, u64 root, u32 base,
 		memset(pages[i], 0, PAGE_SIZE);
 
 	const struct intel_engine_cs engine = {BLT_RING_BASE, gt};
-	struct intel_context ce = {I915_LRC_INDIRECT, base};
+	struct intel_context ce = {I915_LRC_INDIRECT, base, &engine};
 	u32 *regs = pages[I915_LRC_REGS];
 	set_offsets(regs, dg2_xcs_offsets, &engine, true);
 	const u32 control = CTX_CTRL_INHIBIT_SYN_CTX_SWITCH | CTX_CTRL_ENGINE_CTX_RESTORE_INHIBIT;
@@ -84,8 +130,7 @@ i915_lrc_build(const struct i915_gt_info *gt, u64 root, u32 base,
 	regs[CTX_PDP0_LDW] = lower_32_bits(root);
 	regs[CTX_RING_START] = base + I915_LRC_RING * PAGE_SIZE;
 	regs[CTX_RING_CTL] = RING_CTL_SIZE(PAGE_SIZE) | RING_VALID;
-	setup_predicate_disable_wa(&ce, pages[I915_LRC_INDIRECT] +
-	    DG2_PREDICATE_RESULT_BB / sizeof(u32));
+	setup_bcs_workarounds(&ce, pages);
 
 	regs[CTX_RING_TAIL] = I915_BCS_FIRST_TAIL;
 	return i915_lrc_copy_slot(pages[I915_LRC_RING], base, 0, seqno);
@@ -99,7 +144,7 @@ i915_lrc_copy_slot(u32 *ring, u32 base, unsigned slot, u32 seqno)
 	if (!ring || offset_in_page(ring) || slot >= I915_BCS_STEPS || !seqno ||
 	    !base || !IS_ALIGNED(base, PAGE_SIZE) || base > UINT32_MAX - I915_LRC_PAGES * PAGE_SIZE)
 		return false;
-	struct intel_context ce = {I915_LRC_INDIRECT, base};
+	struct intel_context ce = {I915_LRC_INDIRECT, base, NULL};
 	struct i915_request rq = {
 		.context = &ce, .fence.seqno = seqno,
 		.start = ring + slot * (I915_BCS_RING_STRIDE / sizeof(u32)),

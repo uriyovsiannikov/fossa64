@@ -103,6 +103,15 @@ static void test_lrc(void)
 	assert(r[48] == 0x22274 && r[49] == (root >> 32));
 	assert(r[50] == 0x22270 && r[51] == (uint32_t)root && r[52] == 0x05000001);
 	assert(r[113] == 0x1000000 && !pages[5][0]);
+	assert(r[19] == base + 0x3005 && r[21] == base + 0x2002 && r[23] == 0x340);
+	const uint32_t *ind = pages[2], *per = pages[3];
+	assert(ind[0] == 0x14c80002 && ind[1] == 0x600 && ind[2] == base + 0x108c);
+	assert(ind[6] == 0x3a8 && ind[9] == 0x3a8 && ind[12] == base + 0x1214);
+	assert(ind[14] == 0x11020001 && ind[15] == 0x4248 && ind[16] == 1);
+	assert(ind[17] == 0xe01c003 && ind[19] == 0x4248 && !ind[31]);
+	assert(per[0] == 0x5100000e && per[1] == 0x240003f && per[3] == 0x40001);
+	assert(per[4] == 0x3ff000 && !per[5] && per[13] == 0x20004004);
+	assert(per[14] == 16 && !per[15] && per[16] == 0x5000000);
 	assert(wa[0] == 0x10400002 && wa[1] == base + 0x2ff8 && !wa[3]);
 	assert(wa[4] == 0x05008000 && wa[5] == 0x00800000);
 	assert(wa[6] == wa[0] && wa[7] == wa[1] && wa[9] == 1 && wa[10] == 0x05000000);
@@ -113,6 +122,10 @@ static void test_lrc(void)
 		0x01000000, 0x04000001, 0x02800000, 0, 0
 	};
 	assert(!memcmp(pages[4], ring, sizeof(ring)));
+	struct i915_gt_info later = mtl;
+	later.release = 74;
+	assert(i915_lrc_build(&later, root, base, pages, 43));
+	assert(per[0] == 0x5000000 && !per[1]);
 }
 
 int main(void)

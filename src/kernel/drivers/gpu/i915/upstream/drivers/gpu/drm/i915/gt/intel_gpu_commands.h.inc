@@ -26,6 +26,12 @@
 #define   MI_ARB_DISABLE		(0<<0)
 #define MI_BATCH_BUFFER_END	MI_INSTR(0x0a, 0)
 
+#define MI_SEMAPHORE_WAIT_TOKEN	MI_INSTR(0x1c, 3) /* GEN12+ */
+#define   MI_SEMAPHORE_REGISTER_POLL	(1 << 16)
+#define   MI_SEMAPHORE_POLL		(1 << 15)
+
+#define   MI_SEMAPHORE_SAD_EQ_SDD	(4 << 12)
+
 #define MI_STORE_DWORD_IMM_GEN4	MI_INSTR(0x20, 2)
 
 #define   MI_USE_GGTT		(1 << 22) /* g4x+ */
@@ -33,6 +39,7 @@
 #define MI_LOAD_REGISTER_IMM(x)	MI_INSTR(0x22, 2*(x)-1)
 
 #define   MI_LRI_LRM_CS_MMIO		REG_BIT(19)
+#define   MI_LRI_MMIO_REMAP_EN		REG_BIT(17)
 
 #define   MI_LRI_FORCE_POSTED		(1<<12)
 
@@ -44,6 +51,8 @@
 #define   MI_FLUSH_DW_USE_GTT		(1<<2)
 
 #define MI_LOAD_REGISTER_MEM_GEN8  MI_INSTR(0x29, 2)
+#define MI_LOAD_REGISTER_REG    MI_INSTR(0x2A, 1)
+#define   MI_LRR_SOURCE_CS_MMIO		REG_BIT(18)
 
 #define MI_BATCH_BUFFER_START_GEN8	MI_INSTR(0x31, 1)
 

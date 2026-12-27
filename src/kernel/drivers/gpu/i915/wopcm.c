@@ -8,6 +8,8 @@
 #include "blt.h"
 #include "scanout.h"
 #include "i915_reg_defs.h"
+#include "upstream/drivers/gpu/drm/i915/i915_reg.h.inc"
+#include "upstream/drivers/gpu/drm/i915/gt/intel_engine_regs.h.inc"
 #include "upstream/drivers/gpu/drm/i915/gt/intel_lrc_reg.h.inc"
 #include "upstream/drivers/gpu/drm/i915/gt/intel_gt_regs.h.inc"
 #include "upstream/drivers/gpu/drm/i915/gt/uc/intel_guc_reg.h.inc"
@@ -440,6 +442,31 @@ g2h_word(const struct i915_buffer *pool, u32 cursor)
 	return words + cursor % G2H_PAGE_WORDS;
 }
 
+/* intel_workarounds.c bcs_engine_wa_init. Pair the per-context
+ * fast-color BLT with round-robin arbitration while GT wake is held. */
+static bool
+bcs_arbitration(struct intel_uncore *uc)
+{
+	if (i915_boot_snapshot()->gt.release > 71)
+		return true;
+	struct pci_mmio_lease lease = {0};
+	volatile void *ptr;
+	if (!pci_mmio_map(uc->owner, uc->bar, ECOSKPD(BLT_RING_BASE).reg, 4, &lease))
+		return false;
+	bool ok = false;
+	if (pci_mmio_lease_address(&lease, &ptr) && pci_arl_p_display_current(uc->owner) &&
+	    ct_ready(uc)) {
+		volatile u32 *reg = ptr;
+		const u32 mask = XEHP_BLITTER_SCHEDULING_MODE_MASK;
+		const u32 value = XEHP_BLITTER_ROUND_ROBIN_MODE;
+		u32 old = *reg;
+		if (old != UINT32_MAX && (old & mask) != value)
+			*reg = __MASKED_FIELD(mask, value);
+		ok = old != UINT32_MAX && (*reg & mask) == value;
+	}
+	return pci_mmio_release(&lease) && ok;
+}
+
 /* One outstanding fast request. Registration has no reply. For a single
  * LRC with a populated ring, MODE_SET(ENABLE) also submits the batch.
  * Requests and events span at most two lines each, including ring wrap. */
@@ -458,6 +485,8 @@ bcs_register_trial(struct intel_uncore *uc, struct i915_guc_info *g, volatile u3
 	if (!frame && copy && (uc->pool->pinned < I915_GUC_CT_PAGES + I915_BCS_PAGES ||
 	    bcs_seqno(uc->pool) || !bcs_data_matches(uc->pool, 0)))
 		return "copy preflight failed";
+	if (copy && !bcs_arbitration(uc))
+		return "BCS0 arbitration unavailable";
 	for (unsigned phase = REGISTER; phase <= DEREGISTER; phase++) {
 		bool schedule = phase == ENABLE || phase == DISABLE;
 		bool update = phase == UPDATE1 || phase == UPDATE2;
@@ -941,7 +970,7 @@ i915_wopcm_probe(const struct pci_device_lease *owner, const struct pci_bar_reso
 				presenter.uc = uc;
 				presenter.uc.owner = &presenter.owner;
 				presenter.uc.wake = &presenter.wake;
-				presenter.uc.bar = NULL;
+				presenter.uc.bar = &presenter.bar;
 				presenter.uc.reset_request = presenter.uc.pm = presenter.uc.write_regs = NULL;
 				presenter.ack = ack;
 				presenter.req = req;
