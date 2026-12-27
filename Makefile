@@ -133,10 +133,10 @@ weston-package: $(WESTON_DIR)/stage.ready $(BUILD_DIR)/pkg/pkg-build
 
 weston-iso: $(WESTON_DIR)/check.iso
 
-$(WESTON_DIR)/check.iso: $(WESTON_DIR)/stage.ready $(BUILD_DIR)/populate_root $(RUNTIME_FILES) \
+$(WESTON_DIR)/check.iso: $(WESTON_DIR)/stage.ready $(BUILD_DIR)/populate_root $(RUNTIME_FILES) $(COREUTILS_ELFS) \
 		$(BUILD_DIR)/init.elf $(BUILD_DIR)/shell.elf src/user/init/console.conf \
 		$(BUILD_DIR)/kernel.elf $(BUILD_DIR)/initramfs.cpio src/tools/packers/mksilliconfs.py
-	sh src/user/weston/iso.sh
+	sh src/user/weston/iso.sh $(COREUTILS_ELFS)
 
 weston-check: check-ovmf weston-iso
 	python3 src/user/weston/check.py
