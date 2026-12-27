@@ -72,7 +72,8 @@ static uint32_t published;
 static bool have_edid;
 static bool changed_entry, invalid_local, fragmented, occupied;
 static unsigned allocations, pins, guc_pages;
-static bool fail_signature_pin, pinning_guc;
+static bool pinning_guc;
+static unsigned fail_guc_pin;
 bool dma_identity_addressing_available(void) { return true; }
 bool shm_object_create(size_t count, struct shm_object **out)
 {
@@ -97,7 +98,7 @@ bool shm_object_release(struct shm_object *o)
 bool pmm_dma_pin_contiguous(uint64_t address, size_t count)
 {
 	assert(count == 1 && address >= 0x100000000ULL);
-	if (fail_signature_pin && pinning_guc && pins + 1 == guc_pages)
+	if (pinning_guc && pins + 1 == fail_guc_pin)
 		return false;
 	pins++;
 	return true;
@@ -711,20 +712,25 @@ int main(int argc, char **argv)
 	};
 	struct limine_file guc = {.address=image, .size=sizeof(image)};
 	boot.i915_guc = &guc;
-	guc_pages = 3;
-	memset(test_ram + 2 * PAGE, 0xff, PAGE);
+	guc_pages = 3 + I915_GUC_LOG_PAGES;
+	memset(test_ram + 2 * PAGE, 0xff, (guc_pages - 2) * PAGE);
 	probe(true);
 	assert(!strcmp(s->guc.status, "DMA setup verified in RAM, upload off"));
 	assert(!memcmp(test_ram, image, 4612) && !test_ram[4612]);
 	assert(!memcmp(test_ram + 2 * PAGE, (uint8_t *)image + 4228, 384));
 	for (unsigned i = 384; i < PAGE; i++)
 		assert(!test_ram[2 * PAGE + i]);
+	for (unsigned i = 3 * PAGE; i < guc_pages * PAGE; i++)
+		assert(!test_ram[i]);
 	assert(!wake_maps && !s->guc.wopcm_status);
 	mode = I915_WOPCM;
-	fail_signature_pin = true;
+	fail_guc_pin = 3;
 	probe(true);
 	assert(!strcmp(s->guc.status, "firmware pin failed") && !wake_maps && !s->guc.staged);
-	fail_signature_pin = false;
+	fail_guc_pin = guc_pages;
+	probe(true);
+	assert(!strcmp(s->guc.status, "firmware pin failed") && !wake_maps && !s->guc.staged);
+	fail_guc_pin = 0;
 	const char *results[] = {
 		[WAKE_OK]="locked, firmware fits", [BUSY]="forcewake busy",
 		[NO_ACK]="forcewake timeout", [STUCK]="forcewake release timeout",
@@ -779,12 +785,12 @@ int main(int argc, char **argv)
 		fclose(file);
 		struct i915_guc_info parsed;
 		assert(i915_guc_parse(blob, guc.size, &parsed));
-		guc_pages = (parsed.dma_bytes + parsed.signature_bytes + PAGE - 1) / PAGE + 1;
+		guc_pages = (parsed.dma_bytes + parsed.signature_bytes + PAGE - 1) / PAGE + 1 + I915_GUC_LOG_PAGES;
 		probe(true);
 		assert(!strcmp(s->guc.status, "DMA setup verified in RAM, upload off"));
 		assert(!strcmp(s->guc.wopcm_status, "locked, firmware fits"));
 		assert(!memcmp(test_ram, blob, s->guc.dma_bytes + s->guc.signature_bytes));
-		assert(!memcmp(test_ram + (guc_pages - 1) * PAGE,
+		assert(!memcmp(test_ram + (guc_pages - I915_GUC_LOG_PAGES - 1) * PAGE,
 		    blob + s->guc.dma_bytes, s->guc.signature_bytes));
 	}
 	mode = I915_MEMORY;

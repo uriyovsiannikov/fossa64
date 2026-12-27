@@ -346,6 +346,11 @@ microcode and signature in pinned pages and releases them immediately.
 The transfer model reserves the primary firmware slot at 0xfee00000 and
 a separate signature page at 0x10000000 in a simulated 4 GiB GGTT. It
 copies the 384-byte signature into this page and clears its padding.
+The trial pins and clears another 275 pages for the GuC log state,
+crash dump, debug and capture sections. A RAM trace encodes the scratch
+parameters, shim and doorbell setup with scheduling disabled. It uses
+a placeholder ADS address at 0x12000000. Hardware submission requires
+a populated ADS with engine data, register sets and context images.
 The imported DMA setup records seven writes in RAM including the
 signature pointer, WOPCM destination 0x2000 and the masked start command.
 The DMA byte count excludes the signature. These addresses are never
@@ -373,6 +378,11 @@ drm-kmod layout check reserves 36 KiB for hardware contexts and 24 KiB
 for GuC reserved space and stack. The firmware-managed partition may
 extend beyond the default 2 MiB bound, up to 8 MiB. The reported boot
 ROM, microkernel and authentication fields are sampled raw status codes.
+The GuC hardware line describes the existing controller. An active GuC
+DMA transfer is observed for up to 100 ms while forcewake remains held.
+Other transfers are left alone. The driver uses drm-kmod guc_load_done
+to decode startup errors and reports authentication separately from
+readiness. No observation authenticates the file passed by Limine.
 A fit only confirms capacity. The driver leaves the BIOS partition,
 DMA controls, GuC reset state and command queues untouched.
 
