@@ -238,7 +238,7 @@ i915_memory_scan(const struct pci_device_lease *claim, const struct pci_bar_reso
  * the call to the buffer trial. The boot probe is single-threaded. */
 const char *
 i915_memory_trial(const struct pci_device_lease *claim,
-	const struct pci_bar_resource *bar, uint64_t gsm, const struct i915_snapshot *s)
+	const struct pci_bar_resource *bar, uint64_t gsm, struct i915_snapshot *s)
 {
 	static uint64_t copy[2][8192 + 2];
 	struct i915_binding windows[2] = {0};
@@ -273,7 +273,7 @@ i915_memory_trial(const struct pci_device_lease *claim,
 		windows[i].entries = copy[i];
 		windows[i].count = count;
 	}
-	return i915_buffer_test(s->pitch, s->height, windows, false);
+	return i915_buffer_test(s->pitch, s->height, windows, false, s);
 }
 
 /* Explicit boot-only exercise. Never arm a plane or submit GPU work.
@@ -304,7 +304,7 @@ i915_live_trial(const struct pci_device_lease *claim,
 		windows[i].entries = ptr;
 		windows[i].count = count;
 	}
-	result = i915_buffer_test(s->pitch, s->height, windows, true);
+	result = i915_buffer_test(s->pitch, s->height, windows, true, NULL);
 out:
 	while (mapped)
 		if (!pci_mmio_release(&maps[--mapped]))

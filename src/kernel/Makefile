@@ -319,7 +319,7 @@ check-i915: | $(BUILD_DIR)
 	$(CC) $(I915_CHECK_FLAGS) $(I915_DIR)/test.c $(I915_CHECK_SRC) -o $(BUILD_DIR)/test-i915
 	$(BUILD_DIR)/test-i915
 	$(CC) $(I915_CHECK_FLAGS) -DKERNEL_SPINLOCK_HOST_TEST -ffunction-sections -Wl,--gc-sections \
-		$(I915_DIR)/test_pci.c src/kernel/tty/fb/framebuffer_blit.c $(I915_RECT) $(I915_DIR)/bind.c $(I915_DIR)/scanout.c \
+		$(I915_DIR)/test_pci.c $(I915_DIR)/blt.c $(I915_DIR)/ppgtt.c src/kernel/tty/fb/framebuffer_blit.c $(I915_RECT) $(I915_DIR)/bind.c $(I915_DIR)/scanout.c \
 		$(I915_CHECK_SRC) $(I915_DIR)/irq.c $(I915_DIR)/flip.c $(I915_DIR)/frame.c $(I915_DIR)/vbt.c $(I915_DIR)/aux.c $(I915_DIR)/dpcd.c $(I915_DIR)/drm_dp.c src/kernel/drivers/bus/pci/pci.c \
 		src/kernel/drivers/bus/pci/pci_resource.c -o $(BUILD_DIR)/test-i915-pci
 	$(BUILD_DIR)/test-i915-pci

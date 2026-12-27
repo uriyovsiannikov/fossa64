@@ -24,6 +24,7 @@ struct i915_blt_batch {
 #define I915_BLT_DST   0x08000000U
 
 struct i915_buffer;
+const char *i915_blt_trial(const struct i915_snapshot *, const struct i915_buffer *);
 bool i915_blt_stage(struct i915_buffer *pool, const struct i915_buffer *pair,
     const struct i915_blt_batch *);
 

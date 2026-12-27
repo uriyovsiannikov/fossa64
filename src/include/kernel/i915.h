@@ -48,7 +48,7 @@ struct i915_memory {
 	uint32_t largest_zero_run, largest_unmapped_dsm_run;
 	uint32_t candidate[2]; /* GGTT page indices, kernel only */
 	uint64_t flip_gsm; /* kernel only, explicit flip probe */
-	const char *buffer_status;
+	const char *buffer_status, *blt_status;
 };
 struct i915_gt_info {
 	uint16_t major;

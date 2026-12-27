@@ -81,3 +81,56 @@ i915_blt_stage(struct i915_buffer *pool, const struct i915_buffer *pair,
 	memcpy(table(pool, BATCH_PAGE), batch->words, batch->used * sizeof(uint32_t));
 	return true;
 }
+
+/* The boot-time RAM trial owns the pair exclusively. Check the directory
+ * links before looking at leaf pages, always through known pool indices. */
+static bool
+verify_data(const struct i915_buffer *pool, const struct i915_buffer *data,
+    unsigned first, uint32_t base, bool writable)
+{
+	unsigned dir = base >> 21;
+	if (table(pool, DIRECTORY)[dir - 1])
+		return false;
+	for (unsigned j = 0; j < data->pinned; j++) {
+		unsigned pt = first + j / ENTRIES;
+		if (!(j % ENTRIES) && table(pool, DIRECTORY)[dir + j / ENTRIES] !=
+		    (pool->object->pages[pt] | 0x1bULL))
+			return false;
+		if (table(pool, pt)[j % ENTRIES] !=
+		    (data->object->pages[j] | (writable ? 0x13ULL : 0x11ULL)))
+			return false;
+	}
+	unsigned tail = data->pinned % ENTRIES;
+	if (tail && table(pool, first + data->pinned / ENTRIES)[tail])
+		return false;
+	return !table(pool, DIRECTORY)[dir + (data->pinned + ENTRIES - 1) / ENTRIES];
+}
+
+const char *
+i915_blt_trial(const struct i915_snapshot *s, const struct i915_buffer *pair)
+{
+	static struct i915_blt_batch batch;
+	static struct i915_buffer pool;
+	struct i915_blt_surface src = {I915_BLT_SRC, pair[0].pinned, s->pitch, s->width, s->height};
+	struct i915_blt_surface dst = {I915_BLT_DST, pair[1].pinned, s->pitch, s->width, s->height};
+	struct os_framebuffer_damage full = {0, 0, s->width, s->height};
+	if (!i915_blt_begin(&batch, &s->gt, src, dst))
+		return "skipped (unverified GT or unsupported surface)";
+	if (!i915_blt_clear(&batch, 0) || !i915_blt_copy(&batch, full) || !i915_blt_end(&batch))
+		return "batch construction failed";
+	if (!i915_blt_stage(&pool, pair, &batch))
+		return "PPGTT allocation or mapping failed";
+	const uint64_t *pages = pool.object->pages;
+	bool ok = table(&pool, ROOT)[0] == (pages[PDP] | 0x1bULL) &&
+	    table(&pool, PDP)[0] == (pages[DIRECTORY] | 0x1bULL) &&
+	    table(&pool, DIRECTORY)[I915_BLT_BATCH >> 21] == (pages[BATCH_PT] | 0x1bULL) &&
+	    table(&pool, BATCH_PT)[0] == (pages[BATCH_PAGE] | 0x11ULL) &&
+	    !table(&pool, BATCH_PT)[1] && batch.used == 28 &&
+	    !memcmp(table(&pool, BATCH_PAGE), batch.words, batch.used * sizeof(uint32_t)) &&
+	    verify_data(&pool, &pair[0], DATA_PTS, I915_BLT_SRC, false) &&
+	    verify_data(&pool, &pair[1], DATA_PTS + (src.pages + ENTRIES - 1) / ENTRIES,
+	        I915_BLT_DST, true);
+	if (!i915_buffer_release(&pool))
+		return "PPGTT release failed";
+	return ok ? "clear/copy batch and PPGTT verified in RAM" : "PPGTT verification failed";
+}

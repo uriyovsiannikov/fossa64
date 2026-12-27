@@ -74,12 +74,12 @@ static unsigned allocations, pins;
 bool dma_identity_addressing_available(void) { return true; }
 bool shm_object_create(size_t count, struct shm_object **out)
 {
-	assert(count == 6370 && allocations < 2);
+	assert((count == 6370 && allocations < 2) || (count == 31 && allocations == 2));
 	struct shm_object *o = calloc(1, sizeof(*o) + count * sizeof(uint64_t));
 	assert(o);
 	o->page_count = count;
 	for (size_t i = 0; i < count; i++)
-		o->pages[i] = 0x100000000ULL + (allocations * count + i) * PAGE;
+		o->pages[i] = 0x100000000ULL + (allocations * 6370U + i) * PAGE;
 	allocations++;
 	*out = o;
 	return true;
@@ -650,6 +650,7 @@ int main(int argc, char **argv)
 	assert(s->memory.candidate[0] == 65537);
 	assert(s->memory.candidate[1] == 65537 + 13 * 512);
 	assert(strstr(s->memory.buffer_status, "GGTT copies, restored and released"));
+	assert(s->memory.blt_status && strstr(s->memory.blt_status, "PPGTT verified in RAM"));
 	occupied = true;
 	probe(true);
 	assert(strstr(s->memory.buffer_status, "candidate changed"));

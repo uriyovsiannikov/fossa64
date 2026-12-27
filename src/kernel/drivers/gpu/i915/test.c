@@ -14,8 +14,9 @@
 #include "aux.h"
 
 const char *i915_buffer_test(uint32_t pitch, uint32_t height, struct i915_binding windows[2],
-	bool live)
+	bool live, struct i915_snapshot *trial)
 {
+	(void)trial;
 	(void)live;
 	(void)windows;
 	(void)pitch;

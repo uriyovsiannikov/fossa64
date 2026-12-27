@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 /* System memory only. See README.md for the MTL GGTT layout. */
 #include "scanout.h"
+#include "blt.h"
 #include <drm/drm_rect.h>
 #include "kernel/dma.h"
 #include "kernel/pmm.h"
@@ -165,7 +166,7 @@ i915_buffer_upload(struct i915_buffer *buffer, uint32_t width,
 /* Boot-time trial only. No display or command submission references these ranges. */
 const char *
 i915_buffer_test(uint32_t pitch, uint32_t height, struct i915_binding windows[2],
-	bool live)
+	bool live, struct i915_snapshot *trial)
 {
 	/* Keep ownership records even on failed hardware rollback. */
 	static struct i915_buffer pair[2];
@@ -183,6 +184,8 @@ i915_buffer_test(uint32_t pitch, uint32_t height, struct i915_binding windows[2]
 	}
 	if (pair[0].pitch && pair[1].pitch) {
 		bool installed = i915_bind_pair(pair, windows);
+		if (installed && !live && trial)
+			trial->memory.blt_status = i915_blt_trial(trial, pair);
 		if (!installed)
 			result = "GGTT binding failed";
 		else if (!i915_unbind_pair(pair, windows))

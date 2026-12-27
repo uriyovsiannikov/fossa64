@@ -23,8 +23,9 @@ struct i915_binding {
 bool i915_bind_pair(struct i915_buffer pair[2], struct i915_binding windows[2]);
 bool i915_unbind_pair(struct i915_buffer pair[2], struct i915_binding windows[2]);
 
+struct i915_snapshot;
 const char *i915_buffer_test(uint32_t pitch, uint32_t height, struct i915_binding windows[2],
-	bool live);
+	bool live, struct i915_snapshot *trial);
 bool i915_buffer_create(struct i915_buffer *buffer, uint32_t pitch, uint32_t height);
 bool i915_buffer_release(struct i915_buffer *buffer);
 bool i915_buffer_pte(const struct i915_buffer *buffer, size_t index, uint64_t *pte);
