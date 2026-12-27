@@ -158,10 +158,55 @@ static void test_damage(void)
 	assert(!allocs && !pins && !objects);
 }
 
+static void test_binding(void)
+{
+	struct i915_buffer pair[2] = {0};
+	uint64_t entries[2][8] = {0};
+	struct i915_binding windows[2] = {{entries[0], 8, 0}, {entries[1], 8, 0}};
+	for (unsigned i = 0; i < 2; i++)
+		assert(i915_buffer_create(&pair[i], 4096, 6));
+	for (unsigned i = 0; i < 8; i++) {
+		entries[1][i] = 2;
+		assert(!i915_bind_pair(pair, windows));
+		assert(!pair[0].bound && !windows[0].installed && !entries[0][1]);
+		entries[1][i] = 0;
+	}
+	windows[1].entries = entries[0] + 1;
+	assert(!i915_bind_pair(pair, windows));
+	windows[1].entries = entries[1];
+	/* Force failure after the first buffer has been installed. */
+	pair[1].pitch = 0;
+	assert(!i915_bind_pair(pair, windows));
+	assert(!pair[0].bound && !pair[1].bound && !windows[0].installed);
+	pair[1].pitch = 4096;
+	assert(i915_bind_pair(pair, windows));
+	assert(!i915_bind_pair(pair, windows));
+	for (unsigned i = 0; i < 2; i++) {
+		assert(!entries[i][0] && !entries[i][7]);
+		assert(!i915_buffer_release(&pair[i]));
+		for (unsigned j = 1; j <= 6; j++)
+			assert(entries[i][j] == (pair[i].object->pages[j-1] | (2ULL << 52) | 1));
+	}
+	uint64_t saved = entries[1][3];
+	entries[1][3] = 123;
+	assert(!i915_unbind_pair(pair, windows));
+	assert(entries[1][3] == 123 && windows[1].installed == 3);
+	assert(!i915_buffer_release(&pair[1]) && !pair[0].bound);
+	entries[1][3] = saved;
+	assert(i915_unbind_pair(pair, windows));
+	for (unsigned i = 0; i < 2; i++) {
+		assert(i915_buffer_release(&pair[i]));
+		for (unsigned j = 0; j < 8; j++)
+			assert(!entries[i][j]);
+	}
+	assert(!pins && !allocs && !objects);
+}
+
 int main(void)
 {
 	test_alloc();
 	test_damage();
+	test_binding();
 	assert(strstr(i915_buffer_test(12544, 2080), "released"));
 	pin_limit = 6500;
 	assert(strstr(i915_buffer_test(12544, 2080), "failed"));

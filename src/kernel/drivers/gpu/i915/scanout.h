@@ -14,6 +14,15 @@ struct i915_buffer {
 	bool bound;
 };
 
+/* Each window includes a leading and trailing guard PTE. */
+struct i915_binding {
+	volatile uint64_t *entries;
+	size_t count;
+	size_t installed;
+};
+bool i915_bind_pair(struct i915_buffer pair[2], struct i915_binding windows[2]);
+bool i915_unbind_pair(struct i915_buffer pair[2], struct i915_binding windows[2]);
+
 const char *i915_buffer_test(uint32_t pitch, uint32_t height);
 bool i915_buffer_create(struct i915_buffer *buffer, uint32_t pitch, uint32_t height);
 bool i915_buffer_release(struct i915_buffer *buffer);
