@@ -15,6 +15,8 @@
 #include "kernel/pmm.h"
 #include "kernel/vmm.h"
 #include "scanout.h"
+#include "display.h"
+#include "test_edid.h"
 #include <drm/drm_rect.h>
 #include <drm/drm_mode.h>
 
@@ -257,6 +259,59 @@ int framebuffer_device_present_object(const struct os_framebuffer_present *req,
 	return framebuffer_damage_valid(3120, 2080, req) ? 0 : -EINVAL;
 }
 
+static bool copy_result(uint64_t dest, const void *value, size_t size)
+{
+	if (!dest)
+		return false;
+	memcpy((void *)(uintptr_t)dest, value, size);
+	return true;
+}
+
+static void test_kms(struct fd_object *fd, uint32_t fb)
+{
+	uint8_t data[256];
+	test_edid(data);
+	assert(i915_panel_parse(data, sizeof(data), &snapshot.panel));
+	struct drm_mode_card_res res = {0};
+	assert(!drm_mode_query(fd, DRM_IOCTL_MODE_GETRESOURCES, &res, copy_result));
+	assert(res.count_fbs == 1 && !res.count_connectors);
+	snapshot.link.edid_index = 1;
+	snapshot.refresh_millihz = snapshot.panel.modes[0].millihz;
+	uint32_t f = 0, c = 0, e = 0, p = 0;
+	res.fb_id_ptr = (uintptr_t)&f;
+	assert(!drm_mode_query(fd, DRM_IOCTL_MODE_GETRESOURCES, &res, copy_result));
+	assert(f == fb && res.count_connectors == 1 && res.count_encoders == 1 &&
+	    res.count_crtcs == 1);
+	assert(drm_mode_query(fd, DRM_IOCTL_MODE_GETRESOURCES, &res, copy_result) == -EFAULT);
+	res.connector_id_ptr = (uintptr_t)&c;
+	res.encoder_id_ptr = (uintptr_t)&e;
+	res.crtc_id_ptr = (uintptr_t)&p;
+	assert(!drm_mode_query(fd, DRM_IOCTL_MODE_GETRESOURCES, &res, copy_result));
+	assert(c && e && p && c != e && p != c && p != e);
+	struct drm_mode_get_connector conn = { .connector_id = c };
+	assert(!drm_mode_query(fd, DRM_IOCTL_MODE_GETCONNECTOR, &conn, copy_result));
+	assert(conn.count_modes == 1 && conn.encoder_id == e && conn.connection == 1);
+	struct drm_mode_modeinfo mode;
+	uint32_t encoder = 0;
+	conn.modes_ptr = (uintptr_t)&mode;
+	conn.encoders_ptr = (uintptr_t)&encoder;
+	assert(!drm_mode_query(fd, DRM_IOCTL_MODE_GETCONNECTOR, &conn, copy_result));
+	assert(encoder == e && !strcmp(mode.name, "3120x2080") && mode.vrefresh == 120);
+	struct drm_mode_get_encoder enc = { .encoder_id = e };
+	assert(!drm_mode_query(fd, DRM_IOCTL_MODE_GETENCODER, &enc, copy_result));
+	assert(enc.crtc_id == p && enc.possible_crtcs == 1);
+	struct drm_mode_crtc crtc = { .crtc_id = p };
+	assert(!drm_mode_query(fd, DRM_IOCTL_MODE_GETCRTC, &crtc, copy_result));
+	assert(crtc.mode_valid && !crtc.fb_id && !memcmp(&crtc.mode, &mode, sizeof(mode)));
+	crtc.crtc_id = c;
+	assert(drm_mode_query(fd, DRM_IOCTL_MODE_GETCRTC, &crtc, copy_result) == -ENOENT);
+	snapshot.link.edid_index = 2;
+	assert(drm_mode_query(fd, DRM_IOCTL_MODE_GETCONNECTOR, &conn, copy_result) == -ENOENT);
+	snapshot.refresh_millihz = snapshot.panel.modes[1].millihz;
+	assert(!drm_mode_query(fd, DRM_IOCTL_MODE_GETCONNECTOR, &conn, copy_result));
+	assert(mode.vrefresh == 60);
+}
+
 static void test_gem(void)
 {
 	struct vnode node = { .type = VNODE_DEVICE };
@@ -300,6 +355,7 @@ static void test_gem(void)
 	fb.pitches[0] = req.pitch;
 	assert(!cmd(a->context, DRM_IOCTL_MODE_ADDFB2, &fb));
 	assert(fb.fb_id && drm_framebuffer_id(a) == fb.fb_id && !drm_framebuffer_id(b));
+	test_kms(a, fb.fb_id);
 	struct drm_gem_close close = { .handle = req.handle };
 	assert(!cmd(a->context, DRM_IOCTL_GEM_CLOSE, &close));
 	assert(cmd(a->context, DRM_IOCTL_GEM_CLOSE, &close) == -ENOENT);
