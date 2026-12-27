@@ -13,9 +13,10 @@ registers. Run `make live-iso` to build `src/build/opensillicon-live.iso`.
 * Default boot identifies the device and reports the boot buffer offset
   relative to the assigned BAR2 base when it fits the target profile.
 * Select **OpenSillicon Live (Intel 7d51 display probe)** or pass
-  `i915=probe` to read plane 1 on pipe A. The PCI manager temporarily
-  disables decode and bus mastering and writes the BARs during sizing.
-  This can interrupt a live display. The MMIO mapping itself is read-only.
+  `i915=probe` to read plane 1 on pipe A. The PCI manager checks
+  revision 03, subsystem 1ee7:2065, current assignments and fixed BAR
+  geometry. It keeps PCI decode enabled, makes no config writes, and
+  only maps read-only ranges of BAR0. Unknown boards skip MMIO.
 * `i915=off` skips the probe, including when both options are present.
 
 Run `pciconf -g` to read the boot snapshot through the read-only BSD
@@ -41,8 +42,7 @@ The decoder adapts the linear 32-bit RGB subset of Linux v6.12
 and [universal plane registers](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/skl_universal_plane_regs.h).
 The PCI transport uses OpenSillicon leases.
 
-Next steps are to obtain register bounds without disrupting PCI decode,
-read display power and routing state, parse the firmware VBT and check
+Next steps are to read display power and routing state, parse the firmware VBT and check
 display page table selection. Native eDP modesetting, buffer allocation, command submission
 and a userspace rendering interface remain unimplemented.
 

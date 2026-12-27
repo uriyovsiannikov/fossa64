@@ -635,6 +635,52 @@ pci_bar_decode(const struct pci_device_info *device, unsigned int index,
 	}
 }
 
+/* A firmware console may still write through BAR2. Never disable memory
+ * decoding for sizing on this board. Only register the fixed GTTMMADR
+ * resource. BAR2 is checked for overlap but is never granted for mapping. */
+bool
+pci_arl_p_display_bar(const struct pci_device_lease *lease,
+	struct pci_bar_resource *mmio)
+{
+	struct pci_bar_resource regs, aperture;
+	uint32_t revision, subsystem;
+	bool ok = false;
+
+	if (!lease || !mmio)
+		return false;
+	uint64_t flags = spinlock_lock_irqsave(&pci_config_lock);
+	struct pci_claim_record *claim = pci_claim_lookup_unlocked(lease);
+	if (!claim || claim->mmio_references || claim->bar_probed[0])
+		goto out;
+	const struct pci_device_info *d = &claim->device;
+	if (d->segment || d->bus || d->device != 2 || d->function ||
+	    d->vendor_id != 0x8086 || d->device_id != 0x7d51 ||
+	    d->class_code != 3 || d->subclass || d->programming_interface ||
+	    (d->header_type & 0x7fU) || !(d->command & 2U) ||
+	    !pci_snapshot_current_unlocked(d) ||
+	    !pci_config_read_unlocked(0, 0, 2, 0, 8, 8, &revision) ||
+	    revision != 3 ||
+	    !pci_config_read_unlocked(0, 0, 2, 0, 0x2c, 32, &subsystem) ||
+	    subsystem != 0x20651ee7U ||
+	    !pci_bar_decode(d, 0, &regs) || !pci_bar_decode(d, 2, &aperture) ||
+	    regs.type != PCI_BAR_MEMORY64 || aperture.type != PCI_BAR_MEMORY64 ||
+	    !regs.prefetchable || !aperture.prefetchable)
+		goto out;
+	regs.aperture_size = 16ULL << 20;
+	aperture.aperture_size = 256ULL << 20;
+	if (!pci_bar_resource_valid(&regs) || !pci_bar_resource_valid(&aperture) ||
+	    (regs.base < aperture.base + aperture.aperture_size &&
+	    aperture.base < regs.base + regs.aperture_size))
+		goto out;
+	claim->bars[0] = regs;
+	claim->bar_probed[0] = true;
+	*mmio = regs;
+	ok = true;
+out:
+	spinlock_unlock_irqrestore(&pci_config_lock, flags);
+	return ok;
+}
+
 bool
 pci_bar_probe_size(const struct pci_device_lease *lease, unsigned int index,
 	struct pci_bar_resource *resource)

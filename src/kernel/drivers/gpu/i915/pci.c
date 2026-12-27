@@ -26,20 +26,13 @@ static const char *
 probe_display(const struct pci_device_lease *claim, uint64_t offset,
 	const struct os_framebuffer_info *fb)
 {
-	struct pci_bar_resource mmio, aperture;
+	struct pci_bar_resource mmio;
 	struct pci_mmio_lease mapping = {0};
 	struct i915_plane plane;
 	volatile void *ptr;
 
-	/* Sizing temporarily disables PCI decode. Do this only on explicit
-	 * request, before mapping either BAR, while still in early boot. */
-	if (!pci_bar_probe_size(claim, 2, &aperture) ||
-	    aperture.aperture_size != (256ULL << 20) ||
-	    offset >= aperture.aperture_size ||
-	    fb->size > aperture.aperture_size - offset ||
-	    !pci_bar_probe_size(claim, 0, &mmio) ||
-	    mmio.aperture_size != (16ULL << 20))
-		return "BAR size or framebuffer range unsupported";
+	if (!pci_arl_p_display_bar(claim, &mmio))
+		return "unsupported board or display BAR layout";
 	if (!pci_mmio_map_readonly(claim, &mmio, I915_PLANE_A_BASE,
 	    I915_PLANE_LENGTH, &mapping))
 		return "display mapping failed";

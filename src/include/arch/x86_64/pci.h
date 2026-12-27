@@ -75,6 +75,10 @@ bool pci_virtio_rng_legacy_io_assign(const struct pci_device_info *device,
 	uint16_t requested_base, uint32_t *assigned_bar);
 bool pci_bar_decode(const struct pci_device_info *device, unsigned int index,
 	struct pci_bar_resource *resource);
+/* Only for the known Arrow Lake-P board. Validates fixed BAR geometry
+ * under the claim without writing config space on a live display. */
+bool pci_arl_p_display_bar(const struct pci_device_lease *lease,
+	struct pci_bar_resource *mmio);
 /* Sizes an assigned memory BAR only for a claimed device. Decode, bus
  * mastering and the original BAR are restored and verified. */
 bool pci_bar_probe_size(const struct pci_device_lease *lease,

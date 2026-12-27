@@ -27,7 +27,7 @@ static uint64_t entries[(12544 * 2080 + 4095) / 4096];
 static volatile void *window;
 static bool claimed, mapped, fail_address, matched;
 static unsigned claims, maps;
-static uint64_t mmio_size = 16U << 20;
+static bool board_supported = true;
 static uint64_t base = 0x4000800000ULL;
 
 void klog(const char *s)
@@ -77,12 +77,14 @@ bool pci_device_release(struct pci_device_lease *lease)
 	return true;
 }
 
-bool pci_bar_probe_size(const struct pci_device_lease *lease, unsigned index,
+bool pci_arl_p_display_bar(const struct pci_device_lease *lease,
 	struct pci_bar_resource *bar)
 {
 	assert(claimed && lease->generation == 1 && !mapped);
-	pci_bar_decode(&gpu, index, bar);
-	bar->aperture_size = index ? 256U << 20 : mmio_size;
+	if (!board_supported)
+		return false;
+	pci_bar_decode(&gpu, 0, bar);
+	bar->aperture_size = 16U << 20;
 	return true;
 }
 
@@ -217,10 +219,10 @@ int main(int argc, char **argv)
 	i915_boot_probe(&gpu, true, NULL);
 	gpu.command = 6;
 	assert(!claims);
-	mmio_size = 4096;
+	board_supported = false;
 	i915_boot_probe(&gpu, true, NULL);
 	assert(!maps && !claimed);
-	mmio_size = 16U << 20;
+	board_supported = true;
 	fail_address = true;
 	i915_boot_probe(&gpu, true, NULL);
 	assert(maps == 1 && !mapped && !claimed && !matched);
