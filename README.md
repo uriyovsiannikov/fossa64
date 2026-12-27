@@ -38,43 +38,49 @@ make run-gui   # graphical display
 
 ## Weston on Wayland
 
-The optional Weston 10.0.1 port runs the upstream kiosk shell on libweston
+The optional Weston 10.0.1 port runs the upstream desktop shell on libweston
 with an OpenSillicon console frontend. Pixman renders one XRGB8888 output.
 The adapted headless backend presents damaged rectangles to the framebuffer.
 The regular root image and TinyX session are unchanged.
 
 On the Linux build host also install Bash, curl, patch, tar with gzip and xz,
-Meson, Ninja, Bison, xxd, Linux UAPI and libdrm headers, wayland-scanner,
+Meson, Ninja, pkg-config, Bison, xxd, Linux UAPI and libdrm headers, wayland-scanner,
 wayland-protocols, xkbcli and xkeyboard-config. The first build downloads
 the tarballs listed in [sources](src/user/weston/sources) from Debian and
 checks SHA-256 before extraction. For offline builds place those archives
 in `src/build/weston/` first.
 
 ```sh
-make weston           # static guest executable in src/build/weston/weston
+make weston           # compositor and two static clients in src/build/weston/
 make weston-package   # src/build/weston/weston-10.0.1.spkg
 make weston-check     # QEMU test with the normal unprivileged console shell
 make run-weston       # boot the separate minimal ISO in a graphical QEMU window
 ```
 
-At the guest prompt run `weston --demo`. A teal disk with a thin ring
-should appear. F12 closes the session and restores the console.
-Use `weston -- program [args...]` to start a native client with the
-session environment. For example, `weston -- weston --client` launches
-the demo through exec. Plain `weston` waits for clients on
-`/tmp/weston-<uid>/wayland-0` and initially shows a black background.
+At the guest prompt run `weston` and click the terminal icon at the top
+left. Try `uname -a` or `ls /usr/bin` in the terminal. Type `exit` to close
+the terminal. F12 closes Weston and restores the console.
 
-The port uses poll and monotonic deadlines, Unix sockets with SCM_RIGHTS,
-and an embedded US keyboard map. OpenSillicon musl only maps anonymous
-memory. Clients must write pixels to a seekable regular file before
-committing a buffer. The server copies the pixels before rendering and
-supports ARGB8888 and XRGB8888 pools up to 64 MiB. Clients expecting
-file-backed MAP_SHARED need adaptation. There is no DRM, GL, Xwayland
-or desktop panel in this build.
+![OpenSillicon running Weston and its terminal in QEMU](other/weston.png)
 
-The check samples the actual QEMU screen in `src/build/weston/frame.ppm`,
-sends F12, then runs `weston --check` to verify a second session, pool
-resize, frame callback and compositor pixel. See `src/build/weston/serial.log`.
+* `weston --demo` opens the software RGB triangle. Click the launcher to
+  add a terminal and drag the windows by their title bars as shown above.
+* `weston -- weston-terminal` starts a session tied to the terminal's lifetime.
+  Substitute another Wayland program and its arguments after `--` as needed.
+* `weston --kiosk --demo` runs the demo in the fullscreen kiosk shell.
+
+The port uses poll, monotonic deadlines, native PTYs, an embedded US keymap
+and Unix sockets with SCM_RIGHTS under `/tmp/weston-<uid>`. Clients share
+pixels using BSD-style `shm_open(SHM_ANON, O_RDWR, 0600)`, `ftruncate` and
+`MAP_SHARED` on OpenSillicon ABI 33. Pools support ARGB8888 and XRGB8888
+up to 64 MiB. Unmap whole views before shrinking. Regular disk files still
+use a copy path in the server. General file-backed shared mappings, DRM,
+OpenGL, Xwayland and a web browser are outside this build.
+
+The check clicks the launcher, runs commands through the terminal PTY,
+tests `exit` and F12, then uses `weston --check` to verify a second session,
+pool growth, a frame callback and the rendered triangle's center pixel.
+See `src/build/weston/terminal.ppm`, `frame.ppm` and `serial.log`.
 
 ## NVMe storage
 
