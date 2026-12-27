@@ -248,16 +248,16 @@ pci_firmware_map_readonly(const struct pci_device_lease *device,
 /* Only the fixed display profile may request a writable GSM lease.
  * Require explicit firmware reservation even when the ordinary MMIO
  * policy would accept a hole in the boot memory map. */
-bool
-pci_arl_p_gsm_window(const struct pci_device_lease *device,
+static bool
+arl_gsm_map(const struct pci_device_lease *device,
 	const struct pci_bar_resource *bar, const struct boot_info *boot,
 	uint64_t gsm, uint32_t first, size_t count, struct pci_mmio_lease *lease)
 {
 	const uint64_t bytes = 8ULL << 20;
 	if (!boot || !boot->memmap || !bar || bar->index || !lease ||
 	    gsm < 0x100000 || gsm >= (1ULL << 46) - bytes || (gsm & 0xfffff) ||
-	    first < 65536 || (first & 511) || count < 3 || count > 8194 ||
-	    first + count > 524288 || !pci_arl_p_display_current(device))
+	    first < 65536 || count < 3 || count > 8194 ||
+	    first > bytes / 8 - count || !pci_arl_p_display_current(device))
 		return false;
 	bool reserved = false;
 	for (uint64_t i = 0; i < boot->memmap->entry_count; i++) {
@@ -285,10 +285,35 @@ pci_arl_p_gsm_window(const struct pci_device_lease *device,
 	if (!pci_mmio_release(&regs) || !ok)
 		return false;
 	struct pci_mmio_range range = {
-		.physical_page_base = gsm + (uint64_t)first * 8,
-		.page_count = (count + 511) / 512
+		.physical_page_base = gsm + (uint64_t)(first & ~511U) * 8,
+		.resource_offset = (first & 511U) * 8,
+		.page_count = ((first & 511U) + count + 511) / 512
 	};
 	return map_device_range(device, bar, range, count * 8, lease, VMM_WRITE);
+}
+
+bool
+pci_arl_p_gsm_window(const struct pci_device_lease *device,
+	const struct pci_bar_resource *bar, const struct boot_info *boot,
+	uint64_t gsm, uint32_t first, size_t count, struct pci_mmio_lease *lease)
+{
+	return !(first & 511) && first < 524288 && count <= 524288 - first &&
+	    arl_gsm_map(device, bar, boot, gsm, first, count, lease);
+}
+
+/* Only the two GuC slots with one guard entry at either end. The
+ * primary firmware slot spans at most 2 MiB at the top reservation.
+ * The lower slot contains signature, log and bounded ADS storage. */
+bool
+pci_arl_p_guc_window(const struct pci_device_lease *device,
+	const struct pci_bar_resource *bar, const struct boot_info *boot,
+	uint64_t gsm, uint32_t first, size_t count, struct pci_mmio_lease *lease)
+{
+	if (!((first == 0xfee00 - 1 && count <= 512 + 2) ||
+	    (first == 0x12000 - 276 - 1 && count >= 276 + 9 + 2 &&
+	    count <= 276 + 9 + 4096 + 2)))
+		return false;
+	return arl_gsm_map(device, bar, boot, gsm, first, count, lease);
 }
 
 bool

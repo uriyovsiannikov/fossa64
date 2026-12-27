@@ -46,6 +46,9 @@ struct boot_info;
 bool pci_arl_p_gsm_window(const struct pci_device_lease *device,
 	const struct pci_bar_resource *bar, const struct boot_info *boot,
 	uint64_t gsm, uint32_t first, size_t count, struct pci_mmio_lease *lease);
+bool pci_arl_p_guc_window(const struct pci_device_lease *device,
+	const struct pci_bar_resource *bar, const struct boot_info *boot,
+	uint64_t gsm, uint32_t first, size_t count, struct pci_mmio_lease *lease);
 bool pci_mmio_lease_address(const struct pci_mmio_lease *lease,
 	volatile void **address);
 bool pci_mmio_release(struct pci_mmio_lease *lease);

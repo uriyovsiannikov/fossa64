@@ -589,7 +589,12 @@ static void test_gsm_window(void)
 	assert(pci_arl_p_display_current(&lease));
 	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 65537, 512, &mm));
 	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 65536, 8195, &mm));
+	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 0xfee00, 512, &mm));
+	assert(!pci_arl_p_guc_window(&lease, &bar, &info, GSM_BASE, 0xfee00, 512, &mm));
+	assert(!pci_arl_p_guc_window(&lease, &bar, &info, GSM_BASE, 0xfedff, 515, &mm));
+	assert(!pci_arl_p_guc_window(&lease, &bar, &info, GSM_BASE, 0x12000 - 277, 4384, &mm));
 	e.type = LIMINE_MEMMAP_USABLE;
+	assert(!pci_arl_p_guc_window(&lease, &bar, &info, GSM_BASE, 0xfedff, 514, &mm));
 	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 65536, 512, &mm));
 	e.type = LIMINE_MEMMAP_RESERVED;
 	e.length--;
