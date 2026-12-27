@@ -12,6 +12,7 @@
 #include "kernel/heap.h"
 #include "kernel/timer.h"
 #include "display.h"
+#include "test_edid.h"
 #include "kernel/vmm.h"
 
 #define ECAM_BASE 0xe0000000U
@@ -23,7 +24,7 @@ static _Alignas(PAGE) uint64_t window[16 * PAGE / 8];
 static uint64_t pages[16];
 static unsigned mapped, aux_maps, sends;
 static uint32_t published;
-static bool real_edid;
+static bool have_edid;
 
 void framebuffer_device_set_refresh(uint32_t millihz)
 {
@@ -297,12 +298,16 @@ int main(int argc, char **argv)
 	struct limine_memmap_response map = {.entry_count=1, .entries=&entry};
 	struct limine_framebuffer fb = {.edid=edid, .edid_size=sizeof(edid)};
 	if (argc == 2) {
-		FILE *file = fopen(argv[1], "rb");
-		assert(file && fread(edid, 1, sizeof(edid), file) == sizeof(edid));
-		fclose(file);
+		if (!strcmp(argv[1], "--synthetic")) {
+			test_edid(edid);
+		} else {
+			FILE *file = fopen(argv[1], "rb");
+			assert(file && fread(edid, 1, sizeof(edid), file) == sizeof(edid));
+			fclose(file);
+		}
 		boot = (struct boot_info){.memmap=&map, .framebuffer=&fb,
 		    .hhdm_offset=(uintptr_t)edid - 4096};
-		real_edid = true;
+		have_edid = true;
 	}
 	memset(ecam, 0xff, sizeof(ecam));
 	uint32_t *cfg = ecam + (2U << 15) / 4;
@@ -323,7 +328,7 @@ int main(int argc, char **argv)
 	assert(s->link.lanes == 4 && s->link.h.active == 3120 && s->link.v.total == 2208);
 	assert(!aux_maps && !s->aux_status);
 	assert(s->measured_millihz == 120000);
-	assert(published == (real_edid ? 120000U : 0U));
+	assert(published == (have_edid ? 120000U : 0U));
 	source--;
 	probe(true);
 	assert(!published && !s->measured_millihz && strstr(s->frame_status, "source differs"));
@@ -371,7 +376,7 @@ int main(int argc, char **argv)
 	assert(aux_maps == 2 && sends == 12 && s->sink.lane_kbps == 6000000);
 	assert(s->link.clock_khz == 900864 && s->link.millihz == 60000);
 	assert(s->measured_millihz == 60000);
-	assert(published == (real_edid ? 60000U : 0U));
+	assert(published == (have_edid ? 60000U : 0U));
 	dsc_nack = true;
 	probe(true);
 	assert(s->sink.dsc == I915_DSC_UNKNOWN && s->link.millihz == 60000);
@@ -412,8 +417,8 @@ int main(int argc, char **argv)
 	conf = 0x80000000;
 	assert(!i915_frame_attach(&device) && !frame_counter);
 	conf = 0xc0000000;
-	assert(i915_frame_attach(&device) == real_edid);
-	if (real_edid) {
+	assert(i915_frame_attach(&device) == have_edid);
+	if (have_edid) {
 		struct pci_device_lease other;
 		assert(!pci_device_claim(&device, &other));
 		assert(!i915_frame_attach(&device));

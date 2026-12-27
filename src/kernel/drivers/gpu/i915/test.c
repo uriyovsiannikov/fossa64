@@ -9,6 +9,7 @@
 #include "kernel/framebuffer_device.h"
 #include "kernel/log.h"
 #include "display.h"
+#include "test_edid.h"
 #include "aux.h"
 
 const char *i915_frame_sample(const struct pci_device_lease *claim,
@@ -154,22 +155,10 @@ bool pci_mmio_release(struct pci_mmio_lease *mapping)
 	return true;
 }
 
-static void fix_sum(uint8_t *p, size_t last)
-{
-	p[last] = 0;
-	for (size_t i = 0; i < last; i++)
-		p[last] -= p[i];
-}
-
 static void check_panel(const char *file)
 {
-	uint8_t data[512] = {0,255,255,255,255,255,255,0,[18]=1,[126]=1,
-	    [128]=0x70,0x20,43,2,0,0x22,0,40,
-	    255,190,13,128,47,12,23,1,211,0,3,0,31,8,127,0,121,0,0,0,
-	    255,190,13,0,47,12,23,1,211,0,3,0,31,8,31,9,25,9,0,0};
-	fix_sum(data, 127);
-	fix_sum(data + 129, 47);
-	fix_sum(data + 128, 127);
+	uint8_t data[512] = {0};
+	test_edid(data);
 	struct i915_panel panel;
 	assert(!i915_panel_parse(data, 255, &panel));
 	data[135]++;

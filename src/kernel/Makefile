@@ -306,6 +306,7 @@ check-i915: | $(BUILD_DIR)
 		$(I915_CHECK_SRC) $(I915_DIR)/frame.c $(I915_DIR)/vbt.c $(I915_DIR)/aux.c $(I915_DIR)/dpcd.c src/kernel/drivers/bus/pci/pci.c \
 		src/kernel/drivers/bus/pci/pci_resource.c -o $(BUILD_DIR)/test-i915-pci
 	$(BUILD_DIR)/test-i915-pci
+	$(BUILD_DIR)/test-i915-pci --synthetic
 
 $(BUILD_DIR)/nouveau_device.o: src/kernel/drivers/gpu/nouveau/device.c \
 		src/include/kernel/nouveau.h | $(BUILD_DIR)
