@@ -656,9 +656,12 @@ _start(void)
 		kernel_halt();
 	}
 	klog_status("PCI", true, NULL);
-	if (!boot_has_option("i915=off"))
+	if (!boot_has_option("i915=off")) {
 		i915_boot_probe(&intel_gpu, boot_has_option("i915=aux") ? I915_AUX :
 		    boot_has_option("i915=probe") ? I915_DISPLAY : I915_IDENTIFY, &info);
+		if (i915_frame_attach(&intel_gpu))
+			klog("i915: pipe A frame counter attached\n");
+	}
 	if (!boot_has_option("nouveau=off"))
 		nouveau_boot_probe(!boot_has_option("nouveau=nobios"),
 		    !boot_has_option("nouveau=noedid"), !boot_has_option("nouveau=nodisplay"));

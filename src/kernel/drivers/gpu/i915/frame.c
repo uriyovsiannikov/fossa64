@@ -81,3 +81,39 @@ i915_frame_sample(const struct pci_device_lease *claim,
 	s->refresh_millihz = mode->millihz;
 	return "verified against EDID timing";
 }
+
+/* The integrated display cannot hot-unplug. Install once before userspace
+ * starts and keep the read-only mapping and PCI claim for the boot. */
+static const volatile uint32_t *live_counter;
+
+bool
+i915_frame_attach(const struct pci_device_info *device)
+{
+	static struct pci_device_lease claim;
+	static struct pci_mmio_lease map;
+	struct pci_bar_resource bar;
+	volatile void *ptr;
+
+	if (live_counter || !i915_boot_snapshot()->refresh_millihz ||
+	    !i915_matches(device) || !pci_device_claim(device, &claim))
+		return false;
+	if (pci_arl_p_display_bar(&claim, &bar) &&
+	    pci_mmio_map_readonly(&claim, &bar, PIPE_A_FRAME, 4, &map)) {
+		if (pci_mmio_lease_address(&map, &ptr)) {
+			live_counter = ptr;
+			return true;
+		}
+		pci_mmio_release(&map);
+	}
+	pci_device_release(&claim);
+	return false;
+}
+
+bool
+i915_frame_counter(uint32_t *sequence)
+{
+	if (!live_counter || !sequence)
+		return false;
+	*sequence = *live_counter;
+	return true;
+}

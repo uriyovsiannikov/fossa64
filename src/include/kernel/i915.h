@@ -56,6 +56,8 @@ struct i915_snapshot {
 };
 
 const struct i915_snapshot *i915_boot_snapshot(void);
+bool i915_frame_attach(const struct pci_device_info *device);
+bool i915_frame_counter(uint32_t *sequence);
 bool i915_matches(const struct pci_device_info *device);
 void i915_boot_probe(const struct pci_device_info *device, enum i915_probe_mode mode,
 	const struct boot_info *boot);

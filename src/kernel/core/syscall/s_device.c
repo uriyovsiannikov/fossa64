@@ -16,6 +16,7 @@
 #include "kernel/pty.h"
 #include "kernel/tcp_socket.h"
 #include "kernel/tty.h"
+#include "kernel/i915.h"
 #include "kernel/usb_host.h"
 #include "kernel/unix_socket.h"
 #include "kernel/vmm.h"
@@ -369,6 +370,21 @@ syscall_device_bsp(struct interrupt_frame *frame)
 					goto ioctl_done;
 				}
 				frame->rax = 0;
+				goto ioctl_done;
+			}
+			if (frame->rsi == OS_TIOCGFRAME) {
+				uint32_t sequence;
+				if (!fd_object_is_console(object))
+					syscall_error(frame, ENOTTY);
+				else if (!tty_console_graphics_owned(process_current_pid()))
+					syscall_error(frame, EPERM);
+				else if (!i915_frame_counter(&sequence))
+					syscall_error(frame, ENODEV);
+				else if (!vmm_copy_to_user(vmm_active_address_space(),
+				    frame->rdx, &sequence, sizeof(sequence)))
+					syscall_error(frame, EFAULT);
+				else
+					frame->rax = 0;
 				goto ioctl_done;
 			}
 			if (frame->rsi == OS_TIOCPRESENT) {

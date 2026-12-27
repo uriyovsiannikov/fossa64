@@ -384,5 +384,23 @@ int main(int argc, char **argv)
 	cfg[4] = device.bars[0] = 0x1800100c;
 	probe(false);
 	assert(aux_maps == 4 && sends == 26);
+	uint32_t sequence;
+	assert(!i915_frame_attach(&device) && !i915_frame_counter(&sequence));
+	cfg[4] = device.bars[0] = 0x1800000c;
+	mode = I915_DISPLAY;
+	zero_n = slow = indexed = false;
+	probe(true);
+	assert(i915_frame_attach(&device) == real_edid);
+	if (real_edid) {
+		struct pci_device_lease other;
+		assert(!pci_device_claim(&device, &other));
+		assert(!i915_frame_attach(&device));
+		*frame_counter = UINT32_MAX;
+		assert(i915_frame_counter(&sequence) && sequence == UINT32_MAX);
+		*frame_counter = 0;
+		assert(i915_frame_counter(&sequence) && !sequence);
+	} else {
+		assert(!i915_frame_counter(&sequence));
+	}
 	return 0;
 }

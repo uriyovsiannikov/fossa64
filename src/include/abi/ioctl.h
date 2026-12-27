@@ -29,5 +29,7 @@ _Static_assert(sizeof(struct os_winsize) == 8, "terminal window ABI size");
 #define OS_TIOCSINPUT 0x4f530004U
 /* Synchronous shared framebuffer presentation on a console descriptor. */
 #define OS_TIOCPRESENT 0x4f530005U
+/* Graphics owner only. Returns a wrapping uint32_t scanout frame count. */
+#define OS_TIOCGFRAME 0x4f530006U
 
 #endif
