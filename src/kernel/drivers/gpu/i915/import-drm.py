@@ -1,0 +1,36 @@
+"""Reproduce the reviewed drm-kmod subset from the pinned GitHub archive."""
+from hashlib import sha256
+from pathlib import Path
+import sys
+import tarfile
+
+revision = '1d7e0340741b8634b7348c66e16d6aedf3c64060'
+digest = '5c01f5f508a3408f05c608972d9267f9167585bb89bf19b3e4b9bdfdff02d641'
+out = Path(__file__).parent / 'upstream'
+archive = Path(sys.argv[1])
+if sha256(archive.read_bytes()).hexdigest() != digest:
+    raise SystemExit('Unexpected drm-kmod archive checksum')
+i915 = 'drivers/gpu/drm/i915/'
+files = {
+    'include/drm/intel/i915_pciids.h': (),
+    'include/drm/display/drm_dp.h': (),
+    i915 + 'i915_reg_defs.h': (),
+    i915 + 'display/intel_display_reg_defs.h': (),
+    i915 + 'display/intel_dp_aux_regs.h': (),
+    i915 + 'display/skl_universal_plane_regs.h': (),
+    i915 + 'display/intel_dp_aux.c': ((1, 4), (34, 54), (140, 146)),
+    'drivers/gpu/drm/display/drm_dp_helper.c': ((1, 21), (73, 122), (477, 491)),
+}
+checks = []
+with tarfile.open(archive) as source:
+    for name, spans in sorted(files.items()):
+        data = source.extractfile(f'drm-kmod-{revision}/{name}').read()
+        if spans:
+            lines = data.splitlines(keepends=True)
+            data = b'\n'.join(b''.join(lines[a-1:b]) for a, b in spans)
+            name += '.inc'
+        path = out / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        checks.append(f'{sha256(data).hexdigest()}  {name}\n')
+(out / 'SHA256SUMS').write_text(''.join(checks))
