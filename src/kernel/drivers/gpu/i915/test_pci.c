@@ -30,6 +30,8 @@ void framebuffer_device_set_refresh(uint32_t millihz)
 	assert(!published && millihz);
 	published = millihz;
 }
+static uint32_t source = (3119U << 16) | 2079;
+static uint32_t scalers[2];
 static bool indexed, slow, zero_n, psr, psr2, vrr;
 static bool dsc_nack;
 static volatile uint32_t *aux_regs, *frame_counter;
@@ -199,6 +201,7 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	} else if (pa == REG_BASE + 0xc7000) {
 		r[0x200 / 4] = power;
 	} else if (pa == REG_BASE + 0x60000) {
+		r[0x1c / 4] = source;
 		r[0x400 / 4] = ddi;
 		r[0x800 / 4] = psr ? (1U << 31) : 0;
 		r[0x900 / 4] = psr2 ? (1U << 31) : 0;
@@ -209,6 +212,9 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		r[5] = ((slow ? 4410U : 2202U) << 16) | (slow ? 4409U : 2201U);
 		r[0x40 / 4] = 900864;
 		r[0x44 / 4] = zero_n ? 0 : (indexed ? 600000 : 540000);
+	} else if (pa == REG_BASE + 0x68000) {
+		r[0x180 / 4] = scalers[0];
+		r[0x280 / 4] = scalers[1];
 	} else if (pa == REG_BASE + 0x108000) {
 		r[0x40 / 4] = 0x02c0;
 	} else {
@@ -318,6 +324,19 @@ int main(int argc, char **argv)
 	assert(!aux_maps && !s->aux_status);
 	assert(s->measured_millihz == 120000);
 	assert(published == (real_edid ? 120000U : 0U));
+	source--;
+	probe(true);
+	assert(!published && !s->measured_millihz && strstr(s->frame_status, "source differs"));
+	source++;
+	for (unsigned i = 0; i < 2; i++) {
+		scalers[i] = 1U << 31;
+		probe(true);
+		assert(!published && !s->measured_millihz && strstr(s->frame_status, "scaler enabled"));
+		scalers[i] = UINT32_MAX;
+		probe(true);
+		assert(!published && strstr(s->frame_status, "unavailable"));
+		scalers[i] = 0;
+	}
 	frame_step = 0;
 	probe(true);
 	assert(!s->measured_millihz && !published);

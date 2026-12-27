@@ -59,6 +59,9 @@ i915_frame_sample(const struct pci_device_lease *claim,
 	volatile void *ptr;
 	if (s->link.psr || s->link.psr2 || s->link.vrr)
 		return "fixed cadence unavailable during PSR or VRR";
+	const char *error = i915_check_pipe_a(claim, bar, &s->link);
+	if (error)
+		return error;
 	if (!timer_tsc_frequency())
 		return "no calibrated TSC";
 	if (!pci_mmio_map_readonly(claim, bar, PIPE_A_FRAME, 4, &map))
@@ -68,6 +71,9 @@ i915_frame_sample(const struct pci_device_lease *claim,
 		return "frame counter unmap failed";
 	if (!rate)
 		return "frame counter stalled or cadence unstable";
+	error = i915_check_pipe_a(claim, bar, &s->link);
+	if (error)
+		return error;
 	s->measured_millihz = rate;
 	if (!s->link.edid_index)
 		return "no matching EDID timing";

@@ -7,6 +7,9 @@
 #define PP_STATUS 0xc7200U
 #define TRANS_CONF 0x70008U
 #define TRANS_BASE 0x60000U
+#define PIPE_A_SRC 0x6001cU
+#define SCALER_1A_CTL 0x68180U
+#define SCALER_2A_CTL 0x68280U
 #define DDI_FUNC 0x400U
 #define VRR_CTL 0x420U
 #define PSR_CTL 0x800U
@@ -31,6 +34,26 @@ sample(const struct pci_device_lease *claim, const struct pci_bar_resource *bar,
 	if (ok)
 		*value = *(const volatile uint32_t *)ptr;
 	return pci_mmio_release(&map) && ok && *value != UINT32_MAX;
+}
+
+/* Only publish fixed scanout timing for a 1:1 firmware configuration.
+ * Leave link discovery and AUX diagnostics available on scaled outputs. */
+const char *
+i915_check_pipe_a(const struct pci_device_lease *claim,
+	const struct pci_bar_resource *bar, const struct i915_link *link)
+{
+	uint32_t src, first, second;
+	if (!sample(claim, bar, PIPE_A_SRC, &src))
+		return "pipe source unavailable";
+	if ((src >> 16) + 1 != link->h.active ||
+	    (src & 0xffffU) + 1 != link->v.active)
+		return "pipe source differs from active timing";
+	if (!sample(claim, bar, SCALER_1A_CTL, &first) ||
+	    !sample(claim, bar, SCALER_2A_CTL, &second))
+		return "pipe scaler state unavailable";
+	if ((first | second) & ENABLED)
+		return "pipe scaler enabled";
+	return NULL;
 }
 
 static bool

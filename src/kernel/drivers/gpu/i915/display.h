@@ -33,6 +33,8 @@ struct i915_vbt;
 void i915_vbt_boot(const struct boot_info *boot, struct i915_vbt *out);
 struct i915_panel;
 struct i915_link;
+const char *i915_check_pipe_a(const struct pci_device_lease *claim,
+	const struct pci_bar_resource *bar, const struct i915_link *link);
 const char *i915_link_read(const struct pci_device_lease *claim,
 	const struct pci_bar_resource *bar, const struct i915_vbt *vbt,
 	const struct i915_panel *panel, struct i915_link *link);
