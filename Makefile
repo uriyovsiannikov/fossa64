@@ -104,9 +104,10 @@ madt-check: | $(BUILD_DIR)
 WESTON_DIR := $(BUILD_DIR)/weston
 WESTON_BIN := $(WESTON_DIR)/weston
 .PHONY: weston weston-package weston-iso weston-check run-weston
-weston: $(WESTON_BIN)
+WESTON_CLIENTS := $(WESTON_DIR)/weston-terminal $(WESTON_DIR)/weston-desktop-shell
+weston: $(WESTON_BIN) $(WESTON_CLIENTS)
 
-$(WESTON_BIN): $(X11_PREFIX)/lib/libfreetype.a $(LIBC_ARCHIVE) $(wildcard src/user/weston/*) \
+$(WESTON_BIN) $(WESTON_CLIENTS) &: $(X11_PREFIX)/lib/libfreetype.a $(LIBC_ARCHIVE) $(wildcard src/user/weston/* src/user/weston/clients/*) \
 		src/user/thirdparty/musl/opensillicon/linker.ld
 	bash src/user/weston/build.sh
 

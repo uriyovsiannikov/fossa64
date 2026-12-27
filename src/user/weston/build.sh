@@ -16,6 +16,7 @@ while read -r hash path; do
 done < "$port/sources"
 (cd "$root" && sh "$port/deps.sh")
 patch --batch -p0 < "$port/native.patch"
+patch --batch -p0 < "$port/clients.patch"
 w=weston-10.0.1
 wl=wayland-1.21.0
 mkdir -p gen/{libweston,linux} obj
@@ -55,3 +56,4 @@ xxd -i gen/us.xkb >gen/keymap.h
 cat "$w/COPYING" "$wl/COPYING" libffi-3.4.4/LICENSE pixman-0.42.2/COPYING \
  libxkbcommon-1.5.0/LICENSE cairo-1.18.4/COPYING* >licenses.txt
 bash "$port/compile.sh"
+bash "$port/clients/build.sh"

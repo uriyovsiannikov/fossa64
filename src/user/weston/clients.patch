@@ -1,0 +1,414 @@
+--- weston-10.0.1/clients/window.h
++++ weston-10.0.1/clients/window.h
+@@ -727,7 +727,8 @@
+ struct toytimer {
+ 	struct display *display;
+ 	struct task tsk;
+-	int fd;
++	struct wl_list link;
++	int64_t due, period;
+ 	toytimer_cb callback;
+ };
+ 
+--- weston-10.0.1/clients/window.c
++++ weston-10.0.1/clients/window.c
+@@ -38,8 +38,9 @@
+ #include <time.h>
+ #include <cairo.h>
+ #include <sys/mman.h>
+-#include <sys/epoll.h>
+-#include <sys/timerfd.h>
++
++#include <poll.h>
++#include <limits.h>
+ #include <stdbool.h>
+ 
+ #ifdef HAVE_CAIRO_EGL
+@@ -119,7 +120,9 @@
+ 	uint32_t display_fd_events;
+ 	struct task display_task;
+ 
+-	int epoll_fd;
++	struct pollfd watches[32];
++	struct task *tasks[32];
++	struct wl_list timers;
+ 	struct wl_list deferred_list;
+ 
+ 	int running;
+@@ -3025,8 +3028,9 @@
+ 		return;
+ 	}
+ 
+-	map_str = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+-	if (map_str == MAP_FAILED) {
++	map_str = size && size <= 1024 * 1024 ? malloc(size) : NULL;
++	if (!map_str || read(fd, map_str, size) != size || map_str[size - 1]) {
++		free(map_str);
+ 		close(fd);
+ 		return;
+ 	}
+@@ -3036,7 +3040,7 @@
+ 					    map_str,
+ 					    XKB_KEYMAP_FORMAT_TEXT_V1,
+ 					    0);
+-	munmap(map_str, size);
++	free(map_str);
+ 	close(fd);
+ 
+ 	if (!keymap) {
+@@ -4017,6 +4021,7 @@
+ 		    (display->data_device_manager_version >=
+ 		     WL_DATA_OFFER_FINISH_SINCE_VERSION))
+ 			wl_data_offer_finish(offer->offer);
++		display_unwatch_fd(offer->input->display, offer->fd);
+ 		close(offer->fd);
+ 		data_offer_destroy(offer);
+ 	}
+@@ -4041,7 +4046,7 @@
+ 	offer->user_data = user_data;
+ 
+ 	display_watch_fd(offer->input->display,
+-			 offer->fd, EPOLLIN, &offer->io_task);
++			 offer->fd, POLLIN, &offer->io_task);
+ }
+ 
+ void
+@@ -6215,17 +6220,16 @@
+ {
+ 	struct display *display =
+ 		container_of(task, struct display, display_task);
+-	struct epoll_event ep;
+ 	int ret;
+ 
+ 	display->display_fd_events = events;
+ 
+-	if (events & EPOLLERR || events & EPOLLHUP) {
++	if (events & POLLERR || events & POLLHUP) {
+ 		display_exit(display);
+ 		return;
+ 	}
+ 
+-	if (events & EPOLLIN) {
++	if (events & POLLIN) {
+ 		ret = wl_display_dispatch(display->display);
+ 		if (ret == -1) {
+ 			display_exit(display);
+@@ -6233,13 +6237,10 @@
+ 		}
+ 	}
+ 
+-	if (events & EPOLLOUT) {
++	if (events & POLLOUT) {
+ 		ret = wl_display_flush(display->display);
+ 		if (ret == 0) {
+-			ep.events = EPOLLIN | EPOLLERR | EPOLLHUP;
+-			ep.data.ptr = &display->display_task;
+-			epoll_ctl(display->epoll_fd, EPOLL_CTL_MOD,
+-				  display->display_fd, &ep);
++			display_watch_fd(display, display->display_fd, POLLIN, task);
+ 		} else if (ret == -1 && errno != EAGAIN) {
+ 			display_exit(display);
+ 			return;
+@@ -6278,17 +6279,17 @@
+ 		return NULL;
+ 	}
+ 
+-	d->xkb_context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
++	d->xkb_context = xkb_context_new(XKB_CONTEXT_NO_DEFAULT_INCLUDES);
+ 	if (d->xkb_context == NULL) {
+ 		fprintf(stderr, "Failed to create XKB context\n");
+ 		free(d);
+ 		return NULL;
+ 	}
+ 
+-	d->epoll_fd = os_epoll_create_cloexec();
++	wl_list_init(&d->timers);
+ 	d->display_fd = wl_display_get_fd(d->display);
+ 	d->display_task.run = handle_display_data;
+-	display_watch_fd(d, d->display_fd, EPOLLIN | EPOLLERR | EPOLLHUP,
++	display_watch_fd(d, d->display_fd, POLLIN | POLLERR | POLLHUP,
+ 			 &d->display_task);
+ 
+ 	d->registry = wl_display_get_registry(d->display);
+@@ -6395,10 +6396,10 @@
+ 		wl_compositor_destroy(display->compositor);
+ 	wl_registry_destroy(display->registry);
+ 
+-	close(display->epoll_fd);
+-
+-	if (!(display->display_fd_events & EPOLLERR) &&
+-	    !(display->display_fd_events & EPOLLHUP))
++
++
++	if (!(display->display_fd_events & POLLERR) &&
++	    !(display->display_fd_events & POLLHUP))
+ 		wl_display_flush(display->display);
+ 
+ 	wl_display_disconnect(display->display);
+@@ -6518,25 +6519,75 @@
+ display_watch_fd(struct display *display,
+ 		 int fd, uint32_t events, struct task *task)
+ {
+-	struct epoll_event ep;
+-
+-	ep.events = events;
+-	ep.data.ptr = task;
+-	epoll_ctl(display->epoll_fd, EPOLL_CTL_ADD, fd, &ep);
++	if (fd < 0 || fd >= (int)ARRAY_LENGTH(display->tasks))
++		abort();
++	display->tasks[fd] = task;
++	display->watches[fd] = (struct pollfd){ fd, events, 0 };
+ }
+ 
+ void
+ display_unwatch_fd(struct display *display, int fd)
+ {
+-	epoll_ctl(display->epoll_fd, EPOLL_CTL_DEL, fd, NULL);
++	if (fd >= 0 && fd < (int)ARRAY_LENGTH(display->tasks))
++		display->tasks[fd] = NULL;
++}
++
++static int64_t
++now_ns(void)
++{
++	struct timespec now;
++	clock_gettime(CLOCK_MONOTONIC, &now);
++	return now.tv_sec * 1000000000LL + now.tv_nsec;
++}
++
++/* Snapshot active descriptors. A callback can remove a watch or timer,
++ * so only dispatch entries which are still current. */
++static void
++dispatch_poll(struct display *d)
++{
++	struct pollfd fds[ARRAY_LENGTH(d->tasks)];
++	struct task *tasks[ARRAY_LENGTH(d->tasks)];
++	struct toytimer *tt;
++	int n = 0, timeout = -1;
++	int64_t now = now_ns();
++
++	for (unsigned i = 0; i < ARRAY_LENGTH(d->tasks); i++) {
++		if (d->tasks[i]) {
++			tasks[n] = d->tasks[i];
++			fds[n++] = d->watches[i];
++		}
++	}
++	wl_list_for_each(tt, &d->timers, link) {
++		if (!tt->due)
++			continue;
++		int64_t ms = tt->due <= now ? 0 : (tt->due - now + 999999) / 1000000;
++		if (timeout < 0 || ms < timeout)
++			timeout = ms > INT_MAX ? INT_MAX : ms;
++	}
++	if (poll(fds, n, timeout) < 0) {
++		if (errno != EINTR)
++			display_exit(d);
++		return;
++	}
++	for (int i = 0; i < n && d->running; i++) {
++		if (fds[i].revents && d->tasks[fds[i].fd] == tasks[i])
++			tasks[i]->run(tasks[i], fds[i].revents);
++	}
++	now = now_ns();
++	wl_list_for_each(tt, &d->timers, link) {
++		if (tt->due && tt->due <= now) {
++			tt->due = tt->period ? now + tt->period : 0;
++			tt->callback(tt);
++			break;
++		}
++	}
+ }
+ 
+ void
+ display_run(struct display *display)
+ {
+ 	struct task *task;
+-	struct epoll_event ep[16];
+-	int i, count, ret;
++	int ret;
+ 
+ 	display->running = 1;
+ 	while (1) {
+@@ -6554,22 +6605,12 @@
+ 
+ 		ret = wl_display_flush(display->display);
+ 		if (ret < 0 && errno == EAGAIN) {
+-			ep[0].events =
+-				EPOLLIN | EPOLLOUT | EPOLLERR | EPOLLHUP;
+-			ep[0].data.ptr = &display->display_task;
+-
+-			epoll_ctl(display->epoll_fd, EPOLL_CTL_MOD,
+-				  display->display_fd, &ep[0]);
++			display_watch_fd(display, display->display_fd,
++					 POLLIN | POLLOUT, &display->display_task);
+ 		} else if (ret < 0) {
+ 			break;
+ 		}
+-
+-		count = epoll_wait(display->epoll_fd,
+-				   ep, ARRAY_LENGTH(ep), -1);
+-		for (i = 0; i < count; i++) {
+-			task = ep[i].data.ptr;
+-			task->run(task, ep[i].events);
+-		}
++		dispatch_poll(display);
+ 	}
+ }
+ 
+@@ -6630,70 +6671,26 @@
+ 	return 1 << index;
+ }
+ 
+-static void
+-toytimer_fire(struct task *tsk, uint32_t events)
+-{
+-	uint64_t e;
+-	struct toytimer *tt;
+-
+-	tt = container_of(tsk, struct toytimer, tsk);
+-
+-	if (events != EPOLLIN)
+-		fprintf(stderr, "unexpected timerfd events %x\n", events);
+-
+-	if (!(events & EPOLLIN))
+-		return;
+-
+-	if (read(tt->fd, &e, sizeof e) != sizeof e) {
+-		/* If we change the timer between the fd becoming
+-		 * readable and getting here, there'll be nothing to
+-		 * read and we get EAGAIN. */
+-		if (errno != EAGAIN)
+-			fprintf(stderr, "timer read failed: %s\n",
+-				strerror(errno));
+-		return;
+-	}
+-
+-	tt->callback(tt);
+-}
+-
+ void
+ toytimer_init(struct toytimer *tt, clockid_t clock, struct display *display,
+ 	      toytimer_cb callback)
+ {
+-	memset(tt, 0, sizeof *tt);
+-
+-	tt->fd = timerfd_create(clock, TFD_CLOEXEC | TFD_NONBLOCK);
+-	if (tt->fd == -1) {
+-		fprintf(stderr, "creating timer failed: %s\n",
+-			strerror(errno));
+-		abort();
+-	}
+-
+-	tt->display = display;
+-	tt->callback = callback;
+-	tt->tsk.run = toytimer_fire;
+-	display_watch_fd(display, tt->fd, EPOLLIN, &tt->tsk);
++	*tt = (struct toytimer){ .display = display, .callback = callback };
++	wl_list_insert(&display->timers, &tt->link);
+ }
+ 
+ void
+ toytimer_fini(struct toytimer *tt)
+ {
+-	display_unwatch_fd(tt->display, tt->fd);
+-	close(tt->fd);
+-	tt->fd = -1;
++	wl_list_remove(&tt->link);
+ }
+ 
+ void
+ toytimer_arm(struct toytimer *tt, const struct itimerspec *its)
+ {
+-	int ret;
+-
+-	ret = timerfd_settime(tt->fd, 0, its, NULL);
+-	if (ret < 0) {
+-		fprintf(stderr, "timer setup failed: %s\n", strerror(errno));
+-		abort();
+-	}
++	int64_t delay = its->it_value.tv_sec * 1000000000LL + its->it_value.tv_nsec;
++	tt->period = its->it_interval.tv_sec * 1000000000LL + its->it_interval.tv_nsec;
++	tt->due = delay ? now_ns() + delay : 0;
+ }
+ 
+ #define USEC_PER_SEC 1000000
+--- weston-10.0.1/clients/desktop-shell.c
++++ weston-10.0.1/clients/desktop-shell.c
+@@ -205,6 +205,7 @@
+ 		desktop->painted = 1;
+ 
+ 		weston_desktop_shell_desktop_ready(desktop->shell);
++		fprintf(stderr, "weston: desktop ready\n");
+ 	}
+ }
+ 
+@@ -225,8 +226,6 @@
+ 
+ 	argv = widget->argv.data;
+ 
+-	if (setsid() == -1)
+-		exit(EXIT_FAILURE);
+ 
+ 	if (execve(argv[0], argv, widget->envp.data) < 0) {
+ 		fprintf(stderr, "execl '%s' failed: %s\n", argv[0],
+@@ -402,6 +401,7 @@
+ 		return;
+ 
+ 	cr = widget_cairo_create(clock->panel->widget);
++	cairo_select_font_face(cr, "sans-serif", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+ 	cairo_set_font_size(cr, 14);
+ 	cairo_text_extents(cr, string, &extents);
+ 	if (allocation.x > 0)
+@@ -1166,12 +1166,12 @@
+ 	weston_config_section_get_string(s, "background-image",
+ 					 &background->image, NULL);
+ 	weston_config_section_get_color(s, "background-color",
+-					&background->color, 0x00000000);
++					&background->color, 0xff002244);
+ 
+ 	weston_config_section_get_string(s, "background-type",
+ 					 &type, "tile");
+ 	if (type == NULL) {
+-		fprintf(stderr, "%s: out of memory\n", program_invocation_short_name);
++		fprintf(stderr, "%s: out of memory\n", "weston-desktop-shell");
+ 		exit(EXIT_FAILURE);
+ 	}
+ 
+--- weston-10.0.1/clients/terminal.c
++++ weston-10.0.1/clients/terminal.c
+@@ -36,7 +36,7 @@
+ #include <pty.h>
+ #include <ctype.h>
+ #include <cairo.h>
+-#include <sys/epoll.h>
++#include <poll.h>
+ #include <wchar.h>
+ #include <locale.h>
+ #include <errno.h>
+@@ -3042,13 +3042,15 @@
+ 	char buffer[256];
+ 	int len;
+ 
+-	if (events & EPOLLHUP) {
++	if (events & POLLHUP) {
+ 		terminal_destroy(terminal);
+ 		return;
+ 	}
+ 
+ 	len = read(terminal->master, buffer, sizeof buffer);
+-	if (len < 0)
++	if (len < 0 && (errno == EAGAIN || errno == EINTR))
++		return;
++	if (len <= 0)
+ 		terminal_destroy(terminal);
+ 	else
+ 		terminal_data(terminal, buffer, len);
+@@ -3105,7 +3107,7 @@
+ 	fcntl(master, F_SETFL, O_NONBLOCK);
+ 	terminal->io_task.run = io_handler;
+ 	display_watch_fd(terminal->display, terminal->master,
+-			 EPOLLIN | EPOLLHUP, &terminal->io_task);
++			 POLLIN | POLLHUP, &terminal->io_task);
+ 
+ 	if (option_fullscreen)
+ 		window_set_fullscreen(terminal->window, 1);
