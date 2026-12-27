@@ -210,11 +210,11 @@ int main(void)
 	enum { COUNT = 12544 * 2080 / 4096 + 2 };
 	static uint64_t copies[2][COUNT];
 	struct i915_binding windows[2] = {{copies[0], COUNT, 0}, {copies[1], COUNT, 0}};
-	assert(strstr(i915_buffer_test(12544, 2080, windows), "released"));
+	assert(strstr(i915_buffer_test(12544, 2080, windows, false), "released"));
 	for (unsigned j = 0; j < COUNT; j++)
 		assert(!copies[0][j] && !copies[1][j]);
 	pin_limit = 6500;
-	assert(strstr(i915_buffer_test(12544, 2080, windows), "failed"));
+	assert(strstr(i915_buffer_test(12544, 2080, windows, false), "failed"));
 	assert(!pins && !allocs && !objects);
 	return 0;
 }

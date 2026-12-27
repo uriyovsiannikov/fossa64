@@ -658,8 +658,9 @@ _start(void)
 	klog_status("PCI", true, NULL);
 	if (!boot_has_option("i915=off")) {
 		i915_boot_probe(&intel_gpu, boot_has_option("i915=memory") ? I915_MEMORY :
-		    boot_has_option("i915=aux") ? I915_AUX :
-		    boot_has_option("i915=probe") ? I915_DISPLAY : I915_IDENTIFY, &info);
+		    boot_has_option("i915=probe") ? I915_DISPLAY :
+		    boot_has_option("i915=bind") ? I915_BIND :
+		    boot_has_option("i915=aux") ? I915_AUX : I915_IDENTIFY, &info);
 		if (i915_frame_attach(&intel_gpu))
 			klog("i915: pipe A frame counter attached\n");
 	}

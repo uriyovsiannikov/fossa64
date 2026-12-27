@@ -13,8 +13,10 @@
 #include "test_edid.h"
 #include "aux.h"
 
-const char *i915_buffer_test(uint32_t pitch, uint32_t height, struct i915_binding windows[2])
+const char *i915_buffer_test(uint32_t pitch, uint32_t height, struct i915_binding windows[2],
+	bool live)
 {
+	(void)live;
 	(void)windows;
 	(void)pitch;
 	(void)height;
@@ -157,6 +159,15 @@ bool pci_mmio_map_readonly(const struct pci_device_lease *lease,
 	mapping->generation = 2;
 	maps++;
 	return mapped = true;
+}
+
+bool pci_arl_p_gsm_window(const struct pci_device_lease *device,
+	const struct pci_bar_resource *bar, const struct boot_info *boot,
+	uint64_t gsm, uint32_t first, size_t count, struct pci_mmio_lease *lease)
+{
+	(void)device; (void)bar; (void)boot; (void)gsm;
+	(void)first; (void)count; (void)lease;
+	abort();
 }
 
 bool pci_firmware_map_readonly(const struct pci_device_lease *lease,

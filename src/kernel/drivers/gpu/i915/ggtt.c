@@ -179,7 +179,10 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 			/* Restrict candidates to 256 MiB..2 GiB and leave a
 			 * zero guard entry on each side. Never claim these here. */
 			if (found < 2 && index >= 65536 && index < 524288 && !pte) {
-				if (++candidate_run == s->verified_pages + 2) {
+				/* Start the guard at a GSM page boundary, so two
+				 * independently leased windows never alias a page. */
+				if ((candidate_run || !(index % 512)) &&
+				    ++candidate_run == s->verified_pages + 2) {
 					result->candidate[found++] = index - s->verified_pages;
 					candidate_run = 0;
 				}
@@ -270,5 +273,41 @@ i915_memory_trial(const struct pci_device_lease *claim,
 		windows[i].entries = copy[i];
 		windows[i].count = count;
 	}
-	return i915_buffer_test(s->pitch, s->height, windows);
+	return i915_buffer_test(s->pitch, s->height, windows, false);
+}
+
+/* Explicit boot-only exercise. Never arm a plane or submit GPU work.
+ * The PCI claim stays exclusive until both leases have been dropped. */
+const char *
+i915_live_trial(const struct pci_device_lease *claim,
+	const struct pci_bar_resource *bar, const struct boot_info *boot,
+	uint64_t gsm, const struct i915_snapshot *s)
+{
+	struct pci_mmio_lease maps[2] = {0};
+	struct i915_binding windows[2] = {0};
+	const uint32_t *start = s->memory.candidate;
+	size_t count = (size_t)s->verified_pages + 2;
+	unsigned mapped = 0;
+	const char *result = "direct GGTT window unavailable";
+	if (!s->refresh_millihz || s->width != 3120 || s->height != 2080 ||
+	    !s->verified_pages || count > 8194 || !direct_allowed(claim, bar))
+		return "binding requires verified native panel timing and direct GSM";
+	if (!start[0] || start[0] + count > start[1])
+		return "insufficient guarded GGTT space";
+	for (unsigned i = 0; i < 2; i++) {
+		volatile void *ptr;
+		if (!pci_arl_p_gsm_window(claim, bar, boot, gsm, start[i] - 1, count, &maps[i]))
+			goto out;
+		mapped++;
+		if (!pci_mmio_lease_address(&maps[i], &ptr))
+			goto out;
+		windows[i].entries = ptr;
+		windows[i].count = count;
+	}
+	result = i915_buffer_test(s->pitch, s->height, windows, true);
+out:
+	while (mapped)
+		if (!pci_mmio_release(&maps[--mapped]))
+			result = "direct GGTT window release failed";
+	return result;
 }

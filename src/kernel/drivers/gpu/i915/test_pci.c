@@ -23,9 +23,10 @@
 #define PAGE 4096U
 
 static _Alignas(PAGE) uint32_t ecam[(1 << 20) / 4];
-static _Alignas(PAGE) uint64_t window[16 * PAGE / 8];
-static uint64_t pages[16];
-static bool writable_gsm;
+static _Alignas(PAGE) uint64_t window[32 * PAGE / 8];
+static uint64_t pages[32];
+static bool writable_gsm, written[32], fail_second;
+static unsigned write_maps;
 static unsigned mapped, aux_maps, sends;
 static uint32_t published;
 static bool have_edid;
@@ -221,10 +222,19 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		assert(va == (uintptr_t)ecam + (pa - ECAM_BASE));
 		return true;
 	}
-	assert(flags == (pa == REG_BASE + 0x64000 || (writable_gsm && pa == GSM_BASE + 0x80000) ?
+	bool writable = (flags & VMM_WRITE) && pa != REG_BASE + 0x64000;
+	if (writable) {
+		assert(writable_gsm || (mode == I915_BIND && have_edid));
+		assert(pa >= GSM_BASE + 0x80000 && pa < GSM_BASE + 0x80000 + 26 * PAGE);
+		if (fail_second && pa == GSM_BASE + 0x80000 + 13 * PAGE)
+			return false;
+		write_maps++;
+	}
+	assert(flags == (pa == REG_BASE + 0x64000 || writable ?
 	    (VMM_UNCACHED | VMM_WRITE) : VMM_UNCACHED));
 	unsigned n = (va - (uintptr_t)window) / PAGE;
-	assert(n < 16 && !pages[n]);
+	assert(n < 32 && !pages[n]);
+	written[n] = writable;
 	pages[n] = pa;
 	mapped++;
 	uint32_t *r = (uint32_t *)(uintptr_t)va;
@@ -266,7 +276,7 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	} else {
 		assert(pa >= GSM_BASE && pa < GSM_BASE + 0x800000);
 		unsigned first = (pa - GSM_BASE) / 8;
-		if (mode == I915_MEMORY && (!first || scan_pages))
+		if ((mode == I915_MEMORY || mode == I915_BIND) && (!first || scan_pages))
 			scan_pages++;
 		for (unsigned i = 0; i < PAGE / 8; i++) {
 			unsigned index = first + i;
@@ -297,8 +307,14 @@ bool vmm_unmap_page(struct address_space *space, uint64_t va, uint64_t *pa)
 {
 	(void)space;
 	unsigned n = (va - (uintptr_t)window) / PAGE;
-	assert(n < 16 && pages[n]);
+	assert(n < 32 && pages[n]);
 	*pa = pages[n];
+	if (written[n]) {
+		for (unsigned j = 0; j < PAGE / 8; j++)
+			assert(window[n * PAGE / 8 + j] ==
+			    (occupied && *pa == GSM_BASE + 0x80000 && !j ? 2U : 0U));
+		written[n] = false;
+	}
 	if (*pa == REG_BASE + 0x70000)
 		frame_counter = NULL;
 	if (*pa == REG_BASE + 0x64000) {
@@ -340,7 +356,7 @@ static bool found(const struct pci_device_info *d, void *ctx)
 
 static void probe(bool accepted)
 {
-	mapped = published = scan_pages = 0;
+	mapped = published = scan_pages = write_maps = 0;
 	assert(!mprotect(ecam, sizeof(ecam), PROT_READ));
 	i915_boot_probe(&device, mode, &boot);
 	assert(i915_boot_snapshot()->vbt.edp_count == (accepted ? 1 : 0));
@@ -348,7 +364,7 @@ static void probe(bool accepted)
 	assert((mapped != 0) == accepted && !allocations && !pins);
 	assert(i915_boot_snapshot()->verified_pages ==
 	    (accepted && !changed_entry && !invalid_local ? FRAME_PAGES : 0));
-	for (unsigned i = 0; i < 16; i++)
+	for (unsigned i = 0; i < 32; i++)
 		assert(!pages[i]);
 	struct pci_device_lease lease;
 	assert(pci_device_claim(&device, &lease));
@@ -391,8 +407,10 @@ int main(int argc, char **argv)
 	uint8_t edid[256];
 	struct limine_memmap_entry e = {.base=4096, .length=sizeof(edid),
 	    .type=LIMINE_MEMMAP_BOOTLOADER_RECLAIMABLE};
-	struct limine_memmap_entry *entry = &e;
-	struct limine_memmap_response map = {.entry_count=1, .entries=&entry};
+	struct limine_memmap_entry gsm = {.base=GSM_BASE, .length=0x800000,
+	    .type=LIMINE_MEMMAP_RESERVED};
+	struct limine_memmap_entry *entries[] = {&e, &gsm};
+	struct limine_memmap_response map = {.entry_count=2, .entries=entries};
 	struct limine_framebuffer fb = {.edid=edid, .edid_size=sizeof(edid)};
 	if (argc == 2) {
 		if (!strcmp(argv[1], "--synthetic")) {
@@ -436,12 +454,32 @@ int main(int argc, char **argv)
 	assert(s->memory.largest_zero_run == (1U << 20) - 1 - 8194);
 	assert(s->memory.largest_unmapped_dsm_run == 63 * 256 - 10001);
 	assert(s->memory.candidate[0] == 65537);
-	assert(s->memory.candidate[1] == 65537 + FRAME_PAGES + 2);
+	assert(s->memory.candidate[1] == 65537 + 13 * 512);
 	assert(strstr(s->memory.buffer_status, "GGTT copies, restored and released"));
 	occupied = true;
 	probe(true);
 	assert(strstr(s->memory.buffer_status, "candidate changed"));
 	occupied = false;
+	mode = I915_BIND;
+	probe(true);
+	if (have_edid) {
+		assert(write_maps == 26 && strstr(s->memory.buffer_status, "hardware GGTT bound"));
+		occupied = true;
+		probe(true);
+		assert(write_maps == 26 && strstr(s->memory.buffer_status, "binding failed"));
+		occupied = false;
+		fail_second = true;
+		probe(true);
+		assert(write_maps == 13 && strstr(s->memory.buffer_status, "window unavailable"));
+		fail_second = false;
+		gsm.type = LIMINE_MEMMAP_USABLE;
+		probe(true);
+		assert(!write_maps && strstr(s->memory.buffer_status, "window unavailable"));
+		gsm.type = LIMINE_MEMMAP_RESERVED;
+	} else {
+		assert(!write_maps && strstr(s->memory.buffer_status, "requires verified"));
+	}
+	mode = I915_MEMORY;
 	fragmented = true;
 	probe(true);
 	assert(!s->memory.candidate[0] && strstr(s->memory.buffer_status, "insufficient"));

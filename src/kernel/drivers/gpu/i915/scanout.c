@@ -145,12 +145,17 @@ i915_buffer_upload(struct i915_buffer *buffer, uint32_t width,
 	return true;
 }
 
-/* Boot-time allocation exercise. No addresses are installed in the GGTT. */
+/* Boot-time trial only. No display or command submission references these ranges. */
 const char *
-i915_buffer_test(uint32_t pitch, uint32_t height, struct i915_binding windows[2])
+i915_buffer_test(uint32_t pitch, uint32_t height, struct i915_binding windows[2],
+	bool live)
 {
-	struct i915_buffer pair[2] = {0};
-	const char *result = "two buffers bound in GGTT copies, restored and released";
+	/* Keep ownership records even on failed hardware rollback. */
+	static struct i915_buffer pair[2];
+	if (pair[0].object || pair[1].object)
+		return "previous GGTT trial still owns buffers";
+	const char *result = live ? "hardware GGTT bound, restored and released" :
+	    "two buffers bound in GGTT copies, restored and released";
 	if (!dma_identity_addressing_available())
 		return "identity DMA unavailable";
 	for (unsigned i = 0; i < 2; i++) {
@@ -160,10 +165,22 @@ i915_buffer_test(uint32_t pitch, uint32_t height, struct i915_binding windows[2]
 		}
 	}
 	if (pair[0].pitch && pair[1].pitch) {
-		if (!i915_bind_pair(pair, windows))
-			result = "GGTT copy binding failed";
+		bool installed = i915_bind_pair(pair, windows);
+		if (!installed)
+			result = "GGTT binding failed";
 		else if (!i915_unbind_pair(pair, windows))
-			result = "GGTT copy restore failed";
+			result = "GGTT restore failed";
+		if (live) {
+			__asm__ volatile ("mfence" ::: "memory");
+			for (unsigned i = 0; i < 2; i++) {
+				if (windows[i].installed)
+					return "GGTT conflict, both buffers retained";
+				if (installed)
+					for (size_t j = 0; j < windows[i].count; j++)
+						if (windows[i].entries[j])
+							return "GGTT changed after restore, buffers retained";
+			}
+		}
 	}
 	for (unsigned i = 0; i < 2; i++)
 		if (!i915_buffer_release(&pair[i]))
