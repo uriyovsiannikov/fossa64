@@ -25,7 +25,7 @@ fdde9386a706032d3928087a8e114e672db2ec8575cd542fc430b2d0b2e58268  drivers/gpu/dr
 ee37602b78370cd2ce9d370763a3dafd729a8fc57e47aef5918f488b8a5d2d3b  drivers/gpu/drm/i915/gt/uc/intel_guc.h.inc
 bd08785e7e9f5b10000210f7a1d3c38bd72a6fd497b33bef471c885c0503847a  drivers/gpu/drm/i915/gt/uc/intel_guc_ads.c.inc
 8bef9d3267afe5c190e4e3be419da0e4b63b77637e42891248ba6d316ea6bf4c  drivers/gpu/drm/i915/gt/uc/intel_guc_fw.c.inc
-cd63cf1cde1091e62cc913d0e944c83e0bd08e361053123ef990d9567f2b289e  drivers/gpu/drm/i915/gt/uc/intel_guc_fwif.h.inc
+925a1ce998ff055dafe309ce1c446b2cbb77d8477d5cb504d183aff02c52a043  drivers/gpu/drm/i915/gt/uc/intel_guc_fwif.h.inc
 8161f0c00f81accf913a408581845857f16ad0edcc85a3430f0dc7688f0a0c46  drivers/gpu/drm/i915/gt/uc/intel_guc_log.c.inc
 5fcfffe7530c6ce6b8f6b7562a0bc8a1f56a5e03701ac0cb1f36f49b2c769138  drivers/gpu/drm/i915/gt/uc/intel_guc_reg.h.inc
 12f3da9c2e3f83b75cbda08e0cd3d9e03b1156179519232d4e889cfe6b8472c2  drivers/gpu/drm/i915/gt/uc/intel_guc_submission.c.inc
