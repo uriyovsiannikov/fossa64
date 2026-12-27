@@ -42,7 +42,9 @@ struct intel_uncore {
 	struct i915_binding *windows;
 	const struct pci_device_lease *owner;
 	const struct pci_bar_resource *bar;
-	bool authenticated;
+	bool authenticated, retired;
+	u32 frame_seqno, sent, received;
+	u16 fence;
 	volatile u32 *reset_request, *write_regs, *pm;
 	const struct i915_guc_upload *upload;
 	const volatile u32 *regs, *reset;
@@ -382,7 +384,11 @@ bcs_wait_copy(struct intel_uncore *uc, struct i915_guc_info *g)
 		if (!ct_ready(uc))
 			return "GT changed during copy";
 		u32 seqno = bcs_seqno(uc->pool);
-		if (seqno == g->copies_verified + 1) {
+		if (uc->frame_seqno && seqno == uc->frame_seqno) {
+			g->copies_verified = 1;
+			return "frame completed";
+		}
+		if (!uc->frame_seqno && seqno == g->copies_verified + 1) {
 			if (!bcs_data_matches(uc->pool, seqno))
 				return "copy data mismatch";
 			g->copies_verified++;
@@ -423,23 +429,26 @@ bcs_advance(struct intel_uncore *uc, unsigned slot)
 
 /* One outstanding fast request. Registration has no reply. For a single
  * LRC with a populated ring, MODE_SET(ENABLE) also submits the batch.
- * All H2G words fit in three cache lines and all G2H events fit in one. */
+ * Requests and events span at most two lines each, including ring wrap. */
 static const char *
 bcs_register_trial(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *notify,
     volatile struct guc_ct_buffer_desc *tx, volatile struct guc_ct_buffer_desc *rx,
     volatile u32 *send, volatile u32 *recv)
 {
 	enum { REGISTER, ENABLE, UPDATE1, UPDATE2, DISABLE, DEREGISTER };
-	u16 fence = 2;
+	bool frame = uc->frame_seqno != 0;
+	uc->retired = false;
+	u16 fence = frame ? uc->fence : 2;
 	bool copy = uc->upload->copy_bcs;
-	u32 previous = 3, cursor = 16, read = 2;
-	if (copy && (uc->pool->pinned < I915_GUC_CT_PAGES + I915_BCS_PAGES ||
+	u32 previous = frame ? uc->sent : 3, cursor = frame ? uc->sent : 16;
+	u32 read = frame ? uc->received : 2;
+	if (!frame && copy && (uc->pool->pinned < I915_GUC_CT_PAGES + I915_BCS_PAGES ||
 	    bcs_seqno(uc->pool) || !bcs_data_matches(uc->pool, 0)))
 		return "copy preflight failed";
 	for (unsigned phase = REGISTER; phase <= DEREGISTER; phase++) {
 		bool schedule = phase == ENABLE || phase == DISABLE;
 		bool update = phase == UPDATE1 || phase == UPDATE2;
-		if (update && (!uc->upload->damage_bcs || g->copies_verified != phase - ENABLE))
+		if (update && (frame || !uc->upload->damage_bcs || g->copies_verified != phase - ENABLE))
 			continue;
 		if (schedule && !copy)
 			continue;
@@ -449,19 +458,27 @@ bcs_register_trial(struct intel_uncore *uc, struct i915_guc_info *g, volatile u3
 		    tx->status || rx->status || tx->head != previous ||
 		    tx->tail != previous || rx->head != read || rx->tail != read)
 			return "context queues changed";
-		if (phase != REGISTER) {
+		if (phase == REGISTER && frame) {
+			if (!++fence)
+				fence = 1;
+			if (!i915_bcs_registration(send, previous, &cursor, fence, 1, uc->upload->bcs_lrc))
+				return "registration encoding failed";
+			ct_sync(send + previous);
+			ct_sync(send + (cursor + I915_H2G_WORDS - 1) % I915_H2G_WORDS);
+		} else if (phase != REGISTER) {
 			const u32 action[] = {
 				update ? INTEL_GUC_ACTION_SCHED_CONTEXT :
 				schedule ? INTEL_GUC_ACTION_SCHED_CONTEXT_MODE_SET :
 				    INTEL_GUC_ACTION_DEREGISTER_CONTEXT, 1,
 				phase == ENABLE ? GUC_CONTEXT_ENABLE : GUC_CONTEXT_DISABLE
 			};
-			if (!i915_ct_write(send, previous, &cursor, ++fence,
+			if (!++fence)
+				fence = 1;
+			if (!i915_ct_write(send, previous, &cursor, fence,
 			    action, schedule ? 3 : 2, true))
 				return "context encoding failed";
 			ct_sync(send + previous);
-			if (previous / 16 != (cursor - 1) / 16)
-				ct_sync(send + cursor - 1);
+			ct_sync(send + (cursor + I915_H2G_WORDS - 1) % I915_H2G_WORDS);
 			if (update && !bcs_advance(uc, g->copies_verified)) {
 				g->copy_status = "ring advance failed";
 				cursor = previous;
@@ -492,16 +509,17 @@ bcs_register_trial(struct intel_uncore *uc, struct i915_guc_info *g, volatile u3
 			if (tail != read) {
 				u32 payload = schedule ? G2H_LEN_DW_SCHED_CONTEXT_MODE_SET :
 				    G2H_LEN_DW_DEREGISTER_CONTEXT;
-				if (phase == REGISTER || update || tail != read + 2 + payload)
+				if (phase == REGISTER || update || tail != (read + 2 + payload) % 4096)
 					return "unexpected context message";
 				ct_sync(recv + read);
-				u32 header = recv[read], event = recv[read + 1];
+				ct_sync(recv + (read + 2) % 4096);
+				u32 header = recv[read], event = recv[(read + 1) % 4096];
 				u32 expected = schedule ? INTEL_GUC_ACTION_SCHED_CONTEXT_MODE_DONE :
 				    INTEL_GUC_ACTION_DEREGISTER_CONTEXT_DONE;
 				if ((header & ~GUC_CTB_MSG_0_FENCE) != 1 + payload ||
 				    !(event & GUC_HXG_MSG_0_ORIGIN) ||
 				    REG_FIELD_GET(GUC_HXG_MSG_0_TYPE, event) != GUC_HXG_TYPE_EVENT ||
-				    (event & GUC_HXG_EVENT_MSG_0_ACTION) != expected || recv[read + 2] != 1)
+				    (event & GUC_HXG_EVENT_MSG_0_ACTION) != expected || recv[(read + 2) % 4096] != 1)
 					return schedule ? "invalid scheduling event" : "invalid deregistration event";
 				if (head == cursor) {
 					read = tail;
@@ -524,6 +542,10 @@ bcs_register_trial(struct intel_uncore *uc, struct i915_guc_info *g, volatile u3
 		if (phase == ENABLE || update)
 			g->copy_status = bcs_wait_copy(uc, g);
 	}
+	uc->retired = true;
+	uc->sent = cursor;
+	uc->received = read;
+	uc->fence = fence;
 	return "deregistration confirmed, execution off";
 }
 
@@ -779,6 +801,71 @@ sample(struct intel_uncore *uc, struct i915_guc_info *g)
 	return wait_ack(w, false) ? result : "forcewake release timeout";
 }
 
+/* One BSP presentation owner. Retain the successful boot mappings, but
+ * take forcewake only around each synchronous submission. Both the PCI
+ * lease and wake descriptor passed to the boot probe were stack values. */
+static struct {
+	struct intel_uncore uc;
+	struct primary_wake wake;
+	struct pci_device_lease owner;
+	struct pci_bar_resource bar;
+	struct pci_mmio_lease ack, req, regs, reset, mailbox;
+	volatile u32 *notify;
+	bool active;
+} presenter;
+
+bool
+i915_bcs_claim(struct pci_device_lease *owner, struct pci_bar_resource *bar)
+{
+	if (!presenter.active || !pci_arl_p_display_current(&presenter.owner))
+		return false;
+	*owner = presenter.owner;
+	*bar = presenter.bar;
+	return true;
+}
+
+bool
+i915_bcs_submit_frame(u64 root)
+{
+	struct intel_uncore *uc = &presenter.uc;
+	if (!presenter.active)
+		return false;
+	/* On any uncertain completion, never write this context again. */
+	presenter.active = false;
+	if (!uc->retired || !pci_arl_p_display_current(uc->owner) ||
+	    !wake_matches(uc->wake, false) || uc->frame_seqno == UINT32_MAX)
+		return false;
+	u32 *image[I915_LRC_PAGES];
+	for (unsigned i = 0; i < I915_LRC_PAGES; i++)
+		image[i] = (u32 *)bcs_page(uc->pool, I915_BCS_DATA_PAGES + i);
+	if (!i915_lrc_build(&i915_boot_snapshot()->gt, root, uc->upload->bcs_lrc,
+	    image, ++uc->frame_seqno))
+		return false;
+	for (unsigned i = 0; i < I915_LRC_PAGES; i++)
+		for (unsigned j = 0; j < SZ_4K / sizeof(u32); j += 16)
+			__asm__ volatile ("clflush (%0)" :: "r"(image[i] + j) : "memory");
+	__asm__ volatile ("mfence" ::: "memory");
+
+	const struct primary_wake *w = uc->wake;
+	*w->gt = __MASKED_FIELD(FORCEWAKE_KERNEL, FORCEWAKE_KERNEL);
+	*w->render = __MASKED_FIELD(FORCEWAKE_KERNEL, FORCEWAKE_KERNEL);
+	bool ok = false;
+	if (wait_ack(w, true) && ct_ready(uc) && !bcs_seqno(uc->pool)) {
+		size_t first = uc->pool->pinned - I915_GUC_CT_PAGES;
+		const u64 *pages = uc->pool->object->pages + first;
+		uintptr_t base = vmm_hhdm_offset();
+		volatile u8 *desc = (void *)(base + pages[0]);
+		struct i915_guc_info result = {0};
+		bcs_register_trial(uc, &result, presenter.notify, (volatile void *)desc,
+		    (volatile void *)(desc + 2048), (void *)(base + pages[1]), (void *)(base + pages[2]));
+		ok = uc->retired && result.copies_verified == 1 && ct_ready(uc);
+	}
+	*w->render = __MASKED_FIELD(FORCEWAKE_KERNEL, 0);
+	*w->gt = __MASKED_FIELD(FORCEWAKE_KERNEL, 0);
+	presenter.active = wait_ack(w, false) && ok;
+	return presenter.active;
+}
+
 void
 i915_wopcm_probe(const struct pci_device_lease *owner, const struct pci_bar_resource *bar,
     struct i915_snapshot *s, bool request_reset, struct i915_buffer *pool,
@@ -823,6 +910,32 @@ i915_wopcm_probe(const struct pci_device_lease *owner, const struct pci_bar_reso
 		    .upload = upload, .write_regs = upload ? p : NULL, .pm = doorbell,
 		    .pool = pool, .windows = windows};
 		g->wopcm_status = sample(&uc, g);
+		if (upload && upload->present && uc.retired && g->copies_verified == I915_BCS_STEPS &&
+		    !uc.lost && !uc.invalid && wake_matches(&wake, false) &&
+		    pci_arl_p_display_current(owner) && pci_mmio_release(&pm)) {
+			pm = (struct pci_mmio_lease){0};
+			volatile void *ptr;
+			if (pci_mmio_map(owner, bar, GEN11_GUC_HOST_INTERRUPT.reg, 4, &presenter.mailbox) &&
+			    pci_mmio_lease_address(&presenter.mailbox, &ptr)) {
+				presenter.owner = *owner;
+				presenter.bar = *bar;
+				presenter.wake = wake;
+				presenter.uc = uc;
+				presenter.uc.owner = &presenter.owner;
+				presenter.uc.wake = &presenter.wake;
+				presenter.uc.bar = NULL;
+				presenter.uc.reset_request = presenter.uc.pm = presenter.uc.write_regs = NULL;
+				presenter.ack = ack;
+				presenter.req = req;
+				presenter.regs = regs;
+				presenter.reset = reset;
+				presenter.notify = ptr;
+				presenter.active = true;
+				return;
+			}
+			if (presenter.mailbox.generation)
+				(void)pci_mmio_release(&presenter.mailbox);
+		}
 	}
 	bool ok = !req.generation || pci_mmio_release(&req);
 	if (pm.generation && !pci_mmio_release(&pm))
