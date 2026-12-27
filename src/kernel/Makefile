@@ -371,6 +371,7 @@ check-i915: | $(BUILD_DIR)
 	$(BUILD_DIR)/test-i915-pci --damage-seqno
 	$(BUILD_DIR)/test-i915-pci --damage-tail
 	$(BUILD_DIR)/test-i915-pci --damage-stall
+	$(BUILD_DIR)/test-i915-pci --bcs-present
 	$(BUILD_DIR)/test-i915-pci --flip
 	$(BUILD_DIR)/test-i915-pci --irq-timeout
 	$(BUILD_DIR)/test-i915-pci --irq-loss
