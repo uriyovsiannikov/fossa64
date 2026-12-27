@@ -7,6 +7,7 @@
 #include "kernel/process.h"
 #include "kernel/tty.h"
 #include "kernel/vmm.h"
+#include "kernel/shm.h"
 
 #define FRAMEBUFFER_COPY_CHUNK 4096U
 
@@ -142,6 +143,16 @@ framebuffer_device_present_shared(const struct os_framebuffer_present *request)
 		return -EPERM;
 	if (active_framebuffer == NULL)
 		return -ENODEV;
+	if (i915_bcs_present_active() && tty_console_graphics_owned(process_current_pid())) {
+		if (!framebuffer_damage_valid(active_framebuffer->width, active_framebuffer->height, request))
+			return -EINVAL;
+		struct shm_object *source = vmm_shm_acquire(vmm_active_address_space(),
+		    request->base, request->pitch * active_framebuffer->height);
+		if (!source)
+			return -EFAULT;
+		int result = framebuffer_device_present_object(request, source);
+		return shm_object_release(source) ? result : -EIO;
+	}
 	if (!i915_flip_leave(NULL))
 		return -EIO;
 	return framebuffer_blit_shared(active_framebuffer, request);

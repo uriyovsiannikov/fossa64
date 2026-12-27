@@ -662,7 +662,8 @@ _start(void)
 	}
 	klog_status("PCI", true, NULL);
 	if (!boot_has_option("i915=off")) {
-		bool bcs_damage = boot_has_option("i915=bcs-damage");
+		bool bcs_present = boot_has_option("i915=bcs-present");
+		bool bcs_damage = bcs_present || boot_has_option("i915=bcs-damage");
 		bool bcs_copy = bcs_damage || boot_has_option("i915=bcs-copy");
 		bool bcs_register = bcs_copy || boot_has_option("i915=bcs-register");
 		bool bcs_pin = bcs_register || boot_has_option("i915=bcs-pin");
@@ -671,7 +672,8 @@ _start(void)
 		bool pin_guc = load_guc || boot_has_option("i915=guc-pin");
 		bool reset_guc = pin_guc || boot_has_option("i915=guc-reset");
 		bool wopcm = reset_guc || boot_has_option("i915=wopcm");
-		bool conflict = wopcm && ((bcs_damage && boot_has_option("i915=bcs-copy")) ||
+		bool conflict = wopcm && ((bcs_present && boot_has_option("i915=bcs-damage")) ||
+		    (bcs_damage && boot_has_option("i915=bcs-copy")) ||
 		    (bcs_copy && boot_has_option("i915=bcs-register")) ||
 		    (bcs_register && boot_has_option("i915=bcs-pin")) ||
 		    (bcs_pin && boot_has_option("i915=guc-ct")) ||
@@ -684,6 +686,7 @@ _start(void)
 		    boot_has_option("i915=bind") || boot_has_option("i915_irq=msi"));
 		if (wopcm)
 			klog(conflict ? "i915: conflicting modes, display probe only\n" :
+			    bcs_present ? "i915: guarded BCS0 presentation selected\n" :
 			    bcs_damage ? "i915: guarded BCS0 damage trial selected\n" :
 			    bcs_copy ? "i915: guarded BCS0 copy trial selected\n" :
 			    bcs_register ? "i915: guarded BCS0 registration trial selected\n" :
@@ -696,7 +699,8 @@ _start(void)
 		bool flip = !wopcm && boot_has_option("i915=flip") && !boot_has_option("i915=probe") &&
 		    !boot_has_option("i915=memory") && !boot_has_option("i915=aux") &&
 		    !boot_has_option("i915=bind");
-		i915_boot_probe(&intel_gpu, conflict ? I915_DISPLAY : bcs_damage ? I915_BCS_DAMAGE :
+		i915_boot_probe(&intel_gpu, conflict ? I915_DISPLAY : bcs_present ? I915_BCS_PRESENT :
+		    bcs_damage ? I915_BCS_DAMAGE :
 		    bcs_copy ? I915_BCS_COPY :
 		    bcs_register ? I915_BCS_REGISTER :
 		    bcs_pin ? I915_BCS_PIN :
@@ -709,8 +713,9 @@ _start(void)
 		    boot_has_option("i915=probe") ? I915_DISPLAY :
 		    boot_has_option("i915=bind") ? I915_BIND :
 		    boot_has_option("i915=aux") ? I915_AUX : I915_IDENTIFY, &info);
-		bool attached = flip && i915_flip_attach(&intel_gpu, &info);
-		if (flip)
+		bool display_trial = flip || (bcs_present && !conflict && i915_boot_snapshot()->guc.retained);
+		bool attached = display_trial && i915_flip_attach(&intel_gpu, &info);
+		if (display_trial)
 			klog(attached ? "i915: persistent GGTT pair ready\n" :
 			    "i915: flip unavailable, keeping firmware framebuffer\n");
 		if (attached || (!i915_boot_snapshot()->guc.retained && i915_frame_attach(&intel_gpu)))

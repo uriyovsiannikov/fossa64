@@ -161,7 +161,7 @@ $(WESTON_DIR)/i915.iso $(WESTON_DIR)/i915-guc.iso: $(WESTON_DIR)/check.iso Makef
 		printf '/%s\n    protocol: limine\n    path: boot():/boot/kernel.elf\n' "$$1"; \
 		printf '    module_path: boot():/boot/initramfs.cpio\n    module_string: initramfs\n'; \
 		printf '    module_path: boot():/boot/root.img\n    module_string: live-root\n'; \
-		if { [ "$$3" = i915=memory ] || [ "$$3" = i915=wopcm ] || [ "$$3" = i915=guc-reset ] || [ "$$3" = i915=guc-pin ] || [ "$$3" = i915=guc-load ] || [ "$$3" = i915=guc-ct ] || [ "$$3" = i915=bcs-pin ] || [ "$$3" = i915=bcs-register ] || [ "$$3" = i915=bcs-copy ] || [ "$$3" = i915=bcs-damage ]; } && [ -f "$$tree/boot/mtl_guc_70.bin" ]; then \
+		if { [ "$$3" = i915=memory ] || [ "$$3" = i915=wopcm ] || [ "$$3" = i915=guc-reset ] || [ "$$3" = i915=guc-pin ] || [ "$$3" = i915=guc-load ] || [ "$$3" = i915=guc-ct ] || [ "$$3" = i915=bcs-pin ] || [ "$$3" = i915=bcs-register ] || [ "$$3" = i915=bcs-copy ] || [ "$$3" = i915=bcs-damage ] || [ "$$3" = i915=bcs-present ]; } && [ -f "$$tree/boot/mtl_guc_70.bin" ]; then \
 			printf '    module_path: boot():/boot/mtl_guc_70.bin\n    module_string: i915/mtl_guc_70.bin\n'; \
 		fi; \
 		printf '    resolution: %s\n    cmdline: %s\n' "$$2" "$$3"; \
@@ -183,6 +183,7 @@ $(WESTON_DIR)/i915.iso $(WESTON_DIR)/i915-guc.iso: $(WESTON_DIR)/check.iso Makef
 		entry 'Weston Live (EXPERIMENTAL Intel 7d51 GuC BCS0 registration, may hang)' 3120x2080x32 i915=bcs-register; \
 		entry 'Weston Live (EXPERIMENTAL Intel 7d51 GuC BCS0 4K copy, may hang)' 3120x2080x32 i915=bcs-copy; \
 		entry 'Weston Live (EXPERIMENTAL Intel 7d51 GuC BCS0 damage copies, may hang)' 3120x2080x32 i915=bcs-damage; \
+		entry 'Weston Live (EXPERIMENTAL Intel 7d51 GuC BCS0 presentation, may hang)' 3120x2080x32 i915=bcs-present; \
 	  fi; } > "$$tree/limine.conf"; \
 	$(XORRISO) -as mkisofs -R -r -J --efi-boot boot/limine-uefi-cd.bin \
 		-efi-boot-part --efi-boot-image --protective-msdos-label "$$tree" -o "$$image"; \

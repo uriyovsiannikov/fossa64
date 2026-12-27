@@ -7,6 +7,8 @@
 #include "arch/x86_64/pci_resource.h"
 #include "display.h"
 #include "scanout.h"
+#include "blt.h"
+#include "guc.h"
 
 #define PIPE_A_FRAME 0x70040U
 #define SAMPLE_NS 90000000ULL
@@ -169,6 +171,40 @@ i915_vblank_attach(void)
 	return flips.pipe && !flips.failed && i915_irq_start(&owner, &display_bar);
 }
 
+/* The retained user object is only read by the CPU. The GPU sees a
+ * private, pinned source and the two display surfaces. Reuse the batch
+ * page only after the previous context has been deregistered. */
+static struct i915_buffer staging, tables;
+
+static bool
+copy_frame(unsigned target, const struct shm_object *source,
+    const struct os_framebuffer_present *update, const struct os_framebuffer_present *history)
+{
+	static struct i915_blt_batch batch;
+	const struct i915_snapshot *s = i915_boot_snapshot();
+	struct i915_blt_surface src = {I915_BLT_SRC, staging.pinned,
+	    staging.pitch, s->width, s->height};
+	struct i915_blt_surface dst = src;
+	dst.address = target ? I915_BLT_DST2 : I915_BLT_DST;
+	struct os_framebuffer_present normalized = *update;
+	normalized.pitch = staging.pitch;
+	normalized.base = 0;
+	/* On first use of either target copy the full source. Thereafter
+	 * staging already contains the last frame, unlike the back buffer. */
+	if (!i915_buffer_upload(&staging, s->width, source, update, history ? update : NULL) ||
+	    !i915_blt_begin(&batch, &s->gt, src, dst) ||
+	    !i915_blt_present(&batch, &normalized, history) || !i915_blt_end(&batch) ||
+	    !i915_present_batch(&tables, &batch))
+		return false;
+	return i915_bcs_submit_frame(tables.object->pages[0]);
+}
+
+bool
+i915_bcs_present_active(void)
+{
+	return flips.pipe && flips.copy && !flips.failed;
+}
+
 /* Acquired once, before the read-only counter attaches. Keep the claim,
  * both guarded GSM leases and every pinned page until shutdown. */
 bool
@@ -181,14 +217,15 @@ i915_flip_attach(const struct pci_device_info *device, const struct boot_info *b
 	struct pci_bar_resource bar;
 	volatile void *ptr;
 	unsigned mapped = 0;
+	bool bcs = s->guc.retained;
 	if (pipe_a || flips.buffers[0].object || flips.buffers[1].object ||
 	    !s->memory.flip_gsm || !s->refresh_millihz || s->link.psr || s->link.psr2 ||
 	    s->link.vrr || s->width != 3120 || s->height != 2080 ||
 	    !s->verified_pages || count > 8194 || !start[0] || start[0] + count > start[1] ||
-	    !i915_matches(device) || !pci_device_claim(device, &owner))
+	    !i915_matches(device) || (bcs ? !i915_bcs_claim(&owner, &bar) : !pci_device_claim(device, &owner)))
 		return false;
 	flips = (struct i915_flip){ .boot = s->surface, .width = s->width };
-	if (!pci_arl_p_display_bar(&owner, &bar) ||
+	if ((!bcs && !pci_arl_p_display_bar(&owner, &bar)) ||
 	    i915_check_pipe_a(&owner, &bar, &s->link))
 		goto fail;
 	for (unsigned i = 0; i < 2; i++) {
@@ -202,6 +239,13 @@ i915_flip_attach(const struct pci_device_info *device, const struct boot_info *b
 		flips.surface[i] = start[i] * SHM_PAGE_SIZE;
 		if (!i915_buffer_create(&flips.buffers[i], s->pitch, s->height))
 			goto fail;
+	}
+	if (bcs) {
+		if (!i915_buffer_flush(&flips.buffers[0]) || !i915_buffer_flush(&flips.buffers[1]) ||
+		    !i915_buffer_create(&staging, s->pitch, s->height) ||
+		    !i915_present_map(&tables, &staging, flips.buffers))
+			goto fail;
+		flips.copy = copy_frame;
 	}
 	if (!pci_mmio_map(&owner, &bar, TRANS_A_CONF, PIPE_WINDOW, &mappings[2]))
 		goto fail;
@@ -217,6 +261,10 @@ i915_flip_attach(const struct pci_device_info *device, const struct boot_info *b
 	return true;
 fail:
 	flips.pipe = NULL;
+	if (bcs) {
+		(void)i915_buffer_release(&tables);
+		(void)i915_buffer_release(&staging);
+	}
 	/* Nothing has been armed. Do not free pages on an uncertain rollback. */
 	if (!i915_unbind_pair(flips.buffers, flips.windows))
 		return false;
@@ -224,7 +272,8 @@ fail:
 		(void)i915_buffer_release(&flips.buffers[i]);
 	while (mapped)
 		(void)pci_mmio_release(&mappings[--mapped]);
-	(void)pci_device_release(&owner);
+	if (!bcs)
+		(void)pci_device_release(&owner);
 	return false;
 }
 

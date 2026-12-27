@@ -97,7 +97,7 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	bool complete = verified && (uint64_t)verified * 4096 >= (uint64_t)plane.pitch * plane.height;
 	bool pin = mode == I915_GUC_PIN || mode == I915_GUC_LOAD || mode == I915_GUC_CT ||
 	    mode == I915_BCS_PIN || mode == I915_BCS_REGISTER || mode == I915_BCS_COPY ||
-	    mode == I915_BCS_DAMAGE;
+	    mode == I915_BCS_DAMAGE || mode == I915_BCS_PRESENT;
 	bool inspect_guc = mode == I915_WOPCM || mode == I915_GUC_RESET || pin;
 	if ((mode == I915_MEMORY || inspect_guc || mode == I915_BIND || mode == I915_FLIP) && complete) {
 		i915_memory_scan(claim, &mmio, gsm, offset, &snapshot);
@@ -121,7 +121,7 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 			return error ? error : "plane 1A changed during verification";
 		}
 	}
-	if (mode == I915_FLIP && complete && snapshot.refresh_millihz)
+	if ((mode == I915_FLIP || mode == I915_BCS_PRESENT) && complete && snapshot.refresh_millihz)
 		snapshot.memory.flip_gsm = gsm;
 	if (mode == I915_BIND && complete)
 		snapshot.memory.buffer_status = i915_live_trial(claim, &mmio, boot, gsm, &snapshot);

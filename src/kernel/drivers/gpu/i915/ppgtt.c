@@ -191,6 +191,62 @@ verify_data(const struct i915_buffer *pool, const struct i915_buffer *data,
 	return !table(pool, DIRECTORY)[dir + (data->pinned + ENTRIES - 1) / ENTRIES];
 }
 
+/* One immutable address space per boot. Both scanout targets have distinct
+ * addresses, so alternating planes never requires changing a live PTE. */
+bool
+i915_present_map(struct i915_buffer *pool, const struct i915_buffer *src,
+    const struct i915_buffer *dst)
+{
+	const struct i915_buffer *buffers[] = {src, &dst[0], &dst[1]};
+	const uint32_t va[] = {I915_BLT_SRC, I915_BLT_DST, I915_BLT_DST2};
+	unsigned count = DATA_PTS;
+	for (unsigned i = 0; i < 3; i++) {
+		const struct i915_buffer *b = buffers[i];
+		if (!b->object || !b->pinned || b->pinned > 8192 ||
+		    b->pinned != b->object->page_count || b->pitch != src->pitch ||
+		    b->height != src->height || b->pinned != src->pinned)
+			return false;
+		for (unsigned j = 0; j < i; j++)
+			if (b->object == buffers[j]->object)
+				return false;
+		count += (b->pinned + ENTRIES - 1) / ENTRIES;
+	}
+	if (!i915_buffer_create(pool, SHM_PAGE_SIZE, count))
+		return false;
+	link_table(pool, ROOT, 0, PDP);
+	link_table(pool, PDP, 0, DIRECTORY);
+	link_table(pool, DIRECTORY, I915_BLT_BATCH >> 21, BATCH_PT);
+	table(pool, BATCH_PT)[0] = gen12_pte_encode(pool->object->pages[BATCH_PAGE],
+	    MTL_PAT_UC, PTE_READ_ONLY);
+	unsigned pt = DATA_PTS;
+	for (unsigned i = 0; i < 3; i++) {
+		if (!map_data(pool, pt, va[i], buffers[i], !i) ||
+		    !verify_data(pool, buffers[i], pt, va[i], i != 0))
+			goto fail;
+		pt += (buffers[i]->pinned + ENTRIES - 1) / ENTRIES;
+	}
+	if (i915_buffer_flush(pool))
+		return true;
+fail:
+	(void)i915_buffer_release(pool);
+	return false;
+}
+
+bool
+i915_present_batch(struct i915_buffer *pool, const struct i915_blt_batch *batch)
+{
+	if (!pool->object || pool->pinned <= BATCH_PAGE || !batch->sealed ||
+	    !batch->ready || !batch->used || batch->used > 1024)
+		return false;
+	uint8_t *page = (void *)table(pool, BATCH_PAGE);
+	size_t bytes = batch->used * sizeof(uint32_t);
+	memcpy(page, batch->words, bytes);
+	for (size_t i = 0; i < bytes; i += 64)
+		__asm__ volatile ("clflush (%0)" :: "r"(page + i) : "memory");
+	__asm__ volatile ("mfence" ::: "memory");
+	return true;
+}
+
 const char *
 i915_blt_trial(const struct i915_snapshot *s, const struct i915_buffer *pair)
 {

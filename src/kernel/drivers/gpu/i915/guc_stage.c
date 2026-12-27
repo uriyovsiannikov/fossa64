@@ -78,7 +78,7 @@ static void
 stage(const struct boot_info *boot, struct i915_snapshot *s, enum i915_probe_mode mode)
 {
 	bool keep = mode != I915_MEMORY;
-	bool copy = mode == I915_BCS_COPY || mode == I915_BCS_DAMAGE;
+	bool copy = mode == I915_BCS_COPY || mode == I915_BCS_DAMAGE || mode == I915_BCS_PRESENT;
 	bool registration = mode == I915_BCS_REGISTER || copy;
 	bool bcs = mode == I915_BCS_PIN || registration;
 	bool ct = bcs || mode == I915_GUC_CT;
@@ -109,7 +109,8 @@ stage(const struct boot_info *boot, struct i915_snapshot *s, enum i915_probe_mod
 	 * guarded GGTT window. Keep the PCI lease limit unchanged. */
 	plan.register_bcs = registration;
 	plan.copy_bcs = copy;
-	plan.damage_bcs = mode == I915_BCS_DAMAGE;
+	plan.present = mode == I915_BCS_PRESENT;
+	plan.damage_bcs = mode == I915_BCS_DAMAGE || mode == I915_BCS_PRESENT;
 	unsigned extra = bcs ? I915_BCS_PAGES : 0;
 	plan.bcs_lrc = bcs ? I915_GUC_ADS_BASE +
 	    (ads_pages + I915_BCS_DATA_PAGES) * SHM_PAGE_SIZE : 0;
@@ -154,7 +155,7 @@ i915_guc_pin_trial(const struct pci_device_lease *owner, const struct pci_bar_re
     const struct boot_info *boot, uint64_t gsm, struct i915_snapshot *s, enum i915_probe_mode mode)
 {
 	bool bcs = mode == I915_BCS_PIN || mode == I915_BCS_REGISTER ||
-	    mode == I915_BCS_COPY || mode == I915_BCS_DAMAGE;
+	    mode == I915_BCS_COPY || mode == I915_BCS_DAMAGE || mode == I915_BCS_PRESENT;
 	bool ct = bcs || mode == I915_GUC_CT, load = ct || mode == I915_GUC_LOAD;
 	struct i915_guc_info *g = &s->guc;
 	stage(boot, s, mode);

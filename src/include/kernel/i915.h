@@ -41,7 +41,7 @@ struct i915_sink {
 	uint8_t revision, max_lanes;
 	uint32_t lane_kbps;
 };
-enum i915_probe_mode { I915_IDENTIFY, I915_DISPLAY, I915_AUX, I915_MEMORY, I915_BIND, I915_FLIP, I915_WOPCM, I915_GUC_RESET, I915_GUC_PIN, I915_GUC_LOAD, I915_GUC_CT, I915_BCS_PIN, I915_BCS_REGISTER, I915_BCS_COPY, I915_BCS_DAMAGE };
+enum i915_probe_mode { I915_IDENTIFY, I915_DISPLAY, I915_AUX, I915_MEMORY, I915_BIND, I915_FLIP, I915_WOPCM, I915_GUC_RESET, I915_GUC_PIN, I915_GUC_LOAD, I915_GUC_CT, I915_BCS_PIN, I915_BCS_REGISTER, I915_BCS_COPY, I915_BCS_DAMAGE, I915_BCS_PRESENT };
 struct i915_memory {
 	const char *error;
 	uint32_t mapped_pages, unique_dsm_pages;
@@ -104,6 +104,7 @@ void i915_vblank_watchdog(void);
 bool i915_vblank_attach(void);
 bool i915_irq_start(const struct pci_device_lease *, const struct pci_bar_resource *);
 uint64_t i915_vblank_count(bool *enabled);
+bool i915_bcs_present_active(void);
 bool i915_flip_attach(const struct pci_device_info *, const struct boot_info *);
 bool i915_frame_attach(const struct pci_device_info *device);
 bool i915_frame_counter(uint32_t *sequence);
