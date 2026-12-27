@@ -32,6 +32,10 @@ enum {
 bool i915_lrc_build(const struct i915_gt_info *, uint64_t root, uint32_t base,
     uint32_t *const pages[], uint32_t seqno);
 
+/* Encode a v70 BCS0 fast request in a private one-page H2G ring. */
+bool i915_bcs_registration(uint32_t *ring, uint32_t head, uint32_t *tail,
+    uint16_t fence, uint16_t id, uint32_t base);
+
 struct i915_buffer;
 const char *i915_blt_trial(const struct i915_snapshot *, const struct i915_buffer *);
 bool i915_blt_stage(struct i915_buffer *pool, const struct i915_buffer *pair,

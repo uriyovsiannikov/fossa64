@@ -59,6 +59,25 @@ static void test_ct_write(void)
 	    ring[1] == 0x1234 && !ring[2]);
 }
 
+static void test_registration(void)
+{
+	uint32_t ring[1024] = {0}, tail = 1018;
+	const uint32_t base = 0x02000000;
+	assert(!i915_bcs_registration(ring, 7, &tail, 2, 42, base));
+	assert(!i915_bcs_registration(ring, 8, &tail, 2, 0xffff, base));
+	assert(!i915_bcs_registration(ring, 8, &tail, 2, 42, base + 1));
+	assert(!i915_bcs_registration(ring, 8, &tail, 2, 42, 0x1000));
+	assert(!i915_bcs_registration(ring, 8, &tail, 2, 42, 0xfedfb000));
+	assert(tail == 1018 && !ring[1018]);
+	assert(i915_bcs_registration(ring, 8, &tail, 2, 42, base));
+	const uint32_t expected[] = {
+		0x0002000c, 0x20004502, 1, 42, 3, 1, 0, 0, 0, 0, 0, 0x0200011d, 0
+	};
+	for (unsigned i = 0; i < 13; i++)
+		assert(ring[(1018 + i) % 1024] == expected[i]);
+	assert(tail == 7 && !ring[7] && !ring[1017]);
+}
+
 static void test_lrc(void)
 {
 	static _Alignas(4096) uint32_t image[I915_LRC_PAGES][1024];
@@ -99,6 +118,7 @@ static void test_lrc(void)
 int main(void)
 {
 	test_ct_write();
+	test_registration();
 	test_lrc();
 	struct i915_gt_info gt = mtl;
 	gt.estimated = true;

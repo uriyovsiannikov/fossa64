@@ -64,6 +64,13 @@ stage_context(const struct i915_buffer *pool, unsigned first, const struct i915_
 	uint64_t root = pool->object->pages[ROOT];
 	if (!i915_lrc_build(gt, root, TRIAL_BASE, image, 1))
 		return false;
+	/* The boot trial owns this staging page until verification finishes. */
+	static uint32_t h2g[4096 / sizeof(uint32_t)];
+	uint32_t tail = 0;
+	if (!i915_bcs_registration(h2g, 0, &tail, 2, 1, TRIAL_BASE) ||
+	    tail != 13 || h2g[0] != 0x2000c || h2g[1] != 0x20004502 ||
+	    h2g[11] != (TRIAL_BASE | 0x11d) || h2g[12])
+		return false;
 	const uint32_t *regs = image[I915_LRC_REGS], *ring = image[I915_LRC_RING];
 	return (((uint64_t)regs[49] << 32) | regs[51]) == root &&
 	    regs[9] == TRIAL_BASE + I915_LRC_RING * 4096 && regs[7] == 88 &&
@@ -160,5 +167,5 @@ i915_blt_trial(const struct i915_snapshot *s, const struct i915_buffer *pair)
 	        I915_BLT_DST, true);
 	if (!i915_buffer_release(&pool))
 		return "BCS0 pool release failed";
-	return ok ? "batch, PPGTT and BCS0 ring verified in RAM" : "PPGTT verification failed";
+	return ok ? "batch, PPGTT and BCS0 ring verified in RAM, GuC registration encoded" : "PPGTT verification failed";
 }

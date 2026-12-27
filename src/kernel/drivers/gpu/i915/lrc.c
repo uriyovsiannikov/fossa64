@@ -101,3 +101,51 @@ i915_lrc_build(const struct i915_gt_info *gt, u64 root, u32 base,
 	gen8_emit_wa_tail(&rq, cs);
 	return rq.wa_tail == 96 && regs[CTX_RING_TAIL] == 88;
 }
+
+#include "guc_ct.h"
+#include "upstream/drivers/gpu/drm/i915/gt/uc/intel_guc.h.inc"
+#include "upstream/drivers/gpu/drm/i915/gt/uc/intel_guc_fwif.h.inc"
+
+/* Adapt the drm-kmod nonblocking send to a private RAM ring. No hardware
+ * tail publication, doorbell, or ownership transfer occurs in this trial. */
+struct intel_guc {
+	u32 *ring, *tail, head;
+	u16 fence;
+};
+
+static int
+guc_submission_send_busy_loop(struct intel_guc *guc, const u32 *action,
+    u32 len, u32 reply_words, bool loop)
+{
+	if (reply_words || loop || len != 12 || action[0] != INTEL_GUC_ACTION_REGISTER_CONTEXT)
+		return -EINVAL;
+	return i915_ct_write(guc->ring, guc->head, guc->tail, guc->fence,
+	    action, len, true) ? 0 : -ENOSPC;
+}
+
+#ifndef ARRAY_SIZE
+#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
+#endif
+#include "upstream/drivers/gpu/drm/i915/gt/uc/intel_guc_submission.c.inc"
+
+bool
+i915_bcs_registration(u32 *ring, u32 head, u32 *tail, u16 fence, u16 id, u32 base)
+{
+	if (id == UINT16_MAX || !IS_ALIGNED(base, PAGE_SIZE) || base < (8U << 20) ||
+	    base > GUC_GGTT_TOP - I915_LRC_PAGES * PAGE_SIZE)
+		return false;
+
+	/* lrc_descriptor + lrc_update_regs for a fresh four-level PPGTT.
+	 * BCS0 has no EU priority bits. A single LRC has no parallel WQ. */
+	struct guc_ctxt_registration_info info = {
+		.flags = CONTEXT_REGISTRATION_FLAG_KMD,
+		.context_idx = id,
+		.engine_class = GUC_BLITTER_CLASS,
+		.engine_submit_mask = BIT(0),
+		.hwlrca_lo = base | GEN8_CTX_VALID | GEN8_CTX_PRIVILEGE |
+		    (INTEL_LEGACY_64B_CONTEXT << GEN8_CTX_ADDRESSING_MODE_SHIFT) |
+		    CTX_DESC_FORCE_RESTORE,
+	};
+	struct intel_guc guc = {.ring = ring, .head = head, .tail = tail, .fence = fence};
+	return !__guc_action_register_context_v70(&guc, &info, false);
+}

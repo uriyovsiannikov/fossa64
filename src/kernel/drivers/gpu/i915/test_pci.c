@@ -996,7 +996,7 @@ int main(int argc, char **argv)
 	assert(s->memory.candidate[0] == 65537);
 	assert(s->memory.candidate[1] == 65537 + 13 * 512);
 	assert(strstr(s->memory.buffer_status, "GGTT copies, restored and released"));
-	assert(s->memory.blt_status && strstr(s->memory.blt_status, "PPGTT and BCS0 ring verified in RAM"));
+	assert(s->memory.blt_status && strstr(s->memory.blt_status, "PPGTT and BCS0 ring verified in RAM, GuC registration encoded"));
 	assert(!strcmp(s->guc.status, "no module"));
 	static uint32_t image[1250] = {
 		[0]=6, [1]=225, [2]=0x10000, [4]=0x8086, [6]=1250,
