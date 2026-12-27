@@ -309,7 +309,7 @@ I915_CHECK_SRC := $(addprefix $(I915_DIR)/,display.c link.c panel.c ggtt.c pci.c
 check-i915: | $(BUILD_DIR)
 	cd $(I915_VENDOR) && sha256sum -c SHA256SUMS
 	$(CC) $(I915_CHECK_FLAGS) -ffunction-sections -fdata-sections -Wl,--gc-sections \
-		$(I915_DIR)/test_scanout.c $(I915_RECT) $(I915_DIR)/scanout.c $(I915_DIR)/bind.c src/kernel/mm/shm.c \
+		-DKERNEL_SPINLOCK_HOST_TEST $(I915_DIR)/test_scanout.c $(I915_DIR)/gem.c $(I915_RECT) $(I915_DIR)/scanout.c $(I915_DIR)/bind.c src/kernel/mm/shm.c \
 		src/kernel/tty/fb/framebuffer_blit.c -o $(BUILD_DIR)/test-i915-scanout
 	$(BUILD_DIR)/test-i915-scanout
 	$(CC) $(I915_CHECK_FLAGS) $(I915_DIR)/test_aux.c $(I915_DIR)/aux.c -o $(BUILD_DIR)/test-i915-aux

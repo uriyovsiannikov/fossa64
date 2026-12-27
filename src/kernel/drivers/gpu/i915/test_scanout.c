@@ -3,6 +3,11 @@
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
+#include "abi/drm.h"
+#include "kernel/drm.h"
+#include "kernel/errno.h"
+#include "kernel/i915.h"
+#include "kernel/vfs.h"
 #include "kernel/dma.h"
 #include "kernel/heap.h"
 #include "kernel/log.h"
@@ -222,6 +227,65 @@ static void test_drm_rect(void)
 	}
 }
 
+struct fd_object *
+fd_object_create(const struct fd_operations *ops, void *ctx)
+{
+	struct fd_object *fd = kheap_alloc(sizeof(*fd));
+	*fd = (struct fd_object){ .operations = ops, .context = ctx };
+	return fd;
+}
+
+static struct i915_snapshot snapshot;
+const struct i915_snapshot *i915_boot_snapshot(void) { return &snapshot; }
+
+static void test_gem(void)
+{
+	struct vnode node = { .type = VNODE_DEVICE };
+	struct fd_object *a, *b;
+	struct shm_object *view, *invalid;
+	const unsigned rw = VMM_PROT_READ | VMM_PROT_WRITE;
+	snapshot = (struct i915_snapshot){ .width = 3120, .height = 2080, .pitch = 12544 };
+	assert(!drm_card_available());
+	snapshot.verified_pages = 6370;
+	assert(drm_card_available());
+	assert(drm_card_open(&node, OS_O_RDONLY, &a) == -EACCES);
+	assert(!drm_card_open(&node, OS_O_RDWR, &a));
+	assert(!drm_card_open(&node, OS_O_RDWR, &b));
+	int (*cmd)(void *, uint64_t, void *) = a->operations->ioctl;
+	struct drm_mode_create_dumb req = { .width = UINT32_MAX, .height = 2080, .bpp = 32 };
+	assert(cmd(a->context, DRM_IOCTL_MODE_CREATE_DUMB, &req) == -EINVAL);
+	req.width = 3120;
+	alloc_limit = 5;
+	assert(cmd(a->context, DRM_IOCTL_MODE_CREATE_DUMB, &req) == -ENOMEM);
+	assert(!allocs);
+	alloc_limit = PAGE_COUNT;
+	assert(!cmd(a->context, DRM_IOCTL_MODE_CREATE_DUMB, &req));
+	assert(req.pitch == 12480 && req.size == 6338 * SHM_PAGE_SIZE);
+	struct drm_mode_map_dumb map = { .handle = req.handle };
+	assert(cmd(b->context, DRM_IOCTL_MODE_MAP_DUMB, &map) == -ENOENT);
+	assert(!cmd(a->context, DRM_IOCTL_MODE_MAP_DUMB, &map));
+	assert(map.offset && !(map.offset % SHM_PAGE_SIZE));
+	assert(drm_card_view(b, req.size, rw, map.offset, &invalid) == -EINVAL);
+	assert(drm_card_view(a, req.size - 1, rw, map.offset, &invalid) == -EINVAL);
+	assert(drm_card_view(a, req.size, rw | 4, map.offset, &invalid) == -EACCES);
+	assert(!drm_card_view(a, req.size, rw, map.offset, &view));
+	assert(!ram[view->pages[0] / SHM_PAGE_SIZE][0]);
+	struct drm_gem_close close = { .handle = req.handle };
+	assert(!cmd(a->context, DRM_IOCTL_GEM_CLOSE, &close));
+	assert(cmd(a->context, DRM_IOCTL_GEM_CLOSE, &close) == -ENOENT);
+	assert(!cmd(a->context, DRM_IOCTL_MODE_CREATE_DUMB, &req));
+	assert(req.handle != close.handle);
+	assert(drm_card_view(a, req.size, rw, map.offset, &invalid) == -EINVAL);
+	assert(cmd(a->context, DRM_IOCTL_MODE_CREATE_DUMB, &req) == -ENOMEM);
+	a->operations->close(a->context);
+	b->operations->close(b->context);
+	kheap_free(a);
+	kheap_free(b);
+	assert(view->references == 1 && allocs == view->page_count);
+	assert(shm_object_release(view));
+	assert(!allocs && !objects);
+}
+
 int main(void)
 {
 	test_drm_rect();
@@ -237,5 +301,6 @@ int main(void)
 	pin_limit = 6500;
 	assert(strstr(i915_buffer_test(12544, 2080, windows, false), "failed"));
 	assert(!pins && !allocs && !objects);
+	test_gem();
 	return 0;
 }
