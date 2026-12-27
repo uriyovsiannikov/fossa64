@@ -14,6 +14,9 @@ struct shm_object {
 	/* Shared between independently owned per-process mapping sets. */
 	uint64_t references;
 	size_t page_count;
+	bool writable;
+	/* File views borrow their pages until the last mapping goes away. */
+	struct shm_file *file;
 	uint64_t pages[];
 };
 
@@ -28,7 +31,7 @@ struct shm_mapping_set {
 };
 
 typedef bool (*shm_map_page_callback)(void *context,
-	uint64_t virtual_address, uint64_t physical_address);
+	uint64_t virtual_address, uint64_t physical_address, bool writable);
 typedef bool (*shm_unmap_page_callback)(void *context,
 	uint64_t virtual_address, uint64_t *physical_address);
 

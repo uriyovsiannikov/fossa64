@@ -62,6 +62,8 @@ shm_object_create(size_t page_count, struct shm_object **object_out)
 	if (object == NULL)
 		return false;
 	object->references = 1;
+	object->writable = true;
+	object->file = NULL;
 	object->page_count = page_count;
 	while (allocated < page_count) {
 		if (!pmm_alloc_page(&object->pages[allocated]))
@@ -323,7 +325,7 @@ shm_mapping_set_clone(const struct shm_mapping_set *source,
 			    (uint64_t)i * SHM_PAGE_SIZE;
 
 			if (!map_page(context, address,
-			    source_mapping->object->pages[i]))
+			    source_mapping->object->pages[i], source_mapping->object->writable))
 				break;
 			installed++;
 		}

@@ -475,7 +475,7 @@ user_leaf_entry(const struct address_space *space, uint64_t virtual_address,
 
 static bool
 map_shared_page(void *context, uint64_t virtual_address,
-	uint64_t physical_address)
+	uint64_t physical_address, bool writable)
 {
 	struct address_space *space = context;
 	uint64_t *leaf_table;
@@ -483,7 +483,7 @@ map_shared_page(void *context, uint64_t virtual_address,
 	uint64_t mapped_physical;
 
 	if (!vmm_map_page_locked(space, virtual_address, physical_address,
-	    VMM_USER | VMM_WRITE))
+	    VMM_USER | (writable ? VMM_WRITE : 0)))
 		return false;
 	if (!user_leaf_entry(space, virtual_address, &leaf_table, &leaf_index)) {
 		if (!vmm_unmap_page_locked(space, virtual_address, &mapped_physical) ||
@@ -514,8 +514,8 @@ unmap_shared_page(void *context, uint64_t virtual_address,
 	    !user_leaf_entry(space, virtual_address, &leaf_table, &leaf_index))
 		return false;
 	entry = leaf_table[leaf_index];
-	if ((entry & (PTE_PRESENT | PTE_USER | PTE_WRITE | PTE_SHARED | PTE_NX)) !=
-	    (PTE_PRESENT | PTE_USER | PTE_WRITE | PTE_SHARED | PTE_NX))
+	if ((entry & (PTE_PRESENT | PTE_USER | PTE_SHARED | PTE_NX)) !=
+	    (PTE_PRESENT | PTE_USER | PTE_SHARED | PTE_NX))
 		return false;
 	*physical_address = entry & PTE_ADDRESS;
 	leaf_table[leaf_index] = 0;
@@ -545,7 +545,7 @@ vmm_map_shared_object_locked(struct address_space *space, uint64_t base,
 		return false;
 	for (i = 0; i < object->page_count; i++) {
 		if (!map_shared_page(space, base + (uint64_t)i * PAGE_SIZE,
-		    object->pages[i]))
+		    object->pages[i], object->writable))
 			break;
 		installed++;
 	}
@@ -577,10 +577,10 @@ vmm_unmap_shared_object_locked(struct address_space *space, uint64_t base)
 
 static int
 vmm_shm_create_locked(struct address_space *space, uint64_t size,
-	uint64_t *base_out)
+	struct shm_object *view, uint64_t *base_out)
 {
 	const uint64_t arena_limit = SHM_ARENA_END - PAGE_SIZE;
-	struct shm_object *object;
+	struct shm_object *object = view;
 	uint64_t bytes;
 	uint64_t base;
 	uint64_t available;
@@ -602,10 +602,10 @@ vmm_shm_create_locked(struct address_space *space, uint64_t size,
 		return -ENOMEM;
 	page_count = (size_t)(bytes / PAGE_SIZE);
 	if ((uint64_t)page_count != bytes / PAGE_SIZE ||
-	    !shm_object_create(page_count, &object))
+	    (view ? view->page_count != page_count : !shm_object_create(page_count, &object)))
 		return -ENOMEM;
 	if (!vmm_map_shared_object_locked(space, base, object)) {
-		if (!shm_object_release(object)) {
+		if (!view && !shm_object_release(object)) {
 			klog("panic: failed to release uncommitted shared object\n");
 			kernel_halt();
 		}
@@ -1356,8 +1356,8 @@ validate_shared_leaf_tree(const struct address_space *space,
 			uint64_t virtual_address = virtual_prefix |
 			    ((uint64_t)i << 12);
 
-			if ((entry & (PTE_USER | PTE_WRITE | PTE_NX)) !=
-			    (PTE_USER | PTE_WRITE | PTE_NX) ||
+			if ((entry & (PTE_USER | PTE_NX)) !=
+			    (PTE_USER | PTE_NX) ||
 			    !shared_mapping_page(space, virtual_address,
 			    &expected_physical) ||
 			    expected_physical != (entry & PTE_ADDRESS))
@@ -1558,7 +1558,8 @@ validate_shared_mappings(const struct address_space *space)
 			entry = leaf_table[leaf_index];
 			if ((entry & (PTE_PRESENT | PTE_USER | PTE_WRITE |
 			    PTE_SHARED | PTE_NX)) !=
-			    (PTE_PRESENT | PTE_USER | PTE_WRITE | PTE_SHARED | PTE_NX) ||
+			    (PTE_PRESENT | PTE_USER | PTE_SHARED | PTE_NX |
+			    (mapping->object->writable ? PTE_WRITE : 0)) ||
 			    (entry & PTE_ADDRESS) != mapping->object->pages[page_index])
 				return false;
 		}
@@ -2022,8 +2023,7 @@ clone_user_tables(const struct address_space *source, uint64_t table_physical,
 			uint8_t protection = VMM_PROT_READ | VMM_PROT_WRITE;
 
 			if ((entry & PTE_SHARED) != 0) {
-				if ((entry & (PTE_WRITE | PTE_NX)) !=
-				    (PTE_WRITE | PTE_NX))
+				if (!(entry & PTE_NX))
 					return false;
 				continue;
 			}
@@ -2568,8 +2568,39 @@ vmm_shm_create(struct address_space *space,
 		return -EINVAL;
 	struct spinlock *lock = &((struct address_space *)space)->user_lock;
 	uint64_t flags = spinlock_lock_irqsave(lock);
-	int result = vmm_shm_create_locked(space, size, base_out);
+	int result = vmm_shm_create_locked(space, size, NULL, base_out);
 	spinlock_unlock_irqrestore(lock, flags);
+	return result;
+}
+
+/* Transfer the caller's reference only after installing every PTE. */
+int
+vmm_shm_install(struct address_space *space, struct shm_object *view, uint64_t *base)
+{
+	if (!initialized || !user_access_space_valid(space) || view == NULL ||
+	    view->page_count > UINT64_MAX / PAGE_SIZE)
+		return -EINVAL;
+	uint64_t flags = spinlock_lock_irqsave(&space->user_lock);
+	int result = vmm_shm_create_locked(space, view->page_count * PAGE_SIZE,
+	    view, base);
+	spinlock_unlock_irqrestore(&space->user_lock, flags);
+	return result;
+}
+
+int
+vmm_shm_unmap(struct address_space *space, uint64_t base, uint64_t length)
+{
+	if (!initialized || !user_access_space_valid(space) || !length)
+		return -EINVAL;
+	uint64_t flags = spinlock_lock_irqsave(&space->user_lock);
+	int result = -EINVAL;
+	for (struct shm_mapping *m = space->shared_mappings.head; m; m = m->next) {
+		if (m->base == base && m->object->page_count == 1 + (length - 1) / PAGE_SIZE) {
+			result = vmm_shm_detach_locked(space, base);
+			break;
+		}
+	}
+	spinlock_unlock_irqrestore(&space->user_lock, flags);
 	return result;
 }
 

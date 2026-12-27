@@ -27,7 +27,9 @@ syscall_memory_local(struct interrupt_frame **result_frame)
 		return true;
 	case SYSCALL_MUNMAP:
 		{
-			int result = vmm_private_unmap_complete(
+			int result = frame->rdi >= SHM_ARENA_START ?
+			    vmm_shm_unmap(vmm_active_address_space(), frame->rdi, frame->rsi) :
+			    vmm_private_unmap_complete(
 			    vmm_active_address_space(), frame->rdi, frame->rsi);
 
 			if (result != 0)
