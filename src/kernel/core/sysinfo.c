@@ -441,6 +441,11 @@ info_i915(struct kernel_info_report *node)
 	if (g->upload_status && (!append_text(node, "GuC upload: ") ||
 	    !append_text(node, g->upload_status) || !append_text(node, "\n")))
 		return -EINVAL;
+	if (g->ct_status && (!append_text(node, "GuC CT: ") ||
+	    !append_text(node, g->ct_status) || !append_text(node, " acknowledged=") ||
+	    !append_u64(node, g->ct_acked) || !append_text(node, " reply=") ||
+	    !append_u64(node, g->ct_reply) || !append_text(node, "\n")))
+		return -EINVAL;
 	bool enabled;
 	uint64_t vblanks = i915_vblank_count(&enabled);
 	if ((enabled || vblanks || s->memory.flip_gsm) &&

@@ -15,9 +15,9 @@
 #include "guc.h"
 
 void i915_guc_pin_trial(const struct pci_device_lease *owner, const struct pci_bar_resource *bar,
-    const struct boot_info *boot, uint64_t gsm, struct i915_snapshot *s, bool load)
+    const struct boot_info *boot, uint64_t gsm, struct i915_snapshot *s, enum i915_probe_mode mode)
 {
-	(void)load;
+	(void)mode;
 	(void)owner; (void)bar; (void)boot; (void)gsm; (void)s;
 	abort();
 }

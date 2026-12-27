@@ -38,6 +38,8 @@ struct intel_uncore {
 	struct i915_buffer *pool;
 	struct i915_binding *windows;
 	const struct pci_device_lease *owner;
+	const struct pci_bar_resource *bar;
+	bool authenticated;
 	volatile u32 *reset_request, *write_regs, *pm;
 	const struct i915_guc_upload *upload;
 	const volatile u32 *regs, *reset;
@@ -155,6 +157,7 @@ observe_load(struct intel_uncore *uc, const struct primary_wake *w, struct i915_
 			return "in reset";
 		if (!done)
 			return transferring ? "DMA finished, boot pending" : "not ready";
+		uc->authenticated = boot && (status & GS_AUTH_STATUS_MASK) == GS_AUTH_STATUS_GOOD;
 		return (status & GS_AUTH_STATUS_MASK) == GS_AUTH_STATUS_GOOD ?
 		    "ready, authentication good" : "ready, authentication unconfirmed";
 	}
@@ -242,6 +245,119 @@ reset_idle_guc(struct intel_uncore *uc, struct i915_guc_info *g)
 	return "MIA reset confirmed";
 }
 
+#include "upstream/drivers/gpu/drm/i915/gt/uc/abi/guc_messages_abi.h"
+#include "upstream/drivers/gpu/drm/i915/gt/uc/abi/guc_actions_abi.h.inc"
+#include "upstream/drivers/gpu/drm/i915/gt/uc/abi/guc_klvs_abi.h.inc"
+
+static bool
+ct_ready(struct intel_uncore *uc)
+{
+	u32 status;
+	bool success = false;
+	return !*uc->reset && !intel_uncore_read(uc, DMA_CTRL) &&
+	    guc_load_done(uc, &status, &success) && success && !uc->invalid &&
+	    !(status & GS_MIA_IN_RESET) &&
+	    (status & GS_AUTH_STATUS_MASK) == GS_AUTH_STATUS_GOOD &&
+	    REG_FIELD_GET(GS_BOOTROM_MASK, status) != INTEL_BOOTROM_STATUS_RSA_FAILED;
+}
+
+/* Boot has a single mailbox owner and holds both forcewake domains.
+ * Match intel_guc_send_mmio's posting read and BUSY extension. Bound
+ * RETRY too, and never replay an unanswered request. */
+static const char *
+ct_request(struct intel_uncore *uc, struct i915_guc_info *g,
+    volatile u32 *notify, const u32 *msg, unsigned len, u32 expected)
+{
+	volatile u32 *scratch = notify +
+	    (GEN11_SOFT_SCRATCH(0).reg - GEN11_GUC_HOST_INTERRUPT.reg) / 4;
+	for (unsigned attempt = 0; attempt < 3; attempt++) {
+		if (!pci_arl_p_display_current(uc->owner) || !ct_ready(uc))
+			return "GT unavailable";
+		g->ct_reply = 0;
+		for (unsigned i = 0; i < len; i++)
+			scratch[i] = msg[i];
+		if (scratch[len - 1] != msg[len - 1] || !ct_ready(uc))
+			return "mailbox write failed";
+		*notify = GUC_SEND_TRIGGER;
+		uint64_t start = timer_monotonic_ns();
+		bool busy = false;
+		for (unsigned poll = 0; ; poll++) {
+			if (!wake_matches(uc->wake, true) || *uc->reset)
+				return "GT changed";
+			u32 h = scratch[0];
+			g->ct_reply = h;
+			if (h == UINT32_MAX)
+				return "invalid mailbox read";
+			if (h & GUC_HXG_MSG_0_ORIGIN) {
+				u32 type = REG_FIELD_GET(GUC_HXG_MSG_0_TYPE, h);
+				if (type == GUC_HXG_TYPE_RESPONSE_SUCCESS) {
+					if ((h & GUC_HXG_MSG_0_AUX) != expected || !ct_ready(uc))
+						return "invalid acknowledgement";
+					g->ct_acked++;
+					return NULL;
+				}
+				if (type == GUC_HXG_TYPE_NO_RESPONSE_RETRY)
+					break;
+				if (type == GUC_HXG_TYPE_RESPONSE_FAILURE)
+					return "request rejected";
+				if (type != GUC_HXG_TYPE_NO_RESPONSE_BUSY)
+					return "unexpected reply";
+				if (!busy) {
+					busy = true;
+					start = timer_monotonic_ns();
+				}
+			} else if (busy || h != msg[0]) {
+				return "mailbox changed";
+			}
+			if (poll >= 10000000 || timer_monotonic_ns() - start >=
+			    (busy ? 1000000000ULL : 10000000ULL))
+				return "reply timeout";
+			__asm__ volatile ("pause");
+		}
+	}
+	return "retry limit";
+}
+
+static const char *
+ct_enable(struct intel_uncore *uc, struct i915_guc_info *g)
+{
+	/* intel_guc_ct_enable registers receive first. Two 2 KiB descriptors
+	 * share page zero, followed by one send and four receive pages. */
+	_Static_assert(I915_GUC_CT_PAGES == 1 + 1 + 4, "CT blob layout");
+	_Static_assert(HOST2GUC_SELF_CFG_REQUEST_MSG_LEN == GEN11_SOFT_SCRATCH_COUNT,
+	    "primary mailbox size");
+	u32 base = uc->upload->ct_base;
+	const struct { u32 key, len, value; } cfg[] = {
+		{ GUC_KLV_SELF_CFG_G2H_CTB_DESCRIPTOR_ADDR_KEY, 2, base + 2048 },
+		{ GUC_KLV_SELF_CFG_G2H_CTB_ADDR_KEY, 2, base + 2 * SZ_4K },
+		{ GUC_KLV_SELF_CFG_G2H_CTB_SIZE_KEY, 1, 4 * SZ_4K },
+		{ GUC_KLV_SELF_CFG_H2G_CTB_DESCRIPTOR_ADDR_KEY, 2, base },
+		{ GUC_KLV_SELF_CFG_H2G_CTB_ADDR_KEY, 2, base + SZ_4K },
+		{ GUC_KLV_SELF_CFG_H2G_CTB_SIZE_KEY, 1, SZ_4K },
+	};
+	struct pci_mmio_lease mailbox = {0};
+	volatile void *ptr;
+	if (!pci_mmio_map(uc->owner, uc->bar, GEN11_GUC_HOST_INTERRUPT.reg,
+	    GEN11_SOFT_SCRATCH(3).reg + 4 - GEN11_GUC_HOST_INTERRUPT.reg, &mailbox))
+		return "mailbox mapping failed";
+	const char *error = "mailbox unavailable";
+	if (pci_mmio_lease_address(&mailbox, &ptr)) {
+		for (unsigned i = 0; i < sizeof(cfg) / sizeof(cfg[0]); i++) {
+			const u32 msg[] = { GUC_ACTION_HOST2GUC_SELF_CFG,
+			    (cfg[i].key << 16) | cfg[i].len, cfg[i].value, 0 };
+			error = ct_request(uc, g, ptr, msg, HOST2GUC_SELF_CFG_REQUEST_MSG_LEN, 1);
+			if (error)
+				goto out;
+		}
+		const u32 enable[] = { GUC_ACTION_HOST2GUC_CONTROL_CTB, GUC_CTB_CONTROL_ENABLE };
+		error = ct_request(uc, g, ptr, enable, HOST2GUC_CONTROL_CTB_REQUEST_MSG_LEN, 0);
+	}
+out:
+	if (!pci_mmio_release(&mailbox))
+		return "mailbox release failed";
+	return error ? error : "enabled, submission off";
+}
+
 static bool
 upload_idle(struct intel_uncore *uc)
 {
@@ -298,6 +414,8 @@ upload_guc(struct intel_uncore *uc, struct i915_guc_info *g)
 	if (!complete)
 		return "DMA timeout";
 	g->observed_load = observe_load(uc, uc->wake, g, true);
+	if (uc->upload->ct_base && uc->authenticated && ct_ready(uc))
+		g->ct_status = ct_enable(uc, g);
 	return "DMA complete";
 }
 
@@ -388,7 +506,7 @@ i915_wopcm_probe(const struct pci_device_lease *owner, const struct pci_bar_reso
 			    (FORCEWAKE_ACK_GT_MTL.reg - FORCEWAKE_ACK_RENDER_GEN9.reg) / 4,
 		};
 		struct intel_uncore uc = {.regs = p, .reset = rst, .wake = &wake,
-		    .owner = owner, .reset_request = request_reset ? rst : NULL,
+		    .owner = owner, .bar = bar, .reset_request = request_reset ? rst : NULL,
 		    .upload = upload, .write_regs = upload ? p : NULL, .pm = doorbell,
 		    .pool = pool, .windows = windows};
 		g->wopcm_status = sample(&uc, g);
