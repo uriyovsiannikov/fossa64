@@ -27,7 +27,7 @@ bool i915_guc_dma_build(struct i915_guc_dma *, const struct i915_guc_info *,
 enum { I915_GUC_CT_PAGES = 6 };
 struct i915_guc_upload {
 	uint32_t ct_base, bcs_lrc;
-	bool register_bcs;
+	bool register_bcs, copy_bcs;
 	struct i915_guc_prepare prep;
 	struct i915_guc_dma dma;
 };

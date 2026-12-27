@@ -407,7 +407,7 @@ info_i915(struct kernel_info_report *node)
 	    !append_u64(node, s->gt.release) || !append_text(node, " step=") ||
 	    !append_u64(node, s->gt.step) ||
 	    !append_text(node, s->gt.estimated ? " (estimated)" : "") ||
-	    !append_text(node, " BCS0 submission=off\n")))
+	    !append_text(node, s->guc.copy_status ? " BCS0 submission=trial\n" : " BCS0 submission=off\n")))
 		return -EINVAL;
 	const struct i915_guc_info *g = &s->guc;
 	if (g->status && (!append_text(node, "GuC: ") || !append_text(node, g->status) ||
@@ -453,6 +453,9 @@ info_i915(struct kernel_info_report *node)
 	if (g->bcs_status && (!append_text(node, "GuC BCS0: ") ||
 	    !append_text(node, g->bcs_status) || !append_text(node, " LRCA=") ||
 	    !append_u64(node, g->bcs_lrc) || !append_text(node, "\n")))
+		return -EINVAL;
+	if (g->copy_status && (!append_text(node, "BCS0 copy: ") ||
+	    !append_text(node, g->copy_status) || !append_text(node, "\n")))
 		return -EINVAL;
 	bool enabled;
 	uint64_t vblanks = i915_vblank_count(&enabled);

@@ -37,7 +37,7 @@ bool i915_bcs_registration(volatile uint32_t *ring, uint32_t head, uint32_t *tai
     uint16_t fence, uint16_t id, uint32_t base);
 
 struct i915_buffer;
-enum { I915_BCS_DATA_PAGES = 9, I915_BCS_PAGES = I915_BCS_DATA_PAGES + I915_LRC_PAGES };
+enum { I915_BCS_SRC_PAGE = 7, I915_BCS_DST_PAGE, I915_BCS_DATA_PAGES, I915_BCS_PAGES = I915_BCS_DATA_PAGES + I915_LRC_PAGES };
 bool i915_bcs_stage(const struct i915_buffer *, unsigned first, uint32_t lrc_base,
     const struct i915_gt_info *);
 const char *i915_blt_trial(const struct i915_snapshot *, const struct i915_buffer *);

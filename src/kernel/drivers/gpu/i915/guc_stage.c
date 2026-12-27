@@ -75,8 +75,12 @@ stage_image(const struct i915_buffer *pool, const struct i915_guc_info *g,
 static struct i915_buffer pool;
 
 static void
-stage(const struct boot_info *boot, struct i915_snapshot *s, bool keep, bool ct, bool bcs, bool registration)
+stage(const struct boot_info *boot, struct i915_snapshot *s, enum i915_probe_mode mode)
 {
+	bool keep = mode != I915_MEMORY;
+	bool registration = mode == I915_BCS_REGISTER || mode == I915_BCS_COPY;
+	bool bcs = mode == I915_BCS_PIN || registration;
+	bool ct = bcs || mode == I915_GUC_CT;
 	struct i915_guc_info *g = &s->guc;
 	*g = (struct i915_guc_info){.status = "no module"};
 	if (!boot || !boot->i915_guc)
@@ -102,7 +106,8 @@ stage(const struct boot_info *boot, struct i915_snapshot *s, bool keep, bool ct,
 	unsigned ads_pages = i915_guc_ads_pages(g->private_bytes);
 	/* Place the zeroed CT blob after ADS private data, inside the existing
 	 * guarded GGTT window. Keep the PCI lease limit unchanged. */
-	plan.register_bcs = registration && bcs && ct && keep;
+	plan.register_bcs = registration;
+	plan.copy_bcs = mode == I915_BCS_COPY;
 	unsigned extra = bcs ? I915_BCS_PAGES : 0;
 	plan.bcs_lrc = bcs ? I915_GUC_ADS_BASE +
 	    (ads_pages + I915_BCS_DATA_PAGES) * SHM_PAGE_SIZE : 0;
@@ -131,7 +136,7 @@ stage(const struct boot_info *boot, struct i915_snapshot *s, bool keep, bool ct,
 void
 i915_guc_trial(const struct boot_info *boot, struct i915_snapshot *s)
 {
-	stage(boot, s, false, false, false, false);
+	stage(boot, s, I915_MEMORY);
 }
 
 /* Retain the PCI claim with the two live leases for the lifetime of the
@@ -146,10 +151,10 @@ void
 i915_guc_pin_trial(const struct pci_device_lease *owner, const struct pci_bar_resource *bar,
     const struct boot_info *boot, uint64_t gsm, struct i915_snapshot *s, enum i915_probe_mode mode)
 {
-	bool bcs = mode == I915_BCS_PIN || mode == I915_BCS_REGISTER;
+	bool bcs = mode == I915_BCS_PIN || mode == I915_BCS_REGISTER || mode == I915_BCS_COPY;
 	bool ct = bcs || mode == I915_GUC_CT, load = ct || mode == I915_GUC_LOAD;
 	struct i915_guc_info *g = &s->guc;
-	stage(boot, s, true, ct, bcs, mode == I915_BCS_REGISTER);
+	stage(boot, s, mode);
 	if (bcs)
 		g->bcs_status = "skipped, binding unavailable";
 	if (ct)

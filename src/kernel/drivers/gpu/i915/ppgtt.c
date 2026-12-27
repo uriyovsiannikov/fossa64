@@ -89,7 +89,7 @@ i915_bcs_stage(const struct i915_buffer *pool, unsigned first, uint32_t lrc_base
     const struct i915_gt_info *gt)
 {
 	enum { SRC_PT = DATA_PTS, DST_PT, SRC_PAGE, DST_PAGE };
-	_Static_assert(DST_PAGE + 1 == I915_BCS_DATA_PAGES, "private copy layout");
+	_Static_assert((int)SRC_PAGE == I915_BCS_SRC_PAGE && (int)DST_PAGE == I915_BCS_DST_PAGE, "private copy layout");
 	if (!pool || !pool->object || pool->bound || pool->pinned != pool->object->page_count ||
 	    first > pool->pinned || pool->pinned - first < I915_BCS_PAGES)
 		return false;
