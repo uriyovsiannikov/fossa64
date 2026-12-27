@@ -160,7 +160,7 @@ bool pci_arl_p_display_bar(const struct pci_device_lease *lease,
 	return true;
 }
 
-static uint32_t gmd;
+static uint32_t gmd, dbs;
 bool pci_mmio_map_readonly(const struct pci_device_lease *lease,
 	const struct pci_bar_resource *bar, uint64_t offset, size_t length,
 	struct pci_mmio_lease *mapping)
@@ -168,6 +168,8 @@ bool pci_mmio_map_readonly(const struct pci_device_lease *lease,
 	assert(claimed && lease->generation == 1 && !mapped && bar->index == 0);
 	if (offset == 0xd8c && length == 4)
 		window = &gmd;
+	else if (offset == 0xd08 && length == 4)
+		window = &dbs;
 	else if (offset == 0x70180 && length == sizeof(regs))
 		window = regs;
 	else if (offset == 0x108040 && length == sizeof(config))
@@ -328,7 +330,14 @@ int main(int argc, char **argv)
 	assert(!gt.major && !gt.uc_index);
 	gmd = (12U << 22) | (75U << 14);
 	i915_gt_probe(&lease, &bar, &gt);
-	assert(gt.major == 12 && gt.release == 75 && !gt.uc_index);
+	assert(gt.major == 12 && gt.release == 75 && !gt.uc_index && !gt.doorbells_per_sqidi);
+	gmd = (12U << 22) | (71U << 14);
+	dbs = 0xafff0000;
+	i915_gt_probe(&lease, &bar, &gt);
+	assert(gt.doorbells_per_sqidi == 256);
+	dbs = UINT32_MAX;
+	i915_gt_probe(&lease, &bar, &gt);
+	assert(!gt.doorbells_per_sqidi && gt.uc_index == 9);
 	assert(pci_device_release(&lease));
 	unsigned count = sizeof(entries) / sizeof(*entries);
 	for (unsigned i = 0; i < count; i++)

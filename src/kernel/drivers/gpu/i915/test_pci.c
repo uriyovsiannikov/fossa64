@@ -323,6 +323,7 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	uint32_t *r = (uint32_t *)(uintptr_t)va;
 	memset(r, 0, PAGE);
 	if (pa == REG_BASE) {
+		r[0xd08 / 4] = 63U << 16;
 		r[0xd8c / 4] = (12U << 22) | (71U << 14) | 3;
 		wake_ack = &r[0xdfc / 4];
 		*wake_ack = wake_case == BUSY ? 5 : 4;
@@ -687,7 +688,7 @@ int main(int argc, char **argv)
 	probe(true);
 	const struct i915_snapshot *s = i915_boot_snapshot();
 	assert(s->gt.major == 12 && s->gt.release == 71 && s->gt.step == 3 &&
-	    !s->gt.estimated && s->gt.uc_index == 9);
+	    !s->gt.estimated && s->gt.uc_index == 9 && s->gt.doorbells_per_sqidi == 64);
 	assert(s->link.lanes == 4 && s->link.h.active == 3120 && s->link.v.total == 2208);
 	assert(!aux_maps && !s->aux_status);
 	assert(s->measured_millihz == 120000);

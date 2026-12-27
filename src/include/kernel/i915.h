@@ -51,7 +51,7 @@ struct i915_memory {
 	const char *buffer_status, *blt_status;
 };
 struct i915_gt_info {
-	uint16_t major;
+	uint16_t major, doorbells_per_sqidi;
 	uint8_t release, step, uc_index;
 	bool estimated;
 };
