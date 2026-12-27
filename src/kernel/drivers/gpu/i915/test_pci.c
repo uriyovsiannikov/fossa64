@@ -828,6 +828,62 @@ static uint64_t guc_entry(unsigned index)
 	abort();
 }
 
+/* Follow only addresses encoded by the driver. This host-side decoder
+ * runs after probing and never advances the shared CT or engine tails. */
+static void *model_page(uint64_t pa)
+{
+	assert(!(pa & (PAGE - 1)) && pa >= 0x100000000ULL);
+	uint64_t offset = pa - 0x100000000ULL;
+	assert(offset / PAGE < guc_pages && offset < sizeof(test_ram));
+	return test_ram + offset;
+}
+
+static uint32_t *model_ggtt(uint32_t address)
+{
+	assert(!(address & (PAGE - 1)));
+	uint64_t pte = guc_entry(address / PAGE);
+	assert((pte >> 52) == 2 && (pte & 4095) == 1);
+	return model_page(pte & ~((2ULL << 52) | 1));
+}
+
+static uint32_t *model_ppgtt(uint64_t root, uint32_t address, bool writable)
+{
+	assert(!(address & 4095));
+	for (int shift = 39; shift >= 12; shift -= 9) {
+		uint64_t entry;
+		unsigned slot = ((uint64_t)address >> shift) & 511;
+		memcpy(&entry, (uint8_t *)model_page(root) + slot * 8, 8);
+		assert((entry & 4095) == (shift != 12 ? 0x1b : writable ? 0x13 : 0x11));
+		root = entry & ~4095ULL;
+	}
+	return model_page(root);
+}
+
+static void test_pinned_copy(void)
+{
+	const uint32_t *registration = model_ggtt(ct_base + PAGE) + 3;
+	assert((registration[11] & 4095) == 0x11d && !registration[12]);
+	uint32_t lrc = registration[11] & ~4095U;
+	const uint32_t *regs = model_ggtt(lrc + PAGE);
+	uint64_t root = ((uint64_t)regs[49] << 32) | regs[51];
+	assert(!regs[5] && regs[7] == 88 && regs[11] == 1);
+	const uint32_t *ring = model_ggtt(regs[9]);
+	assert(ring[5] == 0x18800101 && !ring[7]);
+	const uint32_t *cmd = model_ppgtt(root, ring[6], false);
+	assert(cmd[0] == 0x50800008 && cmd[1] == 0x03000100 && !cmd[2]);
+	assert(cmd[3] == 0x00100040 && !cmd[5] && !cmd[6] && cmd[7] == 256);
+	assert(!cmd[9] && cmd[10] == 0x05000000 && !cmd[11]);
+	const uint32_t *src = model_ppgtt(root, cmd[8], false);
+	uint32_t *dst = model_ppgtt(root, cmd[4], true);
+	assert(src != dst && dst != cmd);
+	for (unsigned i = 0; i < PAGE / 4; i++)
+		assert(src[i] == (0x7d510000U | i) && !dst[i]);
+	for (unsigned y = 0; y < (cmd[3] >> 16); y++)
+		memcpy((uint8_t *)dst + y * (cmd[1] & 65535),
+		    (const uint8_t *)src + y * cmd[7], (cmd[3] & 65535) * 4);
+	assert(!memcmp(src, dst, PAGE));
+}
+
 static void test_guc_resident(unsigned fw)
 {
 	const struct i915_guc_info *g = &i915_boot_snapshot()->guc;
@@ -916,6 +972,7 @@ static void test_guc_resident(unsigned fw)
 			const uint32_t expected[] = {0x2000c, 0x20004502, 1, 1, 3, 1,
 			    0, 0, 0, 0, 0, lrc | 0x11d, 0};
 			assert(!memcmp(ct_page(1) + 3, expected, sizeof(expected)));
+			test_pinned_copy();
 			assert(!strcmp(g->bcs_status, "pinned, registration staged, submission off"));
 		} else {
 			assert(!ct_page(1)[3] && !strcmp(g->bcs_status, "pinned, CT exchange required"));
