@@ -75,10 +75,6 @@ i915_lrc_build(const struct i915_gt_info *gt, u64 root, u32 base,
 
 	const struct intel_engine_cs engine = {BLT_RING_BASE, gt};
 	struct intel_context ce = {I915_LRC_INDIRECT, base};
-	struct i915_request rq = {
-		.context = &ce, .fence.seqno = seqno,
-		.start = pages[I915_LRC_RING], .status = base + I915_LRC_STATUS * PAGE_SIZE,
-	};
 	u32 *regs = pages[I915_LRC_REGS];
 	set_offsets(regs, dg2_xcs_offsets, &engine, true);
 	const u32 control = CTX_CTRL_INHIBIT_SYN_CTX_SWITCH | CTX_CTRL_ENGINE_CTX_RESTORE_INHIBIT;
@@ -91,15 +87,33 @@ i915_lrc_build(const struct i915_gt_info *gt, u64 root, u32 base,
 	setup_predicate_disable_wa(&ce, pages[I915_LRC_INDIRECT] +
 	    DG2_PREDICATE_RESULT_BB / sizeof(u32));
 
-	if (xehp_emit_bb_start(&rq, I915_BLT_BATCH, PAGE_SIZE, 0))
+	regs[CTX_RING_TAIL] = I915_BCS_FIRST_TAIL;
+	return i915_lrc_copy_slot(pages[I915_LRC_RING], base, 0, seqno);
+}
+
+/* Prebuild distinct slots. Only the LRC tail is advanced at submission. */
+bool
+i915_lrc_copy_slot(u32 *ring, u32 base, unsigned slot, u32 seqno)
+{
+	_Static_assert(I915_BCS_STEPS * I915_BCS_RING_STRIDE <= PAGE_SIZE, "copy ring");
+	if (!ring || offset_in_page(ring) || slot >= I915_BCS_STEPS || !seqno ||
+	    !base || !IS_ALIGNED(base, PAGE_SIZE) || base > UINT32_MAX - I915_LRC_PAGES * PAGE_SIZE)
+		return false;
+	struct intel_context ce = {I915_LRC_INDIRECT, base};
+	struct i915_request rq = {
+		.context = &ce, .fence.seqno = seqno,
+		.start = ring + slot * (I915_BCS_RING_STRIDE / sizeof(u32)),
+		.status = base + I915_LRC_STATUS * PAGE_SIZE,
+	};
+	if (xehp_emit_bb_start(&rq, I915_BLT_BATCH + slot * I915_BCS_BATCH_STRIDE, I915_BCS_BATCH_STRIDE, 0))
 		return false;
 	/* gen12_emit_fini_breadcrumb_xcs, without scheduler-specific waits. */
 	u32 *cs = emit_xcs_breadcrumb(&rq, __gen8_emit_flush_dw(rq.next, 0, 0, 0));
 	*cs++ = MI_USER_INTERRUPT;
 	*cs++ = MI_ARB_ON_OFF | MI_ARB_ENABLE;
-	regs[CTX_RING_TAIL] = intel_ring_offset(&rq, cs);
+	u32 tail = intel_ring_offset(&rq, cs);
 	gen8_emit_wa_tail(&rq, cs);
-	return rq.wa_tail == 96 && regs[CTX_RING_TAIL] == 88;
+	return rq.wa_tail == I915_BCS_RING_STRIDE && tail == I915_BCS_FIRST_TAIL;
 }
 
 #include "guc_ct.h"

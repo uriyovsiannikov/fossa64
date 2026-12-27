@@ -36,6 +36,10 @@ bool i915_lrc_build(const struct i915_gt_info *, uint64_t root, uint32_t base,
 bool i915_bcs_registration(volatile uint32_t *ring, uint32_t head, uint32_t *tail,
     uint16_t fence, uint16_t id, uint32_t base);
 
+/* One full frame and two overlapping updates in the private 64x16 test. */
+enum { I915_BCS_STEPS = 3, I915_BCS_BATCH_STRIDE = 64, I915_BCS_RING_STRIDE = 96, I915_BCS_FIRST_TAIL = 88 };
+extern const struct os_framebuffer_damage i915_bcs_damage[I915_BCS_STEPS];
+bool i915_lrc_copy_slot(uint32_t *ring, uint32_t base, unsigned slot, uint32_t seqno);
 struct i915_buffer;
 enum { I915_BCS_SRC_PAGE = 7, I915_BCS_DST_PAGE, I915_BCS_DATA_PAGES, I915_BCS_PAGES = I915_BCS_DATA_PAGES + I915_LRC_PAGES };
 bool i915_bcs_stage(const struct i915_buffer *, unsigned first, uint32_t lrc_base,

@@ -82,6 +82,10 @@ stage_context(const struct i915_buffer *pool, unsigned first, unsigned root_page
 	    ring[19] == 1 && !image[I915_LRC_STATUS][0];
 }
 
+const struct os_framebuffer_damage i915_bcs_damage[I915_BCS_STEPS] = {
+	{0, 0, 64, 16}, {7, 2, 31, 9}, {25, 6, 39, 10}
+};
+
 /* The small resident copy test owns all dependencies in the same pinned
  * object as the GuC. Its PPGTT exposes just the batch and two data pages. */
 bool
@@ -96,10 +100,6 @@ i915_bcs_stage(const struct i915_buffer *pool, unsigned first, uint32_t lrc_base
 	static struct i915_blt_batch batch;
 	struct i915_blt_surface src = {I915_BLT_SRC, 1, 256, 64, 16};
 	struct i915_blt_surface dst = {I915_BLT_DST, 1, 256, 64, 16};
-	struct os_framebuffer_damage rect = {0, 0, 64, 16};
-	if (!i915_blt_begin(&batch, gt, src, dst) || !i915_blt_copy(&batch, rect) ||
-	    !i915_blt_end(&batch) || batch.used != 12)
-		return false;
 	for (unsigned i = 0; i < I915_BCS_DATA_PAGES; i++)
 		memset(table(pool, first + i), 0, SHM_PAGE_SIZE);
 	link_table(pool, first + ROOT, 0, first + PDP);
@@ -112,11 +112,23 @@ i915_bcs_stage(const struct i915_buffer *pool, unsigned first, uint32_t lrc_base
 		table(pool, first + pt[i])[0] = gen12_pte_encode(
 		    pool->object->pages[first + page[i]], MTL_PAT_UC, i == 2 ? 0 : PTE_READ_ONLY);
 	}
-	memcpy(table(pool, first + BATCH_PAGE), batch.words, batch.used * sizeof(uint32_t));
+	_Static_assert(I915_BCS_STEPS * I915_BCS_BATCH_STRIDE <= SHM_PAGE_SIZE, "copy batches");
+	uint8_t *commands = (void *)table(pool, first + BATCH_PAGE);
+	if (!stage_context(pool, first + I915_BCS_DATA_PAGES, first, lrc_base, gt))
+		return false;
+	uint32_t *ring = (void *)table(pool, first + I915_BCS_DATA_PAGES + I915_LRC_RING);
+	for (unsigned i = 0; i < I915_BCS_STEPS; i++) {
+		if (!i915_blt_begin(&batch, gt, src, dst) ||
+		    !i915_blt_copy(&batch, i915_bcs_damage[i]) || !i915_blt_end(&batch) ||
+		    batch.used != 12 || batch.used * sizeof(uint32_t) > I915_BCS_BATCH_STRIDE ||
+		    (i && !i915_lrc_copy_slot(ring, lrc_base, i, i + 1)))
+			return false;
+		memcpy(commands + i * I915_BCS_BATCH_STRIDE, batch.words, batch.used * sizeof(uint32_t));
+	}
 	uint32_t *pattern = (void *)table(pool, first + SRC_PAGE);
 	for (unsigned i = 0; i < SHM_PAGE_SIZE / sizeof(*pattern); i++)
 		pattern[i] = 0x7d510000U | i;
-	return stage_context(pool, first + I915_BCS_DATA_PAGES, first, lrc_base, gt);
+	return true;
 }
 
 /* Source and destination remain pinned by the caller until pool release.

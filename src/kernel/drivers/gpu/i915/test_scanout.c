@@ -282,6 +282,14 @@ static void test_ppgtt(void)
 	assert(walk(&pool, I915_BLT_SRC) == (pool.object->pages[7] | 0x11));
 	assert(walk(&pool, I915_BLT_DST) == (pool.object->pages[8] | 0x13));
 	assert(!walk(&pool, I915_BLT_DST + 4096) && !walk(&pool, 0x12009000));
+	const uint32_t *slots = (void *)ram[pool.object->pages[13] / 4096];
+	const uint32_t *commands = (void *)ram[pool.object->pages[4] / 4096];
+	const unsigned xy[] = {0, 0x20007, 0x60019}, end[] = {0x100040, 0xb0026, 0x100040};
+	for (unsigned i = 0; i < 3; i++) {
+		assert(slots[24*i + 6] == 0x200000 + 64*i && slots[24*i + 19] == i + 1);
+		assert(commands[16*i + 2] == xy[i] && commands[16*i + 3] == end[i]);
+		assert(commands[16*i + 6] == xy[i] && commands[16*i + 10] == 0x5000000);
+	}
 	const uint32_t *source = (void *)ram[pool.object->pages[7] / 4096];
 	const uint32_t *dest = (void *)ram[pool.object->pages[8] / 4096];
 	for (unsigned i = 0; i < 1024; i++)
