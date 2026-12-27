@@ -92,6 +92,9 @@ try:
         serial = log.read_bytes()
         if serial.count(b'weston: DRM flip event sequence ') != 2 or b'missing DRM flip event' in serial:
             raise RuntimeError('Expected matched flip events in both sessions')
+        if b'weston: DRM vblank event sequence ' not in serial:
+            raise RuntimeError('No asynchronous vblank event after damage')
+        print('VBLANK_PASS: timer-driven WAIT_VBLANK event')
         print('FLIP_PASS: PAGE_FLIP, poll, read and matching cookie in both sessions')
     if drm:
         serial = log.read_bytes()

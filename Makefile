@@ -170,7 +170,8 @@ weston-check: check-ovmf weston-iso
 weston-drm-check: WESTON_TEST_KIND := drm
 weston-flip-check: WESTON_TEST_KIND := flip
 weston-flip-check: WESTON_TEST_CFLAGS := -DTEST_FLIP_EVENTS
-weston-flip-check: WESTON_TEST_WRAP := --wrap=i915_boot_snapshot --wrap=i915_page_flip
+weston-flip-check: WESTON_TEST_WRAP := --wrap=i915_boot_snapshot --wrap=i915_page_flip \
+	--wrap=i915_vblank_watchdog --wrap=i915_vblank_count
 WESTON_DRM_TEST = $(WESTON_DIR)/$(WESTON_TEST_KIND)-test
 weston-drm-check weston-flip-check: check-ovmf weston-iso
 	mkdir -p $(WESTON_DRM_TEST)/iso

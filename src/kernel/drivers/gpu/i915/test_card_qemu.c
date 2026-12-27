@@ -46,4 +46,16 @@ int __wrap_i915_page_flip(const struct shm_object *src, uint32_t pitch,
 	}
 	return error;
 }
+/* Only this QEMU binary substitutes a BSP timer edge for display MSI. */
+static uint32_t test_sequence;
+uint64_t __wrap_i915_vblank_count(bool *enabled)
+{
+	*enabled = true;
+	return test_sequence;
+}
+
+void __wrap_i915_vblank_watchdog(void)
+{
+	drm_vblank_signal(true, ++test_sequence, timer_monotonic_ns());
+}
 #endif

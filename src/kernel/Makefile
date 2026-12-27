@@ -324,6 +324,7 @@ check-i915: | $(BUILD_DIR)
 	$(BUILD_DIR)/test-i915-pci --synthetic
 	$(BUILD_DIR)/test-i915-pci --flip
 	$(BUILD_DIR)/test-i915-pci --irq-timeout
+	$(BUILD_DIR)/test-i915-pci --irq-loss
 
 $(BUILD_DIR)/nouveau_device.o: src/kernel/drivers/gpu/nouveau/device.c \
 		src/include/kernel/nouveau.h | $(BUILD_DIR)

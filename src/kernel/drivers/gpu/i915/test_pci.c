@@ -30,7 +30,7 @@ static uint64_t pages[32];
 static bool writable_gsm, written[32], fail_second;
 static interrupt_handler handler;
 static uint32_t *tile, *de;
-static bool timeout_irq, injecting;
+static bool timeout_irq, injecting, silent_irq;
 static unsigned eois, vblanks, losses;
 void drm_vblank_signal(bool valid, uint32_t seq, uint64_t ns)
 {
@@ -568,10 +568,17 @@ static void test_persistent_flip(void)
 	} else {
 		assert(enabled && n >= 2 && n == eois && n == vblanks);
 		assert(!tile[4] && !de[0x408 / 4]);
-		inject_irq(2);
-		assert(i915_vblank_count(&enabled) == n && !enabled && eois == n + 1);
+		if (silent_irq) {
+			timeout_irq = true;
+			for (unsigned i = 0; i < 2100; i++)
+				(void)timer_monotonic_ns();
+			i915_vblank_watchdog();
+		} else {
+			inject_irq(2);
+		}
+		assert(i915_vblank_count(&enabled) == n && !enabled && eois == n + !silent_irq);
 		assert(!(tile[2] & 0x80000000) && !de[0x40c / 4]);
-		assert(de[0x404 / 4] == UINT32_MAX && de[0x408 / 4] == 2);
+		assert(de[0x404 / 4] == UINT32_MAX && de[0x408 / 4] == (silent_irq ? 0U : 2U));
 	}
 	assert(losses == 1);
 	assert(i915_frame_counter(&sequence));
@@ -588,7 +595,8 @@ int main(int argc, char **argv)
 	struct limine_memmap_response map = {.entry_count=2, .entries=entries};
 	struct limine_framebuffer fb = {.edid=edid, .edid_size=sizeof(edid)};
 	timeout_irq = argc == 2 && !strcmp(argv[1], "--irq-timeout");
-	bool flip_test = timeout_irq || (argc == 2 && !strcmp(argv[1], "--flip"));
+	silent_irq = argc == 2 && !strcmp(argv[1], "--irq-loss");
+	bool flip_test = timeout_irq || silent_irq || (argc == 2 && !strcmp(argv[1], "--flip"));
 	if (argc == 2) {
 		if (flip_test || !strcmp(argv[1], "--synthetic")) {
 			test_edid(edid);
