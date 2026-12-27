@@ -396,12 +396,14 @@
  };
  
  /** \class wl_shm_buffer
-@@ -90,51 +77,23 @@
+@@ -90,51 +77,25 @@
  	uint32_t format;
  	int offset;
  	struct wl_shm_pool *pool;
 +	/* Pixman retains this address even while the file grows. */
-+	uint32_t pixels[];
++	void *mapping;
++	size_t length;
++	char *pixels;
  };
  
 -struct wl_shm_sigbus_data {
@@ -457,7 +459,7 @@
  	pool->size = pool->new_size;
  }
  
-@@ -154,10 +113,7 @@
+@@ -154,10 +115,7 @@
  	if (pool->internal_refcount + pool->external_refcount > 0)
  		return;
  
@@ -469,7 +471,18 @@
  	free(pool);
  }
  
-@@ -217,7 +173,8 @@
+@@ -166,6 +124,10 @@
+ {
+ 	struct wl_shm_buffer *buffer = wl_resource_get_user_data(resource);
+ 
++	if (buffer->mapping == MAP_FAILED)
++		free(buffer->pixels);
++	else
++		munmap(buffer->mapping, buffer->length);
+ 	shm_pool_unref(buffer->pool, false);
+ 	free(buffer);
+ }
+@@ -217,7 +179,8 @@
  		return;
  	}
  
@@ -479,16 +492,49 @@
  	    INT32_MAX / stride < height ||
  	    offset > pool->size - stride * height) {
  		wl_resource_post_error(resource,
-@@ -227,7 +184,7 @@
+@@ -233,6 +196,30 @@
  		return;
  	}
  
--	buffer = zalloc(sizeof *buffer);
-+	buffer = zalloc(sizeof *buffer + (size_t)stride * height);
- 	if (buffer == NULL) {
++	/* Keep each buffer mapped across pool growth. A native SHM file
++	 * cannot shrink while any process holds a mapping. */
++	long page = sysconf(_SC_PAGESIZE);
++	int delta = offset % page;
++	buffer->length = (size_t)stride * height + delta;
++	buffer->mapping = mmap(NULL, buffer->length, PROT_READ, MAP_SHARED,
++			       pool->fd, offset - delta);
++	if (buffer->mapping == MAP_FAILED) {
++		if (errno != ENODEV) {
++			wl_resource_post_error(resource, WL_SHM_ERROR_INVALID_FD,
++					       "cannot map shared buffer");
++			free(buffer);
++			return;
++		}
++		/* Legacy clients can still submit a seekable disk file. */
++		buffer->pixels = calloc(height, stride);
++		if (!buffer->pixels) {
++			wl_client_post_no_memory(client);
++			free(buffer);
++			return;
++		}
++	} else {
++		buffer->pixels = (char *)buffer->mapping + delta;
++	}
+ 	buffer->width = width;
+ 	buffer->height = height;
+ 	buffer->format = format;
+@@ -245,6 +232,10 @@
+ 		wl_resource_create(client, &wl_buffer_interface, 1, id);
+ 	if (buffer->resource == NULL) {
  		wl_client_post_no_memory(client);
++		if (buffer->mapping == MAP_FAILED)
++			free(buffer->pixels);
++		else
++			munmap(buffer->mapping, buffer->length);
+ 		shm_pool_unref(pool, false);
+ 		free(buffer);
  		return;
-@@ -305,9 +262,6 @@
+@@ -305,9 +296,6 @@
  {
  	struct wl_shm_pool *pool;
  	struct stat statbuf;
@@ -498,7 +544,7 @@
  
  	if (size <= 0) {
  		wl_resource_post_error(resource,
-@@ -322,47 +276,22 @@
+@@ -322,47 +310,22 @@
  		goto err_close;
  	}
  
@@ -554,7 +600,7 @@
  	}
  
  	wl_resource_set_implementation(pool->resource,
-@@ -454,12 +383,7 @@
+@@ -454,12 +417,7 @@
  WL_EXPORT void *
  wl_shm_buffer_get_data(struct wl_shm_buffer *buffer)
  {
@@ -568,7 +614,7 @@
  }
  
  WL_EXPORT uint32_t
-@@ -523,169 +447,37 @@
+@@ -523,169 +481,38 @@
  	shm_pool_unref(pool, true);
  }
  
@@ -675,8 +721,7 @@
 - *
 - * \memberof wl_shm_buffer
 - */
-+/* Native mmap only supports anonymous memory. Refresh the buffer
-+ * while the compositor owns it, before Pixman reads any pixels. */
++/* Only the regular-file compatibility path requires a copy. */
  WL_EXPORT void
  wl_shm_buffer_begin_access(struct wl_shm_buffer *buffer)
  {
@@ -715,7 +760,9 @@
 - *
 - * \memberof wl_shm_buffer
 - */
-+	char *dst = (char *)buffer->pixels;
++	if (buffer->mapping != MAP_FAILED)
++		return;
++	char *dst = buffer->pixels;
 +	size_t left = (size_t)buffer->stride * buffer->height;
 +
 +	if (lseek(pool->fd, buffer->offset, SEEK_SET) < 0)

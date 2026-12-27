@@ -1,5 +1,6 @@
 /* Separate process using the Wayland wire protocol, including SCM_RIGHTS. */
 #include <stdio.h>
+#include "buffer.h"
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -70,41 +71,32 @@ int demo_client(int check)
 		if (wl_display_dispatch(d) < 0)
 			return 1;
 
-	enum { width = 480, height = 300, stride = width * 4 };
-	char name[] = "/tmp/weston-demo-XXXXXX";
-	int fd = mkstemp(name);
-	if (fd < 0)
+	enum { width = 480, height = 300 };
+	struct surface_buffer image;
+	if (buffer_create(&image, shm, width, height, WL_SHM_FORMAT_XRGB8888, check)) {
+		perror("demo: shared memory");
 		return 1;
-	unlink(name);
+	}
+	/* Force the server to import the fd before writing any pixels. */
+	if (check && wl_display_roundtrip(d) < 0)
+		return 1;
 	for (int y = 0; y < height; y++) {
-		uint32_t row[width];
+		uint32_t *row = image.pixels + y * width;
 		for (int x = 0; x < width; x++) {
 			int dx = x - width / 2, dy = y - height / 2;
 			int r = dx * dx + dy * dy;
 			row[x] = r < 3600 ? 0x28c4ac : r > 4900 && r < 5184 ?
 				0xe7fff9 : 0x101c30 + (y / 10) * 0x010102;
 		}
-		if (write(fd, row, stride) != stride) {
-			perror("demo: pixels");
-			return 1;
-		}
 	}
-	if (check && write(fd, "more", 4) != 4)
-		return 1;
-	struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, height * stride);
-	close(fd);
-	struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, width, height,
-		stride, WL_SHM_FORMAT_XRGB8888);
-	wl_surface_attach(s, buffer, 0, 0);
+	wl_surface_attach(s, image.buffer, 0, 0);
 	wl_surface_damage(s, 0, 0, width, height);
 	wl_callback_add_listener(wl_surface_frame(s), &frame_events, NULL);
 	wl_surface_commit(s);
-	if (check)
-		wl_shm_pool_resize(pool, height * stride + 4);
-	wl_shm_pool_destroy(pool);
 	while (!frame_done || !check)
 		if (wl_display_dispatch(d) < 0)
 			return 1;
+	buffer_release(&image);
 	wl_display_disconnect(d);
 	return 0;
 }
