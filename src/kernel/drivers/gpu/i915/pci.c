@@ -4,6 +4,7 @@
 #include "kernel/log.h"
 #include "arch/x86_64/pci_resource.h"
 #include "display.h"
+#include "scanout.h"
 #include "aux.h"
 
 static struct i915_snapshot snapshot = {.status = "absent or disabled"};
@@ -105,6 +106,9 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 			return error ? error : "plane 1A changed during verification";
 		}
 	}
+	if (mode == I915_MEMORY && complete)
+		snapshot.memory.buffer_status = snapshot.memory.candidate[1] ?
+		    i915_buffer_test(plane.pitch, plane.height) : "insufficient zero GGTT ranges";
 	klog("i915: stolen bytes=");
 	klog_u64(dsm_bytes);
 	klog(" verified GGTT pages=");

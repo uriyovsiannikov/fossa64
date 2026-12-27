@@ -14,6 +14,7 @@ struct i915_buffer {
 	bool bound;
 };
 
+const char *i915_buffer_test(uint32_t pitch, uint32_t height);
 bool i915_buffer_create(struct i915_buffer *buffer, uint32_t pitch, uint32_t height);
 bool i915_buffer_release(struct i915_buffer *buffer);
 bool i915_buffer_pte(const struct i915_buffer *buffer, size_t index, uint64_t *pte);

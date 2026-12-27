@@ -152,7 +152,8 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 	uint64_t gsm, uint64_t offset, const struct i915_snapshot *s, struct i915_memory *result)
 {
 	static uint64_t used[MAX_DSM_PAGES / 64];
-	uint32_t run = 0;
+	uint32_t run = 0, candidate_run = 0;
+	unsigned found = 0;
 	uint32_t first = s->surface / PAGE_BYTES;
 	uint32_t pages = s->stolen_bytes / PAGE_BYTES;
 	if (!pages || pages > MAX_DSM_PAGES || s->reserved_bytes >= s->stolen_bytes)
@@ -174,6 +175,16 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 			unsigned index = base + i;
 			/* Exclude the null page and nonzero invalid entries. */
 			count_run(index && !pte, &run, &result->largest_zero_run);
+			/* Restrict candidates to 256 MiB..2 GiB and leave a
+			 * zero guard entry on each side. Never claim these here. */
+			if (found < 2 && index >= 65536 && index < 524288 && !pte) {
+				if (++candidate_run == s->verified_pages + 2) {
+					result->candidate[found++] = index - s->verified_pages;
+					candidate_run = 0;
+				}
+			} else {
+				candidate_run = 0;
+			}
 			if (index >= first && index - first < s->verified_pages &&
 			    (pte & ~PTE_PAT) != (offset + (index - first) * PAGE_BYTES + 3)) {
 				error = "boot GGTT mapping changed";

@@ -485,6 +485,9 @@ info_i915(struct kernel_info_report *node)
 	if (m->error && (!append_text(node, "memory scan: ") ||
 	    !append_text(node, m->error) || !append_text(node, "\n")))
 		return -EINVAL;
+	if (m->buffer_status && (!append_text(node, "scanout trial: ") ||
+	    !append_text(node, m->buffer_status) || !append_text(node, "\n")))
+		return -EINVAL;
 	if (m->mapped_pages && (!append_text(node, "GGTT mapped_pages=") ||
 	    !append_u64(node, m->mapped_pages) || !append_text(node, " largest_zero_run=") ||
 	    !append_u64(node, m->largest_zero_run) || !append_text(node, " pages\n") ||

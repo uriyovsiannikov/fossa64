@@ -162,5 +162,9 @@ int main(void)
 {
 	test_alloc();
 	test_damage();
+	assert(strstr(i915_buffer_test(12544, 2080), "released"));
+	pin_limit = 6500;
+	assert(strstr(i915_buffer_test(12544, 2080), "failed"));
+	assert(!pins && !allocs && !objects);
 	return 0;
 }

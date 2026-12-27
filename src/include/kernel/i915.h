@@ -45,6 +45,8 @@ struct i915_memory {
 	const char *error;
 	uint32_t mapped_pages, unique_dsm_pages;
 	uint32_t largest_zero_run, largest_unmapped_dsm_run;
+	uint32_t candidate[2]; /* GGTT page indices, kernel only */
+	const char *buffer_status;
 };
 struct i915_snapshot {
 	struct i915_memory memory;

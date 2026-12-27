@@ -144,3 +144,32 @@ i915_buffer_upload(struct i915_buffer *buffer, uint32_t width,
 	__asm__ volatile ("mfence" ::: "memory");
 	return true;
 }
+
+/* Boot-time allocation exercise. No addresses are installed in the GGTT. */
+const char *
+i915_buffer_test(uint32_t pitch, uint32_t height)
+{
+	struct i915_buffer pair[2] = {0};
+	const char *result = "two system buffers pinned, checked and released";
+	if (!dma_identity_addressing_available())
+		return "identity DMA unavailable";
+	for (unsigned i = 0; i < 2; i++) {
+		if (!i915_buffer_create(&pair[i], pitch, height)) {
+			result = "system buffer allocation or pin failed";
+			break;
+		}
+		for (size_t j = 0; j < pair[i].pinned; j++) {
+			uint64_t pte;
+			if (!i915_buffer_pte(&pair[i], j, &pte) ||
+			    (pte & ~(PAT_UC | PRESENT)) != pair[i].object->pages[j]) {
+				result = "system buffer PTE check failed";
+				goto out;
+			}
+		}
+	}
+out:
+	for (unsigned i = 0; i < 2; i++)
+		if (!i915_buffer_release(&pair[i]))
+			result = "system buffer release failed";
+	return result;
+}

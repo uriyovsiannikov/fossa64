@@ -26,7 +26,12 @@ static uint64_t pages[16];
 static unsigned mapped, aux_maps, sends;
 static uint32_t published;
 static bool have_edid;
-static bool changed_entry, invalid_local;
+static bool changed_entry, invalid_local, fragmented;
+const char *i915_buffer_test(uint32_t pitch, uint32_t height)
+{
+	assert(pitch == 12544 && height == 2080 && !fragmented);
+	return "trial";
+}
 static unsigned scan_pages;
 #define FRAME_PAGES ((12544U * 2080 + PAGE - 1) / PAGE)
 
@@ -239,6 +244,8 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 				pte = 0x800003ULL + (index - 512) * PAGE;
 			if (scan_pages && changed_entry && index == 512)
 				pte = 0;
+			if (fragmented && index >= 65536 && !(index % 4096))
+				pte = 2;
 			if (index == 8191)
 				pte = 0x800003; /* alias */
 			if (index == 8192)
@@ -363,6 +370,13 @@ int main(int argc, char **argv)
 	assert(s->memory.unique_dsm_pages == FRAME_PAGES + 1);
 	assert(s->memory.largest_zero_run == (1U << 20) - 1 - 8194);
 	assert(s->memory.largest_unmapped_dsm_run == 63 * 256 - 10001);
+	assert(s->memory.candidate[0] == 65537);
+	assert(s->memory.candidate[1] == 65537 + FRAME_PAGES + 2);
+	assert(!strcmp(s->memory.buffer_status, "trial"));
+	fragmented = true;
+	probe(true);
+	assert(!s->memory.candidate[0] && strstr(s->memory.buffer_status, "insufficient"));
+	fragmented = false;
 	changed_entry = true;
 	probe(true);
 	assert(!published && !s->memory.mapped_pages && strstr(s->memory.error, "changed"));
