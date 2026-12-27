@@ -542,7 +542,7 @@ KERNEL_OBJECTS := $(BUILD_DIR)/main.o $(BUILD_DIR)/boot.o $(BUILD_DIR)/boot_entr
 	$(BUILD_DIR)/ioapic.o $(BUILD_DIR)/reset.o $(BUILD_DIR)/ahci.o $(BUILD_DIR)/nvme.o $(BUILD_DIR)/block.o \
 	$(BUILD_DIR)/block_silliconfs.o $(BUILD_DIR)/gpt.o $(BUILD_DIR)/root_device.o $(BUILD_DIR)/mount.o \
 	$(BUILD_DIR)/pci.o $(BUILD_DIR)/pci_resource.o $(BUILD_DIR)/dma.o \
-	$(BUILD_DIR)/i915_kms.o $(BUILD_DIR)/i915_gem.o $(BUILD_DIR)/i915_drm_rect.o $(BUILD_DIR)/i915_drm_dp.o $(BUILD_DIR)/i915_dpcd.o $(BUILD_DIR)/i915_aux.o $(BUILD_DIR)/i915_display.o $(BUILD_DIR)/i915_vbt.o $(BUILD_DIR)/i915_frame.o $(BUILD_DIR)/i915_link.o $(BUILD_DIR)/i915_panel.o $(BUILD_DIR)/i915_ggtt.o $(BUILD_DIR)/i915_scanout.o $(BUILD_DIR)/i915_flip.o $(BUILD_DIR)/i915_bind.o $(BUILD_DIR)/i915_pci.o \
+	$(BUILD_DIR)/i915_kms.o $(BUILD_DIR)/i915_gem.o $(BUILD_DIR)/i915_drm_rect.o $(BUILD_DIR)/i915_drm_dp.o $(BUILD_DIR)/i915_dpcd.o $(BUILD_DIR)/i915_aux.o $(BUILD_DIR)/i915_display.o $(BUILD_DIR)/i915_vbt.o $(BUILD_DIR)/i915_frame.o $(BUILD_DIR)/i915_link.o $(BUILD_DIR)/i915_panel.o $(BUILD_DIR)/i915_ggtt.o $(BUILD_DIR)/i915_scanout.o $(BUILD_DIR)/i915_irq.o $(BUILD_DIR)/i915_flip.o $(BUILD_DIR)/i915_bind.o $(BUILD_DIR)/i915_pci.o \
 	$(BUILD_DIR)/nouveau_device.o $(BUILD_DIR)/nouveau_pci.o \
 	$(BUILD_DIR)/nouveau_bios.o $(BUILD_DIR)/nouveau_bios_shadow.o \
 	$(BUILD_DIR)/nouveau_edid.o $(BUILD_DIR)/nouveau_ddc.o $(BUILD_DIR)/nouveau_ddc_pci.o \
