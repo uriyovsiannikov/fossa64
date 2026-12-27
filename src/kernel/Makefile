@@ -609,6 +609,7 @@ $(BUILD_DIR)/opensillicon.iso $(BUILD_DIR)/opensillicon-live.iso: \
 		  fi; \
 		  entry 'OpenSillicon Live (Intel 7d51 display probe)' i915=probe; \
 		  entry 'OpenSillicon Live (Intel 7d51 AUX probe)' i915=aux 3120x2080x32; \
+		  entry 'OpenSillicon Live (Intel 7d51 memory scan)' i915=memory 3120x2080x32; \
 		  entry 'OpenSillicon Dual Boot (prepared partitions)' installer-dual; \
 		  entry 'OpenSillicon Installer (erase whole disk)' installer; } > "$$tree/limine.conf"; \
 	else \

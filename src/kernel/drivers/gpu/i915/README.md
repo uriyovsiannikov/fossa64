@@ -2,7 +2,7 @@
 
 The initial target is PCI 8086:7d51 at 0000:00:02.0 with 64-bit BAR0
 (16 MiB registers) and BAR2 (256 MiB graphics aperture). The host has an
-eDP panel supporting 3120×2080. The Live AUX entry requests 3120×2080
+eDP panel supporting 3120×2080. The Live AUX and memory entries request 3120×2080
 from Limine. Other entries still request 1920×1080. The firmware may
 select a fallback. The kernel uses the dimensions actually supplied at boot.
 Passing `i915=aux` alone leaves resolution selection to the bootloader.
@@ -29,7 +29,10 @@ timings at 60 and 120 Hz. Run `make live-iso` to build `src/build/opensillicon-l
   AUX to avoid concurrent access. PSR and variable refresh (VRR) also
   suppress fixed-rate publication to the framebuffer.
   If SEND stays busy, the driver stops without dropping the power request.
-* `i915=off` takes precedence over both probes.
+* **Intel 7d51 memory scan** or `i915=memory` adds a full read-only GGTT
+  scan to the display probe. This mode takes precedence over AUX and
+  sends no AUX requests.
+* `i915=off` takes precedence over all probes.
 
 Run `pciconf -g` to read the boot snapshot through the read-only BSD
 sysctl node `hw.i915`. Reading the report never touches hardware.
@@ -63,6 +66,31 @@ remains 48 bytes. To test both rates with the host display data run
 `src/build/test-i915-pci /sys/class/drm/card1-eDP-1/edid` after the host tests.
 Only the EDID comes from the machine. All PCI and MMIO in this test are simulated.
 The console and userspace keep using the existing firmware framebuffer.
+
+## Graphics memory report
+
+The driver checks the top reservation from STOLEN_RESERVED against the
+DSM size and excludes it from boot buffer validation. The size in
+`reserved_top_bytes` is a minimum hardware reservation. Firmware may
+have additional users such as GSCPSMI.
+
+With `i915=memory`, a matching linear boot buffer triggers a walk of all
+1,048,576 GGTT entries through 64 KiB read-only BAR0 mappings. Run
+`pciconf -g` to see page counts in units of 4096 bytes.
+
+* `verified_pages` is the boot buffer footprint, including pitch padding.
+* `mapped_pages` counts present GGTT entries, including aliases and
+  system memory. `largest_zero_run` counts consecutive all-zero entries
+  outside the null page.
+* `referenced_pages` counts distinct local DSM pages in present mappings.
+  `largest_unmapped_run` counts consecutive unreferenced DSM pages below
+  the top reservation.
+
+A run shorter than the boot footprint cannot fit a contiguous copy of
+that footprint. A longer run still needs an ownership check. The scan
+is a snapshot and cannot identify every firmware allocation. It never
+reserves pages, modifies PTEs or selects a second scanout buffer. On
+scan failure the kernel suppresses partial counts and refresh feedback.
 
 ## Console presentation
 

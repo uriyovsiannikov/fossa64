@@ -68,7 +68,8 @@ the terminal. F12 closes Weston and restores the console.
 The optional Intel ISO starts at the same shell. Its first entry requests
 3120×2080 from firmware and reads the display registers. The second enables
 experimental AUX transactions. The third disables i915 and requests 1024×768.
-Run `pciconf -g` before `weston` to see the boot report. When the measured
+The fourth scans the Intel graphics page table read-only and requests
+3120×2080. It can take longer to boot. Run `pciconf -g` before `weston` to see the boot report. When the measured
 frame rate matches the panel timing, Weston uses it for the Wayland output
 and repaint timer. Otherwise it retains its 60 Hz default. The message
 `weston: scanout frame counter active` means Weston also checks for a new
