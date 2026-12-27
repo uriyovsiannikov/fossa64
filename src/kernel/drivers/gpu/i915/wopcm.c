@@ -246,8 +246,7 @@ reset_idle_guc(struct intel_uncore *uc, struct i915_guc_info *g)
 	return "MIA reset confirmed";
 }
 
-#include "upstream/drivers/gpu/drm/i915/gt/uc/abi/guc_communication_ctb_abi.h"
-#include "upstream/drivers/gpu/drm/i915/gt/uc/abi/guc_actions_abi.h.inc"
+#include "guc_ct.h"
 #include "upstream/drivers/gpu/drm/i915/gt/uc/abi/guc_klvs_abi.h.inc"
 
 static bool
@@ -353,13 +352,14 @@ ct_exchange(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *noti
 
 	/* drm-kmod guc_action_control_log(false, false, 0). Preserve the
 	 * disabled log level. Fence 1 is unique for this boot-only request. */
-	send[0] = (1U << 16) | 2U;
-	send[1] = INTEL_GUC_ACTION_UK_LOG_ENABLE_LOGGING;
-	send[2] = 0;
+	const u32 action[] = { INTEL_GUC_ACTION_UK_LOG_ENABLE_LOGGING, 0 };
+	u32 cursor = 0;
+	if (!i915_ct_write(send, 0, &cursor, 1, action, 2, false))
+		return "cannot encode log control";
 	ct_sync(send);
 	if (!ct_ready(uc))
 		return "GT changed before send";
-	tx->tail = 3;
+	tx->tail = cursor;
 	ct_sync(tx);
 	*notify = GUC_SEND_TRIGGER;
 	uint64_t start = timer_monotonic_ns();
@@ -369,7 +369,7 @@ ct_exchange(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *noti
 		ct_sync(rx);
 		ct_sync(tx);
 		u32 tail = rx->tail;
-		if (rx->status || tx->status || tx->tail != 3 || tx->head > 3 ||
+		if (rx->status || tx->status || tx->tail != cursor || tx->head > cursor ||
 		    rx->head || tail >= 4 * SZ_4K / sizeof(u32))
 			return "invalid queue descriptor";
 		if (tail) {

@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <string.h>
 #include "blt.h"
+#include "guc_ct.h"
 
 static const struct i915_gt_info mtl = {.major = 12, .release = 71, .uc_index = 9};
 enum { W = 3120, H = 2080, SRC = 12480, DST = 12544, N = 6370 };
@@ -41,6 +42,21 @@ static void execute(void)
 		}
 	}
 	assert(end - p == 2 && p[0] == 0x05000000 && !p[1]);
+}
+
+static void test_ct_write(void)
+{
+	uint32_t ring[1024] = {0}, tail = 1023;
+	const uint32_t msg[] = {0x40, 0x1234};
+	assert(!i915_ct_write(ring, 2, &tail, 1, msg, 2, false));
+	assert(!i915_ct_write(ring, 3, &tail, 1, msg, 256, false));
+	assert(!i915_ct_write(ring, 1024, &tail, 1, msg, 2, false));
+	assert(!i915_ct_write(ring, 3, &tail, 0, msg, 2, false));
+	assert(!i915_ct_write(ring, 3, &tail, 1, (uint32_t[]){0xf0000000}, 1, false));
+	assert(tail == 1023 && !ring[1023] && !ring[0] && !ring[1]);
+	assert(i915_ct_write(ring, 3, &tail, 0xffff, msg, 2, true));
+	assert(tail == 2 && ring[1023] == 0xffff0002 && ring[0] == 0x20000040 &&
+	    ring[1] == 0x1234 && !ring[2]);
 }
 
 static void test_lrc(void)
@@ -82,6 +98,7 @@ static void test_lrc(void)
 
 int main(void)
 {
+	test_ct_write();
 	test_lrc();
 	struct i915_gt_info gt = mtl;
 	gt.estimated = true;

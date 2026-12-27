@@ -300,7 +300,7 @@ I915_RECT := $(I915_VENDOR)/drivers/gpu/drm/drm_rect.c
 $(BUILD_DIR)/i915_drm_rect.o: $(I915_RECT) $(I915_HEADERS) | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) $(I915_INCLUDES) -c $< -o $@
 
-$(BUILD_DIR)/i915_%.o: $(I915_DIR)/%.c $(I915_DIR)/display.h $(I915_DIR)/scanout.h $(I915_DIR)/blt.h $(I915_DIR)/guc.h src/include/kernel/boot.h src/include/kernel/i915.h $(I915_HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/i915_%.o: $(I915_DIR)/%.c $(I915_DIR)/display.h $(I915_DIR)/scanout.h $(I915_DIR)/blt.h $(I915_DIR)/guc.h $(I915_DIR)/guc_ct.h src/include/kernel/boot.h src/include/kernel/i915.h $(I915_HEADERS) | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) $(I915_INCLUDES) -c $< -o $@
 
 I915_CHECK_FLAGS := $(I915_INCLUDES) -DI915_TEST_MMIO -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine
