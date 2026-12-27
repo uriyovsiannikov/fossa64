@@ -105,7 +105,7 @@ int present_frame(uint32_t *pixels, pixman_region32_t *damage)
 		}
 	}
 	if (checking && (pixels[fb.width * (fb.height / 2) + fb.width / 2] &
-			 0xffffff) == 0x28c4ac)
+			 0xffffff) == 0x3f3f7f)
 		painted = 1;
 	return 0;
 }

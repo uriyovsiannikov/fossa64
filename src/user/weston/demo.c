@@ -15,7 +15,7 @@ static struct xdg_toplevel *top;
 static struct wl_surface *window;
 static struct surface_buffer image;
 static int configured, frame_done, closing, maximized;
-static int width = 480, height = 300;
+static int width = 260, height = 260;
 
 static void click(struct wl_surface *surface, struct wl_seat *seat,
 	uint32_t serial, int x, int y)
@@ -109,13 +109,20 @@ static int draw(struct wl_display *d, int check)
 	/* Force the server to import the fd before writing any pixels. */
 	if (check && wl_display_roundtrip(d) < 0)
 		return 1;
+	/* Barycentric RGB interpolation in a software-rendered wl_shm buffer. */
+	int half = (width < height ? width : height) / 4;
 	for (int y = 0; y < height; y++) {
 		uint32_t *row = next.pixels + y * width;
+		double t = (double)(y - height / 2 + half) / (2 * half);
 		for (int x = 0; x < width; x++) {
-			int dx = x - width / 2, dy = y - height / 2;
-			int r = dx * dx + dy * dy;
-			row[x] = r < 3600 ? 0x28c4ac : r > 4900 && r < 5184 ?
-				0xe7fff9 : 0x101c30 + (y / 10) * 0x010102;
+			double dx = (double)(x - width / 2) / half;
+			double red = 0.5 * t - 0.8660254 * dx;
+			double green = t - red;
+			row[x] = 0x001121;
+			if (red >= 0 && green >= 0 && t <= 1)
+				row[x] = ((uint32_t)(255 * red) << 16) |
+					((uint32_t)(255 * green) << 8) |
+					(uint32_t)(255 * (1 - t));
 		}
 	}
 	for (int i = 0; i < width * 34; i++)
