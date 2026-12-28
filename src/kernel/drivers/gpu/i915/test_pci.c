@@ -344,10 +344,14 @@ static void emulate_upload(void)
 
 static unsigned reset_commands;
 static bool guc_occupied, dirty_gsm, firmware_mapping;
+static unsigned zero_run;
 
 static uint64_t initial_pte(unsigned index)
 {
 	if (!dirty_gsm)
+		return 0;
+	if (zero_run && (index - 0x90000U < zero_run || index == 0x10201 ||
+	    index == 0x12001 || index == 0xfc000))
 		return 0;
 	if (index == 65536 || (firmware_mapping && index == 0x12000))
 		return 0x100000001ULL;
@@ -1249,6 +1253,21 @@ static void test_guc_resident(unsigned fw)
 		probe(true);
 		assert(i915_boot_snapshot()->memory.uninitialized_windows);
 		assert(i915_boot_snapshot()->memory.candidate[0] == 65537 + 512);
+		assert(!reset_commands && !g->retained && !strcmp(g->pin_status, "GGTT slot occupied"));
+		firmware_mapping = false;
+		/* Consecutive cleared entries still block the nonzero fallback. */
+		zero_run = 2;
+		probe(true);
+		assert(i915_boot_snapshot()->memory.largest_zero_run == 2);
+		assert(!i915_boot_snapshot()->memory.uninitialized_windows);
+		assert(!reset_commands && !write_maps);
+		/* Isolated zeros in the plane, both GuC ranges and unrelated
+		 * space must survive the entire registration and flip trial. */
+		zero_run = 1;
+		firmware_mapping = true;
+		probe(true);
+		assert(i915_boot_snapshot()->memory.largest_zero_run == 1);
+		assert(i915_boot_snapshot()->memory.uninitialized_windows);
 		assert(!reset_commands && !g->retained && !strcmp(g->pin_status, "GGTT slot occupied"));
 		firmware_mapping = false;
 	}

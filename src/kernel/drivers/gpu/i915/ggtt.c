@@ -227,13 +227,15 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 			result->malformed_pages += invalid;
 			if (profile) {
 				/* Keep the original values for compare-before-write and
-				 * rollback. Never give an encodable PTE to the binder. */
-				uint64_t original = invalid ? pte : UINT64_MAX;
+				 * rollback. Zero is already an empty slot. Preserve it
+				 * exactly, rejecting all other non-malformed entries. */
+				bool eligible = !pte || invalid;
+				uint64_t original = eligible ? pte : UINT64_MAX;
 				if (index >= FW_GUARD && index - FW_GUARD < sizeof(fw_saved) / 8)
 					fw_saved[index - FW_GUARD] = original;
 				if (index >= RSA_GUARD && index < ARL_GUC_END_PAGE)
 					rsa_saved[index - RSA_GUARD] = original;
-				if (saved < 2 && invalid && index >= 65536 && index < 524288 &&
+				if (saved < 2 && eligible && index >= 65536 && index < 524288 &&
 				    (index < ARL_GUC_FIRST_PAGE || index >= ARL_GUC_END_PAGE) &&
 				    (streak || !(index % 512))) {
 					plane_saved[saved][streak++] = pte;
@@ -298,9 +300,9 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 		if (error)
 			return error;
 	}
-	/* Fail closed on sparse anomalies or a partially initialized table.
-	 * The normal zero-only policy remains in effect for all other boots. */
-	if (profile && !result->largest_zero_run && saved == 2 &&
+	/* Isolated zeros occur even in otherwise uninitialized GSM on
+	 * 7d51. A contiguous cleared range still requires zero-only binding. */
+	if (profile && result->largest_zero_run <= 1 && saved == 2 &&
 	    result->malformed_pages > GGTT_ENTRIES * 95 / 100 &&
 	    result->mapped_pages > 480000 && result->mapped_pages < 570000 &&
 	    result->opaque_local_pages > 220000 && result->opaque_local_pages < 290000) {
