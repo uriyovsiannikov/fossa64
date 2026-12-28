@@ -145,7 +145,10 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 		snapshot.link_status = "VBT checksum invalid, AUX disabled";
 	else
 		snapshot.link_status = i915_link_read(claim, &mmio, &snapshot.vbt,
-		    &snapshot.panel, &snapshot.link);
+		    &snapshot.panel, mode == I915_BCS_PRESENT && !snapshot.vbt.version &&
+		    snapshot.panel.from_module && snapshot.gt.major == 12 &&
+		    snapshot.gt.release == 74 && snapshot.gt.step == 4 && !snapshot.gt.estimated,
+		    &snapshot.link);
 	if (mode == I915_AUX)
 		snapshot.aux_status = i915_aux_probe(claim, &mmio, &snapshot);
 	const char *error = read_plane(claim, &mmio, &plane);

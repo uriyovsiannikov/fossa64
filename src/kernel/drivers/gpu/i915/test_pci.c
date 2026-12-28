@@ -768,7 +768,7 @@ static void probe(bool accepted)
 	mapped = published = scan_pages = write_maps = 0;
 	assert(!mprotect(ecam, sizeof(ecam), PROT_READ));
 	i915_boot_probe(&device, mode, &boot);
-	assert(i915_boot_snapshot()->vbt.edp_count == (accepted ? 1 : 0));
+	assert(i915_boot_snapshot()->vbt.edp_count == (accepted && nvs[0] ? 1 : 0));
 	assert(!mprotect(ecam, sizeof(ecam), PROT_READ | PROT_WRITE));
 	assert((mapped != 0) == accepted && !allocations && !pins);
 	assert(i915_boot_snapshot()->verified_pages ==
@@ -1197,6 +1197,15 @@ static void test_guc_resident(unsigned fw)
 		panel.size = boot.framebuffer->edid_size;
 		boot.i915_edid = &panel;
 		boot.framebuffer = NULL;
+		nvs[0] = 0;
+		mode = I915_AUX;
+		probe(true);
+		assert(!aux_maps && !published && !i915_boot_snapshot()->link.lanes);
+		mode = I915_BCS_PRESENT;
+		ddi = 0x92000006;
+		probe(true);
+		assert(!reset_commands && !starts && !write_maps && !published);
+		ddi = 0x8a000006;
 		boot_surface = 0xfe600000;
 		assert(boot_surface + (uint64_t)FRAME_PAGES * PAGE > 0xfee00000);
 		plane_flags = 1U << 9;

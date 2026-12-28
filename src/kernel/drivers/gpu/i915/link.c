@@ -105,14 +105,16 @@ timings(const volatile uint32_t *regs, struct i915_link *link)
 
 const char *
 i915_link_read(const struct pci_device_lease *claim, const struct pci_bar_resource *bar,
-	const struct i915_vbt *vbt, const struct i915_panel *panel, struct i915_link *link)
+	const struct i915_vbt *vbt, const struct i915_panel *panel, bool live_only, struct i915_link *link)
 {
 	struct pci_mmio_lease map = {0};
 	volatile void *ptr;
 	uint32_t power, conf, check;
 	struct i915_link result = {0};
 	*link = result;
-	if (vbt->edp_count != 1 || vbt->port != 10 || vbt->aux != 0x40)
+	/* With no OpRegion the fixed panel profile permits readback only.
+	 * Do not fabricate a VBT route or grant AUX access. */
+	if (!live_only && (vbt->edp_count != 1 || vbt->port != 10 || vbt->aux != 0x40))
 		return "no unique eDP route on DDI A / AUX A";
 	if (!sample(claim, bar, PP_STATUS, &power))
 		return "PPS0 unavailable";
@@ -139,10 +141,13 @@ i915_link_read(const struct pci_device_lease *claim, const struct pci_bar_resour
 			break;
 		}
 	}
-	if (vbt->checksum_bad && (!result.edid_index || result.lanes != 4 ||
+	if ((live_only || vbt->checksum_bad) && (!result.edid_index || result.lanes != 4 ||
 	    result.h.active != 3120 || result.v.active != 2080))
-		return "VBT checksum invalid and live panel timing unconfirmed";
+		return live_only ? "no VBT and live panel timing unconfirmed" :
+		    "VBT checksum invalid and live panel timing unconfirmed";
 	*link = result;
+	if (live_only)
+		return "no VBT, live DDI A matches panel timing, AUX disabled";
 	return vbt->checksum_bad ? "VBT checksum invalid, live DDI A matches panel timing" :
 	    "PPS0 on, transcoder A to DDI A (DP SST)";
 }
