@@ -162,6 +162,11 @@ bool pci_device_release(struct pci_device_lease *lease)
 	return true;
 }
 
+bool pci_arl_p_display_current(const struct pci_device_lease *lease)
+{
+	return claimed && lease->generation == 1 && (gpu.command & 4U);
+}
+
 bool pci_arl_p_display_bar(const struct pci_device_lease *lease,
 	struct pci_bar_resource *bar)
 {
