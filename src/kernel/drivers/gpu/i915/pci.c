@@ -111,6 +111,26 @@ log_probe(void)
 	}
 }
 
+/* The notebook-specific GSM filter excludes every system address
+ * below 64 GiB. Never apply it to a machine with RAM above that bound. */
+static bool
+low_ram_profile(const struct boot_info *boot)
+{
+	const uint64_t limit = 64ULL << 30;
+	if (!boot || !boot->memmap || !boot->memmap->entry_count)
+		return false;
+	for (uint64_t i = 0; i < boot->memmap->entry_count; i++) {
+		const struct limine_memmap_entry *e = boot->memmap->entries[i];
+		if (!e)
+			return false;
+		if (e->type == LIMINE_MEMMAP_RESERVED || e->type == LIMINE_MEMMAP_RESERVED_MAPPED)
+			continue;
+		if (e->base >= limit || e->length > limit - e->base)
+			return false;
+	}
+	return true;
+}
+
 static const char *
 probe_display(const struct boot_info *boot, const struct pci_device_lease *claim,
 	bool direct, uint64_t offset, enum i915_probe_mode mode,
@@ -186,7 +206,8 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	if ((mode == I915_MEMORY || inspect_guc || mode == I915_BIND || mode == I915_FLIP) && complete) {
 		if (mode == I915_BCS_PRESENT)
 			klog("i915: checking boot surface and scanning GGTT\n");
-		i915_memory_scan(claim, &mmio, gsm, offset, &snapshot, mode == I915_BCS_PRESENT);
+		i915_memory_scan(claim, &mmio, gsm, offset, &snapshot,
+		    mode == I915_BCS_PRESENT && direct && low_ram_profile(boot));
 		if (snapshot.memory.error) {
 			snapshot.verified_pages = 0;
 			return "memory scan incomplete";

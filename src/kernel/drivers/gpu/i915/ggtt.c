@@ -163,7 +163,8 @@ count_run(bool empty, uint32_t *run, uint32_t *largest)
 static bool
 malformed(uint64_t pte)
 {
-	if (pte == UINT64_MAX || !(pte & ~(PTE_ADDR | PTE_PAT | 3ULL)))
+	/* Low attribute bits alone are insufficient evidence. */
+	if (pte == UINT64_MAX || !(pte & ~(PTE_ADDR | PTE_PAT | 0xfffULL)))
 		return false;
 	if (!(pte & PTE_PRESENT))
 		return true;

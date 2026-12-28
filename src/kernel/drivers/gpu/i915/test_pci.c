@@ -1230,6 +1230,13 @@ static void test_guc_resident(unsigned fw)
 		assert(!reset_commands && !starts && !write_maps && !g->retained);
 		assert(g->status && strstr(g->status, "skipped before reset"));
 		psr = false;
+		struct limine_memmap_entry *ram = boot.memmap->entries[0];
+		uint64_t low = ram->base;
+		ram->base = 64ULL << 30;
+		probe(true);
+		assert(!i915_boot_snapshot()->memory.uninitialized_windows);
+		assert(!reset_commands && !write_maps);
+		ram->base = low;
 		firmware_mapping = true;
 		probe(true);
 		assert(i915_boot_snapshot()->memory.uninitialized_windows);
