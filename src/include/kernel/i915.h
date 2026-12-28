@@ -96,7 +96,8 @@ int i915_page_flip(const struct shm_object *, uint32_t pitch, uint32_t *sequence
 struct i915_flip_stats {
 	uint64_t presented, page_flips, failures;
 	uint32_t last_sequence;
-	bool active, disabled, bcs, bcs_failed;
+	bool active, disabled, bcs;
+	const char *copy_error;
 	uint64_t bcs_completed;
 };
 bool i915_flip_stats(struct i915_flip_stats *);

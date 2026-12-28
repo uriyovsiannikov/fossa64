@@ -407,7 +407,8 @@ info_i915(struct kernel_info_report *node)
 	    !append_u64(node, s->gt.release) || !append_text(node, " step=") ||
 	    !append_u64(node, s->gt.step) ||
 	    !append_text(node, s->gt.estimated ? " (estimated)" : "") ||
-	    !append_text(node, s->guc.copy_status ? " BCS0 submission=trial\n" : " BCS0 submission=off\n")))
+	    !append_text(node, i915_bcs_present_active() ? " BCS0 submission=display\n" :
+	    " BCS0 submission=off\n")))
 		return -EINVAL;
 	const struct i915_guc_info *g = &s->guc;
 	if (g->status && (!append_text(node, "GuC: ") || !append_text(node, g->status) ||
@@ -441,7 +442,7 @@ info_i915(struct kernel_info_report *node)
 	if (g->upload_status && (!append_text(node, "GuC upload: ") ||
 	    !append_text(node, g->upload_status) || !append_text(node, "\n")))
 		return -EINVAL;
-	if (g->ct_status && (!append_text(node, "GuC CT: ") ||
+	if (g->ct_status && (!append_text(node, "GuC CT at boot: ") ||
 	    !append_text(node, g->ct_status) || !append_text(node, " acknowledged=") ||
 	    !append_u64(node, g->ct_acked) || !append_text(node, " reply=") ||
 	    !append_u64(node, g->ct_reply) || !append_text(node, "\n")))
@@ -450,7 +451,7 @@ info_i915(struct kernel_info_report *node)
 	    !append_text(node, g->ct_exchange) || !append_text(node, " response=") ||
 	    !append_u64(node, g->ct_response) || !append_text(node, "\n")))
 		return -EINVAL;
-	if (g->bcs_status && (!append_text(node, "GuC BCS0: ") ||
+	if (g->bcs_status && (!append_text(node, "GuC BCS0 at boot: ") ||
 	    !append_text(node, g->bcs_status) || !append_text(node, " LRCA=") ||
 	    !append_u64(node, g->bcs_lrc) || !append_text(node, "\n")))
 		return -EINVAL;
@@ -476,7 +477,8 @@ info_i915(struct kernel_info_report *node)
 	    !append_text(node, " failures=") || !append_u64(node, stats.failures) ||
 	    (stats.bcs && (!append_text(node, " BCS0 completed=") ||
 	    !append_u64(node, stats.bcs_completed) ||
-	    !append_text(node, stats.bcs_failed ? " copy_failed=1" : " copy_failed=0"))) ||
+	    (stats.copy_error && (!append_text(node, " copy_error=") ||
+	    !append_text(node, stats.copy_error))))) ||
 	    !append_text(node, "\n")))
 		return -EINVAL;
 	if (s->vbt.version) {

@@ -36,7 +36,7 @@ struct i915_buffer;
 struct i915_binding;
 struct pci_bar_resource;
 bool i915_bcs_claim(struct pci_device_lease *, struct pci_bar_resource *);
-bool i915_bcs_submit_frame(uint64_t root);
+const char *i915_bcs_submit_frame(uint64_t root);
 void i915_guc_pin_trial(const struct pci_device_lease *, const struct pci_bar_resource *,
     const struct boot_info *, uint64_t gsm, struct i915_snapshot *, enum i915_probe_mode mode);
 void i915_wopcm_probe(const struct pci_device_lease *, const struct pci_bar_resource *,

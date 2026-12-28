@@ -1137,7 +1137,9 @@ static void test_present_frames(void)
 		assert(result == (hang_frame ? -EAGAIN : 0));
 		assert(frame_jobs == i + 1);
 		struct i915_flip_stats stats;
-		assert(i915_flip_stats(&stats) && stats.bcs && stats.bcs_failed == hang_frame);
+		assert(i915_flip_stats(&stats) && stats.bcs && !!stats.copy_error == hang_frame);
+		if (hang_frame)
+			assert(!strcmp(stats.copy_error, "copy timeout"));
 		assert(stats.disabled == hang_frame && stats.failures == hang_frame);
 		assert(stats.bcs_completed == i + 1 - hang_frame && stats.presented == stats.bcs_completed);
 		const void *front = test_ram + (1 + i % 2) * FRAME_PAGES * PAGE;

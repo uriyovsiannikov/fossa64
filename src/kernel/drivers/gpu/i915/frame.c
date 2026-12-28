@@ -195,11 +195,12 @@ copy_frame(unsigned target, const struct shm_object *source,
 	if (!i915_buffer_upload(&staging, s->width, source, update, history ? update : NULL) ||
 	    !i915_blt_begin(&batch, &s->gt, src, dst) ||
 	    !i915_blt_present(&batch, &normalized, history) || !i915_blt_end(&batch) ||
-	    !i915_present_batch(&tables, &batch) ||
-	    !i915_bcs_submit_frame(tables.object->pages[0])) {
-		stats.bcs_failed = true;
+	    !i915_present_batch(&tables, &batch))
+		stats.copy_error = "staging or batch build failed";
+	else
+		stats.copy_error = i915_bcs_submit_frame(tables.object->pages[0]);
+	if (stats.copy_error)
 		return false;
-	}
 	/* Completion and the subsequent display latch are independent. */
 	stats.bcs_completed++;
 	return true;
@@ -305,13 +306,22 @@ i915_flip_present(const struct shm_object *source, const struct os_framebuffer_p
 	if (!flips.failed)
 		return -EINVAL;
 	stats.failures++;
-	if (stats.bcs_failed)
-		klog("i915: flips disabled after BCS0 copy failure\n");
-	else
+	if (stats.copy_error) {
+		klog("i915: BCS0 stopped after frames=");
+		klog_u64(stats.presented);
+		klog(" reason=");
+		klog(stats.copy_error);
+		klog("\n");
+	} else
 		klog("i915: flips disabled after surface or timing mismatch\n");
 	/* The firmware buffer missed earlier damage. Request a full repaint
 	 * only when its address is confirmed live again. */
-	return i915_flip_at_boot(&flips) ? -EAGAIN : -EIO;
+	if (!i915_flip_at_boot(&flips)) {
+		klog("i915: firmware surface unconfirmed, repaint blocked\n");
+		return -EIO;
+	}
+	klog("i915: firmware surface confirmed, requesting full CPU repaint\n");
+	return -EAGAIN;
 }
 
 /* PAGE_FLIP has no damage list. The event describes the latch observed

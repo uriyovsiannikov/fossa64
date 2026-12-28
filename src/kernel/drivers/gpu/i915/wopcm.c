@@ -887,23 +887,23 @@ i915_bcs_claim(struct pci_device_lease *owner, struct pci_bar_resource *bar)
 	return true;
 }
 
-bool
+const char *
 i915_bcs_submit_frame(u64 root)
 {
 	struct intel_uncore *uc = &presenter.uc;
 	if (!presenter.active)
-		return false;
+		return "GuC channel inactive";
 	/* On any uncertain completion, never write this context again. */
 	presenter.active = false;
 	if (!uc->retired || !pci_arl_p_display_current(uc->owner) ||
 	    !wake_matches(uc->wake, false) || uc->frame_seqno == UINT32_MAX)
-		return false;
+		return "context, PCI or forcewake preflight failed";
 	u32 *image[I915_LRC_PAGES];
 	for (unsigned i = 0; i < I915_LRC_PAGES; i++)
 		image[i] = (u32 *)bcs_page(uc->pool, I915_BCS_DATA_PAGES + i);
 	if (!i915_lrc_build(&i915_boot_snapshot()->gt, root, uc->upload->bcs_lrc,
 	    image, ++uc->frame_seqno))
-		return false;
+		return "LRC build failed";
 	for (unsigned i = 0; i < I915_LRC_PAGES; i++)
 		for (unsigned j = 0; j < SZ_4K / sizeof(u32); j += 16)
 			__asm__ volatile ("clflush (%0)" :: "r"(image[i] + j) : "memory");
@@ -912,21 +912,34 @@ i915_bcs_submit_frame(u64 root)
 	const struct primary_wake *w = uc->wake;
 	*w->gt = __MASKED_FIELD(FORCEWAKE_KERNEL, FORCEWAKE_KERNEL);
 	*w->render = __MASKED_FIELD(FORCEWAKE_KERNEL, FORCEWAKE_KERNEL);
-	bool ok = false;
-	if (wait_ack(w, true) && ct_ready(uc) && !bcs_seqno(uc->pool)) {
+	const char *error = NULL;
+	if (!wait_ack(w, true))
+		error = "forcewake timeout";
+	else if (!ct_ready(uc))
+		error = "GuC unavailable before frame";
+	else if (bcs_seqno(uc->pool))
+		error = "stale frame breadcrumb";
+	else {
 		size_t first = uc->pool->pinned - I915_GUC_CT_PAGES;
 		const u64 *pages = uc->pool->object->pages + first;
 		uintptr_t base = vmm_hhdm_offset();
 		volatile u8 *desc = (void *)(base + pages[0]);
 		struct i915_guc_info result = {0};
-		bcs_register_trial(uc, &result, presenter.notify, (volatile void *)desc,
+		const char *context = bcs_register_trial(uc, &result, presenter.notify, (volatile void *)desc,
 		    (volatile void *)(desc + 2048), (void *)(base + pages[1]));
-		ok = uc->retired && result.copies_verified == 1 && ct_ready(uc);
+		if (!uc->retired)
+			error = context;
+		else if (result.copies_verified != 1)
+			error = result.copy_status ? result.copy_status : "missing frame completion";
+		else if (!ct_ready(uc))
+			error = "GuC unavailable after frame";
 	}
 	*w->render = __MASKED_FIELD(FORCEWAKE_KERNEL, 0);
 	*w->gt = __MASKED_FIELD(FORCEWAKE_KERNEL, 0);
-	presenter.active = wait_ack(w, false) && ok;
-	return presenter.active;
+	if (!wait_ack(w, false))
+		return "forcewake release timeout";
+	presenter.active = !error;
+	return error;
 }
 
 void
