@@ -715,7 +715,10 @@ _start(void)
 		    boot_has_option("i915=aux") ? I915_AUX : I915_IDENTIFY, &info);
 		bool display_trial = flip || (bcs_present && !conflict && i915_boot_snapshot()->guc.retained);
 		bool attached = display_trial && i915_flip_attach(&intel_gpu, &info);
-		if (display_trial)
+		if (bcs_present && !conflict)
+			klog(attached ? "i915: BCS0 ready for Weston, waiting for first frame\n" :
+			    "i915: BCS0 unavailable, using CPU framebuffer\n");
+		else if (display_trial)
 			klog(attached ? "i915: persistent GGTT pair ready\n" :
 			    "i915: flip unavailable, keeping firmware framebuffer\n");
 		if (attached || (!i915_boot_snapshot()->guc.retained && i915_frame_attach(&intel_gpu)))

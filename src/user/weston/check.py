@@ -77,6 +77,8 @@ try:
         wait_for(lambda: b'GuC module bytes=' in log.read_bytes(), 'No GuC module')
         wait_for(lambda: b'guarded BCS0 presentation selected' in log.read_bytes(),
                  'Wrong GuC ISO menu entry')
+        wait_for(lambda: b'BCS0 unavailable, using CPU framebuffer' in log.read_bytes(),
+                 'Missing CPU fallback diagnosis')
         run_command('pciconf -g')
         wait_for(lambda: b'i915: absent or disabled' in log.read_bytes(), 'Expected QEMU VGA')
     run_command('weston')

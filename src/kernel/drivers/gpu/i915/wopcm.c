@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 /* Single-owner, boot-only MTL primary GT probe. IFWI owns partitioning
  * on devices with a separate media GT. Never program the lock registers. */
+#include "kernel/log.h"
 #include "kernel/timer.h"
 #include "kernel/vmm.h"
 #include "arch/x86_64/pci_resource.h"
@@ -229,6 +230,7 @@ reset_idle_guc(struct intel_uncore *uc, struct i915_guc_info *g)
 	}
 	if (status || !uc->idle_sample)
 		return "skipped, controller state nonzero";
+	klog("i915: issuing GuC-only reset\n");
 	if (intel_uncore_read(uc, DMA_CTRL) || intel_uncore_read(uc, GUC_STATUS) ||
 	    *uc->reset || !wake_matches(uc->wake, true))
 		return "skipped, state changed";
@@ -488,6 +490,8 @@ bcs_register_trial(struct intel_uncore *uc, struct i915_guc_info *g, volatile u3
 	if (copy && !bcs_arbitration(uc))
 		return "BCS0 arbitration unavailable";
 	for (unsigned phase = REGISTER; phase <= DEREGISTER; phase++) {
+		if (!frame && phase == REGISTER)
+			klog("i915: BCS0 registering context\n");
 		bool schedule = phase == ENABLE || phase == DISABLE;
 		bool update = phase == UPDATE1 || phase == UPDATE2;
 		if (update && (frame || !uc->upload->damage_bcs || g->copies_verified != phase - ENABLE))
@@ -527,6 +531,11 @@ bcs_register_trial(struct intel_uncore *uc, struct i915_guc_info *g, volatile u3
 				phase = UPDATE2;
 				continue;
 			}
+		}
+		if (!frame && (phase == ENABLE || update)) {
+			klog("i915: BCS0 submitting test batch ");
+			klog_u64(g->copies_verified + 1);
+			klog("\n");
 		}
 		if (!ct_ready(uc))
 			return "GT unavailable before context request";
@@ -762,9 +771,11 @@ upload_guc(struct intel_uncore *uc, struct i915_guc_info *g)
 	*uc->pm = prep->writes[16].value;
 	for (unsigned i = 0; i < sizeof(regs) / sizeof(regs[0]); i++)
 		base[(regs[i].reg - GUC_STATUS.reg) / 4] = dma->writes[i].value;
+	klog("i915: starting GuC DMA bytes=");
+	klog_u64(g->dma_bytes);
+	klog("\n");
 	if (!upload_idle(uc))
 		return "aborted before DMA, GT changed";
-
 	g->status = "firmware staged, DMA issued";
 	g->pin_status = "GGTT pinned";
 	g->observed_load = NULL;
@@ -791,8 +802,10 @@ upload_guc(struct intel_uncore *uc, struct i915_guc_info *g)
 	if (!complete)
 		return "DMA timeout";
 	g->observed_load = observe_load(uc, uc->wake, g, true);
-	if (uc->upload->ct_base && uc->authenticated && ct_ready(uc))
+	if (uc->upload->ct_base && uc->authenticated && ct_ready(uc)) {
+		klog("i915: GuC authenticated, configuring CT mailbox\n");
 		g->ct_status = ct_enable(uc, g);
+	}
 	return "DMA complete";
 }
 
@@ -820,7 +833,10 @@ sample(struct intel_uncore *uc, struct i915_guc_info *g)
 				if (uc->pool && uc->reset_confirmed && pci_arl_p_display_current(uc->owner) &&
 				    !intel_uncore_read(uc, DMA_CTRL) &&
 				    intel_uncore_read(uc, GUC_STATUS) == GS_MIA_IN_RESET) {
-					bool bound = i915_guc_bind(uc->pool, uc->windows);
+					klog("i915: GuC reset confirmed, binding GGTT windows\n");
+					bool bound = !intel_uncore_read(uc, DMA_CTRL) &&
+					    intel_uncore_read(uc, GUC_STATUS) == GS_MIA_IN_RESET &&
+					    i915_guc_bind(uc->pool, uc->windows);
 					g->pin_status = bound ? "GGTT pinned, DMA off" : "GGTT bind failed";
 					/* Never free pages after losing proof of controller quiescence. */
 					if (bound && (intel_uncore_read(uc, DMA_CTRL) ||
@@ -956,6 +972,8 @@ i915_wopcm_probe(const struct pci_device_lease *owner, const struct pci_bar_reso
 		    .owner = owner, .bar = bar, .reset_request = request_reset ? rst : NULL,
 		    .upload = upload, .write_regs = upload ? p : NULL, .pm = doorbell,
 		    .pool = pool, .windows = windows};
+		if (upload)
+			klog("i915: requesting GT and render forcewake for WOPCM check\n");
 		g->wopcm_status = sample(&uc, g);
 		if (upload && upload->present && uc.retired && g->copies_verified == I915_BCS_STEPS &&
 		    !uc.lost && !uc.invalid && wake_matches(&wake, false) &&
@@ -977,6 +995,7 @@ i915_wopcm_probe(const struct pci_device_lease *owner, const struct pci_bar_reso
 				presenter.regs = regs;
 				presenter.reset = reset;
 				presenter.notify = ptr;
+				klog("i915: BCS0 boot copies verified, CT retained for display\n");
 				presenter.active = true;
 				return;
 			}

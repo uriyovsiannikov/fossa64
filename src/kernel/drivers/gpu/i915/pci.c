@@ -53,6 +53,58 @@ read_plane(const struct pci_device_lease *claim, const struct pci_bar_resource *
 	return NULL;
 }
 
+static void
+log_stage(const char *stage, const char *status)
+{
+	if (!status)
+		return;
+	klog("i915: ");
+	klog(stage);
+	klog(" ");
+	klog(status);
+	klog("\n");
+}
+
+static void
+log_probe(void)
+{
+	const struct i915_guc_info *g = &snapshot.guc;
+	log_stage("eDP", snapshot.link_status);
+	log_stage("pipe A", snapshot.frame_status);
+	log_stage("GGTT", snapshot.memory.error);
+	log_stage("GuC", g->status);
+	log_stage("WOPCM", g->wopcm_status);
+	log_stage("reset", g->reset_status);
+	log_stage("pin", g->pin_status);
+	log_stage("upload", g->upload_status);
+	log_stage("firmware", g->observed_load);
+	if (g->observed_load) {
+		klog("i915: bootrom=");
+		klog_u64(g->bootrom);
+		klog(" ukernel=");
+		klog_u64(g->ukernel);
+		klog(" auth=");
+		klog_u64(g->auth);
+		klog("\n");
+	}
+	log_stage("CT", g->ct_status);
+	if (g->ct_status) {
+		klog("i915: CT acknowledgements=");
+		klog_u64(g->ct_acked);
+		klog(" reply=");
+		klog_u64(g->ct_reply);
+		klog("\n");
+	}
+	log_stage("CT exchange", g->ct_exchange);
+	log_stage("BCS0 boot context", g->bcs_status);
+	log_stage("BCS0 copy", g->copy_status);
+	if (g->bcs_status) {
+		klog("i915: BCS0 verified batches=");
+		klog_u64(g->copies_verified);
+		klog(g->retained ? " pins retained\n" : " no retained pins\n");
+	}
+}
+
 static const char *
 probe_display(const struct boot_info *boot, const struct pci_device_lease *claim,
 	uint64_t offset, enum i915_probe_mode mode,
@@ -64,6 +116,17 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	if (!pci_arl_p_display_bar(claim, &mmio))
 		return "unsupported board or display BAR layout";
 	i915_gt_probe(claim, &mmio, &snapshot.gt);
+	if (mode == I915_BCS_PRESENT) {
+		klog("i915: GT IP=");
+		klog_u64(snapshot.gt.major);
+		klog(".");
+		klog_u64(snapshot.gt.release);
+		klog(" step=");
+		klog_u64(snapshot.gt.step);
+		klog(" doorbells/SQIDI=");
+		klog_u64(snapshot.gt.doorbells_per_sqidi);
+		klog(snapshot.gt.estimated ? " estimated\n" : "\n");
+	}
 	i915_vbt_boot(boot, &snapshot.vbt);
 	snapshot.link_status = i915_link_read(claim, &mmio, &snapshot.vbt,
 	    &snapshot.panel, &snapshot.link);
@@ -100,6 +163,8 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	    mode == I915_BCS_DAMAGE || mode == I915_BCS_PRESENT;
 	bool inspect_guc = mode == I915_WOPCM || mode == I915_GUC_RESET || pin;
 	if ((mode == I915_MEMORY || inspect_guc || mode == I915_BIND || mode == I915_FLIP) && complete) {
+		if (mode == I915_BCS_PRESENT)
+			klog("i915: checking boot surface and scanning GGTT\n");
 		i915_memory_scan(claim, &mmio, gsm, offset, &snapshot);
 		if (snapshot.memory.error) {
 			snapshot.verified_pages = 0;
@@ -126,6 +191,17 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	if (mode == I915_BIND && complete)
 		snapshot.memory.buffer_status = i915_live_trial(claim, &mmio, boot, gsm, &snapshot);
 	if (mode == I915_BCS_PRESENT && complete) {
+		klog("i915: cadence mHz=");
+		klog_u64(snapshot.measured_millihz);
+		klog(" PSR=");
+		klog_u64(snapshot.link.psr);
+		klog(" PSR2=");
+		klog_u64(snapshot.link.psr2);
+		klog(" VRR=");
+		klog_u64(snapshot.link.vrr);
+		klog(" scanout slots=");
+		klog_u64(!!snapshot.memory.candidate[0] + !!snapshot.memory.candidate[1]);
+		klog("\n");
 		/* Do not reset a controller for a display we cannot drive.
 		 * The live path allocates its own pair and runs a real copy
 		 * test, so skip the separate 50 MiB offline buffer exercise. */
@@ -135,6 +211,7 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 			snapshot.guc.status = "skipped before reset, display or DMA unavailable";
 			return snapshot.guc.status;
 		}
+		klog("i915: staging GuC, ADS, CT and private BCS0 page tables\n");
 		i915_guc_pin_trial(claim, &mmio, boot, gsm, &snapshot, mode);
 	} else if ((mode == I915_MEMORY || inspect_guc) && complete) {
 		snapshot.memory.buffer_status = i915_memory_trial(claim, &mmio, gsm, &snapshot);
@@ -197,6 +274,8 @@ i915_boot_probe(const struct pci_device_info *d, enum i915_probe_mode mode,
 		framebuffer_device_set_refresh(snapshot.refresh_millihz);
 	}
 	snapshot.status = status;
+	if (mode == I915_BCS_PRESENT)
+		log_probe();
 	klog("i915: ");
 	klog(status);
 	klog("\n");
