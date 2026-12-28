@@ -178,7 +178,8 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	if (complete) {
 		struct i915_plane current;
 		error = read_plane(claim, &mmio, &current);
-		if (error || plane.surface != current.surface || !i915_layout_matches(&current, fb)) {
+		if (error || plane.surface != current.surface || !i915_layout_matches(&current, fb) ||
+		    (mode == I915_BCS_PRESENT && plane.flip_compatible != current.flip_compatible)) {
 			snapshot.memory = (struct i915_memory){0};
 			snapshot.verified_pages = 0;
 			snapshot.refresh_millihz = snapshot.measured_millihz = 0;
@@ -186,6 +187,8 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 			return error ? error : "plane 1A changed during verification";
 		}
 	}
+	if (mode == I915_BCS_PRESENT && complete && !plane.flip_compatible)
+		return "skipped before reset, unsupported plane order, keying or async flip";
 	if ((mode == I915_FLIP || mode == I915_BCS_PRESENT) && complete && snapshot.refresh_millihz)
 		snapshot.memory.flip_gsm = gsm;
 	if (mode == I915_BIND && complete)

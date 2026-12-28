@@ -431,7 +431,7 @@ uint64_t timer_monotonic_ns(void)
 	return time += 50000;
 }
 static uint32_t power = 0x80000008, ddi = 0x8a000006;
-static uint32_t conf = 0xc0000000;
+static uint32_t conf = 0xc0000000, plane_flags;
 static uint8_t nvs[3 * PAGE];
 
 void *kheap_alloc(size_t bytes) { return malloc(bytes); }
@@ -615,7 +615,7 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		frame_counter = r + 0x40 / 4;
 		frame_time = 0;
 		r[2] = conf;
-		r[0x180 / 4] = 0x84000000;
+		r[0x180 / 4] = 0x84000000 | plane_flags;
 		r[0x188 / 4] = 196;
 		r[0x190 / 4] = (2079U << 16) | 3119;
 		r[0x1ac / 4] = r[0x19c / 4] = 0x200000;
@@ -1168,6 +1168,11 @@ static void test_guc_resident(unsigned fw)
 	guc_initial = dma_initial = reset_commands = 0;
 	reset_reply = RESET_ACK;
 	if (presenting) {
+		plane_flags = 1U << 9;
+		probe(true);
+		assert(!reset_commands && !starts && !write_maps && !g->retained);
+		assert(strstr(i915_boot_snapshot()->status, "async flip"));
+		plane_flags = 0;
 		psr = true;
 		probe(true);
 		assert(!reset_commands && !starts && !write_maps && !g->retained);

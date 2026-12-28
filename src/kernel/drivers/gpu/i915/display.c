@@ -44,7 +44,9 @@ i915_read_plane_a(const volatile uint32_t *regs, struct i915_plane *plane)
 		.height = (size >> 16) + 1,
 		.pitch = (regs[STRIDE] & PLANE_STRIDE__MASK) * 64U,
 		.surface = surface,
-		.rgbx = (ctl & PLANE_CTL_ORDER_RGBX) != 0
+		.rgbx = (ctl & PLANE_CTL_ORDER_RGBX) != 0,
+		.flip_compatible = !(ctl & (PLANE_CTL_ORDER_RGBX | PLANE_CTL_ASYNC_FLIP |
+		    PLANE_CTL_KEY_ENABLE_MASK))
 	};
 	/* Reject surface flags (including decryption), cropping and flips. */
 	if ((surface & 0xfffU) || regs[OFFSET] || regs[POS] ||

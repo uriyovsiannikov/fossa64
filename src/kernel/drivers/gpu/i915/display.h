@@ -11,7 +11,7 @@
 struct i915_plane {
 	uint32_t width, height, pitch;
 	uint32_t surface;
-	bool rgbx;
+	bool rgbx, flip_compatible;
 };
 
 bool i915_plane_a_active(const volatile uint32_t *regs, uint32_t surface);

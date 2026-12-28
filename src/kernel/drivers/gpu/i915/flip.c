@@ -28,7 +28,7 @@ matches(const struct i915_flip *f, uint32_t expected)
 {
 	struct i915_plane p;
 	return active(f) && i915_read_plane_a(f->pipe + CTL, &p) &&
-	    !p.rgbx && p.width == f->width && p.height == f->buffers[0].height &&
+	    p.flip_compatible && p.width == f->width && p.height == f->buffers[0].height &&
 	    p.pitch == f->buffers[0].pitch && p.surface == expected;
 }
 
@@ -64,8 +64,6 @@ i915_flip_prepare(struct i915_flip *f)
 	f->stride = f->pipe[REG(_PLANE_STRIDE_1_A)];
 	f->size = f->pipe[REG(_PLANE_SIZE_1_A)];
 	f->color = f->pipe[REG(_PLANE_COLOR_CTL_1_A)];
-	if (f->control & (PLANE_CTL_ASYNC_FLIP | PLANE_CTL_KEY_ENABLE_MASK))
-		return false;
 	for (unsigned i = 0; i < 2; i++) {
 		const struct i915_buffer *b = &f->buffers[i];
 		if (!intact(f, i) || b->pitch != f->buffers[0].pitch ||
