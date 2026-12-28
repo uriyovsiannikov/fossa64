@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 /* Record drm-kmod uc_fw_xfer writes in RAM. No BAR or MMIO callbacks. */
 #include "guc.h"
+#include "arch/x86_64/pci_resource.h"
 #include "i915_reg_defs.h"
 #include "upstream/drivers/gpu/drm/i915/gt/uc/intel_uc_fw_abi.h"
 #include "upstream/drivers/gpu/drm/i915/gt/uc/intel_guc.h.inc"
@@ -34,8 +35,8 @@ i915_guc_dma_build(struct i915_guc_dma *uncore, const struct i915_guc_info *g,
 	*uncore = (struct i915_guc_dma){0};
 	/* Model the root GT slot in a 4 GiB GGTT. Reserve the low 8 MiB
 	 * even on platforms with a smaller firmware partition. */
-	if ((fw_addr | rsa_addr) & 4095U || fw_addr != GUC_GGTT_TOP ||
-	    rsa_addr < (8U << 20) || rsa_addr > GUC_GGTT_TOP - 4096U ||
+	if ((fw_addr | rsa_addr) & 4095U || fw_addr != ARL_GUC_FW_BASE ||
+	    rsa_addr < (8U << 20) || rsa_addr > fw_addr - 4096U ||
 	    g->signature_bytes != 384 || g->dma_bytes <= sizeof(struct uc_css_header) ||
 	    (g->dma_bytes & 3) || g->dma_bytes > (2U << 20) - g->signature_bytes)
 		return false;

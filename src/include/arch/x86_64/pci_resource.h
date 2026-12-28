@@ -44,6 +44,9 @@ bool pci_firmware_map_readonly(const struct pci_device_lease *device,
 struct boot_info;
 /* Signature, log, ADS, private data, BCS0 and CT. Round both limits
  * out to complete 512-entry GSM mapping pages, including guards. */
+/* The firmware plane on 7d51 starts at 0xfe600000 and covers
+ * 0xfee00000. Reserve the DMA source below it, outside scanout slots. */
+#define ARL_GUC_FW_BASE    0xfc000000U
 #define ARL_GUC_FIRST_PAGE 0x11e00U
 #define ARL_GUC_END_PAGE   0x13200U
 

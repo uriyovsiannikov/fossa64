@@ -75,6 +75,7 @@ static bool changed_entry, invalid_local, opaque_local, fragmented, occupied;
 static unsigned allocations, pins, guc_pages;
 static enum i915_probe_mode mode = I915_DISPLAY;
 static bool pinning_guc, presenting, runtime;
+static unsigned boot_surface = 0x200000;
 static void model_present_ct(void);
 static unsigned fail_guc_pin;
 bool dma_identity_addressing_available(void) { return true; }
@@ -319,7 +320,7 @@ static void emulate_upload(void)
 		assert(guc_status[0x180 / 4 + 3] == (registration_mode() ? 0U : 0x4000U));
 		assert(guc_status[0x180 / 4 + 5] == (0x12000000 >> 11));
 		assert(guc_status[0x200 / 4] == (0x12000 - 276) * PAGE);
-		assert(dma_ctrl[-5] == 0xfee00000 && !dma_ctrl[-4]);
+		assert(dma_ctrl[-5] == 0xfc000000 && !dma_ctrl[-4]);
 		assert(dma_ctrl[-3] == 0x2000 && dma_ctrl[-2] == 0x70000);
 		assert(dma_ctrl[-1] == expected_dma);
 		*dma_ctrl = upload_case == DMA_TIMEOUT ? 0x11 : 0x10;
@@ -550,7 +551,7 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		assert(pa >= GSM_BASE && pa < GSM_BASE + 0x800000);
 		unsigned first = (pa - GSM_BASE) / 8;
 		assert((first >= 0x12000 - 512 && first < 0x12000 + 4106) ||
-		    (first >= 0xfee00 - 512 && first <= 0xfee00 + 512));
+		    (first >= 0xfc000 - 512 && first <= 0xfc000 + 512));
 		if (fail_second && first == 0x12000 - 512)
 			return false;
 		write_maps++;
@@ -618,7 +619,7 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		r[0x180 / 4] = 0x84000000 | plane_flags;
 		r[0x188 / 4] = 196;
 		r[0x190 / 4] = (2079U << 16) | 3119;
-		r[0x1ac / 4] = r[0x19c / 4] = 0x200000;
+		r[0x1ac / 4] = r[0x19c / 4] = boot_surface;
 	} else if (pa == REG_BASE + 0xc7000) {
 		r[0x200 / 4] = power;
 	} else if (pa == REG_BASE + 0x60000) {
@@ -654,9 +655,10 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 			uint64_t pte = 0;
 			if (guc_occupied && writable && index == 0x12000)
 				pte = 2;
-			if (index >= 512 && index < 512 + FRAME_PAGES)
-				pte = 0x800003ULL + (index - 512) * PAGE;
-			if (scan_pages && changed_entry && index == 512)
+			unsigned start = boot_surface / PAGE;
+			if (index >= start && index < start + FRAME_PAGES)
+				pte = 0x800003ULL + (index - start) * PAGE;
+			if (scan_pages && changed_entry && index == start)
 				pte = 0;
 			if (occupied && scan_pages > 2048 && index == 65536)
 				pte = 2;
@@ -832,12 +834,12 @@ static void test_gsm_window(void)
 	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 65536, 8195, &mm));
 	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 0x11c00, 513, &mm));
 	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 0x13000, 512, &mm));
-	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 0xfee00, 512, &mm));
-	assert(!pci_arl_p_guc_window(&lease, &bar, &info, GSM_BASE, 0xfee00, 512, &mm));
-	assert(!pci_arl_p_guc_window(&lease, &bar, &info, GSM_BASE, 0xfedff, 515, &mm));
+	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 0xfc000, 512, &mm));
+	assert(!pci_arl_p_guc_window(&lease, &bar, &info, GSM_BASE, 0xfc000, 512, &mm));
+	assert(!pci_arl_p_guc_window(&lease, &bar, &info, GSM_BASE, 0xfbfff, 515, &mm));
 	assert(!pci_arl_p_guc_window(&lease, &bar, &info, GSM_BASE, 0x12000 - 277, 4384, &mm));
 	e.type = LIMINE_MEMMAP_USABLE;
-	assert(!pci_arl_p_guc_window(&lease, &bar, &info, GSM_BASE, 0xfedff, 514, &mm));
+	assert(!pci_arl_p_guc_window(&lease, &bar, &info, GSM_BASE, 0xfbfff, 514, &mm));
 	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 65536, 512, &mm));
 	e.type = LIMINE_MEMMAP_RESERVED;
 	e.length--;
@@ -1171,6 +1173,8 @@ static void test_guc_resident(unsigned fw)
 	guc_initial = dma_initial = reset_commands = 0;
 	reset_reply = RESET_ACK;
 	if (presenting) {
+		boot_surface = 0xfe600000;
+		assert(boot_surface + (uint64_t)FRAME_PAGES * PAGE > 0xfee00000);
 		plane_flags = 1U << 9;
 		probe(true);
 		assert(!reset_commands && !starts && !write_maps && !g->retained);
@@ -1310,10 +1314,10 @@ static void test_guc_resident(unsigned fw)
 	struct pci_device_lease other;
 	assert(!pci_device_claim(&device, &other));
 	const unsigned rsa = 0x12000 - 276;
-	assert(!guc_entry(0xfee00 - 1) && !guc_entry(0xfee00 + fw));
+	assert(!guc_entry(0xfc000 - 1) && !guc_entry(0xfc000 + fw));
 	assert(!guc_entry(rsa - 1) && !guc_entry(rsa + guc_pages - fw));
 	for (unsigned i = 0; i < guc_pages; i++) {
-		unsigned index = i < fw ? 0xfee00 + i : rsa + i - fw;
+		unsigned index = i < fw ? 0xfc000 + i : rsa + i - fw;
 		unsigned page = i;
 		if (presenting && (i == guc_pages - 3 || i == guc_pages - 1))
 			page = i == guc_pages - 3 ? guc_pages - 1 : guc_pages - 3;

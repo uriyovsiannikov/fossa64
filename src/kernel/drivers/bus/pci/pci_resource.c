@@ -303,14 +303,14 @@ pci_arl_p_gsm_window(const struct pci_device_lease *device,
 }
 
 /* Only the two GuC slots with one guard entry at either end. The
- * primary firmware slot spans at most 2 MiB at the top reservation.
+ * primary firmware slot spans at most 2 MiB below the firmware plane.
  * The lower slot contains signature, log and bounded ADS storage. */
 bool
 pci_arl_p_guc_window(const struct pci_device_lease *device,
 	const struct pci_bar_resource *bar, const struct boot_info *boot,
 	uint64_t gsm, uint32_t first, size_t count, struct pci_mmio_lease *lease)
 {
-	if (!((first == 0xfee00 - 1 && count <= 512 + 2) ||
+	if (!((first == ARL_GUC_FW_BASE / PCI_RESOURCE_PAGE_SIZE - 1 && count <= 512 + 2) ||
 	    (first == 0x12000 - 276 - 1 && count >= 276 + 9 + 2 &&
 	    count <= 276 + 9 + 4096 + 2)))
 		return false;

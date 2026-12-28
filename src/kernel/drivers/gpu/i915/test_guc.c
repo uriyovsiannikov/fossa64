@@ -30,7 +30,7 @@ static void test_modules(void)
 static void test_dma(struct i915_guc_info info)
 {
 	struct i915_guc_dma trace;
-	const uint32_t fw = 0xfee00000, rsa = 0x10000000;
+	const uint32_t fw = 0xfc000000, rsa = 0x10000000;
 	assert(i915_guc_dma_build(&trace, &info, fw, rsa));
 	const uint32_t regs[] = {0xc200, 0xc300, 0xc304, 0xc308, 0xc30c, 0xc310, 0xc314};
 	const uint32_t values[] = {rsa, fw, 0, 0x2000, 0x70000, info.dma_bytes, 0x110011};
@@ -40,6 +40,7 @@ static void test_dma(struct i915_guc_info info)
 		assert(trace.writes[i].value == values[i]);
 	}
 	assert(i915_guc_dma_build(&trace, &info, fw, fw - 4096));
+	assert(!i915_guc_dma_build(&trace, &info, 0xfee00000, rsa));
 	assert(!i915_guc_dma_build(&trace, &info, fw, fw) && !trace.used);
 	assert(!i915_guc_dma_build(&trace, &info, fw, rsa + 1));
 	assert(!i915_guc_dma_build(&trace, &info, fw, 4096));

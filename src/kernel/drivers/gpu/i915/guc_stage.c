@@ -8,10 +8,9 @@
 #include "blt.h"
 #include "scanout.h"
 
-/* Disjoint GGTT ranges. The primary firmware
- * window starts above the GuC address limit. Its signature needs a
- * second, GuC-visible mapping, with no adjacent firmware bytes. */
-#define FW_BASE 0xfee00000U
+/* Separate guarded DMA and RSA windows. Both must be empty before
+ * reset, even when firmware chose a different plane placement. */
+#define FW_BASE ARL_GUC_FW_BASE
 #define LOG_BASE (I915_GUC_ADS_BASE - I915_GUC_LOG_PAGES * SHM_PAGE_SIZE)
 #define RSA_BASE (LOG_BASE - SHM_PAGE_SIZE)
 
