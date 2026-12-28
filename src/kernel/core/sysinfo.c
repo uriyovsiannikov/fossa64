@@ -494,7 +494,7 @@ info_i915(struct kernel_info_report *node)
 	}
 	for (unsigned i = 0; i < s->panel.count; i++) {
 		const struct i915_mode *m = &s->panel.modes[i];
-		if (!append_text(node, "firmware EDID ") ||
+		if (!append_text(node, s->panel.from_module ? "module EDID " : "firmware EDID ") ||
 		    !append_u64(node, m->h.active) || !append_text(node, "x") ||
 		    !append_u64(node, m->v.active) || !append_text(node, " ") ||
 		    !append_u64(node, m->millihz) || !append_text(node, " mHz ") ||

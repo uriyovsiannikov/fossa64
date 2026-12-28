@@ -16,6 +16,7 @@ struct i915_mode {
 };
 struct i915_panel {
 	unsigned count;
+	bool from_module;
 	struct i915_mode modes[I915_MAX_MODES];
 };
 

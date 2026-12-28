@@ -25,6 +25,14 @@ static void test_modules(void)
 	guc.string = "i915/mtl_guc_70.bin.old";
 	assert(boot_info_parse(&fw, &hhdm, &map, NULL, &mods, &rsdp, &boot) == BOOT_INFO_OK);
 	assert(!boot.i915_guc);
+	guc.string = "i915/panel.edid";
+	mods.module_count = 2;
+	assert(boot_info_parse(&fw, &hhdm, &map, NULL, &mods, &rsdp, &boot) == BOOT_INFO_INVALID_MODULE);
+	guc.size = 256;
+	assert(boot_info_parse(&fw, &hhdm, &map, NULL, &mods, &rsdp, &boot) == BOOT_INFO_OK);
+	assert(boot.i915_edid == &guc && !boot.i915_guc);
+	mods.module_count = 3;
+	assert(boot_info_parse(&fw, &hhdm, &map, NULL, &mods, &rsdp, &boot) == BOOT_INFO_INVALID_MODULE);
 }
 
 static void test_dma(struct i915_guc_info info)

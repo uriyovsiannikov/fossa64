@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 #include "kernel/i915.h"
+#include "kernel/boot.h"
 #include "kernel/framebuffer_device.h"
 #include "kernel/log.h"
 #include "arch/x86_64/pci_resource.h"
@@ -264,6 +265,13 @@ i915_boot_probe(const struct pci_device_info *d, enum i915_probe_mode mode,
 	if (!i915_matches(d))
 		return;
 	i915_panel_boot(boot, &snapshot.panel);
+	if (mode == I915_BCS_PRESENT && !snapshot.panel.count && boot && boot->i915_edid) {
+		const struct limine_file *file = boot->i915_edid;
+		snapshot.panel.from_module = file->size == 256 &&
+		    i915_panel_parse(file->address, file->size, &snapshot.panel);
+		klog(snapshot.panel.from_module ? "i915: using panel EDID module\n" :
+		    "i915: rejected panel EDID module\n");
+	}
 	klog("i915: Intel Arrow Lake-P [8086:7d51] 0000:00:02.0\n");
 	const uint64_t span = 256ULL << 20;
 	const char *error = NULL;

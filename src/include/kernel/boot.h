@@ -27,6 +27,7 @@ struct boot_info {
 	const struct limine_file *live_root;
 	uint64_t rsdp_physical;
 	const struct limine_file *i915_guc;
+	const struct limine_file *i915_edid;
 };
 
 enum boot_info_error boot_info_parse(

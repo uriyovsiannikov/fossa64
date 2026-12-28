@@ -142,10 +142,11 @@ $(WESTON_DIR)/check.iso: $(WESTON_DIR)/stage.ready $(BUILD_DIR)/populate_root $(
 weston-i915-iso: $(WESTON_DIR)/i915.iso
 
 I915_GUC_FW ?= /usr/lib/firmware/i915/mtl_guc_70.bin.zst
+I915_PANEL_EDID ?=
 I915_GUC_LICENSE ?= /usr/share/licenses/linux-firmware-intel/LICENSE.i915
 .PHONY: weston-i915-guc-iso
 weston-i915-guc-iso: $(WESTON_DIR)/i915-guc.iso
-$(WESTON_DIR)/i915-guc.iso: $(I915_GUC_FW) $(I915_GUC_LICENSE) check-i915
+$(WESTON_DIR)/i915-guc.iso: $(I915_GUC_FW) $(I915_GUC_LICENSE) $(I915_PANEL_EDID) check-i915
 
 $(WESTON_DIR)/i915.iso $(WESTON_DIR)/i915-guc.iso: $(WESTON_DIR)/check.iso Makefile
 	@set -eu; tree=$$(mktemp -d '$(WESTON_DIR)/i915.XXXXXX'); \
@@ -156,6 +157,10 @@ $(WESTON_DIR)/i915.iso $(WESTON_DIR)/i915-guc.iso: $(WESTON_DIR)/check.iso Makef
 		zstd -dc -- '$(I915_GUC_FW)' > "$$tree/boot/mtl_guc_70.bin"; \
 		$(BUILD_DIR)/test-i915-guc "$$tree/boot/mtl_guc_70.bin"; \
 		cp '$(I915_GUC_LICENSE)' "$$tree/boot/LICENSE.i915"; \
+		if [ -n '$(I915_PANEL_EDID)' ]; then \
+			cat -- '$(I915_PANEL_EDID)' > "$$tree/boot/panel.edid"; \
+			test "$$(wc -c < "$$tree/boot/panel.edid")" = 256; \
+		fi; \
 	fi; \
 	{ printf 'timeout: no\n'; \
 	  if [ '$(@F)' = i915-guc.iso ]; then \
@@ -169,6 +174,9 @@ $(WESTON_DIR)/i915.iso $(WESTON_DIR)/i915-guc.iso: $(WESTON_DIR)/check.iso Makef
 	  printf '    resolution: 3120x2080x32\n'; \
 	  if [ '$(@F)' = i915-guc.iso ]; then \
 		printf '    module_path: boot():/boot/mtl_guc_70.bin\n    module_string: i915/mtl_guc_70.bin\n'; \
+		if [ -n '$(I915_PANEL_EDID)' ]; then \
+			printf '    module_path: boot():/boot/panel.edid\n    module_string: i915/panel.edid\n'; \
+		fi; \
 		printf '    cmdline: i915=bcs-present\n'; \
 	  else \
 		printf '    cmdline: i915=probe\n'; \

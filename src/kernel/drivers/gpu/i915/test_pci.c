@@ -1192,11 +1192,17 @@ static void test_guc_resident(unsigned fw)
 		probe(true);
 		assert(!reset_commands && !starts && !write_maps && !published);
 		ddi = 0x8a000006;
+		static struct limine_file panel;
+		panel.address = boot.framebuffer->edid;
+		panel.size = boot.framebuffer->edid_size;
+		boot.i915_edid = &panel;
+		boot.framebuffer = NULL;
 		boot_surface = 0xfe600000;
 		assert(boot_surface + (uint64_t)FRAME_PAGES * PAGE > 0xfee00000);
 		plane_flags = 1U << 9;
 		probe(true);
 		assert(!reset_commands && !starts && !write_maps && !g->retained);
+		assert(i915_boot_snapshot()->panel.from_module);
 		assert(strstr(i915_boot_snapshot()->status, "async flip"));
 		plane_flags = 0;
 		psr = true;
