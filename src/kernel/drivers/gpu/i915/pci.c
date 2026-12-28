@@ -72,6 +72,11 @@ log_probe(void)
 	log_stage("eDP", snapshot.link_status);
 	log_stage("pipe A", snapshot.frame_status);
 	log_stage("GGTT", snapshot.memory.error);
+	if (snapshot.memory.opaque_local_pages) {
+		klog("i915: GGTT foreign local entries left occupied=");
+		klog_u64(snapshot.memory.opaque_local_pages);
+		klog("\n");
+	}
 	log_stage("GuC", g->status);
 	log_stage("WOPCM", g->wopcm_status);
 	log_stage("reset", g->reset_status);

@@ -71,7 +71,7 @@ static unsigned write_maps;
 static unsigned mapped, aux_maps, sends;
 static uint32_t published;
 static bool have_edid;
-static bool changed_entry, invalid_local, fragmented, occupied;
+static bool changed_entry, invalid_local, opaque_local, fragmented, occupied;
 static unsigned allocations, pins, guc_pages;
 static enum i915_probe_mode mode = I915_DISPLAY;
 static bool pinning_guc, presenting, runtime;
@@ -662,6 +662,8 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 				pte = 2;
 			if (fragmented && index >= 65536 && !(index % 4096))
 				pte = 2;
+			if (opaque_local && !writable && index == 65536)
+				pte = 3; /* foreign local mapping below DSM */
 			if (index == 8191)
 				pte = 0x800003; /* alias */
 			if (index == 8192)
@@ -1646,6 +1648,11 @@ int main(int argc, char **argv)
 	probe(true);
 	assert(!published && !s->memory.mapped_pages && strstr(s->memory.error, "changed"));
 	changed_entry = false;
+	opaque_local = true;
+	probe(true);
+	assert(!s->memory.error && s->memory.opaque_local_pages == 1);
+	assert(!s->memory.largest_unmapped_dsm_run && s->memory.candidate[0] == 65537 + 512);
+	opaque_local = false;
 	invalid_local = true;
 	probe(true);
 	assert(!published && !s->memory.unique_dsm_pages && strstr(s->memory.error, "unknown"));

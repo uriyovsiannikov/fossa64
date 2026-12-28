@@ -44,7 +44,7 @@ struct i915_sink {
 enum i915_probe_mode { I915_IDENTIFY, I915_DISPLAY, I915_AUX, I915_MEMORY, I915_BIND, I915_FLIP, I915_WOPCM, I915_GUC_RESET, I915_GUC_PIN, I915_GUC_LOAD, I915_GUC_CT, I915_BCS_PIN, I915_BCS_REGISTER, I915_BCS_COPY, I915_BCS_DAMAGE, I915_BCS_PRESENT };
 struct i915_memory {
 	const char *error;
-	uint32_t mapped_pages, unique_dsm_pages;
+	uint32_t mapped_pages, unique_dsm_pages, opaque_local_pages;
 	uint32_t largest_zero_run, largest_unmapped_dsm_run;
 	uint32_t candidate[2]; /* GGTT page indices, kernel only */
 	uint64_t flip_gsm; /* kernel only, explicit flip probe */

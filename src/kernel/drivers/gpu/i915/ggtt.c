@@ -214,8 +214,15 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 			uint64_t addr = pte & PTE_ADDR;
 			if ((pte & ~(PTE_ADDR | PTE_PAT | 3ULL)) || addr < DSM_BASE ||
 			    addr - DSM_BASE >= s->stolen_bytes) {
-				error = "unknown local GGTT mapping";
-				break;
+				/* The boot surface was checked above. A foreign PTE
+				 * occupies its slot regardless of its backing. Never
+				 * follow it or infer free DSM from a partial inventory. */
+				if (pte == UINT64_MAX) {
+					error = "unknown local GGTT mapping (all ones)";
+					break;
+				}
+				result->opaque_local_pages++;
+				continue;
 			}
 			unsigned page = (addr - DSM_BASE) / PAGE_BYTES;
 			uint64_t bit = 1ULL << (page % 64);
@@ -229,6 +236,8 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 		if (error)
 			return error;
 	}
+	if (result->opaque_local_pages)
+		return NULL;
 	run = 0;
 	pages -= s->reserved_bytes / PAGE_BYTES;
 	for (unsigned page = 0; page < pages; page++)

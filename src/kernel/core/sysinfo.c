@@ -585,7 +585,11 @@ info_i915(struct kernel_info_report *node)
 	if (m->mapped_pages && (!append_text(node, "GGTT mapped_pages=") ||
 	    !append_u64(node, m->mapped_pages) || !append_text(node, " largest_zero_run=") ||
 	    !append_u64(node, m->largest_zero_run) || !append_text(node, " pages\n") ||
-	    !append_text(node, "DSM referenced_pages=") ||
+	    !append_text(node, "GGTT opaque_local_pages=") ||
+	    !append_u64(node, m->opaque_local_pages) || !append_text(node, "\n")))
+		return -EINVAL;
+	if (m->mapped_pages && !m->opaque_local_pages &&
+	    (!append_text(node, "DSM referenced_pages=") ||
 	    !append_u64(node, m->unique_dsm_pages) ||
 	    !append_text(node, " largest_unmapped_run=") ||
 	    !append_u64(node, m->largest_unmapped_dsm_run) || !append_text(node, " pages\n")))
