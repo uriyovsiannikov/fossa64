@@ -335,7 +335,16 @@ static void emulate_upload(void)
 
 
 static unsigned reset_commands;
-static bool guc_occupied;
+static bool guc_occupied, dirty_gsm, firmware_mapping;
+
+static uint64_t initial_pte(unsigned index)
+{
+	if (!dirty_gsm)
+		return 0;
+	if (index == 65536 || (firmware_mapping && index == 0x12000))
+		return 0x100000001ULL;
+	return 0x9754200000000000ULL | (index * 0x92345ULL);
+}
 static enum { RESET_ACK, RESET_HANG, RESET_NO_MIA, RESET_RACE } reset_reply;
 static enum { WAKE_OK, BUSY, RENDER_BUSY, RENDER_TIMEOUT, RENDER_STUCK, RENDER_LOST, NO_ACK, STUCK, UNLOCKED, SMALL, OVERFLOW,
     PRIVILEGED, BAD_READ, RESET_BUSY, RESET_DONE, RESET_INVALID, RESET_DURING, MAP_FAIL } wake_case;
@@ -558,7 +567,8 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		write_maps++;
 	} else if (writable) {
 		assert(runtime || writable_gsm || ((mode == I915_BIND || mode == I915_FLIP) && have_edid));
-		uint64_t left = GSM_BASE + 0x10000 * 8, right = GSM_BASE + 0x13200 * 8;
+		uint64_t left = GSM_BASE + (dirty_gsm ? 0x10200 : 0x10000) * 8;
+		uint64_t right = GSM_BASE + 0x13200 * 8;
 		assert((pa >= left && pa < left + 13 * PAGE) ||
 		    (pa >= right && pa < right + 13 * PAGE));
 		for (unsigned j = 0; j < 64; j++)
@@ -654,7 +664,7 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 			scan_pages++;
 		for (unsigned i = 0; i < PAGE / 8; i++) {
 			unsigned index = first + i;
-			uint64_t pte = 0;
+			uint64_t pte = initial_pte(index);
 			if (guc_occupied && writable && index == 0x12000)
 				pte = 2;
 			unsigned start = boot_surface / PAGE;
@@ -692,7 +702,7 @@ bool vmm_unmap_page(struct address_space *space, uint64_t va, uint64_t *pa)
 		for (unsigned j = 0; j < PAGE / 8; j++)
 			assert(window[n * PAGE / 8 + j] ==
 			    (((occupied && *pa == GSM_BASE + 0x80000) ||
-			    (guc_occupied && *pa == GSM_BASE + 0x12000 * 8)) && !j ? 2U : 0U));
+			    (guc_occupied && *pa == GSM_BASE + 0x12000 * 8)) && !j ? 2U : initial_pte((*pa - GSM_BASE) / 8 + j)));
 		written[n] = false;
 	}
 	if (*pa == REG_BASE + 0x22000)
@@ -1207,6 +1217,7 @@ static void test_guc_resident(unsigned fw)
 		assert(!reset_commands && !starts && !write_maps && !published);
 		ddi = 0x8a000006;
 		boot_surface = 0xfe600000;
+		dirty_gsm = true;
 		assert(boot_surface + (uint64_t)FRAME_PAGES * PAGE > 0xfee00000);
 		plane_flags = 1U << 9;
 		probe(true);
@@ -1219,6 +1230,12 @@ static void test_guc_resident(unsigned fw)
 		assert(!reset_commands && !starts && !write_maps && !g->retained);
 		assert(g->status && strstr(g->status, "skipped before reset"));
 		psr = false;
+		firmware_mapping = true;
+		probe(true);
+		assert(i915_boot_snapshot()->memory.uninitialized_windows);
+		assert(i915_boot_snapshot()->memory.candidate[0] == 65537 + 512);
+		assert(!reset_commands && !g->retained && !strcmp(g->pin_status, "GGTT slot occupied"));
+		firmware_mapping = false;
 	}
 	fail_second = true;
 	probe(true);

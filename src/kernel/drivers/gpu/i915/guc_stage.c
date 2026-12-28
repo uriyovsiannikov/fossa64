@@ -8,7 +8,7 @@
 #include "blt.h"
 #include "scanout.h"
 
-/* Separate guarded DMA and RSA windows. Both must be empty before
+/* Separate guarded DMA and RSA windows. Both must pass preflight before
  * reset, even when firmware chose a different plane placement. */
 #define FW_BASE ARL_GUC_FW_BASE
 #define LOG_BASE (I915_GUC_ADS_BASE - I915_GUC_LOG_PAGES * SHM_PAGE_SIZE)
@@ -179,11 +179,12 @@ i915_guc_pin_trial(const struct pci_device_lease *owner, const struct pci_bar_re
 			goto out;
 		w->entries = ptr;
 		/* Avoid even resetting the GuC on a pre-existing mapping. */
-		for (size_t j = 0; j < w->count; j++) {
-			if (w->entries[j]) {
-				g->pin_status = "GGTT slot occupied";
-				goto out;
-			}
+		w->original = s->memory.uninitialized_windows ?
+		    i915_window_snapshot(first[i], w->count) : NULL;
+		if ((s->memory.uninitialized_windows && !w->original) ||
+		    !i915_window_unchanged(w)) {
+			g->pin_status = "GGTT slot occupied";
+			goto out;
 		}
 	}
 	g->pin_status = "skipped, reset unconfirmed";

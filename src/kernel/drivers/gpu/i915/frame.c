@@ -243,6 +243,13 @@ i915_flip_attach(const struct pci_device_info *device, const struct boot_info *b
 		if (!pci_mmio_lease_address(&mappings[i], &ptr))
 			goto fail;
 		flips.windows[i] = (struct i915_binding){ .entries = ptr, .count = count };
+		if (s->memory.uninitialized_windows) {
+			if (!bcs)
+				goto fail;
+			flips.windows[i].original = i915_window_snapshot(start[i] - 1, count);
+			if (!flips.windows[i].original)
+				goto fail;
+		}
 		flips.surface[i] = start[i] * SHM_PAGE_SIZE;
 		if (!i915_buffer_create(&flips.buffers[i], s->pitch, s->height))
 			goto fail;

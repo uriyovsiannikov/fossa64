@@ -19,7 +19,9 @@ struct i915_binding {
 	volatile uint64_t *entries;
 	size_t count;
 	size_t installed;
+	const uint64_t *original;
 };
+bool i915_window_unchanged(const struct i915_binding *);
 const uint64_t *i915_window_snapshot(unsigned first, size_t count);
 bool i915_guc_bind(struct i915_buffer *, struct i915_binding [2]);
 bool i915_guc_unbind(struct i915_buffer *, struct i915_binding [2]);

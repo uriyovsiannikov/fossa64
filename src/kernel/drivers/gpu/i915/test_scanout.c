@@ -199,7 +199,7 @@ static void test_flip(void)
 	struct i915_flip f = {
 		.pipe = regs + 2, .boot = 0x200000, .width = W,
 		.surface = {0x10001000, 0x10201000},
-		.windows = {{entries[0], 4, 0}, {entries[1], 4, 0}}
+		.windows = {{entries[0], 4, 0, NULL}, {entries[1], 4, 0, NULL}}
 	};
 	struct shm_object *src;
 	assert(shm_object_create(2, &src));
@@ -380,7 +380,7 @@ static void test_guc_binding(void)
 {
 	struct i915_buffer pool = {0};
 	uint64_t entries[12] = {0};
-	struct i915_binding w[2] = {{entries + 7, 5, 0}, {entries, 7, 0}};
+	struct i915_binding w[2] = {{entries + 7, 5, 0, NULL}, {entries, 7, 0, NULL}};
 	assert(i915_buffer_create(&pool, 4096, 8));
 	assert(i915_buffer_flush(&pool));
 	for (unsigned i = 0; i < 12; i++) {
@@ -391,6 +391,20 @@ static void test_guc_binding(void)
 	w[0].entries--;
 	assert(!i915_guc_bind(&pool, w));
 	w[0].entries++;
+	uint64_t prior[12];
+	for (unsigned j = 0; j < 12; j++)
+		entries[j] = prior[j] = 0x9754200000000000ULL + j;
+	w[0].original = prior + 7;
+	w[1].original = prior;
+	entries[6]++;
+	assert(!i915_guc_bind(&pool, w) && entries[7] == prior[7]);
+	entries[6]--;
+	assert(i915_guc_bind(&pool, w) && i915_guc_unbind(&pool, w));
+	for (unsigned j = 0; j < 12; j++) {
+		assert(entries[j] == prior[j]);
+		entries[j] = 0;
+	}
+	w[0].original = w[1].original = NULL;
 	assert(i915_guc_bind(&pool, w) && pool.bound && !i915_buffer_release(&pool));
 	for (unsigned i = 0; i < 8; i++)
 		assert(entries[i < 3 ? 8+i : i-2] == (pool.object->pages[i] | (2ULL << 52) | 1));
@@ -410,7 +424,7 @@ static void test_binding(void)
 {
 	struct i915_buffer pair[2] = {0};
 	uint64_t entries[2][8] = {0};
-	struct i915_binding windows[2] = {{entries[0], 8, 0}, {entries[1], 8, 0}};
+	struct i915_binding windows[2] = {{entries[0], 8, 0, NULL}, {entries[1], 8, 0, NULL}};
 	for (unsigned i = 0; i < 2; i++)
 		assert(i915_buffer_create(&pair[i], 4096, 6));
 	for (unsigned i = 0; i < 8; i++) {
@@ -735,7 +749,7 @@ int main(void)
 	test_ppgtt();
 	enum { COUNT = 12544 * 2080 / 4096 + 2 };
 	static uint64_t copies[2][COUNT];
-	struct i915_binding windows[2] = {{copies[0], COUNT, 0}, {copies[1], COUNT, 0}};
+	struct i915_binding windows[2] = {{copies[0], COUNT, 0, NULL}, {copies[1], COUNT, 0, NULL}};
 	assert(strstr(i915_buffer_test(12544, 2080, windows, false, NULL), "released"));
 	for (unsigned j = 0; j < COUNT; j++)
 		assert(!copies[0][j] && !copies[1][j]);
