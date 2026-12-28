@@ -102,6 +102,30 @@ log_probe(void)
 		klog("\n");
 	}
 	log_stage("CT exchange", g->ct_exchange);
+	if (g->ct_boot.polls) {
+		klog("i915: CT after log H2G head/tail/status=");
+		klog_u64(g->ct_boot.tx_head);
+		klog("/");
+		klog_u64(g->ct_boot.tx_tail);
+		klog("/");
+		klog_u64(g->ct_boot.tx_status);
+		klog(" G2H=");
+		klog_u64(g->ct_boot.rx_head);
+		klog("/");
+		klog_u64(g->ct_boot.rx_tail);
+		klog("/");
+		klog_u64(g->ct_boot.rx_status);
+		klog(" polls=");
+		klog_u64(g->ct_boot.polls);
+		klog("\n");
+		if (g->ct_boot.rx_tail > 2) {
+			klog("i915: pending CT header=");
+			klog_u64(g->ct_boot.header);
+			klog(" HXG=");
+			klog_u64(g->ct_boot.hxg);
+			klog("\n");
+		}
+	}
 	log_stage("BCS0 boot context", g->bcs_status);
 	log_stage("BCS0 copy", g->copy_status);
 	if (g->bcs_status) {

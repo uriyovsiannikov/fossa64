@@ -69,6 +69,10 @@ struct i915_guc_info {
 	const char *ct_exchange, *bcs_status, *copy_status;
 	uint32_t bcs_lrc, copies_verified;
 	uint32_t ct_reply, ct_acked, ct_response;
+	struct {
+		uint32_t tx_head, tx_tail, tx_status, rx_head, rx_tail, rx_status;
+		uint32_t header, hxg, polls;
+	} ct_boot;
 	const char *wopcm_status, *observed_load, *reset_status;
 	uint32_t wopcm_base, wopcm_size;
 	uint8_t bootrom, ukernel, auth;

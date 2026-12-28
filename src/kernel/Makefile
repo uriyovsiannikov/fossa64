@@ -349,6 +349,10 @@ check-i915: | $(BUILD_DIR)
 	$(BUILD_DIR)/test-i915-pci --bcs-timeout
 	$(BUILD_DIR)/test-i915-pci --bcs-auth
 	$(BUILD_DIR)/test-i915-pci --bcs-register
+	$(BUILD_DIR)/test-i915-pci --reg-late-head
+	$(BUILD_DIR)/test-i915-pci --reg-stuck-head
+	$(BUILD_DIR)/test-i915-pci --reg-pending
+	$(BUILD_DIR)/test-i915-pci --reg-partial-head
 	$(BUILD_DIR)/test-i915-pci --reg-stall
 	$(BUILD_DIR)/test-i915-pci --reg-no-event
 	$(BUILD_DIR)/test-i915-pci --reg-bad-id

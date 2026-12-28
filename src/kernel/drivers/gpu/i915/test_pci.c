@@ -171,7 +171,8 @@ static unsigned requests, ct_base;
 
 static enum { RING_OK, RING_FENCE, RING_SHORT, RING_OVERFLOW, RING_TIMEOUT,
     RING_FAILURE, RING_ORIGIN, RING_RETRY, RING_STATUS } ring_case;
-static unsigned context_requests;
+static unsigned context_requests, delayed_polls;
+static bool delayed_head, stuck_head, pending_event, partial_head;
 
 static uint32_t *ct_page(unsigned index)
 {
@@ -254,7 +255,7 @@ static void emulate_ring(void)
 	assert(!sends++ && ct_case == CT_OK);
 	assert(!tx[0] && tx[1] == 3 && !tx[2] && !rx[0] && !rx[1] && !rx[2]);
 	assert(send[0] == 0x10002 && send[1] == 0x40 && !send[2] && !send[3]);
-	tx[0] = 3;
+	tx[0] = delayed_head || stuck_head ? 0 : partial_head ? 1 : 3;
 	if (copy_case == COPY_STALE)
 		model_ggtt(ct_base - PAGE)[0] = 1;
 	if (ring_case == RING_TIMEOUT)
@@ -265,12 +266,19 @@ static void emulate_ring(void)
 	    ring_case == RING_RETRY ? 0xd0000000 : 0xf0000000;
 	rx[2] = ring_case == RING_STATUS;
 	rx[1] = ring_case == RING_SHORT ? 1 : ring_case == RING_OVERFLOW ? 4096 : 2;
+	if (pending_event) {
+		recv[2] = 1;
+		recv[3] = 0x90008003;
+		rx[1] = 4;
+	}
 }
 
 static void emulate_mailbox(void)
 {
 	uint32_t *notify = &tile[0x1f0 / 4], *msg = &tile[0x240 / 4];
 	if (!*notify) {
+		if (delayed_head && sends && ct_page(0)[512] == 2 && ++delayed_polls == 4)
+			ct_page(0)[0] = 3;
 		if (*msg == 0xb0000000)
 			*msg = 0xf0000001;
 		return;
@@ -1287,7 +1295,7 @@ static void test_guc_resident(unsigned fw)
 		assert(sends == 1 && g->ct_exchange && !strcmp(g->ct_exchange, outcomes[ring_case]));
 		bool consumed = ring_case == RING_OK || ring_case == RING_FAILURE || ring_case == RING_RETRY;
 		if (!copy_case)
-			assert(ct_page(0)[512] == (reg_case == REG_OK ? 5U : consumed ? 2U : 0U));
+			assert(ct_page(0)[512] == (reg_case == REG_OK && context_requests ? 5U : consumed ? 2U : 0U));
 		if (consumed)
 			assert(g->ct_response == ct_page(2)[1]);
 	} else {
@@ -1347,7 +1355,17 @@ static void test_guc_resident(unsigned fw)
 		} else {
 			unsigned tail = context_requests == 2 ? 19 : context_requests ? 16 : ct_case == CT_AUTH ? 0 : 3;
 			assert(ct_page(0)[1] == tail);
-			if (ct_case == CT_OK && ring_case == RING_OK) {
+			if (stuck_head || pending_event || partial_head) {
+				assert(!context_requests && !ct_page(1)[3] && g->ct_boot.tx_tail == 3);
+				assert(g->ct_boot.rx_head == 2 && ct_page(0)[512] == 2);
+				assert(g->ct_boot.rx_tail == (pending_event ? 4U : 2U));
+				assert(g->ct_boot.hxg == (pending_event ? 0x90008003U : 0));
+				assert(g->ct_boot.header == (pending_event ? 1U : 0));
+				assert(strstr(g->bcs_status, stuck_head ? "H2G head timeout" :
+				    pending_event ? "pending G2H" : "invalid CT descriptor"));
+			} else if (ct_case == CT_OK && ring_case == RING_OK) {
+				if (delayed_head)
+					assert(g->ct_boot.polls == 4 && g->ct_boot.tx_head == 3);
 				const uint32_t expected[] = {0x2000c, 0x20004502, 1, 1, 3, 1,
 				    0, 0, 0, 0, 0, lrc | 0x11d, 0};
 				assert(!memcmp(ct_page(1) + 3, expected, sizeof(expected)));
@@ -1417,6 +1435,15 @@ int main(int argc, char **argv)
 		ct_case = !strcmp(trial, "--bcs-auth") ? CT_AUTH : CT_OK;
 		if (!strcmp(trial, "--bcs-timeout"))
 			ring_case = RING_TIMEOUT;
+	}
+	delayed_head = !strcmp(trial, "--reg-late-head");
+	stuck_head = !strcmp(trial, "--reg-stuck-head");
+	pending_event = !strcmp(trial, "--reg-pending");
+	partial_head = !strcmp(trial, "--reg-partial-head");
+	if (delayed_head || stuck_head || pending_event || partial_head) {
+		bcs_trial = true;
+		reg_case = REG_OK;
+		ct_case = CT_OK;
 	}
 	const char *reg_tests[] = {"--bcs-register", "--reg-stall", "--reg-no-event",
 	    "--reg-bad-id", "--reg-bad-type", "--reg-bad-tail", "--reg-auth", "--reg-ct-timeout"};

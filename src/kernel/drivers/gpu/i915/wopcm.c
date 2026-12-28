@@ -602,6 +602,49 @@ bcs_register_trial(struct intel_uncore *uc, struct i915_guc_info *g, volatile u3
 	return "deregistration confirmed, execution off";
 }
 
+/* A valid reply proves that the GuC read the request. The H2G head
+ * and the G2H reply are published on different cache lines. Wait for
+ * retirement without reissuing the request or consuming another event. */
+static const char *
+ct_log_retired(struct intel_uncore *uc, struct i915_guc_info *g,
+    volatile struct guc_ct_buffer_desc *tx, volatile struct guc_ct_buffer_desc *rx,
+    u32 cursor)
+{
+	uint64_t start = timer_monotonic_ns();
+	for (unsigned poll = 1; ; poll++) {
+		ct_sync(tx);
+		ct_sync(rx);
+		g->ct_boot.polls = poll;
+		g->ct_boot.tx_head = tx->head;
+		g->ct_boot.tx_tail = tx->tail;
+		g->ct_boot.tx_status = tx->status;
+		g->ct_boot.rx_head = rx->head;
+		g->ct_boot.rx_tail = rx->tail;
+		g->ct_boot.rx_status = rx->status;
+		if (!ct_ready(uc))
+			return "pinned, GT changed after log control";
+		if (g->ct_boot.tx_status || g->ct_boot.rx_status ||
+		    g->ct_boot.tx_tail != cursor || g->ct_boot.rx_head != 2 ||
+		    g->ct_boot.rx_tail < 2 || g->ct_boot.rx_tail >= G2H_WORDS ||
+		    (g->ct_boot.tx_head && g->ct_boot.tx_head != cursor))
+			return "pinned, invalid CT descriptor after log control";
+		if (g->ct_boot.rx_tail != 2) {
+			/* Only inspect the next header, never advance past it. */
+			volatile u32 *next = g2h_word(uc->pool, 2);
+			ct_sync(next);
+			g->ct_boot.header = next[0];
+			if (g->ct_boot.rx_tail >= 4)
+				g->ct_boot.hxg = next[1];
+			return "pinned, pending G2H after log control";
+		}
+		if (g->ct_boot.tx_head == cursor)
+			return NULL;
+		if (poll >= 2000000 || timer_monotonic_ns() - start >= 100000000ULL)
+			return "pinned, H2G head timeout after log control";
+		__asm__ volatile ("pause");
+	}
+}
+
 static const char *
 ct_exchange(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *notify)
 {
@@ -674,12 +717,9 @@ ct_exchange(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *noti
 			if (g->bcs_lrc) {
 				/* The 13-word request fits in the remainder of cache line
 				 * zero. Keep the shared tail at 3 while scheduling is off. */
-				ct_sync(tx);
-				ct_sync(rx);
-				if (!ct_ready(uc) || tx->status || rx->status ||
-				    tx->head != cursor || tx->tail != cursor ||
-				    rx->head != 2 || rx->tail != 2) {
-					g->bcs_status = "pinned, queues changed";
+				const char *error = ct_log_retired(uc, g, tx, rx, cursor);
+				if (error) {
+					g->bcs_status = error;
 				} else if (i915_bcs_registration(send, cursor, &cursor,
 				    2, 1, g->bcs_lrc) && cursor == 16) {
 					ct_sync(send);

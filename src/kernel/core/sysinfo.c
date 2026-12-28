@@ -451,6 +451,17 @@ info_i915(struct kernel_info_report *node)
 	    !append_text(node, g->ct_exchange) || !append_text(node, " response=") ||
 	    !append_u64(node, g->ct_response) || !append_text(node, "\n")))
 		return -EINVAL;
+	if (g->ct_boot.polls && (!append_text(node, "GuC CT after log head/tail/status H2G=") ||
+	    !append_u64(node, g->ct_boot.tx_head) || !append_text(node, "/") ||
+	    !append_u64(node, g->ct_boot.tx_tail) || !append_text(node, "/") ||
+	    !append_u64(node, g->ct_boot.tx_status) || !append_text(node, " G2H=") ||
+	    !append_u64(node, g->ct_boot.rx_head) || !append_text(node, "/") ||
+	    !append_u64(node, g->ct_boot.rx_tail) || !append_text(node, "/") ||
+	    !append_u64(node, g->ct_boot.rx_status) || !append_text(node, " polls=") ||
+	    !append_u64(node, g->ct_boot.polls) || !append_text(node, " header=0x") ||
+	    !append_hex(node, g->ct_boot.header, 8) || !append_text(node, " HXG=0x") ||
+	    !append_hex(node, g->ct_boot.hxg, 8) || !append_text(node, "\n")))
+		return -EINVAL;
 	if (g->bcs_status && (!append_text(node, "GuC BCS0 at boot: ") ||
 	    !append_text(node, g->bcs_status) || !append_text(node, " LRCA=") ||
 	    !append_u64(node, g->bcs_lrc) || !append_text(node, "\n")))
