@@ -47,6 +47,8 @@ enum i915_probe_mode { I915_IDENTIFY, I915_DISPLAY, I915_AUX, I915_MEMORY, I915_
 struct i915_memory {
 	const char *error;
 	uint32_t mapped_pages, unique_dsm_pages, opaque_local_pages;
+	bool uninitialized_windows;
+	uint32_t malformed_pages;
 	uint32_t largest_zero_run, largest_unmapped_dsm_run;
 	uint32_t candidate[2]; /* GGTT page indices, kernel only */
 	uint64_t flip_gsm; /* kernel only, explicit flip probe */

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 /* Arrow Lake-P. Register and PTE layout references in README.md. */
 #include "display.h"
+#include "guc.h"
 #include "scanout.h"
 #include "kernel/i915.h"
 #include "kernel/vmm.h"
@@ -155,15 +156,53 @@ count_run(bool empty, uint32_t *run, uint32_t *largest)
 		*largest = *run;
 }
 
+/* The boot firmware may populate only the active plane in GSM. Do not
+ * classify a nonzero PTE by its present bit alone. Require reserved bits,
+ * and exclude even malformed present entries pointing into the notebook's
+ * DSM or low 64 GiB system address space. Never dereference these values. */
+static bool
+malformed(uint64_t pte)
+{
+	if (pte == UINT64_MAX || !(pte & ~(PTE_ADDR | PTE_PAT | 3ULL)))
+		return false;
+	if (!(pte & PTE_PRESENT))
+		return true;
+	return (pte & PTE_ADDR) >= ((pte & PTE_LOCAL) ? DSM_BASE + (128ULL << 20) : 64ULL << 30);
+}
+
+#define FW_GUARD (ARL_GUC_FW_BASE / 4096U - 1)
+#define RSA_GUARD (I915_GUC_ADS_BASE / 4096U - I915_GUC_LOG_PAGES - 2)
+static uint64_t fw_saved[514], rsa_saved[ARL_GUC_END_PAGE - RSA_GUARD];
+static uint64_t plane_saved[2][8194];
+static uint32_t plane_guard[2];
+
+const uint64_t *
+i915_window_snapshot(unsigned first, size_t count)
+{
+	if (first == FW_GUARD && count <= sizeof(fw_saved) / 8)
+		return fw_saved;
+	if (first == RSA_GUARD && count <= sizeof(rsa_saved) / 8)
+		return rsa_saved;
+	for (unsigned i = 0; i < 2; i++)
+		if (first && first == plane_guard[i] && count <= 8194)
+			return plane_saved[i];
+	return NULL;
+}
+
 /* Single-threaded boot only. A missing GGTT reference is not proof of
  * ownership. Never use these counts to allocate or access firmware data. */
 static const char *
 scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource *bar,
-	uint64_t gsm, uint64_t offset, const struct i915_snapshot *s, struct i915_memory *result)
+	uint64_t gsm, uint64_t offset, const struct i915_snapshot *s, struct i915_memory *result, bool presentation)
 {
 	static uint64_t used[MAX_DSM_PAGES / 64];
 	uint32_t run = 0, candidate_run = 0;
-	unsigned found = 0;
+	unsigned found = 0, saved = 0, streak = 0;
+	bool profile = presentation && s->gt.major == 12 && s->gt.release == 74 &&
+	    s->gt.step == 4 && !s->gt.estimated && s->surface == 0xfe600000 &&
+	    s->pitch == 12480 && s->height == 2080 && s->verified_pages == 6338 &&
+	    s->stolen_bytes == (128ULL << 20) && s->reserved_bytes == (4ULL << 20);
+	plane_guard[0] = plane_guard[1] = 0;
 	uint32_t first = s->surface / PAGE_BYTES;
 	uint32_t pages = s->stolen_bytes / PAGE_BYTES;
 	if (!pages || pages > MAX_DSM_PAGES || s->reserved_bytes >= s->stolen_bytes)
@@ -183,6 +222,28 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 		for (unsigned i = 0; !error && i < CHUNK_ENTRIES; i++) {
 			uint64_t pte = ((const volatile uint64_t *)ptr)[i];
 			unsigned index = base + i;
+			bool invalid = malformed(pte);
+			result->malformed_pages += invalid;
+			if (profile) {
+				/* Keep the original values for compare-before-write and
+				 * rollback. Never give an encodable PTE to the binder. */
+				uint64_t original = invalid ? pte : UINT64_MAX;
+				if (index >= FW_GUARD && index - FW_GUARD < sizeof(fw_saved) / 8)
+					fw_saved[index - FW_GUARD] = original;
+				if (index >= RSA_GUARD && index < ARL_GUC_END_PAGE)
+					rsa_saved[index - RSA_GUARD] = original;
+				if (saved < 2 && invalid && index >= 65536 && index < 524288 &&
+				    (index < ARL_GUC_FIRST_PAGE || index >= ARL_GUC_END_PAGE) &&
+				    (streak || !(index % 512))) {
+					plane_saved[saved][streak++] = pte;
+					if (streak == s->verified_pages + 2) {
+						plane_guard[saved++] = index + 1 - streak;
+						streak = 0;
+					}
+				} else {
+					streak = 0;
+				}
+			}
 			/* Exclude the null page and nonzero invalid entries. */
 			count_run(index && !pte, &run, &result->largest_zero_run);
 			/* Restrict candidates to 256 MiB..2 GiB and leave a
@@ -236,6 +297,16 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 		if (error)
 			return error;
 	}
+	/* Fail closed on sparse anomalies or a partially initialized table.
+	 * The normal zero-only policy remains in effect for all other boots. */
+	if (profile && !result->largest_zero_run && saved == 2 &&
+	    result->malformed_pages > GGTT_ENTRIES * 95 / 100 &&
+	    result->mapped_pages > 480000 && result->mapped_pages < 570000 &&
+	    result->opaque_local_pages > 220000 && result->opaque_local_pages < 290000) {
+		result->uninitialized_windows = true;
+		for (unsigned i = 0; i < 2; i++)
+			result->candidate[i] = plane_guard[i] + 1;
+	}
 	if (result->opaque_local_pages)
 		return NULL;
 	run = 0;
@@ -248,10 +319,10 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 
 void
 i915_memory_scan(const struct pci_device_lease *claim, const struct pci_bar_resource *bar,
-	uint64_t gsm, uint64_t offset, struct i915_snapshot *s)
+	uint64_t gsm, uint64_t offset, struct i915_snapshot *s, bool presentation)
 {
 	struct i915_memory result = {0};
-	const char *error = scan_entries(claim, bar, gsm, offset, s, &result);
+	const char *error = scan_entries(claim, bar, gsm, offset, s, &result, presentation);
 	s->memory = error ? (struct i915_memory){.error = error} : result;
 }
 

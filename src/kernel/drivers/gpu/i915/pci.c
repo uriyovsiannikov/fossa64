@@ -186,7 +186,7 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	if ((mode == I915_MEMORY || inspect_guc || mode == I915_BIND || mode == I915_FLIP) && complete) {
 		if (mode == I915_BCS_PRESENT)
 			klog("i915: checking boot surface and scanning GGTT\n");
-		i915_memory_scan(claim, &mmio, gsm, offset, &snapshot);
+		i915_memory_scan(claim, &mmio, gsm, offset, &snapshot, mode == I915_BCS_PRESENT);
 		if (snapshot.memory.error) {
 			snapshot.verified_pages = 0;
 			return "memory scan incomplete";
@@ -215,6 +215,13 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	if (mode == I915_BIND && complete)
 		snapshot.memory.buffer_status = i915_live_trial(claim, &mmio, boot, gsm, &snapshot);
 	if (mode == I915_BCS_PRESENT && complete) {
+		klog("i915: GGTT malformed entries=");
+		klog_u64(snapshot.memory.malformed_pages);
+		klog(" nonzero windows=");
+		klog_u64(snapshot.memory.uninitialized_windows);
+		klog(" DMA ready=");
+		klog_u64(pci_arl_p_display_current(claim));
+		klog("\n");
 		klog("i915: cadence mHz=");
 		klog_u64(snapshot.measured_millihz);
 		klog(" PSR=");

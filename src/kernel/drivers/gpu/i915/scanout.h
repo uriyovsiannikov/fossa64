@@ -20,6 +20,7 @@ struct i915_binding {
 	size_t count;
 	size_t installed;
 };
+const uint64_t *i915_window_snapshot(unsigned first, size_t count);
 bool i915_guc_bind(struct i915_buffer *, struct i915_binding [2]);
 bool i915_guc_unbind(struct i915_buffer *, struct i915_binding [2]);
 bool i915_buffer_flush(const struct i915_buffer *);
