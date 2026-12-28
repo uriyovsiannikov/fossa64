@@ -403,7 +403,24 @@ int main(int argc, char **argv)
 		assert(!matched && !claimed && !mapped);
 		entries[count - 1] ^= 1ULL << bit;
 	}
-	base += 4096;
+	uint64_t alias = base;
+	base = 0x400ffffff0ULL;
+	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
+	assert(strstr(i915_boot_snapshot()->status, "crosses BAR2") && !claimed);
+	base = 0x807ff000ULL;
+	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
+	assert(strstr(i915_boot_snapshot()->status, "below DSM") && !mapped && !claimed);
+	base = 0x82800000ULL;
+	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
+	assert(strstr(i915_boot_snapshot()->status, "outside stolen") && !mapped && !claimed);
+	base = 0x80801000ULL;
+	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
+	assert(strstr(i915_boot_snapshot()->status, "translation mismatch") && !matched);
+	base = 0x80800000ULL;
+	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
+	assert(matched && i915_boot_snapshot()->verified_pages == count && !mapped && !claimed);
+	matched = false;
+	base = alias + 4096;
 	i915_boot_probe(&gpu, I915_DISPLAY, NULL);
 	assert(!matched && !claimed && !mapped);
 	base -= 4096;

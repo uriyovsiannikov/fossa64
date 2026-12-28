@@ -51,19 +51,19 @@ stolen_bytes(uint16_t ggc)
 }
 
 /* The firmware linear plane uses a GGTT virtual address. Only accept
- * local PTEs pointing at consecutive GSM-relative offsets in BAR2.
+ * local PTEs pointing at consecutive GSM-relative offsets.
  * Never follow addresses from individual PTEs. */
 const char *
 i915_check_ggtt(const struct pci_device_lease *claim,
 	const struct pci_bar_resource *mmio, const struct i915_plane *plane,
-	uint64_t offset, uint64_t *dsm_bytes, uint64_t *reserved, uint32_t *verified, uint64_t *gsm)
+	bool direct, uint64_t *local, uint64_t *dsm_bytes, uint64_t *reserved, uint32_t *verified, uint64_t *gsm)
 {
 	struct pci_mmio_lease mapping = {0};
 	volatile void *ptr;
 	uint64_t bytes = (uint64_t)plane->pitch * plane->height;
 	uint64_t pages = (bytes + PAGE_BYTES - 1) / PAGE_BYTES;
 	uint64_t first = plane->surface / PAGE_BYTES;
-	uint64_t dsm = 0;
+	uint64_t dsm = 0, offset = *local;
 	*gsm = 0;
 	*dsm_bytes = 0;
 	*reserved = 0;
@@ -94,6 +94,14 @@ i915_check_ggtt(const struct pci_device_lease *claim,
 	    (*gsm < mmio->base + mmio->aperture_size && dsm > mmio->base) ||
 	    !vmm_physical_range_mmio_safe(*gsm, DSM_BASE))
 		return "invalid direct GGTT region";
+	/* The GOP may expose DSM directly instead of its BAR2 alias.
+	 * Derive the local PTE address only from the verified GSM/DSM
+	 * pair. Never use a CPU physical address as a GGTT offset. */
+	if (direct) {
+		if (offset < dsm)
+			return "physical framebuffer below DSM";
+		offset -= *gsm;
+	}
 	if (!*dsm_bytes || offset - DSM_BASE >= *dsm_bytes ||
 	    pages * PAGE_BYTES > *dsm_bytes - (offset - DSM_BASE))
 		return "unsupported GGC or framebuffer outside stolen memory";
@@ -103,6 +111,7 @@ i915_check_ggtt(const struct pci_device_lease *claim,
 	if (offset - DSM_BASE + pages * PAGE_BYTES > *dsm_bytes - *reserved)
 		return "boot framebuffer overlaps reserved stolen memory";
 
+	*local = offset;
 	if (!pci_firmware_map_readonly(claim, mmio, *gsm + first * 8,
 	    pages * 8, &mapping))
 		return "GGTT map failed";

@@ -22,7 +22,7 @@
 #include "kernel/vmm.h"
 
 #define ECAM_BASE 0xe0000000U
-#define GSM_BASE 0x80000000ULL
+#define GSM_BASE 0x70000000ULL
 #define REG_BASE 0x4018000000ULL
 #define PAGE 4096U
 
@@ -743,7 +743,8 @@ bool framebuffer_device_info(struct os_framebuffer_info *fb)
 
 bool framebuffer_device_boot_physical(uint64_t *base, uint64_t *size)
 {
-	*base = 0x4000800000ULL;
+	/* Actual GOP address observed on the 7d51 notebook. */
+	*base = presenting ? 0x70800000ULL : 0x4000800000ULL;
 	*size = 12544 * 2080;
 	return true;
 }

@@ -107,7 +107,7 @@ log_probe(void)
 
 static const char *
 probe_display(const struct boot_info *boot, const struct pci_device_lease *claim,
-	uint64_t offset, enum i915_probe_mode mode,
+	bool direct, uint64_t offset, enum i915_probe_mode mode,
 	const struct os_framebuffer_info *fb)
 {
 	struct pci_bar_resource mmio;
@@ -153,8 +153,10 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 		return "plane 1A layout differs from boot framebuffer";
 	uint64_t dsm_bytes, gsm;
 	uint32_t verified;
-	const char *status = i915_check_ggtt(claim, &mmio, &plane, offset,
+	const char *status = i915_check_ggtt(claim, &mmio, &plane, direct, &offset,
 	    &dsm_bytes, &snapshot.reserved_bytes, &verified, &gsm);
+	if (direct && verified && (uint64_t)verified * 4096 >= (uint64_t)plane.pitch * plane.height)
+		klog("i915: physical GOP framebuffer verified through DSM and GGTT\n");
 	snapshot.stolen_bytes = dsm_bytes;
 	snapshot.verified_pages = verified;
 	bool complete = verified && (uint64_t)verified * 4096 >= (uint64_t)plane.pitch * plane.height;
@@ -248,18 +250,32 @@ i915_boot_probe(const struct pci_device_info *d, enum i915_probe_mode mode,
 		return;
 	i915_panel_boot(boot, &snapshot.panel);
 	klog("i915: Intel Arrow Lake-P [8086:7d51] 0000:00:02.0\n");
-	if (!(d->command & 2U) || !pci_bar_decode(d, 0, &mmio) ||
-	    !pci_bar_decode(d, 2, &aperture) || mmio.type != PCI_BAR_MEMORY64 ||
-	    aperture.type != PCI_BAR_MEMORY64 || !mmio.base || !aperture.base ||
-	    !framebuffer_device_info(&fb) || !framebuffer_device_boot_physical(&base, &size) ||
-	    base < aperture.base || base - aperture.base >= (256ULL << 20) ||
-	    !size || size != fb.size || size > (256ULL << 20) - (base - aperture.base)) {
-		snapshot.status = "no compatible boot aperture";
-		klog("i915: no compatible boot aperture\n");
+	const uint64_t span = 256ULL << 20;
+	const char *error = NULL;
+	if (!(d->command & 2U))
+		error = "PCI memory decoding disabled";
+	else if (!pci_bar_decode(d, 0, &mmio) || mmio.type != PCI_BAR_MEMORY64 || !mmio.base)
+		error = "invalid display BAR0";
+	else if (!pci_bar_decode(d, 2, &aperture) || aperture.type != PCI_BAR_MEMORY64 ||
+	    !aperture.base || aperture.base > UINT64_MAX - span)
+		error = "invalid graphics BAR2";
+	else if (!framebuffer_device_info(&fb) || !framebuffer_device_boot_physical(&base, &size))
+		error = "boot framebuffer address unavailable";
+	else if (!size || size != fb.size || size > span || base > UINT64_MAX - size)
+		error = "invalid boot framebuffer span";
+	else if (base < aperture.base + span && base + size > aperture.base &&
+	    (base < aperture.base || base + size > aperture.base + span))
+		error = "boot framebuffer crosses BAR2 boundary";
+	if (error) {
+		snapshot.status = error;
+		log_stage("probe", error);
 		return;
 	}
-	klog("i915: boot framebuffer offset from BAR2=");
-	klog_u64(base - aperture.base);
+	bool direct = base < aperture.base || base >= aperture.base + span;
+	uint64_t offset = direct ? base : base - aperture.base;
+	klog(direct ? "i915: checking physical GOP framebuffer against DSM, bytes=" :
+	    "i915: checking BAR2 framebuffer, bytes=");
+	klog_u64(size);
 	klog("\n");
 	snapshot.status = "8086:7d51 detected, display probe disabled";
 	if (mode == I915_IDENTIFY)
@@ -269,7 +285,7 @@ i915_boot_probe(const struct pci_device_info *d, enum i915_probe_mode mode,
 		klog("i915: PCI claim failed\n");
 		return;
 	}
-	const char *status = probe_display(boot, &claim, base - aperture.base, mode, &fb);
+	const char *status = probe_display(boot, &claim, direct, offset, mode, &fb);
 	if (!snapshot.guc.retained && !pci_device_release(&claim)) {
 		status = "PCI release failed";
 		snapshot.refresh_millihz = 0;
