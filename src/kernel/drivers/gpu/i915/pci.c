@@ -133,8 +133,18 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 		klog(snapshot.gt.estimated ? " estimated\n" : "\n");
 	}
 	i915_vbt_boot(boot, &snapshot.vbt);
-	snapshot.link_status = i915_link_read(claim, &mmio, &snapshot.vbt,
-	    &snapshot.panel, &snapshot.link);
+	if (mode == I915_BCS_PRESENT) {
+		klog("i915: VBT BDB=");
+		klog_u64(snapshot.vbt.version);
+		klog(" panel timings=");
+		klog_u64(snapshot.panel.count);
+		klog(snapshot.vbt.checksum_bad ? " VBT checksum invalid, AUX disabled\n" : "\n");
+	}
+	if (snapshot.vbt.checksum_bad && mode != I915_BCS_PRESENT)
+		snapshot.link_status = "VBT checksum invalid, AUX disabled";
+	else
+		snapshot.link_status = i915_link_read(claim, &mmio, &snapshot.vbt,
+		    &snapshot.panel, &snapshot.link);
 	if (mode == I915_AUX)
 		snapshot.aux_status = i915_aux_probe(claim, &mmio, &snapshot);
 	const char *error = read_plane(claim, &mmio, &plane);

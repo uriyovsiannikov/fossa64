@@ -54,7 +54,12 @@ parse(const uint8_t *p, size_t length, struct i915_vbt *out)
 	uint8_t sum = 0;
 	for (size_t i = 0; i < size; i++)
 		sum += p[i];
-	if (sum)
+	/* Some 7d51 OpRegion images contain an OEM-modified BDB 261.
+	 * Retain only the known single-panel route as an advisory hint.
+	 * A bad checksum must never authorize an AUX transaction. */
+	bool advisory = sum && word(p + offset + 16) == 261 &&
+	    !memcmp(p, "$VBT METEORLAKE", 15);
+	if (sum && !advisory)
 		return false;
 	const uint8_t *bdb = p + offset;
 	size_t pos = word(bdb + 18), end = word(bdb + 20);
@@ -79,6 +84,11 @@ parse(const uint8_t *p, size_t length, struct i915_vbt *out)
 		if (id == BDB_GENERAL_DEFINITIONS) {
 			if (!children(bdb + pos, bytes, &result))
 				return false;
+			if (advisory) {
+				if (result.edp_count != 1 || result.port != 10 || result.aux != 0x40)
+					return false;
+				result.checksum_bad = true;
+			}
 			*out = result;
 			return true;
 		}

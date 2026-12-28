@@ -151,6 +151,8 @@ i915_aux_probe(const struct pci_device_lease *claim, const struct pci_bar_resour
 {
 	struct pci_mmio_lease map = {0};
 	volatile void *ptr;
+	if (snapshot->vbt.checksum_bad)
+		return "skipped, VBT checksum invalid";
 	if (!snapshot->link.lanes)
 		return "skipped, no verified active DDI A";
 	/* Firmware PSR can issue asynchronous transactions on this same

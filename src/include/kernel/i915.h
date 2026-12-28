@@ -23,6 +23,7 @@ struct i915_panel {
 struct i915_vbt {
 	uint16_t version, edp_count;
 	uint8_t port, aux;
+	bool checksum_bad;
 };
 struct i915_link {
 	bool psr, psr2, vrr;

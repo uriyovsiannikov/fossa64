@@ -1173,6 +1173,19 @@ static void test_guc_resident(unsigned fw)
 	guc_initial = dma_initial = reset_commands = 0;
 	reset_reply = RESET_ACK;
 	if (presenting) {
+		/* Match the notebook's modified BDB and verify that the
+		 * route cannot be used for AUX or with a different DDI. */
+		memcpy(nvs + 8192, "$VBT METEORLAKE", 15);
+		nvs[8192 + 64] = 5;
+		nvs[8192 + 65] = 1;
+		mode = I915_AUX;
+		probe(true);
+		assert(i915_boot_snapshot()->vbt.checksum_bad && !aux_maps && !published);
+		mode = I915_BCS_PRESENT;
+		ddi = 0x92000006;
+		probe(true);
+		assert(!reset_commands && !starts && !write_maps && !published);
+		ddi = 0x8a000006;
 		boot_surface = 0xfe600000;
 		assert(boot_surface + (uint64_t)FRAME_PAGES * PAGE > 0xfee00000);
 		plane_flags = 1U << 9;

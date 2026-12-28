@@ -139,6 +139,10 @@ i915_link_read(const struct pci_device_lease *claim, const struct pci_bar_resour
 			break;
 		}
 	}
+	if (vbt->checksum_bad && (!result.edid_index || result.lanes != 4 ||
+	    result.h.active != 3120 || result.v.active != 2080))
+		return "VBT checksum invalid and live panel timing unconfirmed";
 	*link = result;
-	return "PPS0 on, transcoder A to DDI A (DP SST)";
+	return vbt->checksum_bad ? "VBT checksum invalid, live DDI A matches panel timing" :
+	    "PPS0 on, transcoder A to DDI A (DP SST)";
 }
