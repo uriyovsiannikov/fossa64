@@ -281,11 +281,19 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 		/* Do not reset a controller for a display we cannot drive.
 		 * The live path allocates its own pair and runs a real copy
 		 * test, so skip the separate 50 MiB offline buffer exercise. */
-		if (!snapshot.refresh_millihz || plane.width != 3120 || plane.height != 2080 ||
-		    !snapshot.memory.candidate[1] || !pci_arl_p_display_current(claim)) {
+		const char *skip = NULL;
+		if (!snapshot.refresh_millihz)
+			skip = "skipped before reset, panel cadence unverified";
+		else if (plane.width != 3120 || plane.height != 2080)
+			skip = "skipped before reset, unsupported plane dimensions";
+		else if (!snapshot.memory.candidate[1])
+			skip = "skipped before reset, missing GGTT scanout pair";
+		else if (!pci_arl_p_display_current(claim))
+			skip = "skipped before reset, PCI ownership or DMA unavailable";
+		if (skip) {
 			snapshot.memory.flip_gsm = 0;
-			snapshot.guc.status = "skipped before reset, display or DMA unavailable";
-			return snapshot.guc.status;
+			snapshot.guc.status = skip;
+			return skip;
 		}
 		klog("i915: staging GuC, ADS, CT and private BCS0 page tables\n");
 		i915_guc_pin_trial(claim, &mmio, boot, gsm, &snapshot, mode);

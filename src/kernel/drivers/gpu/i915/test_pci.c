@@ -1240,7 +1240,7 @@ static void test_guc_resident(unsigned fw)
 		psr = true;
 		probe(true);
 		assert(!reset_commands && !starts && !write_maps && !g->retained);
-		assert(g->status && strstr(g->status, "skipped before reset"));
+		assert(g->status && strstr(g->status, "panel cadence unverified"));
 		psr = false;
 		struct limine_memmap_entry *ram = boot.memmap->entries[0];
 		uint64_t low = ram->base;
@@ -1259,6 +1259,7 @@ static void test_guc_resident(unsigned fw)
 		zero_run = 2;
 		probe(true);
 		assert(i915_boot_snapshot()->memory.largest_zero_run == 2);
+		assert(g->status && strstr(g->status, "missing GGTT scanout pair"));
 		assert(!i915_boot_snapshot()->memory.uninitialized_windows);
 		assert(!reset_commands && !write_maps);
 		/* Isolated zeros in the plane, both GuC ranges and unrelated

@@ -597,7 +597,10 @@ info_i915(struct kernel_info_report *node)
 	    !append_u64(node, m->mapped_pages) || !append_text(node, " largest_zero_run=") ||
 	    !append_u64(node, m->largest_zero_run) || !append_text(node, " pages\n") ||
 	    !append_text(node, "GGTT opaque_local_pages=") ||
-	    !append_u64(node, m->opaque_local_pages) || !append_text(node, "\n")))
+	    !append_u64(node, m->opaque_local_pages) || !append_text(node, " scanout_slots=") ||
+	    !append_u64(node, !!m->candidate[0] + !!m->candidate[1]) ||
+	    !append_text(node, " nonzero_windows=") ||
+	    !append_u64(node, m->uninitialized_windows) || !append_text(node, "\n")))
 		return -EINVAL;
 	if (m->mapped_pages && !m->opaque_local_pages &&
 	    (!append_text(node, "DSM referenced_pages=") ||
