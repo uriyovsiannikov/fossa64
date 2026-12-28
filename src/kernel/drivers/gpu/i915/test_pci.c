@@ -72,6 +72,8 @@ static unsigned mapped, aux_maps, sends;
 static uint32_t published;
 static bool have_edid;
 static bool changed_entry, invalid_local, opaque_local, fragmented, occupied;
+#define FRAME_PITCH 12480U
+#define FRAME_PAGES ((FRAME_PITCH * 2080 + PAGE - 1) / PAGE)
 static unsigned allocations, pins, guc_pages;
 static enum i915_probe_mode mode = I915_DISPLAY;
 static bool pinning_guc, presenting, runtime;
@@ -81,13 +83,13 @@ static unsigned fail_guc_pin;
 bool dma_identity_addressing_available(void) { return true; }
 bool shm_object_create(size_t count, struct shm_object **out)
 {
-	assert((runtime && ((count == 6370 && allocations <= 3) || (count == 45 && allocations == 4))) || (count && count == guc_pages && !allocations) || (count == 6370 && allocations < 2) || (count == 38 && allocations == 2));
+	assert((runtime && ((count == FRAME_PAGES && allocations <= 3) || (count == 45 && allocations == 4))) || (count && count == guc_pages && !allocations) || (count == FRAME_PAGES && allocations < 2) || (count == 38 && allocations == 2));
 	pinning_guc = count == guc_pages;
 	struct shm_object *o = calloc(1, sizeof(*o) + count * sizeof(uint64_t));
 	assert(o);
 	o->page_count = count;
 	for (size_t i = 0; i < count; i++)
-		o->pages[i] = 0x100000000ULL + (allocations * 6370U + i) * PAGE;
+		o->pages[i] = 0x100000000ULL + (allocations * FRAME_PAGES + i) * PAGE;
 	/* Scatter G2H pages 1 and 3. The boot response stays on page 0. */
 	if (presenting && pinning_guc && mode == I915_BCS_PRESENT) {
 		uint64_t last = o->pages[count - 1];
@@ -120,7 +122,6 @@ bool pmm_dma_unpin_contiguous(uint64_t address, size_t count)
 	return true;
 }
 static unsigned scan_pages;
-#define FRAME_PAGES ((12544U * 2080 + PAGE - 1) / PAGE)
 
 static _Alignas(PAGE) uint8_t test_ram[6 * FRAME_PAGES * PAGE];
 uint64_t vmm_hhdm_offset(void) { return (uintptr_t)test_ram - 0x100000000ULL; }
@@ -576,8 +577,8 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	uint32_t *r = (uint32_t *)(uintptr_t)va;
 	memset(r, 0, PAGE);
 	if (pa == REG_BASE) {
-		r[0xd08 / 4] = 63U << 16;
-		r[0xd8c / 4] = (12U << 22) | (71U << 14) | 3;
+		r[0xd08 / 4] = presenting ? 0 : 63U << 16;
+		r[0xd8c / 4] = (12U << 22) | (presenting ? (74U << 14) | 4 : (71U << 14) | 3);
 		render_ack = &r[0xd84 / 4];
 		*render_ack = wake_case == RENDER_BUSY ? 9 : 8;
 		wake_ack = &r[0xdfc / 4];
@@ -617,7 +618,7 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		frame_time = 0;
 		r[2] = conf;
 		r[0x180 / 4] = 0x84000000 | plane_flags;
-		r[0x188 / 4] = 196;
+		r[0x188 / 4] = FRAME_PITCH / 64;
 		r[0x190 / 4] = (2079U << 16) | 3119;
 		r[0x1ac / 4] = r[0x19c / 4] = boot_surface;
 	} else if (pa == REG_BASE + 0xc7000) {
@@ -638,7 +639,8 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		r[0x180 / 4] = scalers[0];
 		r[0x280 / 4] = scalers[1];
 	} else if (pa == REG_BASE + 0x108000) {
-		r[0x40 / 4] = 0x02c0;
+		r[0x40 / 4] = 0x04c0;
+		r[0x2c0 / 4] = 2U << 7;
 		r[0xc0 / 4] = GSM_BASE + 0x800000;
 		r[0x100 / 4] = GSM_BASE;
 	} else if (pa == REG_BASE + 0x138000) {
@@ -738,7 +740,7 @@ _Noreturn void kernel_halt(void) { abort(); }
 bool framebuffer_device_info(struct os_framebuffer_info *fb)
 {
 	*fb = (struct os_framebuffer_info){
-		.width = 3120, .height = 2080, .pitch = 12544, .size = 12544 * 2080,
+		.width = 3120, .height = 2080, .pitch = FRAME_PITCH, .size = FRAME_PITCH * 2080,
 		.bits_per_pixel = 32, .red_mask_size = 8, .green_mask_size = 8,
 		.blue_mask_size = 8, .red_mask_shift = 16, .green_mask_shift = 8,
 	};
@@ -749,7 +751,7 @@ bool framebuffer_device_boot_physical(uint64_t *base, uint64_t *size)
 {
 	/* Actual GOP address observed on the 7d51 notebook. */
 	*base = presenting ? 0x70800000ULL : 0x4000800000ULL;
-	*size = 12544 * 2080;
+	*size = FRAME_PITCH * 2080;
 	return true;
 }
 
@@ -1012,8 +1014,12 @@ static void test_pinned_copy(void)
 	uint64_t root = ((uint64_t)regs[49] << 32) | regs[51];
 	assert(!regs[5] && regs[7] == 88 && regs[11] == 1);
 	const uint32_t *wa = model_ggtt(regs[19] & ~4095U);
-	assert(wa[0] == 0x5100000e && wa[4] == 0x3ff000 && wa[16] == 0x5000000);
-	assert(model_ppgtt(root, wa[4], true) != model_ppgtt(root, 0x8000000, true));
+	if (presenting) {
+		assert(wa[0] == 0x5000000);
+	} else {
+		assert(wa[0] == 0x5100000e && wa[4] == 0x3ff000 && wa[16] == 0x5000000);
+		assert(model_ppgtt(root, wa[4], true) != model_ppgtt(root, 0x8000000, true));
+	}
 	const uint32_t *ring = model_ggtt(regs[9]);
 	assert(ring[5] == 0x18800101 && !ring[7]);
 	const uint32_t *cmd = model_ppgtt(root, ring[6], false);
@@ -1057,13 +1063,13 @@ static void model_frame(void)
 			assert(n == (frame_jobs < 2 ? 1U : 2U));
 			break;
 		}
-		assert(n < 2 && cmd[0] == 0x50800008 && cmd[1] == (0x3000000 | 12544));
+		assert(n < 2 && cmd[0] == 0x50800008 && cmd[1] == (0x3000000 | FRAME_PITCH));
 		assert(cmd[4] == (target ? 0xc000000U : 0x8000000U));
-		assert(cmd[7] == 12544 && cmd[8] == 0x4000000 && cmd[2] == cmd[6]);
+		assert(cmd[7] == FRAME_PITCH && cmd[8] == 0x4000000 && cmd[2] == cmd[6]);
 		unsigned x = cmd[2] & 65535, right = cmd[3] & 65535;
 		assert(x < right && right <= 3120 && (cmd[3] >> 16) <= 2080);
 		for (unsigned y = cmd[2] >> 16; y < (cmd[3] >> 16); y++) {
-			unsigned offset = y * 12544 + x * 4, left = (right - x) * 4;
+			unsigned offset = y * FRAME_PITCH + x * 4, left = (right - x) * 4;
 			while (left) {
 				unsigned page = offset & ~4095U, in = offset % PAGE;
 				unsigned bytes = left < PAGE - in ? left : PAGE - in;
@@ -1452,8 +1458,8 @@ int main(int argc, char **argv)
 	}
 	probe(true);
 	const struct i915_snapshot *s = i915_boot_snapshot();
-	assert(s->gt.major == 12 && s->gt.release == 71 && s->gt.step == 3 &&
-	    !s->gt.estimated && s->gt.uc_index == 9 && s->gt.doorbells_per_sqidi == 64);
+	assert(s->gt.major == 12 && s->gt.release == (presenting ? 74 : 71) && s->gt.step == (presenting ? 4 : 3) &&
+	    !s->gt.estimated && s->gt.uc_index == 9 && s->gt.doorbells_per_sqidi == (presenting ? 1 : 64));
 	assert(s->link.lanes == 4 && s->link.h.active == 3120 && s->link.v.total == 2208);
 	assert(!aux_maps && !s->aux_status);
 	assert(s->measured_millihz == 120000);
@@ -1465,7 +1471,7 @@ int main(int argc, char **argv)
 	assert(!s->memory.error && s->memory.mapped_pages == FRAME_PAGES + 3);
 	assert(s->memory.unique_dsm_pages == FRAME_PAGES + 1);
 	assert(s->memory.largest_zero_run == (1U << 20) - 1 - 8194);
-	assert(s->memory.largest_unmapped_dsm_run == 63 * 256 - 10001);
+	assert(s->memory.largest_unmapped_dsm_run == 124 * 256 - 10001);
 	assert(s->memory.candidate[0] == 65537);
 	assert(s->memory.candidate[1] == 0x13201);
 	assert(strstr(s->memory.buffer_status, "GGTT copies, restored and released"));
