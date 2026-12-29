@@ -2,7 +2,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <sys/opensillicon.h>
+#include <sys/fossa64.h>
 #include "common/logo_pixels.h"
 #include "service.h"
 

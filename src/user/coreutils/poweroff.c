@@ -1,5 +1,5 @@
 #include <stdio.h>
-#include <sys/opensillicon.h>
+#include <sys/fossa64.h>
 
 int
 main(int argc, char **argv)
