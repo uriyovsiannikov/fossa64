@@ -4,6 +4,7 @@ SECTIONS
 	. = 0x400000;
 	.text : { *(.text .text.*) } :text
 	.rodata : { *(.rodata*) *(.eh_frame*) *(.note.gnu.property) } :text
+	.note.opensillicon.psc : { KEEP(*(.note.opensillicon.psc)) } :text :psc
 	. = ALIGN(0x1000);
 	.tdata : { *(.tdata .tdata.*) } :data :tls
 	.tbss (NOLOAD) : { *(.tbss .tbss.*) *(.tcommon) } :data :tls
@@ -17,4 +18,5 @@ PHDRS
 	text PT_LOAD FILEHDR PHDRS FLAGS(5);
 	data PT_LOAD FLAGS(6);
 	tls PT_TLS FLAGS(4);
+	psc PT_NOTE FLAGS(4);
 }
