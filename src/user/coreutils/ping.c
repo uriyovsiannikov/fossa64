@@ -7,7 +7,7 @@
 #include <sys/icmp.h>
 #include <unistd.h>
 
-static const uint8_t ping_payload[] = "OpenSillicon ICMP Echo";
+static const uint8_t ping_payload[] = "Fossa64 ICMP Echo";
 
 static int
 ping_one(const uint8_t destination[4], uint16_t sequence)
