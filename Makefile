@@ -46,7 +46,7 @@ run-live: check-ovmf live-iso
 		-netdev user,id=net0,net=10.15.3.0/24,host=10.15.3.2,dhcpstart=10.15.3.15 \
 		-device e1000,netdev=net0,id=e1000,mac=52:54:00:15:03:01 -serial stdio
 
-run-gui: check-ovmf
+run-gui: check-ovmf iso
 	$(QEMU) -machine q35 -cpu $(QEMU_CPU) -m 1024M -smp 8 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -cdrom $(BUILD_DIR)/opensillicon.iso \
 		-drive file=$(ROOT_IMAGE),if=none,id=rootdisk,format=raw \
 		-device ide-hd,drive=rootdisk,bus=ide.0 -nic none \
