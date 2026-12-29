@@ -191,8 +191,8 @@
 +	return now.tv_sec * 1000000000LL + now.tv_nsec;
 +}
 +
-+/* Snapshot active descriptors. A callback can remove a watch or timer,
-+ * so only dispatch entries which are still current. */
++// snapshot active descriptors. a callback can remove a watch or timer,
++// so only dispatch entries which are still current
 +static void
 +dispatch_poll(struct display *d)
 +{

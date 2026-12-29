@@ -1,6 +1,6 @@
-# Permit socket and socketpair only for OS_AF_UNIX (abi/socket.h).
-# Keep local IPC and descriptor passing available to Wayland clients.
-# Inherited or received descriptors are outside this creation check.
+# permit socket and socketpair only for OS_AF_UNIX (abi/socket.h).
+# keep local IPC and descriptor passing available to Wayland clients.
+# inherited or received descriptors are outside this creation check
 short 49 deny
 syscall socket local
 syscall socketpair local

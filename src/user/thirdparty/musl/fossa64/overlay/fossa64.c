@@ -1,5 +1,5 @@
-/* Translate musl's Linux syscall vocabulary to the native Fossa64 ABI.
- * Never forward unknown numbers: the two number spaces overlap. */
+// translate musl's Linux syscall vocabulary to the native Fossa64 ABI.
+// never forward unknown numbers: the two number spaces overlap
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -82,7 +82,7 @@ CHECK_WINDOW(ws_xpixel, xpixel);
 CHECK_WINDOW(ws_ypixel, ypixel);
 #undef CHECK_WINDOW
 
-/* The native stat contract and musl layout must agree at this boundary. */
+// the native stat contract and musl layout must agree at this boundary
 _Static_assert(sizeof(struct os_termios)==56, "termios ABI size");
 _Static_assert(sizeof(struct stat)==sizeof(struct os_stat), "stat ABI size");
 _Static_assert(offsetof(struct stat, st_mode)==offsetof(struct os_stat, st_mode), "stat mode ABI");
@@ -108,12 +108,12 @@ _Static_assert(sizeof(((struct timespec *)0)->tv_nsec)==sizeof(int64_t), "timesp
 _Static_assert(CLOCK_REALTIME==OS_CLOCK_REALTIME, "realtime clock ABI");
 _Static_assert(CLOCK_MONOTONIC==OS_CLOCK_MONOTONIC, "monotonic clock ABI");
 
-/* Matching flag values need no per-bit translation. */
+// matching flag values need no per bit translation
 #define CHECK_OPEN_FLAG(name) _Static_assert(name == OS_##name, #name " ABI")
 CHECK_OPEN_FLAG(O_RDONLY);
 CHECK_OPEN_FLAG(O_WRONLY);
 CHECK_OPEN_FLAG(O_RDWR);
-/* musl includes O_PATH in O_ACCMODE; native VFS rejects O_PATH unchanged. */
+// musl includes O_PATH in O_ACCMODE; native VFS rejects O_PATH unchanged
 _Static_assert((O_ACCMODE & ~O_PATH) == OS_O_ACCMODE, "access mode ABI");
 CHECK_OPEN_FLAG(O_CREAT);
 CHECK_OPEN_FLAG(O_EXCL);
@@ -126,8 +126,8 @@ CHECK_OPEN_FLAG(O_CLOEXEC);
 
 static long open_native(long dirfd, long path, long flags, long mode)
 {
- /* No symlinks exist in this VFS. O_NOFOLLOW is consequently satisfied.
-  * Large file offsets are native. Never silently discard other flags. */
+ // no symlinks exist in this VFS. O_NOFOLLOW is consequently satisfied.
+ // large file offsets are native. never silently discard other flags
  const long allowed=O_ACCMODE|O_CREAT|O_EXCL|O_TRUNC|O_DIRECTORY|
      O_NONBLOCK|O_CLOEXEC|O_NOFOLLOW|O_LARGEFILE|O_APPEND|O_NOCTTY;
  if(flags & ~allowed) return -EOPNOTSUPP;
@@ -152,7 +152,7 @@ static long fcntl_native(long fd,long cmd,long arg)
   return call(SYSCALL_FCNTL,fd,cmd,0,0,0,0);
  case F_SETFD:
   if(arg & ~FD_CLOEXEC) return -EINVAL;
-  /* Descriptor flags and duplicate commands share the native vocabulary. */
+  // descriptor flags and duplicate commands share the native vocabulary
  case F_DUPFD: case F_DUPFD_CLOEXEC:
   return call(SYSCALL_FCNTL,fd,cmd,arg,0,0,0);
  case F_SETFL:
@@ -161,7 +161,7 @@ static long fcntl_native(long fd,long cmd,long arg)
  default: return -ENOSYS;
  }
 }
-/* Translate musl x86-64 sigaction to the native wire format. */
+// translate musl x86-64 sigaction to the native wire format
 _Static_assert(sizeof(struct os_signal_action)==32, "native sigaction ABI");
 struct linux_action { uint64_t handler, flags, restorer, mask; };
 
@@ -171,7 +171,7 @@ static long action_native(long signo,long input,long output,long size)
  struct os_signal_action action={0}, previous={0};
  if(input) {
   const struct linux_action *linux=(const void *)input;
-  /* Restart, siginfo and alternate stacks follow later. */
+  // restart, siginfo and alternate stacks follow later
   uint64_t flags=(uint32_t)linux->flags;
   if(linux->handler>1 && (flags & ~(0x04000000UL | OS_SA_RESETHAND | OS_SA_NODEFER)))
    return -EOPNOTSUPP;
@@ -199,13 +199,13 @@ long __os_syscall(long n,long a,long b,long c,long d,long e,long f)
  case SYS_gettid: s=SYSCALL_GETTID; break;
  case SYS_fork: s=SYSCALL_FORK; break;
  case SYS_wait4:
-  if(d) return -ENOSYS; /* Kernel has no per-child resource accounting yet. */
+  if(d) return -ENOSYS; // kernel has no per child resource accounting yet
   s=SYSCALL_WAITPID; break;
  case SYS_kill: case SYS_tkill: s=SYSCALL_KILL; break;
  case SYS_rt_sigaction: return action_native(a,b,c,d);
  case SYS_rt_sigprocmask: {
   if(d!=8) return -EINVAL;
-  /* Native masks use bit signo, Linux masks use bit signo-1. */
+  // native masks use bit signo, Linux masks use bit signo-1
   uint64_t requested=b ? *(const uint64_t *)b << 1 : 0, previous=0;
   long r=call(SYSCALL_SIGPROCMASK,a,b ? (long)&requested : 0,
       c ? (long)&previous : 0,0,0,0);
@@ -250,8 +250,8 @@ long __os_syscall(long n,long a,long b,long c,long d,long e,long f)
    }
    return r;
   }
-  /* Other requests retain their native encoding: winsize, byte counts,
-   * nonblocking mode and Fossa64 disk/audio/framebuffer extensions. */
+  // other requests retain their native encoding: winsize, byte counts,
+  // nonblocking mode and Fossa64 disk/audio/framebuffer extensions
   return call(SYSCALL_IOCTL,a,(unsigned int)b,c,0,0,0);
  }
  case SYS_poll: s=SYSCALL_POLL; break;
@@ -276,8 +276,8 @@ long __os_syscall(long n,long a,long b,long c,long d,long e,long f)
   }
   return call(SYSCALL_DUP3,a,b,0,0,0,0);
  case SYS_readlink: case SYS_readlinkat: {
-  /* The VFS has no symbolic links. Existence/permissions must still be
-   * checked so realpath can distinguish ordinary nodes from missing paths. */
+  // the VFS has no symbolic links. existence/permissions must still be
+  // checked so realpath can distinguish ordinary nodes from missing paths
   long fd=n==SYS_readlink ? AT_FDCWD : a;
   long path=n==SYS_readlink ? a : b;
   struct stat st;
@@ -286,7 +286,7 @@ long __os_syscall(long n,long a,long b,long c,long d,long e,long f)
  }
  case SYS_fstat: s=SYSCALL_FSTAT; break;
  case SYS_newfstatat:
-  /* statx falls back to fstatat with this hint. There are no automounts. */
+  // statx falls back to fstatat with this hint. there are no automounts
   return call(SYSCALL_FSTATAT,a,b,c,d & ~AT_NO_AUTOMOUNT,0,0);
  case SYS_stat: return call(SYSCALL_FSTATAT,AT_FDCWD,a,b,0,0,0);
  case SYS_lstat: return call(SYSCALL_FSTATAT,AT_FDCWD,a,b,AT_SYMLINK_NOFOLLOW,0,0);
@@ -313,7 +313,7 @@ long __os_syscall(long n,long a,long b,long c,long d,long e,long f)
  case SYS_umask: s=SYSCALL_UMASK; break;
  case SYS_close: s=SYSCALL_CLOSE; break;
  case SYS_lseek: s=SYSCALL_LSEEK; break;
- case SYS_fdatasync: /* Full native fsync also satisfies the data-only contract. */
+ case SYS_fdatasync: // full native fsync also satisfies the data only contract
  case SYS_fsync: s=SYSCALL_FSYNC; break;
  case SYS_sync: s=SYSCALL_SYNC; break;
  case SYS_munmap: s=SYSCALL_MUNMAP; break;
@@ -323,13 +323,13 @@ long __os_syscall(long n,long a,long b,long c,long d,long e,long f)
   if(!a && d==MAP_SHARED) return call(SYSCALL_SHM_MAP,e,b,c,f,0,0);
   if(a || d!=(MAP_PRIVATE|MAP_ANONYMOUS) || e!=-1 || f) return -ENOTSUP;
   return call(SYSCALL_MMAP,b,c,0,0,0,0);
- case SYS_brk: return -ENOMEM; /* musl falls back to anonymous mappings. */
+ case SYS_brk: return -ENOMEM; // musl falls back to anonymous mappings
  case SYS_arch_prctl:
   if(a!=0x1002) return -EINVAL;
   return call(SYSCALL_SET_FS_BASE,b,0,0,0,0,0);
- /* Both spellings occur in musl's internal locks. The native kernel
-  * rejects its shared-memory arena: cross-process futexes remain unsupported.
-  * REQUEUE may wake the requested waiters instead; musl rechecks its locks. */
+ // both spellings occur in musl's internal locks. the native kernel
+ // rejects its shared memory arena: cross process futexes remain unsupported.
+ // REQUEUE may wake the requested waiters instead; musl rechecks its locks
  case SYS_futex: {
   unsigned op=(unsigned)b & ~128U;
   if ((unsigned)b & ~(128U|127U)) return -ENOSYS;

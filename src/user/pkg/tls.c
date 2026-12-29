@@ -80,7 +80,7 @@ void pkg_tls_free(struct pkg_tls *tls)
 {
 	if (tls == NULL)
 		return;
-	/* Best effort on the nonblocking socket; never wait during cleanup. */
+	// best effort on the nonblocking socket; never wait during cleanup
 	(void)mbedtls_ssl_close_notify(&tls->ssl);
 	mbedtls_ssl_free(&tls->ssl);
 	mbedtls_ssl_config_free(&tls->config);
@@ -126,11 +126,11 @@ static struct pkg_tls *tls_open(int fd, const char *hostname,
 		if (override && *override) bundle = override;
 #endif
 		result = mbedtls_x509_crt_parse_file(&tls->certificates, bundle);
-		/* Partial bundle parsing also fails: no silent trust-store loss. */
+		// partial bundle parsing also fails: no silent trust store loss
 		if (result != 0)
 			goto tls_failed;
 #ifndef PKG_HOST
-		/* A separately installed private repository CA supplements public roots. */
+		// a separately installed private repository CA supplements public roots
 		if (access("/etc/ssl/pkg-ca.pem", F_OK) == 0) {
 			result = mbedtls_x509_crt_parse_file(&tls->certificates,
 			    "/etc/ssl/pkg-ca.pem");

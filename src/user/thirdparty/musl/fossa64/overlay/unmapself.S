@@ -5,7 +5,7 @@
 .hidden __unmapself
 .type __unmapself,@function
 __unmapself:
-    /* No calls or stack accesses after removing the current stack. */
+    // no calls or stack accesses after removing the current stack
     mov $SYSCALL_MUNMAP, %eax
     int $0x80
     xor %edi, %edi

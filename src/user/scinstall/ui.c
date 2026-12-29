@@ -33,12 +33,12 @@ ui_open(void)
 		ui_close();
 		return false;
 	}
-	/* Keep related controls together on large framebuffer consoles. */
+	// keep related controls together on large framebuffer consoles
 	width = COLS < 96 ? COLS : 96;
 	height = LINES < 28 ? LINES : 28;
 	left = (COLS - width) / 2;
 	top = (LINES - height) / 2;
-	/* The kernel console sends CSI arrows even in xterm keypad mode. */
+	// the kernel console sends CSI arrows even in xterm keypad mode
 	define_key("\033[A", KEY_UP);
 	define_key("\033[B", KEY_DOWN);
 	define_key("\033[C", KEY_RIGHT);
@@ -100,8 +100,8 @@ read_key(void)
 		int key = getch();
 		if (key != ERR)
 			return key;
-		/* The raw console times out with EAGAIN. Ncurses can also
-		 * return ERR again from its input FIFO without setting errno. */
+		// the raw console times out with EAGAIN. ncurses can also
+		// return ERR again from its input FIFO without setting errno
 		if (errno && errno != EAGAIN && errno != EINTR)
 			return ERR;
 		const struct timespec pause = {.tv_nsec = 10000000};
@@ -284,7 +284,7 @@ ui_note(const char *text)
 		if (*text)
 			text++;
 	}
-	/* The boot console does not implement terminal scrolling regions. */
+	// the boot console does not implement terminal scrolling regions
 	clearok(stdscr, TRUE);
 	status("Installation status");
 	refresh();

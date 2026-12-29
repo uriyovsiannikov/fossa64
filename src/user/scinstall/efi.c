@@ -1,4 +1,4 @@
-/* Read-only enumeration of boot applications on existing FAT32 ESPs. */
+// read only enumeration of boot applications on existing FAT32 ESPs
 #include <stdint.h>
 #include <string.h>
 #include <strings.h>
@@ -104,8 +104,8 @@ short_name(char *text, const uint8_t *e)
 	*text = 0;
 }
 
-/* Rank unified kernels ahead of named boot managers and removable-media
- * fallbacks. Ignore unrelated EFI tools and duplicate GRUB/shim pairs. */
+// rank unified kernels ahead of named boot managers and removable media
+// fallbacks. ignore unrelated EFI tools and duplicate GRUB/shim pairs
 static int
 priority(const char *path)
 {
@@ -135,7 +135,7 @@ add(struct fat *fs, const char *path, uint32_t cluster, uint32_t size)
 {
 	if (!esp_valid_path(path) || size < 512 || !read_sector(fs, first(fs, cluster)))
 		return;
-	/* Section tables often extend past the first logical sector. */
+	// section tables often extend past the first logical sector
 	uint8_t b[4096];
 	unsigned limit = size < sizeof(b) ? size : sizeof(b);
 	if (memcmp(fs->sector, "MZ", 2))
@@ -156,7 +156,7 @@ add(struct fat *fs, const char *path, uint32_t cluster, uint32_t size)
 	    le16(b + pe + 92) != 10)
 		return;
 	int rank = priority(path);
-	/* A UKI can live in an arbitrary vendor directory. */
+	// a UKI can live in an arbitrary vendor directory
 	unsigned sections = le16(b + pe + 6);
 	unsigned offset = pe + 24 + le16(b + pe + 20);
 	for (unsigned i = 0; i < sections && offset + 40 <= limit; i++, offset += 40)

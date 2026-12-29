@@ -34,7 +34,7 @@ static void download_progress(size_t received, size_t total,
 	memset(bar, '#', filled);
 	memset(bar + filled, '-', PROGRESS_WIDTH - filled);
 	bar[PROGRESS_WIDTH] = '\0';
-	/* Tenths of KiB/s, using integer arithmetic. */
+	// tenths of KiB/s, using integer arithmetic
 	unsigned long long rate = sample_ms > 0
 	    ? (unsigned long long)sample_bytes * 10000 / 1024 / sample_ms : 0;
 	printf("\r[%s] %3u%% %6llu.%llu KiB/s", bar, percent,
@@ -153,8 +153,8 @@ uint8_t *pkg_http_get(const char *repo, const char *path, size_t limit,
 	if (fd < 0)
 		goto failed;
 	if (limit > PKG_INDEX_MAX) {
-		/* Set before connect allocates the buffers. Small index requests
-		 * retain the default receive window. */
+		// set before connect allocates the buffers. small index requests
+		// retain the default receive window
 		int receive_buffer = RECEIVE_BUFFER_BYTES;
 		if (setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &receive_buffer,
 		    sizeof(receive_buffer)) < 0)
@@ -219,7 +219,7 @@ uint8_t *pkg_http_get(const char *repo, const char *path, size_t limit,
 	size_t header_length = (size_t)(end - header) + 4;
 	if (memchr(header, 0, header_length))
 		goto invalid;
-	/* The first read may already contain arbitrary binary payload bytes. */
+	// the first read may already contain arbitrary binary payload bytes
 	char *line_end = strstr(header, "\r\n");
 	if (!line_end || line_end > end ||
 	    (strncmp(header, "HTTP/1.1 200 ", 13) &&
@@ -280,7 +280,7 @@ uint8_t *pkg_http_get(const char *repo, const char *path, size_t limit,
 	if (progress && received < content_length)
 		download_progress(received, content_length, 0, 0);
 	while (received < content_length) {
-		/* Bound idle time, not the time spent making progress. */
+		// bound idle time, not the time spent making progress
 		now = milliseconds();
 		if (now < 0)
 			goto failed;

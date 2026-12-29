@@ -25,7 +25,7 @@ static int password(struct wlan_request *r)
 		return -1;
 	fputs("WPA2 passphrase: ", stderr);
 	for (;;) {
-		/* Native raw console reads periodically return EAGAIN while idle. */
+		// native raw console reads periodically return EAGAIN while idle
 		ssize_t got = read(STDIN_FILENO, &c, 1);
 		if (got < 0 && (errno == EAGAIN || errno == EINTR))
 			continue;

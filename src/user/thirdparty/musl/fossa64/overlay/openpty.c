@@ -16,7 +16,7 @@ openpty(int *master, int *slave, char *name,
 		errno = EINVAL;
 		return -1;
 	}
-	/* Native PTYs are anonymous descriptors; there is no devpts pathname. */
+	// native PTYs are anonymous descriptors; there is no devpts pathname
 	if (name != NULL) {
 		errno = EOPNOTSUPP;
 		return -1;

@@ -117,7 +117,7 @@ is_executable_entry(DIR *directory, const struct dirent *entry)
 	    S_ISREG(status.st_mode) && (status.st_mode & 0111U) != 0;
 }
 
-/* Visitors return zero to continue, or an error to stop the scan. */
+// visitors return zero to continue, or an error to stop the scan
 static int
 visit_path_commands(int (*visit)(const char *, void *), void *context)
 {
@@ -421,7 +421,7 @@ insert_completion(char *line, size_t *length, size_t *cursor,
 static void
 complete_line(char *line, size_t *length, size_t *cursor)
 {
-	/* Keep the bounded completion table off the process stack. */
+	// keep the bounded completion table off the process stack
 	static struct completion_candidate candidates[COMPLETION_LIMIT];
 	char word[LINE_CAPACITY];
 	char directory_name[PATH_CAPACITY];
@@ -577,8 +577,8 @@ read_command_line(char *line)
 		cursor_visible = 1;
 		if (character == '\n' || character == '\r') {
 			line[length] = '\0';
-			/* The cursor is a highlighted character. Remove the highlight
-			 * from the screen before leaving the editor for command output. */
+			// the cursor is a highlighted character. remove the highlight
+			// from the screen before leaving the editor for command output
 			cursor_visible = 0;
 			redraw_line(line, length, length);
 			fputs("\n", stdout);
@@ -591,7 +591,7 @@ read_command_line(char *line)
 			    (long)sizeof(sequence) || sequence[0] != '[')
 				continue;
 			if (sequence[1] >= '0' && sequence[1] <= '9') {
-				/* Ignore parameterized keys the line editor does not use. */
+				// ignore parameterized keys the line editor does not use
 				char final = sequence[1];
 				for (unsigned int i = 0; i < 8 && final < '@'; i++) {
 					if (read(STDIN_FILENO, &final, 1) != 1)
@@ -708,7 +708,7 @@ run_command(char *line, int interactive)
 			fputs("sh: too many arguments\n", stdout);
 			return 1;
 		}
-		/* Compact in place, keeping quoted whitespace and empty words. */
+		// compact in place, keeping quoted whitespace and empty words
 		char *out = cursor;
 		char quote = 0;
 		quoted = false;
@@ -777,7 +777,7 @@ int
 main(int argc, char **argv)
 {
 	char line[LINE_CAPACITY];
-	/* Prompts and editor redraws must reach the terminal before read/fork. */
+	// prompts and editor redraws must reach the terminal before read/fork
 	setvbuf(stdout, NULL, _IONBF, 0);
 	if (getenv("TERM") == NULL && setenv("TERM", "xterm", 0) != 0) {
 		fputs("Fossa64 shell: cannot initialize TERM\n", stdout);
@@ -788,7 +788,7 @@ main(int argc, char **argv)
 		_exit(1);
 	}
 	if (argc == 3 && strcmp(argv[1], "-c") == 0) {
-		/* A command shell has no line editor and does not own the tty. */
+		// a command shell has no line editor and does not own the tty
 		(void)run_command(argv[2], 0);
 		_exit(last_command_status);
 	}
@@ -804,7 +804,7 @@ main(int argc, char **argv)
 	}
 	editor_attributes = command_attributes;
 	cfmakeraw(&editor_attributes);
-	/* Keep newline processing for prompt and command output. */
+	// keep newline processing for prompt and command output
 	editor_attributes.c_oflag = command_attributes.c_oflag;
 	if (tcsetattr(STDIN_FILENO, TCSANOW, &editor_attributes) < 0) {
 		perror("sh: cannot enable interactive input mode");

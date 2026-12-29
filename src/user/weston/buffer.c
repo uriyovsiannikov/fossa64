@@ -43,7 +43,7 @@ fail:
 	return -1;
 }
 
-/* Once committed, the server's view keeps the frames alive. */
+// once committed, the server's view keeps the frames alive
 void buffer_release(struct surface_buffer *out)
 {
 	munmap(out->pixels, out->size);

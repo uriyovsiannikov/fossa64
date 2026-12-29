@@ -25,7 +25,7 @@ count_stream(FILE *input, struct counts *counts)
 		if (counts->bytes > UINTMAX_MAX - amount)
 			return EOVERFLOW;
 		counts->bytes += amount;
-		/* Both line and word counts are bounded by the checked byte count. */
+		// both line and word counts are bounded by the checked byte count
 		for (size_t i = 0; i < amount; i++) {
 			if (buffer[i] == '\n')
 				counts->lines++;
@@ -78,7 +78,7 @@ main(int argc, char **argv)
 	if (show == 0)
 		show = SHOW_LINES | SHOW_WORDS | SHOW_BYTES;
 	int files = argc - optind;
-	/* The implicit stdin input has no pathname column. */
+	// the implicit stdin input has no pathname column
 	int inputs = files == 0 ? 1 : files;
 	for (int i = 0; i < inputs; i++) {
 		const char *name = files == 0 ? NULL : argv[optind + i];

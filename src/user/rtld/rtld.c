@@ -1,4 +1,4 @@
-/* Freestanding x86-64 ELF interpreter. No self relocations or libc calls. */
+// freestanding x86-64 ELF interpreter. no self relocations or libc calls
 #include <abi/syscall.h>
 #include <abi/exec.h>
 #include <elf.h>
@@ -188,7 +188,7 @@ static struct object *find(const char *name)
 	return o;
 }
 
-/* DT_HASH uses the ELF SysV hash even when DT_GNU_HASH is also present. */
+// DT_HASH uses the ELF SysV hash even when DT_GNU_HASH is also present
 static uint32_t elf_hash(const char *name)
 {
 	uint32_t h = 0;

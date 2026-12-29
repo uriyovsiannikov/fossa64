@@ -1,4 +1,4 @@
-/* Separate process using the Wayland wire protocol, including SCM_RIGHTS. */
+// separate process using the Wayland wire protocol, including SCM_RIGHTS
 #include <stdio.h>
 #include "ui.h"
 #include <stdlib.h>
@@ -106,10 +106,10 @@ static int draw(struct wl_display *d, int check)
 		perror("demo: shared memory");
 		return 1;
 	}
-	/* Force the server to import the fd before writing any pixels. */
+	// force the server to import the fd before writing any pixels
 	if (check && wl_display_roundtrip(d) < 0)
 		return 1;
-	/* Barycentric RGB interpolation in a software-rendered wl_shm buffer. */
+	// barycentric RGB interpolation in a software rendered wl_shm buffer
 	int half = (width < height ? width : height) / 4;
 	for (int y = 0; y < height; y++) {
 		uint32_t *row = next.pixels + y * width;

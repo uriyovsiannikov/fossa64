@@ -43,12 +43,12 @@ static void compositor_exit(struct weston_compositor *ec)
 
 char *wet_get_libexec_path(const char *name)
 {
-	/* No on-screen keyboard on the console. */
+	// no on screen keyboard on the console
 	return strdup(!strcmp(name, WESTON_SHELL_CLIENT) ? name : "");
 }
 
-/* Weston grants the private desktop-shell protocol only to this wl_client.
- * Keep the socketpair separate from the public wayland-0 listener. */
+// Weston grants the private desktop shell protocol only to this wl_client.
+// keep the socketpair separate from the public wayland-0 listener
 struct wl_client *weston_client_start(struct weston_compositor *ec, const char *path)
 {
 	int pair[2];
@@ -92,12 +92,12 @@ struct weston_config *wet_get_config(struct weston_compositor *ec)
 	return NULL;
 }
 
-/* The headless backend emulates completion with a timer. Weston schedules
- * the next repaint one repaint window before the following frame. */
+// the headless backend emulates completion with a timer. Weston schedules
+// the next repaint one repaint window before the following frame
 static int finish_delay_ms = 16;
 static bool flip_complete;
-/* Only synchronous display latches provide pacing. The ordinary
- * framebuffer and failed submissions keep their original timer path. */
+// only synchronous display latches provide pacing. the ordinary
+// framebuffer and failed submissions keep their original timer path
 int os_latch_paced(void)
 {
 	return flip_complete;
@@ -118,7 +118,7 @@ static void stop_vblank(void)
 	vblank_unavailable = true;
 }
 
-/* Keep asynchronous notifications separate from PAGE_FLIP completions. */
+// keep asynchronous notifications separate from PAGE_FLIP completions
 static bool request_vblank(void)
 {
 	if (drm_fd < 0 || vblank_unavailable)
@@ -153,7 +153,7 @@ static void track_present(void)
 		reported = true;
 	}
 	waiting_frame = true;
-	/* At most two nominal periods of one-millisecond timer retries. */
+	// at most two nominal periods of one millisecond timer retries
 	retries_left = (2000000U + fb.refresh_millihz - 1) / fb.refresh_millihz;
 }
 
@@ -199,8 +199,8 @@ int os_finish_delay_ms(void)
 	return flip_complete ? 0 : finish_delay_ms;
 }
 
-/* This frontend owns a single output. Pixman draws directly into its
- * persistent system-memory buffer. The descriptor can close after mmap. */
+// this frontend owns a single output. Pixman draws directly into its
+// persistent system memory buffer. the descriptor can close after mmap
 static void *shared_output;
 static bool batch_enabled;
 static size_t shared_length;
@@ -208,8 +208,8 @@ static uint32_t drm_fb, drm_crtc;
 static bool first_frame;
 static uint64_t flip_cookie;
 
-/* One persistent lazy color layer. Inside this region the dumb FB may
- * be stale. Resolve only the pixels needed for a subsequent Pixman draw. */
+// one persistent lazy color layer. inside this region the dumb FB may
+// be stale. resolve only the pixels needed for a subsequent Pixman draw
 static pixman_region32_t solid;
 static uint32_t solid_color;
 static bool solid_live, compose_disabled;
@@ -252,7 +252,7 @@ static bool show_cursor(struct weston_view *v)
 	memset(image, 0, sizeof(image));
 	wl_shm_buffer_begin_access(shm);
 	const uint8_t *p = wl_shm_buffer_get_data(shm);
-	/* Native HiDPI sprites already contain physical pixels. */
+	// native HiDPI sprites already contain physical pixels
 	int repeat = ui_scale / vp->buffer.scale;
 	for (int y = 0; y < h * repeat; y++) {
 		const uint8_t *row = p + (size_t)(y / repeat) * wl_shm_buffer_get_stride(shm);
@@ -290,7 +290,7 @@ static void assign_planes(struct weston_output *out, void *data)
 	wl_list_for_each(node, &out->paint_node_z_order_list, z_order_link) {
 		struct weston_view *v = node->view;
 		bool sprite = pointer && v == pointer->sprite;
-		/* Preserve the SHM reference through the first primary latch. */
+		// preserve the SHM reference through the first primary latch
 		v->surface->keep_buffer = sprite;
 		bool hw = top && sprite && node->surf_xform_valid && show_cursor(v);
 		weston_view_move_to_plane(v, hw ? &cursor_plane : &out->compositor->primary_plane);
@@ -361,8 +361,8 @@ bool os_defer_color(uint32_t *pixels, pixman_region32_t *area, bool opaque, uint
 	return ok && opaque;
 }
 
-/* One synchronous output. Keep visibility in logical units. Track only the top desktop view.
- * Any commit invalidates the old pixels, even if the buffer is reused. */
+// one synchronous output. keep visibility in logical units. track only the top desktop view.
+// any commit invalidates the old pixels, even if the buffer is reused
 static struct weston_compositor *desktop;
 static struct weston_view *tracked;
 static struct wl_listener destroyed, committed;
@@ -385,8 +385,8 @@ static void invalidate_view(struct wl_listener *listener, void *data)
 	unchanged = false;
 }
 
-/* Subtract bounding boxes, including translucent shadows and cursor,
- * in both frames. Keep freshly rendered pixels in SHM for fallback. */
+// subtract bounding boxes, including translucent shadows and cursor,
+// in both frames. keep freshly rendered pixels in SHM for fallback
 static void track_move(pixman_region32_t *move, struct os_drm_compose *cmd)
 {
 	struct weston_view *v;
@@ -476,7 +476,7 @@ static bool compose_color(const pixman_box32_t *damage, int n)
 		pixman_box32_t b = damage[i];
 		cmd.damage[cmd.damage_count++] = (struct drm_clip_rect){b.x1, b.y1, b.x2, b.y2};
 	}
-	/* The original ioctl treats all non-fill boxes as FB copies. */
+	// the original ioctl treats all non fill boxes as FB copies
 	if ((!cmd.moves || ioctl(drm_fd, OS_DRM_MOVE, &cmd)) &&
 	    ioctl(drm_fd, OS_DRM_COMPOSE, &cmd)) {
 		compose_disabled = true;
@@ -518,7 +518,7 @@ static void *drm_output_alloc(void)
 	if (!ioctl(fd, DRM_IOCTL_GET_CAP, &cap) && cap.value &&
 	    !ioctl(fd, DRM_IOCTL_MODE_CREATE_DUMB, &create)) {
 		struct drm_mode_map_dumb map = { .handle = create.handle };
-		/* The headless Pixman backend expects tightly packed rows. */
+		// the headless Pixman backend expects tightly packed rows
 		if (create.pitch == fb.width * 4 &&
 		    create.size >= (uint64_t)create.pitch * fb.height &&
 		    !ioctl(fd, DRM_IOCTL_MODE_MAP_DUMB, &map))
@@ -602,8 +602,8 @@ void os_output_free(void *pixels)
 	}
 }
 
-/* The current driver queues completion before returning from PAGE_FLIP.
- * Never block the compositor on a missing event or a stale cookie. */
+// the current driver queues completion before returning from PAGE_FLIP.
+// never block the compositor on a missing event or a stale cookie
 static bool present_flip(void)
 {
 	struct drm_mode_crtc_page_flip flip = {
@@ -630,7 +630,7 @@ static bool present_flip(void)
 		fprintf(stderr, "weston: missing DRM flip event, using damage updates\n");
 		drm_crtc = 0;
 	}
-	/* The ioctl already presented this frame, even on a read error. */
+	// the ioctl already presented this frame, even on a read error
 	return true;
 }
 
@@ -651,8 +651,8 @@ static int present_shared(uint32_t *pixels, const pixman_box32_t *boxes, int n)
 		first_frame = false;
 		if (full && drm_crtc && present_flip())
 			return 0;
-		/* DIRTYFB may fall back to a CPU blit. Request an explicit
-		 * synchronous latch for ordinary damage on the BCS path. */
+		// DIRTYFB may fall back to a CPU blit. request an explicit
+		// synchronous latch for ordinary damage on the BCS path
 		if (track_frames && !compose_disabled && !checking) {
 			struct os_drm_compose sync = {.fb_id = drm_fb};
 			if (full) {
@@ -667,7 +667,7 @@ static int present_shared(uint32_t *pixels, const pixman_box32_t *boxes, int n)
 				return 0;
 			}
 			compose_disabled = true;
-			/* The firmware buffer may have missed earlier damage. */
+			// the firmware buffer may have missed earlier damage
 			boxes = &screen;
 			n = 1;
 		}
@@ -752,8 +752,8 @@ static int present_pixels(uint32_t *pixels, pixman_region32_t *damage)
 	return 0;
 }
 
-/* Weston passes global damage to the backend. Both DRM and the CPU
- * framebuffer consume physical rectangles. Keep Weston's region intact. */
+// Weston passes global damage to the backend. both DRM and the CPU
+// framebuffer consume physical rectangles. keep Weston's region intact
 int present_frame(uint32_t *pixels, pixman_region32_t *damage)
 {
 	if (ui_scale == 1)
@@ -794,7 +794,7 @@ static int output_init(struct weston_compositor *ec)
 		return -1;
 	if (fb.refresh_millihz >= 48000 && fb.refresh_millihz <= 240000) {
 		out->current_mode->refresh = fb.refresh_millihz;
-		/* Keep half a period for rendering at high refresh rates. */
+		// keep half a period for rendering at high refresh rates
 		int half_ms = 500000 / fb.refresh_millihz;
 		if (ec->repaint_msec > half_ms)
 			ec->repaint_msec = half_ms;

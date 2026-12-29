@@ -43,7 +43,7 @@ int pkg_path(const char *path)
 	size_t n = strnlen(path, PKG_PATH_SIZE);
 	if (!n || n == PKG_PATH_SIZE || path[0] == '/' || path[n - 1] == '/')
 		return 0;
-	/* Packages can add applications/data, never the kernel, configuration or DB. */
+	// packages can add applications/data, never the kernel, configuration or DB
 	if (strncmp(path, "usr/", 4) && strncmp(path, "opt/", 4))
 		return 0;
 	const char *component = path;

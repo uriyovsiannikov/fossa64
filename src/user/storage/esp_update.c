@@ -119,7 +119,7 @@ static int fat_flush(struct fat_state *fs)
 	return error;
 }
 
-/* The project formatter places each of these directories in one cluster. */
+// the project formatter places each of these directories in one cluster
 static int find_short(const struct fat_state *fs, const uint8_t *directory,
     const char name[11], struct fat_file *file)
 {
@@ -198,8 +198,8 @@ static void set_dir_entry(uint8_t *directory, const struct file_change *change)
 	storage_le32(entry + 28, (uint32_t)change->source->bytes);
 }
 
-/* Only match an ESP formatted by this installer for this exact root.
- * Read exactly the chain described by the directory entry. */
+// only match an ESP formatted by this installer for this exact root.
+// read exactly the chain described by the directory entry
 int
 esp_matches_root(const struct storage_io *io, const uint8_t root_uuid[16])
 {
@@ -249,14 +249,14 @@ int esp_update_boot(const struct storage_io *io, const struct esp_file *kernel,
 	    (error = find_short(&fs, boot_dir, "INIT    CPI", &init_change.current)))
 		goto out;
 
-	/* Keep the current files allocated until the new versions are published. */
+	// keep the current files allocated until the new versions are published
 	if ((error = write_new_file(&fs, &kernel_change)) ||
 	    (error = write_new_file(&fs, &init_change)) ||
 	    (error = io->flush(io->context)) ||
 	    (error = fat_flush(&fs)))
 		goto out;
 
-	/* Publish the kernel and initramfs together in their shared sector. */
+	// publish the kernel and initramfs together in their shared sector
 	set_dir_entry(boot_dir, &kernel_change);
 	set_dir_entry(boot_dir, &init_change);
 	if ((error = write_verify(io, boot_offset, boot_dir, io->sector)) ||

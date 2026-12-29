@@ -85,12 +85,12 @@ show_init_banner(void)
 	fputs("\033[0m\033[6;1H", stdout);
 }
 
-/* musl CRT initializes TLS, errno and constructors before entering init. */
+// musl CRT initializes TLS, errno and constructors before entering init
 int
 main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
-	/* The filesystem retains the pathname if X is interrupted by a reboot. */
+	// the filesystem retains the pathname if X is interrupted by a reboot
 	const char *display_socket = "/tmp/.X11-unix/X0";
 	struct stat display_status;
 	if (getpid() == 1 && lstat(display_socket, &display_status) == 0 &&

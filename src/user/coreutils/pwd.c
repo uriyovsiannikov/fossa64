@@ -35,7 +35,7 @@ main(int argc, char **argv)
 		goto usage;
 	const char *path = logical ? getenv("PWD") : NULL;
 	struct stat current, supplied;
-	/* An inherited logical pathname must actually name our working directory. */
+	// an inherited logical pathname must actually name our working directory
 	if (logical_path(path) && stat(".", &current) == 0 &&
 	    stat(path, &supplied) == 0 && current.st_dev == supplied.st_dev &&
 	    current.st_ino == supplied.st_ino) {

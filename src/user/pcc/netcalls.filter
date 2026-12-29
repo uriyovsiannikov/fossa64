@@ -1,5 +1,5 @@
-# Deny dedicated socket and network calls. Close inherited sockets separately
-# before launching the program, since plain read/write still work on them.
+# deny dedicated socket and network calls. close inherited sockets separately
+# before launching the program, since plain read/write still work on them
 short 1 deny
 syscall socket deny
 syscall socketpair deny

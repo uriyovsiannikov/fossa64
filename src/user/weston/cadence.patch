@@ -13,8 +13,8 @@
 +	return 0;
 +}
 +
-+/* The single native output may already have latched during repaint.
-+ * Finish only here, after core has entered REPAINT_AWAITING_COMPLETION. */
++// the single native output may already have latched during repaint.
++// finish only here, after core has entered REPAINT_AWAITING_COMPLETION
 +static int
 +headless_repaint_flush(struct weston_compositor *ec, void *data)
 +{

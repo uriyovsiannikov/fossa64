@@ -304,7 +304,7 @@
 -
 -	count = epoll_wait(loop->epoll_fd, ep, ARRAY_LENGTH(ep), timeout);
 -	if (count < 0)
-+	/* Snapshot the watches. Removed sources live until the destroy pass. */
++	// snapshot the watches. removed sources live until the destroy pass
 +	wl_list_for_each(source, &loop->watches, watch) {
 +		if (count == OS_POLL_MAX) {
 +			errno = EOVERFLOW;
@@ -400,7 +400,7 @@
  	uint32_t format;
  	int offset;
  	struct wl_shm_pool *pool;
-+	/* Pixman retains this address even while the file grows. */
++	// Pixman retains this address even while the file grows
 +	void *mapping;
 +	size_t length;
 +	char *pixels;
@@ -496,8 +496,8 @@
  		return;
  	}
  
-+	/* Keep each buffer mapped across pool growth. A native SHM file
-+	 * cannot shrink while any process holds a mapping. */
++	// keep each buffer mapped across pool growth. a native SHM file
++	// cannot shrink while any process holds a mapping
 +	long page = sysconf(_SC_PAGESIZE);
 +	int delta = offset % page;
 +	buffer->length = (size_t)stride * height + delta;
@@ -510,7 +510,7 @@
 +			free(buffer);
 +			return;
 +		}
-+		/* Legacy clients can still submit a seekable disk file. */
++		// legacy clients can still submit a seekable disk file
 +		buffer->pixels = calloc(height, stride);
 +		if (!buffer->pixels) {
 +			wl_client_post_no_memory(client);
@@ -721,7 +721,7 @@
 - *
 - * \memberof wl_shm_buffer
 - */
-+/* Only the regular-file compatibility path requires a copy. */
++// only the regular file compatibility path requires a copy
  WL_EXPORT void
  wl_shm_buffer_begin_access(struct wl_shm_buffer *buffer)
  {
@@ -1094,7 +1094,7 @@
 -		wl_display_add_shm_format(ec->wl_display, pixel_info->format);
 -	}
 -
-+	/* Only advertise the mandatory XRGB8888 and ARGB8888 formats. */
++	// only advertise the mandatory XRGB8888 and ARGB8888 formats
  	wl_signal_init(&renderer->destroy_signal);
  
  	return 0;

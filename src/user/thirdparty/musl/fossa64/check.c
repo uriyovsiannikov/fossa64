@@ -82,7 +82,7 @@ static int umtx_check(void)
  pid_t parent=getpid(), child=fork(); CHECK(child>=0);
  if(!child) {
   struct timespec delay={0,50000000}; nanosleep(&delay,NULL);
-  /* A matching virtual address in a fork child is a different wait key. */
+  // a matching virtual address in a fork child is a different wait key
   if(__os_raw(SYSCALL_UMTX_WAKE,(long)&word,1,0,0,0,0)!=0 || kill(parent,SIGUSR1)) _exit(93);
   _exit(0);
  }
@@ -294,8 +294,8 @@ static int files_check(void)
  }
  CHECK(record_position==(size_t)record_bytes && raw_files==1 && raw_directories==1);
  CHECK(__os_raw(SYSCALL_GETDENTS,raw_dir,(long)records.words,OS_GETDENTS_MAX,0,0,0)==0);
- /* A short successful batch commits exactly its records to the shared
-  * description; failures and an undersized next batch must not consume one. */
+ // a short successful batch commits exactly its records to the shared
+ // description; failures and an undersized next batch must not consume one
  CHECK(lseek(raw_dir,0,SEEK_SET)==0);
  int shared_dir=dup(raw_dir);
  CHECK(shared_dir>=0);
@@ -330,7 +330,7 @@ static int files_check(void)
  found=0;
  while((entry=readdir(dir))) if(!strcmp(entry->d_name,"data")) found++;
  CHECK(found==1 && closedir(dir)==0);
- /* Unsupported flags must fail before creating or truncating a file. */
+ // unsupported flags must fail before creating or truncating a file
  errno=0;
  CHECK(open("unsupported",O_CREAT|O_WRONLY|O_SYNC,0600)==-1 && errno==EOPNOTSUPP);
  CHECK(stat("unsupported",&st)==-1 && errno==ENOENT);
@@ -546,8 +546,8 @@ static int interval_timer_lifecycle_check(void)
      !timer.it_value.tv_usec && !timer.it_interval.tv_sec && !timer.it_interval.tv_usec);
  const struct itimerval armed={.it_value={60,0},.it_interval={30,0}};
  CHECK(setitimer(ITIMER_REAL,&armed,NULL)==0);
- /* Exiting children leave timer values in reclaimed process allocations.
-  * A later fork must start disarmed even when its parent is armed. */
+ // exiting children leave timer values in reclaimed process allocations.
+ // a later fork must start disarmed even when its parent is armed
  for(int i=0;i<32;i++) {
   pid_t child=fork(); CHECK(child>=0);
   if(!child) {
@@ -658,8 +658,8 @@ static int nested_signal_check(void)
  long number=SYSCALL_KILL;
  unsigned char near_ok,far_ok;
  uint64_t cookie=0xdeadbeefabcdef01ULL;
- /* Signals must preserve the entire SysV red zone, even though the port's
-  * C code normally uses -mno-red-zone. */
+ // signals must preserve the entire SysV red zone, even though the port's
+ // C code normally uses -mno-red-zone
  __asm__ volatile("movq %[cookie], -8(%%rsp); movq %[cookie], -128(%%rsp);"
      "int $0x80; cmpq %[cookie], -8(%%rsp); sete %[near_ok];"
      "cmpq %[cookie], -128(%%rsp); sete %[far_ok]"
@@ -733,7 +733,7 @@ static int power_permissions_check(void)
   struct os_mouse_event mouse;
   if(os_keyboard_poll(&key)!=-1 || errno!=EPERM ||
       os_mouse_poll(&mouse)!=-1 || errno!=EPERM) _exit(124);
-  /* An invalid request tests authorization without invoking firmware. */
+  // an invalid request tests authorization without invoking firmware
   if(__os_raw(SYSCALL_POWER_CONTROL,0,0,0,0,0,0)!=-EPERM) _exit(121);
   if(close(0) || __os_raw(SYSCALL_POWER_CONTROL,0,0,0,0,0,0)!=-EPERM) _exit(122);
   _exit(0);
@@ -763,11 +763,11 @@ static int pcc_status_check(unsigned active, uint64_t denied)
 
 static int pcc_is_restricted(void)
 {
- /* Exercise both a CPU-local route and a BSP service. A null path would
-  * produce EFAULT if the mkdir handler actually ran. */
+ // exercise both a CPU local route and a BSP service. a null path would
+ // produce EFAULT if the mkdir handler actually ran
  return __os_raw(SYSCALL_GET_ABI_VERSION,0,0,0,0,0,0)==-EPERM &&
         __os_raw(SYSCALL_MKDIR,0,0,0,0,0,0)==-EPERM &&
-        __os_raw(256+SYSCALL_GET_ABI_VERSION,0,0,0,0,0,0)==-78; /* Native ENOSYS. */
+        __os_raw(256+SYSCALL_GET_ABI_VERSION,0,0,0,0,0,0)==-78; // native ENOSYS
 }
 
 enum { PCC_WORKERS=4, PCC_ITERATIONS=128 };
@@ -792,7 +792,7 @@ static int pcc_exec_case(int inherited, int expected_error)
   char *args[]={"pcc-probe",inherited ? "inherited" : "plain",NULL};
   execv("/bin/libc-test",args);
   if(!expected_error || errno!=expected_error) _exit(111);
-  /* The rejected image must not change the live credentials or policy. */
+  // the rejected image must not change the live credentials or policy
   if(geteuid()!=1000 || getegid()!=1000 ||
      __os_raw(SYSCALL_ICMP_ECHO,0,0,0,0,0,0)!=-EINVAL) _exit(112);
   _exit(0);
@@ -884,7 +884,7 @@ static int pcc_argument_check(int after_exec)
 {
  uint64_t args[OS_PCC_ARGUMENTS];
  for(unsigned i=0;i<OS_PCC_ARGUMENTS;i++) {
-  /* Unique high bits distinguish registers and expose truncation to 32 bits. */
+  // unique high bits distinguish registers and expose truncation to 32 bits
   args[i]=1ULL<<(58+i);
   if(!after_exec) CHECK(!pcc_bit_test(SYSCALL_GET_ABI_VERSION,8+8*i,4U<<i,OS_PCC_SET));
  }
@@ -934,11 +934,11 @@ static int pcc_limit_check(void)
 {
  CHECK(setgid(1000)==0 && setuid(1000)==0);
  CHECK(!os_pcc_require_exec(pcc_allow_all,sizeof pcc_allow_all));
- /* Keep the probe's own calls unrestricted. These slots are unassigned. */
+ // keep the probe's own calls unrestricted. these slots are unassigned
  for(unsigned i=0;i<OS_PCC_GUARD_LIMIT-1;i++)
   CHECK(!pcc_bit_test(200+i,1,1,OS_PCC_SET));
- /* A new pair consumes the last slot and conflicts with the note. Reusing
-  * an existing pair leaves room. Neither check may change this process. */
+ // a new pair consumes the last slot and conflicts with the note. reusing
+ // an existing pair leaves room. neither check may change this process
  CHECK(!os_pcc_check_exec("/bin/libc-test"));
  CHECK(pcc_bit_rule(pcc_try_launch,200+OS_PCC_GUARD_LIMIT-1,1,1,OS_PCC_SET)==-1 &&
        errno==E2BIG);
@@ -951,7 +951,7 @@ static int pcc_limit_check(void)
  size_t n=sizeof before;
  CHECK(sysctlbyname("kern.pcc",&before,&n,NULL,0)==0 && n==sizeof before);
  CHECK(before.guard_count==OS_PCC_GUARD_LIMIT && before.denied_calls==0);
- /* The probe note adds one openat guard. Reject it before switching images. */
+ // the probe note adds one openat guard. reject it before switching images
  char *args[]={"pcc-probe","plain",NULL};
  CHECK(os_pcc_check_exec("/bin/libc-test")==-1 && errno==E2BIG);
  CHECK(!pcc_bit_rule(pcc_try_launch,200,1,1,OS_PCC_CLEAR));
@@ -960,8 +960,8 @@ static int pcc_limit_check(void)
  CHECK(!memcmp(&before,&after,sizeof before));
  CHECK(geteuid()==1000 && getegid()==1000);
  CHECK(__os_raw(SYSCALL_ICMP_ECHO,0,0,0,0,0,0)==-EINVAL);
- /* A contradiction frees a slot. Fill it by forbidding O_NONBLOCK.
-  * Exec must merge the note's additional bits into this same slot. */
+ // a contradiction frees a slot. fill it by forbidding O_NONBLOCK.
+ // exec must merge the note's additional bits into this same slot
  CHECK(!pcc_bit_test(200,1,1,OS_PCC_CLEAR));
  CHECK(!pcc_bit_test(SYSCALL_OPENAT,18,8,OS_PCC_CLEAR));
  args[1]="combined";
@@ -1003,8 +1003,8 @@ static int pcc_contract_child(void)
  CHECK(!pcc_status_check(0,0));
  pid_t guarded=fork(); CHECK(guarded>=0);
  if(!guarded) {
-  /* The size guard accepts a 52-byte program but rejects a 12-byte one.
-   * Previewing a blocked install must not count as dispatching it. */
+  // the size guard accepts a 52 byte program but rejects a 12 byte one.
+  // previewing a blocked install must not count as dispatching it
   if(pcc_bit_test(SYSCALL_PCC_RESTRICT,9,8,OS_PCC_CLEAR) ||
      pcc_try_launch(pcc_allow_all,sizeof pcc_allow_all)!=-1 || errno!=EPERM ||
      pcc_bit_rule(pcc_try_launch,SYSCALL_OPENAT,17,1,OS_PCC_CLEAR)) _exit(115);
@@ -1039,8 +1039,8 @@ static int pcc_contract_child(void)
  CHECK(!os_pcc_require_exec(pcc_allow_all,sizeof pcc_allow_all));
  CHECK(!pcc_contract_status(1,1,0x40));
  CHECK(!pcc_status_check(0,0));
- /* Inherited permission restrictions must not stand in for the image's
-  * own proof. Demand a bit its otherwise valid note leaves unconstrained. */
+ // inherited permission restrictions must not stand in for the image's
+ // own proof. demand a bit its otherwise valid note leaves unconstrained
  pid_t child=fork(); CHECK(child>=0);
  if(!child) {
   if(pcc_contract_status(1,0,0x40) ||
@@ -1085,8 +1085,8 @@ static int pcc_preflight_change(const char *path)
  CHECK(!os_pcc_check_exec(path));
  int fd=open(path,O_WRONLY);
  CHECK(fd>=0 && lseek(fd,MUSL_PCC_OFFSET+9,SEEK_SET)==MUSL_PCC_OFFSET+9);
- /* Invalidate the proof after the query but before exec. A successful
-  * preflight must not act as a grant bound only to the pathname. */
+ // invalidate the proof after the query but before exec. a successful
+ // preflight must not act as a grant bound only to the pathname
  CHECK(write(fd,"\0",1)==1 && close(fd)==0);
  char *args[]={"pcc-probe","plain",NULL};
  CHECK(execv(path,args)==-1 && errno==ENOEXEC);
@@ -1110,7 +1110,7 @@ static int pcc_check(void)
  pid_t limit=fork(); CHECK(limit>=0);
  if(!limit) {
   pcc_limit_check();
-  _exit(121); /* Only the replacement executable may report success. */
+  _exit(121); // only the replacement executable may report success
  }
  int result;
  CHECK(waitpid(limit,&result,0)==limit && WIFEXITED(result) && WEXITSTATUS(result)==42);
@@ -1179,8 +1179,8 @@ static int module_file_check(void)
 }
 
 #ifndef MUSL_CHECK_SHARED
-/* Switch to the mapping that __unmapself must remove, with no C frame left
- * on that stack. The callee must complete its native exit without returning. */
+// switch to the mapping that __unmapself must remove, with no C frame left
+// on that stack. the callee must complete its native exit without returning
 _Noreturn void unmapself_on_stack(void *top, void *base, size_t length);
 __asm__(".text\n"
         ".type unmapself_on_stack,@function\n"
@@ -1201,7 +1201,7 @@ static int unmapself_check(void)
    char *stack=mmap(NULL,length,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
    if(stack==MAP_FAILED) _exit(98);
    memset(stack,0xa5,length);
-   /* Clear-TID also lies on the removed stack: exit must tolerate this. */
+   // clear TID also lies on the removed stack: exit must tolerate this
    if(syscall(SYS_set_tid_address,stack)!=getpid()) _exit(99);
    unmapself_on_stack(stack+length,stack,length);
   }
@@ -1352,7 +1352,7 @@ static int process_check(void)
 	      tls!=456) _exit(80);
   tls=789;
   if(close(channel[0]) || write(channel[1],"F",1)!=1) _exit(81);
-  _exit(143); /* Must remain a regular exit, not SIGTERM. */
+  _exit(143); // must remain a regular exit, not SIGTERM
  }
  CHECK(close(channel[1])==0);
  char value=0;
@@ -2329,7 +2329,7 @@ static int sysctl_check(void)
   size_t bytes=0;
   int query=sysctl(nodes[i].mib,2,NULL,&bytes,NULL,0);
   if(nodes[i].mib[0]==CTL_NET && query<0 && errno==EAGAIN) continue;
-  /* The QEMU guest has Ethernet but no registered WLAN driver. */
+  // the QEMU guest has Ethernet but no registered WLAN driver
   if(nodes[i].mib[0]==CTL_NET && nodes[i].mib[1]==NET_WLAN && query<0 && errno==ENXIO) continue;
   CHECK(query==0 && bytes>0);
   if(nodes[i].kind==OS_SYSCTL_INT32) CHECK(bytes==sizeof(int32_t));
@@ -2536,8 +2536,8 @@ static int rights_check(void)
  int status; CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==0);
  CHECK(lseek(file,0,SEEK_SET)==0); char text[7]={0}; CHECK(read(file,text,6)==6 && !strcmp(text,"abXYef"));
  CHECK(close(sockets[0])==0);
- /* Prefix bytes do not acquire the following ancillary batch. Peeks install
-  * distinct descriptors while preserving the original queue references. */
+ // prefix bytes do not acquire the following ancillary batch. peeks install
+ // distinct descriptors while preserving the original queue references
  CHECK(socketpair(AF_UNIX,SOCK_STREAM,0,sockets)==0 && write(sockets[0],"pre",3)==3);
  CHECK(rights_send(sockets[0],&file,1,"R",1)==1 && close(file)==0);
  int fds[OS_UNIX_RIGHTS_MAX],truncated; size_t count;
@@ -2549,8 +2549,8 @@ static int rights_check(void)
  CHECK(close(first)==0 && close(fds[0])==0);
  CHECK(rights_receive(sockets[1],fds,1,&count,&truncated,&byte,1,0)==1 && count==1 && !truncated && !(fcntl(fds[0],F_GETFD)&FD_CLOEXEC));
  CHECK(close(fds[0])==0 && close(sockets[0])==0 && close(sockets[1])==0);
- /* Truncation, scalar reads, receiver close and shutdown all release queued
-  * write ends. EOF on the independent pipe detects retained references. */
+ // truncation, scalar reads, receiver close and shutdown all release queued
+ // write ends. EOF on the independent pipe detects retained references
  for(unsigned mode=0;mode<4;mode++) {
   int pipe_fds[2]; CHECK(pipe2(pipe_fds,O_NONBLOCK)==0 && socketpair(AF_UNIX,SOCK_STREAM,0,sockets)==0);
   CHECK(rights_send(sockets[0],&pipe_fds[1],1,"R",1)==1 && close(pipe_fds[1])==0);
@@ -2569,7 +2569,7 @@ static int rights_check(void)
  CHECK(read(pipes[1][0],&byte,1)==0 && read(pipes[0][0],&byte,1)==-1 && errno==EAGAIN);
  CHECK(close(fds[0])==0 && read(pipes[0][0],&byte,1)==0);
  CHECK(close(pipes[0][0])==0 && close(pipes[1][0])==0 && close(sockets[0])==0 && close(sockets[1])==0);
- /* Failure before receive commits leaves both stream data and rights intact. */
+ // failure before receive commits leaves both stream data and rights intact
  CHECK(socketpair(AF_UNIX,SOCK_STREAM|SOCK_NONBLOCK,0,sockets)==0);
  file=open("/tmp/native-rights-file",O_RDWR); CHECK(file>=0);
  int invalid[]={file,-1};
@@ -2583,8 +2583,8 @@ static int rights_check(void)
  CHECK(__os_raw(SYSCALL_UNIX_RECVMSG,sockets[1],(long)&native,0,0,0,0)==-EFAULT);
  CHECK(rights_receive(sockets[1],fds,1,&count,&truncated,&byte,1,0)==1 && count==1 && !truncated);
  CHECK(close(fds[0])==0 && close(file)==0 && close(sockets[0])==0 && close(sockets[1])==0);
- /* Descriptor exhaustion truncates control without retaining speculative
-  * peek references. A later receive still obtains the original capability. */
+ // descriptor exhaustion truncates control without retaining speculative
+ // peek references. a later receive still obtains the original capability
  for(unsigned peek=0;peek<2;peek++) {
   int pipe_fds[2],held[64]; size_t held_count=0;
   CHECK(pipe2(pipe_fds,O_NONBLOCK)==0 && socketpair(AF_UNIX,SOCK_STREAM,0,sockets)==0);
@@ -2602,7 +2602,7 @@ static int rights_check(void)
   while(held_count) CHECK(close(held[--held_count])==0);
   CHECK(close(pipe_fds[0])==0 && close(sockets[0])==0 && close(sockets[1])==0);
  }
- /* Ancillary metadata participates in write backpressure and readiness. */
+ // ancillary metadata participates in write backpressure and readiness
  CHECK(socketpair(AF_UNIX,SOCK_STREAM|SOCK_NONBLOCK,0,sockets)==0);
  file=open("/tmp/native-rights-file",O_RDWR); CHECK(file>=0);
  for(unsigned i=0;i<16;i++) CHECK(rights_send(sockets[0],&file,1,"R",1)==1);
@@ -2611,8 +2611,8 @@ static int rights_check(void)
  for(unsigned i=0;i<16;i++) CHECK(read(sockets[1],&byte,1)==1);
  CHECK(poll(&writable,1,0)==1 && (writable.revents&POLLOUT));
  CHECK(close(file)==0 && close(sockets[0])==0 && close(sockets[1])==0);
- /* Connections can carry rights before accept creates a receiver descriptor.
-  * Listener close must discard those queued rights as well. */
+ // connections can carry rights before accept creates a receiver descriptor.
+ // listener close must discard those queued rights as well
  for(unsigned accept_it=0;accept_it<2;accept_it++) {
   int pipe_fds[2]; CHECK(pipe2(pipe_fds,O_NONBLOCK)==0);
   struct sockaddr_un address={.sun_family=AF_UNIX}; strcpy(address.sun_path,"/tmp/scm-rights-pending");
@@ -2630,8 +2630,8 @@ static int rights_check(void)
   CHECK(close(listener)==0 && read(pipe_fds[0],&byte,1)==0 && close(pipe_fds[0])==0);
   CHECK(unlink(address.sun_path)==0);
  }
- /* Cycles entirely inside ancillary queues have no external owner. Repeating
-  * beyond the socket pool size catches leaks in self and mutual cycles. */
+ // cycles entirely inside ancillary queues have no external owner. repeating
+ // beyond the socket pool size catches leaks in self and mutual cycles
  for(unsigned round=0;round<256;round++) {
   CHECK(socketpair(AF_UNIX,SOCK_STREAM,0,sockets)==0);
   if(round&1) {
@@ -2640,7 +2640,7 @@ static int rights_check(void)
   } else CHECK(rights_send(sockets[0],&sockets[1],1,"S",1)==1);
   CHECK(close(sockets[0])==0 && close(sockets[1])==0);
  }
- /* A reachable queued socket remains usable after the sender closes it. */
+ // a reachable queued socket remains usable after the sender closes it
  int other[2]; CHECK(socketpair(AF_UNIX,SOCK_STREAM,0,sockets)==0 && socketpair(AF_UNIX,SOCK_STREAM,0,other)==0);
  CHECK(rights_send(sockets[0],&other[0],1,"R",1)==1 && close(other[0])==0 && close(sockets[0])==0);
  CHECK(rights_receive(sockets[1],fds,1,&count,&truncated,&byte,1,0)==1 && count==1 && !truncated);
@@ -2709,7 +2709,7 @@ static int spawn_check(void)
  CHECK(close(descriptors[0])==0);
  int status; CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==43);
  CHECK(sigaction(SIGUSR2,&old_action,NULL)==0);
- /* Unsupported job-control attributes must propagate an actual error. */
+ // unsupported job control attributes must propagate an actual error
  CHECK(posix_spawnattr_setpgroup(&attr,0)==0 && posix_spawnattr_setflags(&attr,POSIX_SPAWN_SETPGROUP)==0);
  child=777;
  CHECK(posix_spawn(&child,"/sbin/init",NULL,&attr,args,environment)==ENOSYS && child==777);

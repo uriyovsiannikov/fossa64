@@ -15,8 +15,8 @@
  		mask_image = NULL;
 +	}
 +
-+	/* The native desktop shell stretches a single opaque SHM pixel
-+	 * over its background. Read it only inside the SHM access guard. */
++	// the native desktop shell stretches a single opaque SHM pixel
++	// over its background. read it only inside the SHM access guard
 +	extern bool os_defer_color(uint32_t *, pixman_region32_t *, bool, uint32_t);
 +	uint32_t pixel = 0;
 +	if (!source_clip && !mask_image && !pr->repaint_debug &&

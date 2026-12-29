@@ -1,5 +1,5 @@
-/* Compile with -DPCC_POLICY='"path/to/filter.psc"' and link the resulting
- * object into the main executable. The kernel reads PT_NOTE at exec time. */
+// compile with -DPCC_POLICY='"path/to/filter.psc"' and link the resulting
+// object into the main executable. the kernel reads PT_NOTE at exec time
 #include "abi/pcc.h"
 
 #ifndef PCC_POLICY

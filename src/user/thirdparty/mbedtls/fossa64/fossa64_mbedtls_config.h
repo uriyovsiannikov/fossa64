@@ -3,12 +3,12 @@
 
 #include <mbedtls/mbedtls_config.h>
 
-/* The native port supplies entropy, UTC conversion and socket callbacks. */
+// the native port supplies entropy, UTC conversion and socket callbacks
 #define MBEDTLS_NO_PLATFORM_ENTROPY
 #define MBEDTLS_ENTROPY_HARDWARE_ALT
 #define MBEDTLS_PLATFORM_GMTIME_R_ALT
 #define MBEDTLS_PLATFORM_MS_TIME_ALT
-/* Use the library's IP address parser for certificate SAN checks. */
+// use the library's IP address parser for certificate SAN checks
 #define MBEDTLS_TEST_SW_INET_PTON
 #undef MBEDTLS_NET_C
 #undef MBEDTLS_TIMING_C

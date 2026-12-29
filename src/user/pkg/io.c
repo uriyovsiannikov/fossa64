@@ -78,8 +78,8 @@ int pkg_mkdirs(const char *path)
 			char saved = part[i];
 			part[i] = 0;
 			struct stat st;
-		/* Existing parents may be readable but not writable. Do not
-		 * require permission to recreate directories that already exist. */
+		// existing parents may be readable but not writable. do not
+		// require permission to recreate directories that already exist
 #ifdef PKG_HOST
 			int result = lstat(part, &st);
 #else

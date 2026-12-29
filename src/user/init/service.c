@@ -126,15 +126,15 @@ parse_command(struct service *service, const char *value)
 static bool
 install_policies(const struct service *service, bool preflight)
 {
-	/* Install the contract first. The syscall filter can block further
-	 * changes to either policy, including PCC_REQUIRE_EXEC itself. */
+	// install the contract first. the syscall filter can block further
+	// changes to either policy, including PCC_REQUIRE_EXEC itself
 	const struct certificate *contract = &service->exec_contract;
 	const struct certificate *policy = &service->policy_image;
 	if (contract->size && os_pcc_require_exec(contract->bytes, contract->size))
 		return false;
 	if (preflight) {
-		/* Model the combined guard table before the launcher can deny
-		 * the query itself. Exec rechecks a fresh image at startup. */
+		// model the combined guard table before the launcher can deny
+		// the query itself. exec rechecks a fresh image at startup
 		int rc = policy->size ?
 		    os_pcc_check_launch(service->command, policy->bytes, policy->size) :
 		    os_pcc_check_exec(service->command);
@@ -144,8 +144,8 @@ install_policies(const struct service *service, bool preflight)
 	return !policy->size || !os_pcc_restrict(policy->bytes, policy->size);
 }
 
-/* Keep PID 1 unrestricted. A disposable child asks the kernel to check
- * the exact snapshots before a reload can replace a working policy. */
+// keep PID 1 unrestricted. a disposable child asks the kernel to check
+// the exact snapshots before a reload can replace a working policy
 static bool
 policies_valid(const struct service *service)
 {
@@ -167,8 +167,8 @@ policies_valid(const struct service *service)
 	return waited == child && WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
-/* Snapshot a trusted regular file at config read time. Subsequent
- * restarts use these exact bytes until an administrator reloads init. */
+// snapshot a trusted regular file at config read time. subsequent
+// restarts use these exact bytes until an administrator reloads init
 static bool
 read_policy(struct certificate *image, const char *name)
 {
@@ -490,8 +490,8 @@ open_service_log(const char *name)
 	int fd = open(path, O_WRONLY | O_CREAT | O_NOFOLLOW, 0600);
 	if (fd < 0)
 		return -1;
-	/* One open description is shared by stdout and stderr. The old
-	 * process has been reaped before we seek to the end for a new run. */
+	// one open description is shared by stdout and stderr. the old
+	// process has been reaped before we seek to the end for a new run
 	if (lseek(fd, 0, SEEK_END) < 0) {
 		close(fd);
 		return -1;
@@ -570,8 +570,8 @@ start_service(struct service *service, uint64_t now)
 			    home, user, login, shell,
 			    "PATH=/bin:/sbin:/usr/bin:/usr/sbin", "TERM=xterm", NULL
 			};
-			/* A missing interpreter fails execve. A missing libc makes
-			 * rtld exit 127 before the console shell can start. */
+			// a missing interpreter fails execve. a missing libc makes
+			// rtld exit 127 before the console shell can start
 			bool standard = service->argc == 1 && !strcmp(argv[0], "/bin/sh");
 			restrict_service(service);
 			if (!standard || !service->state.has_status || service->state.status != 127)
@@ -768,8 +768,8 @@ serve_control(uint64_t now)
 	if (used < sizeof(request))
 		return;
 
-	/* One status byte followed by text. A fresh Unix socket has space
-	 * for the whole reply (at most 96 bytes per service). */
+	// one status byte followed by text. a fresh Unix socket has space
+	// for the whole reply (at most 96 bytes per service)
 	char response[1 + MAX_SERVICES * 96] = {0};
 	const char *error = run_request(&request, now, response + 1,
 	    sizeof(response) - 1);

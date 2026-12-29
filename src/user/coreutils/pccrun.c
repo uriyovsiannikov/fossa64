@@ -23,8 +23,8 @@ struct certificate {
 
 _Static_assert(sizeof(struct certificate) == OS_PCC_SYSCALL_MAX, "PSC v1 layout");
 
-/* A length guard, a sequence of comparisons, then the default and match
- * verdicts. Short input always branches to the drop verdict. */
+// a length guard, a sequence of comparisons, then the default and match
+// verdicts. short input always branches to the drop verdict
 static size_t
 compile_list(struct certificate *cert, char *list, bool allow)
 {

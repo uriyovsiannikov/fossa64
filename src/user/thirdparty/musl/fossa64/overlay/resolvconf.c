@@ -32,8 +32,8 @@ int __get_resolv_conf(struct resolvconf *conf, char *search, size_t search_sz)
 	while (fgets(line, sizeof line, f)) {
 		char *p, *z;
 		if (!strchr(line, '\n') && !feof(f)) {
-			/* Ignore lines that get truncated rather than
-			 * potentially misinterpreting them. */
+			// ignore lines that get truncated rather than
+			// potentially misinterpreting them
 			int c;
 			do c = getc(f);
 			while (c != '\n' && c != EOF);
@@ -76,7 +76,7 @@ int __get_resolv_conf(struct resolvconf *conf, char *search, size_t search_sz)
 			continue;
 		for (p=line+7; isspace(*p); p++);
 		size_t l = strlen(p);
-		/* This can never happen anyway with chosen buffer sizes. */
+		// this can never happen anyway with chosen buffer sizes
 		if (l >= search_sz) continue;
 		memcpy(search, p, l+1);
 	}

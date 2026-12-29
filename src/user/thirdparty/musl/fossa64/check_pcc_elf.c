@@ -1,4 +1,4 @@
-/* Linked with the mixed PSC v2 policy in both static and PIE musl tests. */
+// linked with the mixed PSC v2 policy in both static and PIE musl tests
 #include "abi/fcntl.h"
 #include "abi/syscall.h"
 #include <errno.h>
@@ -17,7 +17,7 @@ static void before_main(void)
 {
  early_abi=__os_raw(SYSCALL_GET_ABI_VERSION,0,0,0,0,0,0);
  early_network=__os_raw(SYSCALL_ICMP_ECHO,0,0,0,0,0,0);
- /* Both paths are null. A permitted call reaches the argument validator. */
+ // both paths are null. a permitted call reaches the argument validator
  early_truncate=__os_raw(SYSCALL_OPENAT,OS_AT_FDCWD,0,OS_O_TRUNC,0,0,0);
  early_read=__os_raw(SYSCALL_OPENAT,OS_AT_FDCWD,0,OS_O_CLOEXEC,0,0,0);
  early_nonblock=__os_raw(SYSCALL_OPENAT,OS_AT_FDCWD,0,OS_O_NONBLOCK,0,0,0);
@@ -33,7 +33,7 @@ int main(int argc, char **argv)
  int combined=!initial && !strcmp(argv[1],"combined");
  if(early_nonblock!=(combined ? -EPERM : -EFAULT)) return 105;
  if(!initial && !strcmp(argv[1],"contract")) {
-  /* The next unannotated exec must still be rejected. */
+  // the next unannotated exec must still be rejected
   char *args[]={"pcc-check","--pcc-args-check",NULL};
   if(execv("/sbin/init",args)!=-1 || errno!=EPERM) return 107;
   struct os_pcc_status info;

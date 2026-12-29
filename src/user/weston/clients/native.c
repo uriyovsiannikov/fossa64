@@ -26,7 +26,7 @@ int os_create_anonymous_file(off_t size)
 	return fd;
 }
 
-/* Fossa64 PTYs are anonymous pairs without TIOCSCTTY. */
+// Fossa64 PTYs are anonymous pairs without TIOCSCTTY
 int login_tty(int slave)
 {
 	for (int i = 0; i < 3; i++)
@@ -37,8 +37,8 @@ int login_tty(int slave)
 	return 0;
 }
 
-/* The image has no fontconfig database. Bind the two shipped families
- * directly and retain the underlying FT_Face for the Cairo face lifetime. */
+// the image has no fontconfig database. bind the two shipped families
+// directly and retain the underlying FT_Face for the Cairo face lifetime
 void __wrap_cairo_select_font_face(cairo_t *cr, const char *family,
 	cairo_font_slant_t slant, cairo_font_weight_t weight)
 {

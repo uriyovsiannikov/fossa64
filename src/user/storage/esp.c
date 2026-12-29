@@ -28,7 +28,7 @@ root_entry(char *config, size_t capacity, const uint8_t root_uuid[16])
 	return length;
 }
 
-/* Identify boot managers by path, without claiming their OS still boots. */
+// identify boot managers by path, without claiming their OS still boots
 const char *
 esp_loader_name(const char *path)
 {
@@ -93,7 +93,7 @@ esp_limine_config(char *config, size_t capacity, const uint8_t root_uuid[16],
 	return length;
 }
 
-/* Only ASCII path components that cannot introduce Limine directives. */
+// only ASCII path components that cannot introduce Limine directives
 int
 esp_valid_path(const char *path)
 {
@@ -114,7 +114,7 @@ esp_valid_path(const char *path)
 	return 1;
 }
 
-/* Validate the Fossa64 root stanza and bounded EFI stanzas. */
+// validate the Fossa64 root stanza and bounded EFI stanzas
 int
 esp_config_matches(const uint8_t *data, size_t size, const uint8_t root_uuid[16])
 {
@@ -170,8 +170,8 @@ fat32_plan(const struct storage_io *io, struct fat32_layout *p)
 	uint64_t sectors = io->bytes / io->sector;
 	if (sectors <= RESERVED)
 		return -ENOSPC;
-	/* One sector per cluster. Overestimate FAT size, then derive usable
-	 * clusters. */
+	// one sector per cluster. overestimate FAT size, then derive usable
+	// clusters
 	uint64_t fat =
 	    ((sectors - RESERVED + 2) * 4 + io->sector - 1) / io->sector;
 	uint64_t start = RESERVED + 2 * fat;
@@ -319,7 +319,7 @@ esp_format(const struct storage_io *io, uint32_t hidden, uint32_t serial,
 			    c + 1 == count[i] ? EOC : first[i] + c + 1);
 	uint8_t block[4096];
 	memset(block, 0, sizeof(block));
-	/* Invalidate both boot records before changing allocation metadata. */
+	// invalidate both boot records before changing allocation metadata
 	error = write_at(io, 0, block, io->sector);
 	if (!error)
 		error =
@@ -367,7 +367,7 @@ esp_format(const struct storage_io *io, uint32_t hidden, uint32_t serial,
 	}
 	if ((error = io->flush(io->context)))
 		goto out;
-	/* FSInfo and its backup contain the exact allocation count. */
+	// FSInfo and its backup contain the exact allocation count
 	memset(block, 0, sizeof(block));
 	storage_le32(block, 0x41615252);
 	storage_le32(block + 484, 0x61417272);

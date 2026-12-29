@@ -25,8 +25,8 @@
 +	return timer_update(source, ms_delay, false);
 +}
 +
-+/* Timer dispatch snapshots all due timers before callbacks run.
-+ * A new deadline of now runs on the next dispatch, without recursion. */
++// timer dispatch snapshots all due timers before callbacks run.
++// a new deadline of now runs on the next dispatch, without recursion
 +int
 +os_timer_next_dispatch(struct wl_event_source *source)
 +{
@@ -50,8 +50,8 @@
  	if (!any_should_repaint)
  		return;
 +
-+	/* Native synchronous flips already pace this single output.
-+	 * A positive poll timeout rounds up to a 10 ms scheduler tick. */
++	// native synchronous flips already pace this single output.
++	// a positive poll timeout rounds up to a 10 ms scheduler tick
 +	extern int os_latch_paced(void);
 +	extern int os_timer_next_dispatch(struct wl_event_source *);
 +	if (os_latch_paced()) {

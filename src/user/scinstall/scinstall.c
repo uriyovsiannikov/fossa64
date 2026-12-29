@@ -168,7 +168,7 @@ boot_sources(bool creating_gpt)
 			memcmp(bytes, "070702", 6)))
 			return -EINVAL;
 	}
-	/* Existing GPT partitions already have UUIDs. */
+	// existing GPT partitions already have UUIDs
 	if (!creating_gpt)
 		return 0;
 	int fd = open("/dev/urandom", O_RDONLY);
@@ -387,7 +387,7 @@ main(int argc, char **argv)
 		    stderr);
 		return 1;
 	}
-	/* The privileged installer must never truncate a caller-supplied path. */
+	// the privileged installer must never truncate a caller supplied path
 	if (unlink(JOURNAL_PATH) != 0 && errno != ENOENT) {
 		perror("scinstall: " JOURNAL_PATH);
 		return 1;
@@ -598,8 +598,8 @@ select_disk:
 	error = install_tree_recheck(&tree);
 	if (error)
 		goto failed;
-	/* Revalidate identity and in-use state immediately before launching
-	 * writers. */
+	// revalidate identity and in use state immediately before launching
+	// writers
 	char current_ident[256];
 	struct os_disk_partinfo current;
 	if (ioctl(d.fd, DIOCGPARTINFO, &current) != 0 ||

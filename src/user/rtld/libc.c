@@ -1,4 +1,4 @@
-/* Run constructors only once musl has installed TLS and environ. */
+// run constructors only once musl has installed TLS and environ
 typedef void (*hook)(void);
 static hook init, fini;
 

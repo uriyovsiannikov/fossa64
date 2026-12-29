@@ -46,7 +46,7 @@ sfs_format(const struct storage_io *io, uint32_t inodes)
 		return error;
 	if (!io->write || !io->read || !io->flush)
 		return -EINVAL;
-	/* Publish the superblock only after all metadata is durable. */
+	// publish the superblock only after all metadata is durable
 	memset(block, 0, sizeof(block));
 	if ((error = put_block(io, 0, block)) ||
 	    (error = io->flush(io->context)))

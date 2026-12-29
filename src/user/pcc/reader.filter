@@ -1,5 +1,5 @@
-# Embedded policy for pcccat. Allow the dynamic loader and descriptor I/O.
-# No fork, exec or network calls. Existing descriptors remain available.
+# embedded policy for pcccat. allow the dynamic loader and descriptor I/O.
+# no fork, exec or network calls. existing descriptors remain available
 short 49 deny
 syscall exit pass
 syscall exit_group pass

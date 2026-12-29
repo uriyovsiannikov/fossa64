@@ -13,8 +13,8 @@ static const uint8_t esp_type[16] = {0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8,
 static const uint8_t root_type[16] = {0x46, 0x4c, 0x49, 0x53, 0, 0x53, 0,
     0x40, 0x80, 0, 0x4f, 0x50, 0x45, 0x4e, 0x53, 0x49};
 
-/* Reject existing boot records (including the backup FAT32 boot sector)
- * and common filesystem signatures. Zeroes here do not prove a disk empty. */
+// reject existing boot records (including the backup FAT32 boot sector)
+// and common filesystem signatures. zeroes here do not prove a disk empty
 static int
 check_header(struct storage_io *io, uint64_t base)
 {

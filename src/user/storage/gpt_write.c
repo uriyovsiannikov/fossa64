@@ -148,7 +148,7 @@ gpt_layout_write(
 	    verify(io, (layout.sectors - 1) * io->sector, block, io->sector);
 	if (error)
 		goto out;
-	/* Publish the protective MBR only after both GPT copies are durable. */
+	// publish the protective MBR only after both GPT copies are durable
 	memset(block, 0, io->sector);
 	block[447] = 0;
 	block[448] = 2;
@@ -182,8 +182,8 @@ read_lba(const uint8_t *p)
 	return value;
 }
 
-/* Accept only the standard 128 x 128 layout. Reconstruct both headers
- * with the observed disk ID, bounds and array CRC, then compare every byte. */
+// accept only the standard 128 x 128 layout. reconstruct both headers
+// with the observed disk ID, bounds and array CRC, then compare every byte
 int
 gpt_space_plan(const struct storage_io *io, struct gpt_space *space)
 {
@@ -224,7 +224,7 @@ gpt_space_plan(const struct storage_io *io, struct gpt_space *space)
 			return -EINVAL;
 	}
 
-	/* Insertion sort the occupied extents without renumbering any entries. */
+	// insertion sort the occupied extents without renumbering any entries
 	struct extent { uint64_t start, end; } used[128];
 	unsigned count = 0;
 	for (unsigned i = 0; i < 128; i++) {
@@ -297,7 +297,7 @@ gpt_space_apply(const struct storage_io *io, const struct gpt_space *approved,
 			error = -EINVAL;
 			goto out;
 		}
-		/* Empty slots also exclude the all-zero UUID. */
+		// empty slots also exclude the all zero UUID
 		for (unsigned j = 0; j < 128; j++)
 			if (!memcmp(ids + i, now->entries + j * 128 + 16, 16)) {
 				error = -EINVAL;
@@ -310,8 +310,8 @@ gpt_space_apply(const struct storage_io *io, const struct gpt_space *approved,
 	entry(now->entries + (now->root_number - 1) * 128, sfs_type, ids + 16,
 	    l->root_first, l->root_sectors, "Fossa64");
 	uint32_t crc = storage_crc32(now->entries, TABLE_BYTES);
-	/* Make the backup durable and verify it before touching the primary.
-	 * Never rewrite the protective MBR or an existing partition. */
+	// make the backup durable and verify it before touching the primary.
+	// never rewrite the protective MBR or an existing partition
 	for (int backup = 1; backup >= 0; backup--) {
 		uint8_t block[4096];
 		header(block, io, l, now->disk_id, crc, backup);

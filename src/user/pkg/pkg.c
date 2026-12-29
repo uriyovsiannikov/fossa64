@@ -46,7 +46,7 @@ static int ensure_directory(const char *relative)
 	return 0;
 }
 
-/* Hold the lock for the process lifetime. A killed process releases it too. */
+// hold the lock for the process lifetime. a killed process releases it too
 static int lock_database(void)
 {
 	char path[256];
@@ -159,7 +159,7 @@ static int installed_record(const char *name, struct pkg_archive *package,
 	return 0;
 }
 
-/* An incomplete installation still reserves all its paths. */
+// an incomplete installation still reserves all its paths
 static int check_reservations(const struct pkg_archive *package)
 {
 	char path[256];
@@ -248,7 +248,7 @@ static int check_parents(const char *path)
 	return 0;
 }
 
-/* A missing payload was never written or was removed by a previous attempt. */
+// a missing payload was never written or was removed by a previous attempt
 static int check_payload(const struct pkg_file *file, bool incomplete)
 {
 	struct stat st;
@@ -270,7 +270,7 @@ static int check_payload(const struct pkg_file *file, bool incomplete)
 			int matches = size == file->size &&
 			    (st.st_mode & 07777) == file->mode &&
 			    memcmp(hash, file->hash, sizeof(hash)) == 0;
-			/* Interrupted writes keep the installer's private mode. */
+			// interrupted writes keep the installer's private mode
 			if (incomplete && (st.st_mode & 07777) == 0600 &&
 			    st.st_uid == geteuid())
 				matches = 1;
@@ -285,7 +285,7 @@ static int check_payload(const struct pkg_file *file, bool incomplete)
 
 static int sync_record(int fd)
 {
-	/* RAM filesystems need no flush. */
+	// RAM filesystems need no flush
 	return fsync(fd) == 0 || errno == EOPNOTSUPP ? 0 : -1;
 }
 
@@ -409,8 +409,8 @@ static int install_archive(const uint8_t *data, size_t size,
 		goto release;
 	if (check_reservations(&package))
 		goto release;
-	/* O_EXCL reserves ownership before any payload is written. Keep pending
-	 * records on error so partial installations are visible after a reboot. */
+	// O_EXCL reserves ownership before any payload is written. keep pending
+	// records on error so partial installations are visible after a reboot
 	int record = open(db, O_WRONLY | O_NOFOLLOW | O_CREAT | O_EXCL, 0644);
 	if (record < 0) {
 		perror("pkg: reserve installation record");
@@ -444,7 +444,7 @@ static int install_archive(const uint8_t *data, size_t size,
 		if (written < 0)
 			goto failed;
 	}
-	/* Only the low byte changes. Keep the manifest usable after interruption. */
+	// only the low byte changes. keep the manifest usable after interruption
 	if (sync_record(record) < 0 ||
 	    set_record_state(record, PKG_INSTALLED) < 0)
 		goto failed;
@@ -824,7 +824,7 @@ int main(int argc, char **argv)
 {
 	signal(SIGPIPE, SIG_IGN);
 #ifdef PKG_HOST
-	/* Host integration tests use an isolated filesystem tree. */
+	// host integration tests use an isolated filesystem tree
 	if (argc >= 3 && strcmp(argv[1], "-r") == 0) {
 		if (argv[2][0] != '/')
 			return fail("installation root must be absolute");

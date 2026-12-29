@@ -113,8 +113,7 @@ append(struct install_tree *tree, const char *relative)
 		tree->required_blocks +=
 		    (e->size + 4095) / 4096 + (e->size > 12 * 4096 ? 1 : 0);
 	}
-	/* Conservative space for directory records and directory data blocks.
-	 */
+	// conservative space for directory records and directory data blocks
 	tree->required_blocks += 2;
 	tree->count++;
 	return 0;
@@ -382,7 +381,7 @@ install_tree_verify(struct install_tree *tree, const char *target,
 	if (error)
 		return error;
 
-	/* SilliconFS fsync flushes the backing device, including directory metadata. */
+	// SilliconFS fsync flushes the backing device, including directory metadata
 	strcpy(tree->failed_path, "/");
 	int root = open(target, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
 	if (root < 0)

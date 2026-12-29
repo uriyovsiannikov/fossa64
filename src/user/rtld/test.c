@@ -1,4 +1,4 @@
-/* This init runs only inside the disposable rtld-check ISO. */
+// this init runs only inside the disposable rtld-check ISO
 #include <stdio.h>
 #include <unistd.h>
 #include <sys/wait.h>
@@ -108,7 +108,7 @@ int main(void)
 int answer = 40;
 static int private_data = 7;
 int increment(void) { return ++private_data; }
-/* Return the real DSO address, not the executable's PLT entry. */
+// return the real DSO address, not the executable's PLT entry
 void *fixture_code(void) { return (void *)increment; }
 __attribute__((constructor)) static void start(void) { answer++; }
 __attribute__((destructor)) static void finish(void) { puts("fixture fini"); }

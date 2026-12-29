@@ -1,4 +1,4 @@
-# Exercise number and argument decisions in one executable note.
+# exercise number and argument decisions in one executable note
 short 49 deny
 syscall socket deny
 syscall icmp_echo deny

@@ -71,7 +71,7 @@ static int fetch_release(struct pkg_archive *archive, uint8_t **package_bytes)
 	if (!index || memchr(index, 0, index_size)) goto done;
 	entries = calloc(PKG_MAX_PACKAGES, sizeof(*entries));
 	if (!entries) { fputs("sysupgrade: cannot allocate repository index\n", stderr); goto done; }
-	/* HTTP bodies already have a trailing NUL; parse the owned buffer in place. */
+	// HTTP bodies already have a trailing NUL; parse the owned buffer in place
 	const char *parse_error = pkg_index_parse((char *)index, entries, &count);
 	if (parse_error) { fprintf(stderr, "sysupgrade: repository index: %s\n", parse_error); goto done; }
 	for (size_t i = 0; i < count; i++)
