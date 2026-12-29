@@ -782,7 +782,7 @@ virtio_rng_probe_done:
 		if (result == KERNEL_ENTROPY_OK) {
 			klog_status("VirtIO RNG", true,
 			    "QEMU transitional legacy PCI I/O; manager returned host-provided candidate only");
-			klog("virtio rng completion bytes ");
+			klog("VirtIO RNG: completion bytes ");
 			klog_u64(candidate.bytes_written);
 			klog("; bytes not credited as trusted entropy and not used for CSPRNG/ISN\n");
 		} else {
@@ -799,7 +799,11 @@ virtio_rng_probe_done:
 	if (iwl_present) {
 		const char *path = "/boot/modules/iwlprobe.ko";
 		enum kernel_module_error result = kernel_module_load_path("iwlprobe", path);
-		klog_status("iwlprobe", result == KERNEL_MODULE_OK, path);
+		if (result != KERNEL_MODULE_OK) {
+			klog("iwlprobe: module load error ");
+			klog_u64(result);
+			klog("\n");
+		}
 	}
 	if (i219_present || qemu_e1000_present) {
 		const char *module = i219_present ? "i219" : "e1000";

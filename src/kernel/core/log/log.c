@@ -159,8 +159,11 @@ klog_status(const char *component, bool success, const char *detail)
 {
 	char line[192];
 	size_t length = 0;
-	const char *parts[] = { component, ": ", success ? "ready" :
-	    (detail && *detail ? detail : "failed") };
+	/* Detailed success reports are optional. Keep milestones and failures. */
+	if (success && detail && *detail && !verbose_boot)
+		return;
+	const char *parts[] = { component, ": ", detail && *detail ? detail :
+	    (success ? "ready" : "failed") };
 
 	for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++)
 		for (const char *p = parts[i]; *p && length < sizeof(line) - 1; p++)
