@@ -1,11 +1,11 @@
-#ifndef OPENSILLICON_ABI_TCP_DIAG_H
-#define OPENSILLICON_ABI_TCP_DIAG_H
+#ifndef FOSSA64_ABI_TCP_DIAG_H
+#define FOSSA64_ABI_TCP_DIAG_H
 
 #include <stdint.h>
 
 #define OS_TCP_DIAG 0x4f01U
 
-/* Read-only OpenSillicon TCP socket snapshot (IPPROTO_TCP). */
+/* Read-only Fossa64 TCP socket snapshot (IPPROTO_TCP). */
 struct os_tcp_diag {
 	uint32_t state;
 	uint32_t receive_window;

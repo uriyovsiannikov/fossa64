@@ -1,5 +1,5 @@
-#ifndef OPENSILLICON_COMMON_UUID_H
-#define OPENSILLICON_COMMON_UUID_H
+#ifndef FOSSA64_COMMON_UUID_H
+#define FOSSA64_COMMON_UUID_H
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>

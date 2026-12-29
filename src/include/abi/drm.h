@@ -140,7 +140,7 @@ struct os_drm_cursor {
 	uint64_t pixels;
 };
 
-/* OpenSillicon private, synchronous XRGB8888 presentation. The first
+/* Fossa64 private, synchronous XRGB8888 presentation. The first
  * fills boxes use color, the rest read the dumb FB. Boxes partition the
  * entire output, including unchanged areas needed to replay old damage.
  * With count=fills=0 all pixels are in the FB. Success always means
