@@ -488,6 +488,10 @@ $(BUILD_DIR)/pcc_native.o: src/kernel/module/pcc_native.c src/include/kernel/pcc
 $(BUILD_DIR)/pcc_program.o: src/kernel/core/pcc/program.c src/include/kernel/pcc_program.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
 
+$(BUILD_DIR)/pcc_notes.o: src/kernel/core/pcc/notes.c src/include/kernel/pcc_syscall.h \
+		src/include/abi/pcc.h | $(BUILD_DIR)
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
+
 $(BUILD_DIR)/pcc_syscalls.o: src/kernel/core/pcc/syscalls.c src/include/kernel/pcc_syscall.h \
 		src/include/kernel/pcc_program.h src/include/abi/syscall_list.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
@@ -627,7 +631,7 @@ KERNEL_OBJECTS := $(BUILD_DIR)/main.o $(BUILD_DIR)/boot.o $(BUILD_DIR)/boot_entr
 	$(BUILD_DIR)/nouveau_memory.o $(BUILD_DIR)/nouveau_memory_dma.o \
 	$(BUILD_DIR)/nouveau_vram.o $(BUILD_DIR)/nouveau_vram_pci.o $(BUILD_DIR)/nouveau_vram_pool.o $(BUILD_DIR)/nouveau_channel.o $(BUILD_DIR)/nouveau_channel_pci.o $(BUILD_DIR)/nouveau_upload.o $(BUILD_DIR)/nouveau_engine.o $(BUILD_DIR)/nouveau_engine_pci.o $(BUILD_DIR)/nouveau_upload_pci.o $(BUILD_DIR)/nouveau_supervisor.o $(BUILD_DIR)/nouveau_pll.o \
 	$(BUILD_DIR)/dma_ring.o $(BUILD_DIR)/netbuf.o $(BUILD_DIR)/netdev.o \
-	$(BUILD_DIR)/pcc_program.o $(BUILD_DIR)/pcc_syscalls.o $(BUILD_DIR)/pcc.o \
+	$(BUILD_DIR)/pcc_program.o $(BUILD_DIR)/pcc_syscalls.o $(BUILD_DIR)/pcc_notes.o $(BUILD_DIR)/pcc.o \
 	$(BUILD_DIR)/udp_socket.o $(BUILD_DIR)/tcp_socket.o \
 	$(BUILD_DIR)/network_service.o \
 	$(BUILD_DIR)/cyclone/cyclone_net.o $(CYCLONE_STACK_OBJECTS) \
