@@ -55,12 +55,23 @@ deny: drop
 
 ```sh
 python3 src/tools/packers/pcc.py --syscalls example.filter example.psc
+make pcc-checker
+src/build/pcc-check --syscalls example.psc
 ```
 
 In a root image built with `populate_root --pcc-policy example.psc`
 the file is available at `/etc/pcc/example.psc`. The Makefile builds
-`src/user/pcc/netcalls.filter` this way. An installed file is inert until
-a caller selects it.
+`src/user/pcc/netcalls.filter` and `src/user/pcc/readopen.filter` this way.
+An installed file is inert until a caller selects it.
+
+The host checker links the kernel verifier and reports blocked names and
+argument tests. Pass multiple files to preview their intersection in order.
+The host process keeps its own permissions.
+
+```sh
+make src/build/pcc/netcalls.psc src/build/pcc/readopen.psc
+src/build/pcc-check --syscalls src/build/pcc/netcalls.psc src/build/pcc/readopen.psc
+```
 
 The assembler expands `syscall NAME label` to `eq 0 NUMBER label`.
 The input to this PSC v1 program is exactly one byte containing the native
@@ -210,5 +221,9 @@ of `openat` flags with the reference interpreter.
 uses two-CPU QEMU guests to test static and dynamic executables, early
 constructors, failure rollback, fork, exec and threads. `make musl-system-check`
 drives the live console through the public `pccrun` interface.
+`make check-pcc-init` checks PID 1 with a valid note, a corrupted rank,
+duplicate proofs and a policy on the runtime loader. A control image
+changes only the loader note type to verify handling of unrelated notes.
 `make check-pcc-services` exercises real init and svctl with a disposable
 root, including a failed policy reload and a subsequent restart.
+Use `make -j4 check-pcc-all` to run the full suite including Ethernet.
