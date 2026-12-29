@@ -2441,58 +2441,60 @@ replace_process_image(struct interrupt_frame *frame, const void *image,
 	return new_frame;
 }
 
+/* Take a private snapshot using execute permissions, without opening a
+ * userspace descriptor. Callers must never return the image to userspace. */
+static int
+snapshot_executable(const char *path, char canonical[VFS_PATH_MAX],
+    struct os_credentials *credentials, bool *set_id, void **image, size_t *size)
+{
+	struct vnode *executable = NULL;
+
+	if (current_process == NULL || path == NULL)
+		return -EFAULT;
+	int rc = process_resolve_path(path, canonical, VFS_PATH_MAX);
+	if (rc != 0)
+		return rc;
+	*credentials = current_process->group->credentials;
+	rc = vfs_lookup_as(canonical, credentials->effective_uid,
+	    credentials->effective_gid, &executable);
+	if (rc != 0)
+		return rc;
+	if (executable->type != VNODE_REGULAR || !vfs_access(executable,
+	    credentials->effective_uid, credentials->effective_gid,
+	    VFS_ACCESS_EXEC)) {
+		vnode_put(executable);
+		return -EACCES;
+	}
+	/* A self-selected filter must never control a set-ID program's ability
+	 * to drop privileges or perform its own security checks. */
+	*set_id = (executable->mode & 06000U) != 0;
+	if (*set_id && (current_process->group->syscalls.active ||
+	    current_process->group->exec_contract.active)) {
+		vnode_put(executable);
+		return -EPERM;
+	}
+	rc = read_executable_image(executable, image, size);
+	if (rc == 0) {
+		if ((executable->mode & 04000U) != 0)
+			credentials->effective_uid = executable->uid;
+		if ((executable->mode & 02000U) != 0)
+			credentials->effective_gid = executable->gid;
+	}
+	vnode_put(executable);
+	return rc;
+}
+
 struct interrupt_frame *
 process_exec_path_env(struct interrupt_frame *frame, const char *path,
 	size_t argc, const char *const argv[], size_t envc, const char *const envp[], uint64_t *error)
 {
 	size_t image_size;
-	struct vnode *executable = NULL;
 	struct os_credentials credentials;
 	char canonical[VFS_PATH_MAX];
+	bool set_id;
 	void *image;
 	struct interrupt_frame *result;
-	int rc;
-
-	if (current_process == NULL || path == NULL) {
-		*error = EFAULT;
-		return frame;
-	}
-	rc = process_resolve_path(path, canonical, sizeof(canonical));
-	if (rc != 0) {
-		*error = (uint64_t)-rc;
-		return frame;
-	}
-	credentials = current_process->group->credentials;
-	rc = vfs_lookup_as(canonical, credentials.effective_uid,
-	    credentials.effective_gid, &executable);
-	if (rc != 0) {
-		*error = (uint64_t)-rc;
-		return frame;
-	}
-	if (executable->type != VNODE_REGULAR || !vfs_access(executable,
-	    credentials.effective_uid, credentials.effective_gid,
-	    VFS_ACCESS_EXEC)) {
-		vnode_put(executable);
-		*error = EACCES;
-		return frame;
-	}
-	/* A self-selected filter must never control a set-ID program's ability
-	 * to drop privileges or perform its own security checks. */
-	bool set_id = (executable->mode & 06000U) != 0;
-	if (set_id && (current_process->group->syscalls.active ||
-	    current_process->group->exec_contract.active)) {
-		vnode_put(executable);
-		*error = EPERM;
-		return frame;
-	}
-	rc = read_executable_image(executable, &image, &image_size);
-	if (rc == 0) {
-		if ((executable->mode & 04000U) != 0)
-			credentials.effective_uid = executable->uid;
-		if ((executable->mode & 02000U) != 0)
-			credentials.effective_gid = executable->gid;
-	}
-	vnode_put(executable);
+	int rc = snapshot_executable(path, canonical, &credentials, &set_id, &image, &image_size);
 	if (rc != 0) {
 		*error = (uint64_t)-rc;
 		return frame;
