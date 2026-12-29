@@ -117,7 +117,10 @@ controller(void)
 	const char *bad[] = {
 		"pcc=missing", "pcc=../worker", "pcc=worker\npcc=worker", "pcc=",
 		"pcc_exec=missing", "pcc_exec=../worker", "pcc_exec=worker\npcc_exec=worker",
-		"pcc_exec=", "pcc=worker\npcc_exec=missing"
+		"pcc_exec=", "pcc=worker\npcc_exec=missing",
+		/* Even a valid allow-all contract requires an explicit note.
+		 * This unannotated worker must keep its previous configuration. */
+		"pcc_exec=worker", "pcc=worker\npcc_exec=worker"
 	};
 	for (size_t i = 0; i < sizeof(bad) / sizeof(*bad); i++) {
 		char line[192];
