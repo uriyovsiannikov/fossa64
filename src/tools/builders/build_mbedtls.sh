@@ -33,7 +33,7 @@ if [ "$target" = host ]; then
 fi
 for file in "$source"/library/*.c "$port/tls_platform.c"; do
     object="$build/$(basename "$file" .c).o"
-    "$cc" $flags -c "$file" -o "$object"
+    "$cc" $flags "-ffile-prefix-map=$root=." -c "$file" -o "$object"
 done
 python3 - "$source" "$build" <<'PY'
 from pathlib import Path
