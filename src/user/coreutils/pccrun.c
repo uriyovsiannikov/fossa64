@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
-#include <sys/opensillicon.h>
+#include <sys/fossa64.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
 
@@ -141,20 +141,23 @@ main(int argc, char **argv)
 				printf("%u %s\n", i, names[i]);
 		return fflush(stdout) == EOF;
 	}
+	bool contract = argc >= 4 && !strcmp(argv[1], "-e");
 	if (argc >= 4 && (!strcmp(argv[1], "-d") || !strcmp(argv[1], "-a")))
 		size = compile_list(&cert, argv[2], !strcmp(argv[1], "-a"));
-	else if (argc >= 4 && !strcmp(argv[1], "-f"))
+	else if (contract || (argc >= 4 && !strcmp(argv[1], "-f")))
 		size = read_policy(&cert, argv[2]);
 	else {
-		fputs("usage: pccrun -l | pccrun -s | pccrun (-d names | -a names | -f file.psc) command [args...]\n"
+		fputs("usage: pccrun -l | -s\n"
+		    "       pccrun (-d names | -a names | -f file.psc | -e required.psc) command [args...]\n"
+		    "-e requires matching executable notes on this and every subsequent exec.\n"
 		    "names are comma-separated. -a requires execve and includes exit, exit_group and sigreturn.\n",
 		    stderr);
 		return 2;
 	}
 	if (!size)
 		return 2;
-	if (os_pcc_restrict(&cert, size)) {
-		perror("pccrun: policy rejected");
+	if (contract ? os_pcc_require_exec(&cert, size) : os_pcc_restrict(&cert, size)) {
+		perror(contract ? "pccrun: contract rejected" : "pccrun: policy rejected");
 		return 1;
 	}
 	execvp(argv[3], argv + 3);
