@@ -753,7 +753,7 @@ static int pcc_is_restricted(void)
   * produce EFAULT if the mkdir handler actually ran. */
  return __os_raw(SYSCALL_GET_ABI_VERSION,0,0,0,0,0,0)==-EPERM &&
         __os_raw(SYSCALL_MKDIR,0,0,0,0,0,0)==-EPERM &&
-        __os_raw(256+SYSCALL_GET_ABI_VERSION,0,0,0,0,0,0)==-ENOSYS;
+        __os_raw(256+SYSCALL_GET_ABI_VERSION,0,0,0,0,0,0)==-78; /* Native ENOSYS. */
 }
 
 static void *pcc_worker(void *arg)
