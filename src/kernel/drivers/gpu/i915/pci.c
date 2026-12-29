@@ -359,10 +359,6 @@ i915_boot_probe(const struct pci_device_info *d, enum i915_probe_mode mode,
 	}
 	bool direct = base < aperture.base || base >= aperture.base + span;
 	uint64_t offset = direct ? base : base - aperture.base;
-	klog(direct ? "i915: checking physical GOP framebuffer against DSM, bytes=" :
-	    "i915: checking BAR2 framebuffer, bytes=");
-	klog_u64(size);
-	klog("\n");
 	snapshot.status = "8086:7d51 detected, display probe disabled";
 	if (mode == I915_IDENTIFY)
 		return;
