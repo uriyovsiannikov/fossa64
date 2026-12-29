@@ -96,6 +96,10 @@ net_device_receive(struct net_device *device, size_t budget,
 	    packets == NULL || capacity == 0 || capacity > NET_DEVICE_RX_BATCH_MAX ||
 	    budget == 0 || budget > capacity)
 		return NET_DEVICE_INVALID;
+	/* A driver that overstates its count must not expose stale references
+	 * from the caller's previous batch to validation or cleanup. */
+	for (size_t i = 0; i < capacity; i++)
+		packets[i] = (struct netbuf_ref){0};
 	result = device->operations->receive(device, budget, packets, capacity,
 	    count);
 	if (result != NET_DEVICE_OK) {
