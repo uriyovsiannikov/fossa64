@@ -5,6 +5,9 @@ startup. The boot CPU copies and checks the program before publishing it.
 A missing or rejected filter halts boot. Ordinary images without a filter
 or PCC options keep the existing receive path.
 
+The [syscall filter](../../core/pcc/README.md) shares this verifier.
+It uses a separate certificate format and can run without an RX policy.
+
 | Target | Boot mode | Late module policy |
 | --- | --- | --- |
 | `make run-live` | No filter | Normal |
