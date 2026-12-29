@@ -4,7 +4,7 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 target=${1:-native}
 case "$target" in
     native) cc=${CC:-gcc}; build=$root/src/build/mbedtls ;;
-    host) cc=${HOST_CC:-cc}; build=$root/src/build/mbedtls-host ;;
+    host) cc=${HOST_CC:-cc}; build=${2:?host build directory required} ;;
     *) echo "usage: $0 [native|host]" >&2; exit 2 ;;
 esac
 source=$root/src/user/thirdparty/mbedtls
@@ -16,9 +16,11 @@ stamp="$build/.inputs"
 temporary="$stamp.tmp.$$"
 trap 'rm -f "$temporary"' EXIT HUP INT TERM
 {
-    find "$source/include" "$source/library" "$source/3rdparty" \
-        "$root/src/build/musl/sysroot/include" -type f -print0 |
-        sort -z | xargs -0 sha256sum
+    set -- "$source/include" "$source/library" "$source/3rdparty"
+    if [ "$target" = native ]; then
+        set -- "$@" "$root/src/build/musl/sysroot/include"
+    fi
+    find "$@" -type f -print0 | sort -z | xargs -0 sha256sum
     sha256sum "$0" "$port/fossa64_mbedtls_config.h" "$port/tls_platform.c"
     "$cc" --version
 } | sha256sum >"$temporary"
