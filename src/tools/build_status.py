@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Quiet make shell and shared terminal progress for OpenSillicon builds.
+"""Quiet make shell and shared terminal progress for Fossa64 builds.
 
 The real command and its output go to a per-target log. A small flock-protected
 state file coordinates one live terminal line across parallel make jobs and
