@@ -1,5 +1,5 @@
-#ifndef OPEN_SILLICON_UX_PORT_H
-#define OPEN_SILLICON_UX_PORT_H
+#ifndef FOSSA64_UX_PORT_H
+#define FOSSA64_UX_PORT_H
 #include <stdint.h>
 #include <stddef.h>
 #include "ux_user.h"
@@ -36,7 +36,7 @@ typedef uint64_t ULONG64;
 #define UX_SLAVE_REQUEST_DATA_MAX_LENGTH 2048
 #define UX_SYSTEM_THREAD_LOWEST_PRIORITY 31
 #define UX_MAX_PRIORITIES 32
-static const UCHAR _ux_system_port_version_string[] = "USBX OpenSillicon x86_64 standalone";
+static const UCHAR _ux_system_port_version_string[] = "USBX Fossa64 x86_64 standalone";
 _Static_assert(sizeof(ULONG) == 4, "USBX descriptor words must be 32 bits");
 _Static_assert(sizeof(ALIGN_TYPE) == sizeof(void *), "USBX alignment must hold a pointer");
 #endif

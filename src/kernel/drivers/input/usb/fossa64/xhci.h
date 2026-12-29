@@ -1,5 +1,5 @@
-#ifndef OPEN_SILLICON_XHCI_H
-#define OPEN_SILLICON_XHCI_H
+#ifndef FOSSA64_XHCI_H
+#define FOSSA64_XHCI_H
 
 #include <stdbool.h>
 #include <stdint.h>
