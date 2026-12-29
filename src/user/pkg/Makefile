@@ -124,7 +124,7 @@ GLIB_READY := $(BUILD_DIR)/glib/.ready
 .PHONY: glib
 glib: $(GLIB_READY)
 
-$(GLIB_READY): src/tools/builders/build_glib.sh src/tools/builders/patches/glib-opensillicon-credentials.patch src/tools/builders/meson_cross.py src/tools/builders/build_helpers.sh \
+$(GLIB_READY): src/tools/builders/build_glib.sh src/tools/builders/patches/glib-fossa64-credentials.patch src/tools/builders/meson_cross.py src/tools/builders/build_helpers.sh \
 		$(LIBC_ARCHIVE) $(LIBFFI_ARCHIVE) $(PCRE2_ARCHIVE) $(LIBZ_ARCHIVE) src/mk/common.mk
 	sh src/tools/builders/build_glib.sh
 
@@ -1398,7 +1398,7 @@ $(DISPLAY_INFO_READY): src/tools/builders/build_libdisplay_info.sh src/tools/bui
 	sh src/tools/builders/build_libdisplay_info.sh
 $(XFCE_WINDOWING_READY): src/tools/builders/build_libxfce4windowing.sh src/tools/builders/build_xfce_dev_tools.sh src/tools/builders/meson_cross.py $(DISPLAY_INFO_READY) $(WNCK_READY) $(XRANDR_ARCHIVE)
 	sh src/tools/builders/build_libxfce4windowing.sh
-$(XFCE_PANEL_BINARY): src/tools/builders/build_xfce4_panel.sh src/tools/builders/xfce_panel_static.py src/tools/builders/patches/xfce4-panel-opensillicon-static.patch $(GARCON_ARCHIVE) $(EXO_ARCHIVE) $(XFCE_WINDOWING_READY) $(LIBC_ARCHIVE)
+$(XFCE_PANEL_BINARY): src/tools/builders/build_xfce4_panel.sh src/tools/builders/xfce_panel_static.py src/tools/builders/patches/xfce4-panel-fossa64-static.patch $(GARCON_ARCHIVE) $(EXO_ARCHIVE) $(XFCE_WINDOWING_READY) $(LIBC_ARCHIVE)
 	sh src/tools/builders/build_xfce4_panel.sh
 
 XFCE_PANEL_SMOKE_STAGE := $(BUILD_DIR)/xfce4-panel/smoke-stage
@@ -1459,7 +1459,7 @@ $(XFDESKTOP_BINARY): src/tools/builders/build_xfdesktop.sh src/tools/builders/pa
 		src/tools/builders/patches/xfdesktop-desktop-directory.patch src/tools/builders/patches/xfdesktop-optional-directory-monitors.patch \
 		$(LIBXFCE4UI_ARCHIVE) $(GARCON_ARCHIVE) $(EXO_ARCHIVE) $(XFCE_WINDOWING_READY) $(LIBYAML_READY) $(LIBC_ARCHIVE)
 	sh src/tools/builders/build_xfdesktop.sh
-$(THUNAR_BINARY): src/tools/builders/build_thunar.sh src/tools/builders/thunar_static.py src/tools/builders/patches/thunar-opensillicon-static.patch $(LIBXFCE4UI_ARCHIVE) $(EXO_ARCHIVE) $(LIBC_ARCHIVE)
+$(THUNAR_BINARY): src/tools/builders/build_thunar.sh src/tools/builders/thunar_static.py src/tools/builders/patches/thunar-fossa64-static.patch $(LIBXFCE4UI_ARCHIVE) $(EXO_ARCHIVE) $(LIBC_ARCHIVE)
 	sh src/tools/builders/build_thunar.sh
 xfce-session-system-check: xfce-packages xfce-session-smoke-package $(BUILD_DIR)/pkg/pkg-server
 	mkdir -p $(BUILD_DIR)/xfce-session-test-tls $(BUILD_DIR)/xfce-session-system-check
