@@ -81,6 +81,7 @@ struct process_group {
 	uint64_t pending_signals;
 	struct os_credentials credentials;
 	struct pcc_syscalls syscalls;
+	uint64_t denied_calls;
 	uint32_t file_creation_mask;
 	struct fd_table descriptors;
 	char current_directory[VFS_PATH_MAX];
@@ -519,6 +520,7 @@ process_group_create(struct address_space *address_space,
 	group->references = 1;
 	group->syscalls = loaded_image ? loaded_image->plan.syscalls :
 	    (struct pcc_syscalls){0};
+	group->denied_calls = 0;
 	group->real_timer_deadline = 0;
 	group->real_timer_interval = 0;
 	group->pending_signals = 0;
@@ -1162,7 +1164,12 @@ bool
 process_syscall_allowed(uint64_t number)
 {
 	struct process *caller = current_process;
-	return caller && pcc_syscall_allowed(&caller->group->syscalls, number);
+	if (!caller)
+		return false;
+	if (pcc_syscall_allowed(&caller->group->syscalls, number))
+		return true;
+	__atomic_fetch_add(&caller->group->denied_calls, 1, __ATOMIC_RELAXED);
+	return false;
 }
 
 int
@@ -2305,6 +2312,8 @@ replace_process_image(struct interrupt_frame *frame, const void *image,
 	replacement_group->credentials = old_group->credentials;
 	replacement_group->syscalls = pcc_syscall_intersect(old_group->syscalls,
 	    &replacement->plan.syscalls);
+	replacement_group->denied_calls =
+	    __atomic_load_n(&old_group->denied_calls, __ATOMIC_RELAXED);
 	replacement_group->file_creation_mask = old_group->file_creation_mask;
 	replacement_group->real_timer_deadline = old_group->real_timer_deadline;
 	replacement_group->real_timer_interval = old_group->real_timer_interval;
