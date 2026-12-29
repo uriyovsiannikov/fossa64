@@ -89,6 +89,7 @@ class Stage:
         ).split():
             self.elf('usr/bin/' + name)
         self.elf('usr/libexec/iceauth', root / 'usr/bin/iceauth')
+        self.elf('usr/lib/gio/modules/libgiofossa.so', build / 'libgiofossa.so')
         self.elf('usr/lib/xfce4/xfconf/xfconfd')
         self.elf('usr/lib/xfce4/xfwm4/helper-dialog')
         self.elf('usr/lib/xfce4/panel/wrapper-2.0')
