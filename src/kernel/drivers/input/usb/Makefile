@@ -34,3 +34,11 @@ $(BUILD_DIR)/usbx/xhci.o: $(USBX_PORT)/xhci.c | $(BUILD_DIR)
 
 USBX_KERNEL_OBJECTS := $(BUILD_DIR)/usbx/host.o $(BUILD_DIR)/usbx/xhci.o
 -include $(USBX_OBJECTS:.o=.d) $(USBX_KERNEL_OBJECTS:.o=.d)
+
+.PHONY: check-usb-mouse
+check-usb-mouse: | $(BUILD_DIR)
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -DUX_INCLUDE_USER_DEFINE_FILE \
+		-I$(USBX_PORT) -I$(USBX_ROOT)/common/core/inc -I$(USBX_ROOT)/common/usbx_host_classes/inc \
+		$(USBX_PORT)/test_mouse.c $(USBX_ROOT)/common/usbx_host_classes/src/ux_host_class_hid_field_decompress.c \
+		$(USBX_ROOT)/common/usbx_host_classes/src/ux_host_class_hid_mouse_callback.c -o $(BUILD_DIR)/test-usb-mouse
+	$(BUILD_DIR)/test-usb-mouse

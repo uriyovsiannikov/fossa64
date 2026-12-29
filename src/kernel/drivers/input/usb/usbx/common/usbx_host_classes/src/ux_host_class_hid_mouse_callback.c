@@ -84,15 +84,17 @@ UX_HOST_CLASS_HID_MOUSE     *mouse_instance;
         /* X/Y Axis movement.  */
         case    UX_HOST_CLASS_HID_MOUSE_AXIS_X      :
 
-            /* Add the deplacement to the position.  */
-            mouse_instance -> ux_host_class_hid_mouse_x_position += (SCHAR) callback -> ux_host_class_hid_report_callback_value;
+            /* Match the host's modulo-32-bit position differencing. */
+            mouse_instance -> ux_host_class_hid_mouse_x_position = (SLONG)
+                ((ULONG)mouse_instance -> ux_host_class_hid_mouse_x_position + callback -> ux_host_class_hid_report_callback_value);
 
             break;
 
         case    UX_HOST_CLASS_HID_MOUSE_AXIS_Y      :
 
-            /* Add the deplacement to the position.  */
-            mouse_instance  -> ux_host_class_hid_mouse_y_position += (SCHAR) callback -> ux_host_class_hid_report_callback_value;
+            /* Match the host's modulo-32-bit position differencing. */
+            mouse_instance -> ux_host_class_hid_mouse_y_position = (SLONG)
+                ((ULONG)mouse_instance -> ux_host_class_hid_mouse_y_position + callback -> ux_host_class_hid_report_callback_value);
             break;
 
         /* Buttons.  */

@@ -27,6 +27,7 @@
 
 #include "ux_api.h"
 #include "ux_host_class_hid.h"
+#include "ux_host_class_hid_mouse.h"
 #include "ux_host_stack.h"
 
 
@@ -137,6 +138,17 @@ ULONG       report_content;
 
             /* Also add the usage page.  */
             field_usage |=  (hid_field -> ux_host_class_hid_field_usage_page << 16);
+        }
+
+        /* Relative mouse axes are signed at the descriptor's bit width.
+           Extend before the usage callback loses the field metadata.
+           Keep the arithmetic unsigned, including for 32-bit reports. */
+        if ((hid_field -> ux_host_class_hid_field_value & UX_HOST_CLASS_HID_ITEM_RELATIVE) &&
+            (field_usage == UX_HOST_CLASS_HID_MOUSE_AXIS_X || field_usage == UX_HOST_CLASS_HID_MOUSE_AXIS_Y) &&
+            field_value_bit_shifting && field_value_bit_shifting <= 32)
+        {
+            ULONG sign = (ULONG)1 << (field_value_bit_shifting - 1);
+            field_value = (field_value ^ sign) - sign;
         }
 
         /* Put the value and the usage into the caller's buffer.  */
