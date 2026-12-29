@@ -2,8 +2,10 @@
  * use ordinary non-executable buffers, and never invoke the supplied code. */
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "kernel/elf.h"
 #include "kernel/pcc_native.h"
 #include "kernel/pcc_syscall.h"
 
@@ -97,6 +99,31 @@ syscalls(int count, char **paths, const char *contract)
 }
 
 static int
+executable(const char *path, const char *contract)
+{
+	FILE *file = fopen(path, "rb");
+	if (!file) {
+		perror(path);
+		return 1;
+	}
+	long length = fseek(file, 0, SEEK_END) ? -1 : ftell(file);
+	uint8_t *image = length > 0 ? malloc((size_t)length) : NULL;
+	bool ok = image && !fseek(file, 0, SEEK_SET) &&
+	    fread(image, 1, (size_t)length, file) == (size_t)length &&
+	    fgetc(file) == EOF && !ferror(file);
+	fclose(file);
+	struct elf_load_plan plan;
+	ok = ok && elf_image_validate(image, (size_t)length, &plan);
+	free(image);
+	if (!ok || !plan.syscalls.active) {
+		fprintf(stderr, "%s: %s\n", path,
+		    ok ? "missing executable policy" : "invalid executable or PSC note");
+		return 1;
+	}
+	return report_policy(&plan.syscalls, 1, contract);
+}
+
+static int
 ethernet(const char *path, bool native, bool contract)
 {
 	size_t size = read_image(path);
@@ -129,6 +156,10 @@ ethernet(const char *path, bool native, bool contract)
 int
 main(int argc, char **argv)
 {
+	if (argc == 3 && !strcmp(argv[1], "--elf"))
+		return executable(argv[2], NULL);
+	if (argc == 5 && !strcmp(argv[1], "--requires") && !strcmp(argv[3], "--elf"))
+		return executable(argv[4], argv[2]);
 	if (argc >= 5 && !strcmp(argv[1], "--requires") && !strcmp(argv[3], "--syscalls"))
 		return syscalls(argc - 4, argv + 4, argv[2]);
 	if (argc >= 3 && !strcmp(argv[1], "--syscalls"))
@@ -137,6 +168,7 @@ main(int argc, char **argv)
 	    (!strcmp(argv[1], "--rx") || !strcmp(argv[1], "--native")))
 		return ethernet(argv[argc - 1], !strcmp(argv[1], "--native"), argc == 4);
 	fputs("usage: pcc-check (--rx | --native) [--ipv4-arp] file\n"
+	    "       pcc-check [--requires contract.psc] --elf executable\n"
 	    "       pcc-check [--requires contract.psc] --syscalls file.psc [file.psc ...]\n", stderr);
 	return 2;
 }

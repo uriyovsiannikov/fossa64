@@ -693,10 +693,12 @@ endif
 pcc-checker: $(BUILD_DIR)/pcc-check
 $(BUILD_DIR)/pcc-check: src/tools/pcc_check.c src/kernel/module/pcc_native.c \
 		src/kernel/core/pcc/program.c src/kernel/core/pcc/syscalls.c \
+		src/kernel/core/pcc/notes.c src/kernel/proc/elf.c src/include/kernel/elf.h \
 		src/include/kernel/pcc_native.h src/include/kernel/pcc_program.h \
 		src/include/kernel/pcc_syscall.h src/include/abi/pcc.h \
 		src/include/abi/syscall.h src/include/abi/syscall_list.h | $(BUILD_DIR)
-	$(CC) $(PCC_TEST_CFLAGS) $(filter %.c,$^) -o $@
+	$(CC) $(PCC_TEST_CFLAGS) -Isrc/limine -DKERNEL_SPINLOCK_HOST_TEST \
+		-ffunction-sections -fdata-sections -Wl,--gc-sections $(filter %.c,$^) -o $@
 
 pcc-iso: $(BUILD_DIR)/fossa64-pcc.iso
 pcc-native-iso: $(BUILD_DIR)/fossa64-pcc-native.iso
