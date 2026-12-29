@@ -21,7 +21,7 @@
  *
  * Authors: Ben Skeggs
  */
-/* Adapted for OpenSillicon from Linux v6.12; see README.md. */
+/* Adapted for Fossa64 from Linux v6.12; see README.md. */
 #include "kernel/nouveau.h"
 
 bool

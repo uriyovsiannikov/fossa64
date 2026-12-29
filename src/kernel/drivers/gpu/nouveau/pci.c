@@ -1,4 +1,4 @@
-/* OpenSillicon PCI transport for the initial NVKM identification port.
+/* Fossa64 PCI transport for the initial NVKM identification port.
  * SPDX-License-Identifier: BSD-2-Clause */
 #include "kernel/nouveau.h"
 #include "arch/x86_64/pci_resource.h"
