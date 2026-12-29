@@ -18,6 +18,7 @@
 #include "dual.h"
 
 #define TARGET "/mnt"
+#define JOURNAL_PATH "/tmp/scinstall.log"
 static FILE *journal;
 static const char *stage = "preflight";
 static void
@@ -245,9 +246,14 @@ save_journal(void)
 		return error;
 	if (fflush(journal) != 0)
 		return -errno;
-	int source = open("/tmp/scinstall.log", O_RDONLY);
+	int source = dup(fileno(journal));
 	if (source < 0)
 		return -errno;
+	if (lseek(source, 0, SEEK_SET) < 0) {
+		error = -errno;
+		close(source);
+		return error;
+	}
 	int output = open(
 	    TARGET "/var/log/install.log", O_WRONLY | O_CREAT | O_TRUNC, 0600);
 	if (output < 0) {
@@ -314,9 +320,16 @@ main(int argc, char **argv)
 		    stderr);
 		return 1;
 	}
-	journal = fopen("/tmp/scinstall.log", "w");
-	if (!journal) {
-		perror("scinstall: /tmp/scinstall.log");
+	/* The privileged installer must never truncate a caller-supplied path. */
+	if (unlink(JOURNAL_PATH) != 0 && errno != ENOENT) {
+		perror("scinstall: " JOURNAL_PATH);
+		return 1;
+	}
+	int log_fd = open(JOURNAL_PATH, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+	if (log_fd < 0 || !(journal = fdopen(log_fd, "r+"))) {
+		perror("scinstall: " JOURNAL_PATH);
+		if (log_fd >= 0)
+			close(log_fd);
 		return 1;
 	}
 	if (!preview && !text)
@@ -603,7 +616,7 @@ main(int argc, char **argv)
 	return 0;
 failed:
 	note(
-	    "INSTALLATION FAILED at %s (errno %d), path=%s. See /tmp/scinstall.log\n",
+	    "INSTALLATION FAILED at %s (errno %d), path=%s. See " JOURNAL_PATH "\n",
 	    stage, -error, tree.failed_path);
 	if (mounted && umount2(TARGET, 0) != 0)
 		note(
