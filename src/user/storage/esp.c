@@ -7,6 +7,7 @@
 #include "storage.h"
 #define RESERVED 32U
 #define EOC 0x0fffffffU
+#define ESP_VOLUME_LABEL "FOSSA64    "
 
 #define POWER_ENTRIES \
     "/Reboot\n protocol: efi\n path: boot():/boot/reboot.efi\n" \
@@ -224,7 +225,7 @@ put_dir(const struct storage_io *io, const struct fat32_layout *l,
 	uint8_t block[4096];
 	memset(block, 0, sizeof(block));
 	if (cluster == 2) {
-		dirent(block, "SILLICON   ", 8, 0, 0);
+		dirent(block, ESP_VOLUME_LABEL, 8, 0, 0);
 		dirent(block + 32, "EFI        ", 16, 3, 0);
 		dirent(block + 64, "BOOT       ", 16, 5, 0);
 	} else {
@@ -356,7 +357,7 @@ esp_format(const struct storage_io *io, uint32_t hidden, uint32_t serial,
 	block[0] = 0xeb;
 	block[1] = 0x58;
 	block[2] = 0x90;
-	memcpy(block + 3, "OPENOS  ", 8);
+	memcpy(block + 3, "FOSSA64 ", 8);
 	storage_le16(block + 11, (uint16_t)io->sector);
 	block[13] = 1;
 	storage_le16(block + 14, RESERVED);
@@ -373,7 +374,7 @@ esp_format(const struct storage_io *io, uint32_t hidden, uint32_t serial,
 	block[64] = 0x80;
 	block[66] = 0x29;
 	storage_le32(block + 67, serial);
-	memcpy(block + 71, "SILLICON   ", 11);
+	memcpy(block + 71, ESP_VOLUME_LABEL, 11);
 	memcpy(block + 82, "FAT32   ", 8);
 	block[510] = 0x55;
 	block[511] = 0xaa;
