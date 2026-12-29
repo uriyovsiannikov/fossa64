@@ -36,10 +36,21 @@ make root      # build the root filesystem
 make run-gui   # graphical display
 ```
 
+## optional Xfce desktop
+
+the [Xfce and X.Org port](https://github.com/uriyovsiannikov/fossa64-repo/tree/main/ports/xfce)
+lives in the packages repository. with that checkout at `~/fossa64-repo`,
+run `make run-xfce` to boot a disposable desktop in QEMU. set
+`FOSSA64_REPO=/path/to/fossa64-repo` for another location.
+
+`make xfce` builds both packages. `make xfce-iso`, `make xfce-check` and
+`make xfce-pkg-check` build the live image, test the session and test
+installation inside Fossa64. these targets leave `src/build/root.img` alone.
+
 ## source map
 
 - `src/kernel/` - kernel, architecture code, drivers, filesystems, and networking.
-- `src/user/` - init, shell, utilities, musl under `thirdparty/musl/`, and xorg components.
+- `src/user/` - init, shell, utilities, musl under `thirdparty/musl/`, and Weston.
 - `src/include/` - kernel and userspace abi headers.
 - `src/tools/` - image and filesystem build tools.
 - `src/build/` - generated build artifacts.
