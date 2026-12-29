@@ -58,11 +58,11 @@ obj/src/mman/shm_open.lo obj/src/conf/sysconf.lo obj/src/network/sendmmsg.lo obj
 EOF
 make -f Makefile -f fossa64-abi.mk -j"${JOBS:-4}" > build.log 2>&1 || { tail -60 build.log; exit 1; }
 make install > install.log 2>&1
-# Keep the cross compiler's startup files, but use the native ELF ABI.
-sed -i \
+# Always start from musl's original specs, even if make install skipped them.
+sed \
   -e 's@-dynamic-linker /lib/ld-musl-x86_64.so.1@-dynamic-linker /libexec/ld-fossa64.so.1 --hash-style=both -z now -z noexecstack@' \
   -e '/^\*cc1:$/ { n; s/^/-mno-red-zone %{!static:%{!fno-pic:%{!fno-pie:-fPIC}}} /; }' \
-  "$build/sysroot/lib/musl-gcc.specs"
+  lib/musl-gcc.specs > "$build/sysroot/lib/musl-gcc.specs"
 ln -sf libc.so.1 "$build/sysroot/lib/libc.so"
 cp -R "$port/include/." "$build/sysroot/include/"
 
