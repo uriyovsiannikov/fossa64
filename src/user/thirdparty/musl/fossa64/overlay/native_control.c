@@ -38,6 +38,13 @@ os_pcc_check_exec(const char *path)
 }
 
 int
+os_pcc_check_launch(const char *path, const void *image, size_t size)
+{
+	return __syscall_ret(__os_native_call(SYSCALL_PCC_CHECK_LAUNCH,
+	    (long)path, (long)image, (long)size, 0, 0, 0));
+}
+
+int
 os_power_control(unsigned int command)
 {
 	return __syscall_ret(__os_native_call(SYSCALL_POWER_CONTROL, command, 0, 0, 0, 0, 0));

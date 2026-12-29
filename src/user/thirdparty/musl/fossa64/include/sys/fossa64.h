@@ -26,6 +26,9 @@ int os_pcc_require_exec(const void *image, size_t size);
 /* Preflight a main ELF against an active contract. Successful preflight
  * leaves permissions and counters unchanged. Exec rechecks the file. */
 int os_pcc_check_exec(const char *path);
+/* Preflight a prospective syscall filter and main ELF together. A required
+ * executable proof is checked independently of the proposed filter. */
+int os_pcc_check_launch(const char *path, const void *image, size_t size);
 int os_power_control(unsigned int command);
 int os_framebuffer_info(struct os_framebuffer_info *info);
 int os_framebuffer_present_rect(const struct os_framebuffer_rect *rect);
