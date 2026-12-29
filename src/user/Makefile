@@ -113,7 +113,7 @@ IWL_FW_FILES = $(if $(IWL_FW_DIR),$(addprefix $(IWL_FW_DIR)/,iwlwifi-bz-b0-hr-b0
 
 SERVICE_CONFIGS ?= $(wildcard src/user/init/*.conf)
 
-PSC_POLICIES := $(BUILD_DIR)/pcc/netcalls.psc
+PSC_POLICIES := $(addprefix $(BUILD_DIR)/pcc/,netcalls.psc readopen.psc)
 $(BUILD_DIR)/pcc/%.psc: src/user/pcc/%.filter src/tools/packers/pcc.py src/include/abi/syscall_list.h
 	@mkdir -p $(@D)
 	python3 src/tools/packers/pcc.py --syscalls $< $@
