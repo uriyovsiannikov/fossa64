@@ -34,6 +34,18 @@ main(void)
 	char config[ESP_CONFIG_MAX];
 	int n = esp_limine_config(config, sizeof(config), root, NULL);
 	assert(n > 0);
+	const char prefix[] = "timeout: 10\n/Fossa64\n";
+	const char legacy[] = "timeout: 10\n/OpenSillicon\n";
+	char old[ESP_CONFIG_MAX];
+	assert(!strncmp(config, prefix, sizeof(prefix) - 1));
+	memcpy(old, legacy, sizeof(legacy) - 1);
+	size_t tail_size = n - (sizeof(prefix) - 1);
+	size_t old_size = sizeof(legacy) - 1 + tail_size;
+	memcpy(old + sizeof(legacy) - 1, config + sizeof(prefix) - 1, tail_size);
+	assert(esp_config_matches((uint8_t *)old, old_size, root));
+	assert(!esp_config_matches((uint8_t *)old, old_size, other));
+	old[sizeof(legacy) - 3] ^= 1;
+	assert(!esp_config_matches((uint8_t *)old, old_size, root));
 	struct esp_file files[ESP_FILE_COUNT];
 	for (unsigned i = 0; i < ESP_FILE_COUNT; i++)
 		files[i] = (struct esp_file){config, (size_t)n, read_mem};
