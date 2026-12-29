@@ -79,6 +79,7 @@ with tempfile.TemporaryDirectory(prefix='musl-qmp-') as temporary:
                 ('netconf -l', 'Ethernet'),
                 ('netconf -p', 'pcc rx=off instructions=0 max_steps=0 accepted=0 dropped=0'),
                 ('pccrun -d mkdir mkdir /tmp/pcc-test', 'mkdir: cannot create: /tmp/pcc-test: Operation not permitted'),
+                ('pccrun -d unlink,mkdir mkdir /tmp/pcc-test', 'mkdir: cannot create: /tmp/pcc-test: Operation not permitted'),
                 ('pccrun -d mkdir pccrun -d unlink mkdir /tmp/pcc-test', 'mkdir: cannot create: /tmp/pcc-test: Operation not permitted'),
                 ('pccrun -d mkdir /usr/bin/doas /bin/pkg', '/usr/bin/doas: Operation not permitted'),
                 ('pccrun -d exit true', 'pccrun: policy rejected: Invalid argument'),
@@ -153,7 +154,7 @@ with tempfile.TemporaryDirectory(prefix='musl-qmp-') as temporary:
             ]:
                 offset = len(log.read_text(errors='replace'))
                 for char in line + '\n':
-                    key = {' ': 'spc', '\n': 'ret', '\t': 'tab', '/': 'slash', '-': 'minus', '.': 'dot', ':': 'shift-semicolon'}.get(char, char)
+                    key = {' ': 'spc', '\n': 'ret', '\t': 'tab', '/': 'slash', '-': 'minus', '.': 'dot', ',': 'comma', ':': 'shift-semicolon'}.get(char, char)
                     if 'A' <= char <= 'Z':
                         key = 'shift-' + char.lower()
                     command('human-monitor-command', {'command-line': 'sendkey ' + key + ' 1'})
