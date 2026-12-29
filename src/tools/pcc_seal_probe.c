@@ -38,6 +38,7 @@ traffic(unsigned int stage, unsigned int expected_pass)
 {
 	snapshot("net.pcc");
 	CHECK(strstr(report, "engine=x86_64") && strstr(report, "modules=sealed"));
+	CHECK(strstr(report, "contract=ipv4-arp"));
 	CHECK(field("additional=") == stage);
 	unsigned long pass = field("accepted="), drop = field("dropped=");
 	printf("PCC_STAGE_%u\n", stage);

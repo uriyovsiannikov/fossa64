@@ -24,9 +24,8 @@ def build(work, init):
     shutil.copyfile("src/limine/limine-uefi-cd.bin", boot / "limine-uefi-cd.bin")
     for name in ("kernel.elf", "initramfs.cpio"):
         shutil.copyfile(build / name, boot / name)
-    program = assemble(Path("src/kernel/net/core/ethernet.filter").read_text())
+    program = assemble(Path("src/kernel/net/core/ethernet.filter").read_text(), ipv4_arp=True)
     base = native_object(program)
-    (boot / "base.ko").write_bytes(base)
     (iso / "limine.conf").write_text("""timeout: 0
 /PCC seal test
     protocol: limine
@@ -37,7 +36,7 @@ def build(work, init):
     module_string: live-root
     module_path: boot():/boot/base.ko
     module_string: net/pcc
-    cmdline: pcc=native pcc_seal
+    cmdline: pcc=native pcc_seal pcc_ipv4_arp
     resolution: 1024x768x32
 """)
     # Include a plain, otherwise loadable kernel module as a negative control.
@@ -62,19 +61,32 @@ def build(work, init):
     run(build / "populate_root", root, init, build / "shell.elf", "--runtime",
         build / "ld-opensillicon.so.1", build / "musl/sysroot/lib/libc.so.1",
         build / "rescue-sh.elf", *(arg for mod in modules for arg in ("--module", mod)))
-    image = work / "test.iso"
+    return iso, base
+
+
+def package(iso, image, policy):
+    (iso / "boot/base.ko").write_bytes(policy)
     run(os.environ.get("XORRISO", "xorriso"), "-as", "mkisofs", "-R", "-r", "-J",
         "--efi-boot", "boot/limine-uefi-cd.bin", "-efi-boot-part", "--efi-boot-image",
         "--protective-msdos-label", iso, "-o", image)
-    return image
 
 
 if __name__ == "__main__":
     _, qemu, cpu, firmware, probe = sys.argv
     with tempfile.TemporaryDirectory() as path:
         root = Path(path)
+        iso, policy = build(root, probe)
+        # A completely valid v1 object must not satisfy the required v2 policy.
+        downgrade = root / "downgrade.iso"
+        package(iso, downgrade, native_object(assemble("accept")))
+        log = root / "downgrade.log"
+        with guest(qemu, cpu, firmware, downgrade, log) as (vm, _):
+            wait_for(vm, log, b"pcc: native RX module rejected: invalid proof")
+        print("PCC seal: rejected a valid basic proof for a stronger contract")
+        image = root / "test.iso"
+        package(iso, image, policy)
         log = root / "serial.log"
-        with guest(qemu, cpu, firmware, build(root, probe), log) as (vm, host):
+        with guest(qemu, cpu, firmware, image, log) as (vm, host):
             for stage in range(5):
                 wait_for(vm, log, f"PCC_STAGE_{stage}".encode())
                 send_frames(host, (0x0800, 0x0806, 0x86DD))
