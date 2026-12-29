@@ -31,19 +31,20 @@ ninja -C pix pixman/libpixman-1.a
 setup xkb libxkbcommon-1.5.0 -Denable-x11=false -Denable-tools=false -Denable-docs=false -Denable-wayland=false -Denable-xkbregistry=false
 ninja -C xkb libxkbcommon.a
 # Use the port's existing static PNG and FreeType libraries, without X11.
+zlib=$FOSSA64_REPO/ports/twm/deps/libz
 mkdir -p pc
 cat >pc/zlib.pc <<PC
 Name: zlib
 Description: Fossa64 zlib
-Version: $(awk '/^#define ZLIB_VERSION / { gsub(/"/,"",$3);print $3 }' ../../tools/pkg/repo/_src/twm/deps/libz/zlib.h)
-Libs: -L$build/../libz -lz
-Cflags: -I$build/../../tools/pkg/repo/_src/twm/deps/libz
+Version: $(awk '/^#define ZLIB_VERSION / { gsub(/"/,"",$3);print $3 }' "$zlib/zlib.h")
+Libs: -L$FOSSA64_REPO/build/libz -lz
+Cflags: -I$zlib
 PC
 cat >cairo.ini <<CROSS
 [binaries]
 pkg-config = 'pkg-config'
 [properties]
-pkg_config_libdir = '$build/pc:$build/pix/meson-uninstalled:$build/../x11/prefix/lib/pkgconfig'
+pkg_config_libdir = '$build/pc:$build/pix/meson-uninstalled:$FOSSA64_REPO/build/x11/prefix/lib/pkgconfig'
 CROSS
 setup cairo cairo-1.18.4 --cross-file cairo.ini --wrap-mode=nofallback \
  -Dauto_features=disabled -Dfreetype=enabled -Dpng=enabled

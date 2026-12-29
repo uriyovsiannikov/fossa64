@@ -120,18 +120,29 @@ madt-check: | $(BUILD_DIR)
 	$(BUILD_DIR)/test_madt
 
 # Optional Wayland session. Keep third-party downloads out of the base build.
+FOSSA64_REPO ?= $(HOME)/fossa64-repo
+PORTS_DIR := $(abspath $(FOSSA64_REPO))
+WESTON_FREETYPE := $(PORTS_DIR)/build/x11/prefix/lib/libfreetype.a
 WESTON_DIR := $(BUILD_DIR)/weston
 WESTON_BIN := $(WESTON_DIR)/weston
-.PHONY: weston weston-package weston-iso weston-check run-weston
+.PHONY: weston weston-deps weston-iso weston-check run-weston
 WESTON_CLIENTS := $(WESTON_DIR)/weston-terminal $(WESTON_DIR)/weston-desktop-shell
 weston: $(WESTON_BIN) $(WESTON_CLIENTS)
 
-$(WESTON_BIN) $(WESTON_CLIENTS) &: $(X11_PREFIX)/lib/libfreetype.a $(LIBC_ARCHIVE) $(wildcard src/user/weston/* src/user/weston/clients/*) \
-		src/user/thirdparty/musl/fossa64/linker.ld
-	bash src/user/weston/build.sh
+weston-deps: musl
+	@test -f "$(PORTS_DIR)/mk/ports.mk" || { \
+		echo 'Weston needs the ports tree. Set FOSSA64_REPO=/path/to/fossa64-repo.' >&2; exit 1; }
+	+$(MAKE) -C "$(PORTS_DIR)" FOSSA64_SRC="$(CURDIR)" weston-deps
 
-WESTON_FONTS := src/tools/pkg/repo/_src/twm/fonts/truetype/liberation
-WESTON_DEPS := src/tools/pkg/repo/_src/twm/deps
+$(WESTON_FREETYPE): | weston-deps
+	@test -s "$@"
+
+$(WESTON_BIN) $(WESTON_CLIENTS) &: $(WESTON_FREETYPE) $(LIBC_ARCHIVE) $(wildcard src/user/weston/* src/user/weston/clients/*) \
+		src/user/thirdparty/musl/fossa64/linker.ld
+	FOSSA64_REPO="$(PORTS_DIR)" bash src/user/weston/build.sh
+
+WESTON_FONTS := $(PORTS_DIR)/ports/twm/fonts/truetype/liberation
+WESTON_DEPS := $(PORTS_DIR)/ports/twm/deps
 WESTON_DATA := $(WESTON_DIR)/weston-10.0.1/data
 $(WESTON_DIR)/stage.ready: $(WESTON_BIN) $(WESTON_CLIENTS) Makefile \
 		$(wildcard $(WESTON_FONTS)/Liberation*.ttf)
@@ -145,10 +156,6 @@ $(WESTON_DIR)/stage.ready: $(WESTON_BIN) $(WESTON_CLIENTS) Makefile \
 		$(WESTON_DEPS)/freetype/docs/FTL.TXT $(WESTON_DEPS)/libpng/LICENSE $(WESTON_DEPS)/libz/LICENSE \
 		>$(WESTON_DIR)/stage/usr/share/weston/licenses.txt
 	touch $@
-
-weston-package: $(WESTON_DIR)/stage.ready $(BUILD_DIR)/pkg/pkg-build
-	$(BUILD_DIR)/pkg/pkg-build weston 10.0.1 $(WESTON_DIR)/stage \
-		$(WESTON_DIR)/weston-10.0.1.spkg 'Weston desktop with Pixman and terminal'
 
 weston-iso: $(WESTON_DIR)/check.iso
 
