@@ -42,6 +42,8 @@ execution. Both demonstration ISOs default to `PCC_CONTRACT=ipv4-arp`.
 For a custom Limine entry use one `module_string: net/pcc`, the boot mode
 above and `pcc_ipv4_arp` to require this contract. The selected engine never falls back
 to the other format. The native module appears as `pcc-rx` in `kldstat`.
+Duplicate options and unknown `pcc=` or `pcc_` options halt boot. A seal
+or contract flag without an explicit engine requires a bytecode filter.
 
 Run `netconf -p` or read `net.pcc` with `sysctlbyname`. The counters count
 each filtered frame once, after all active restrictions. Each counter is
@@ -126,6 +128,16 @@ one and returns. There are no stores or calls. Only after verification
 does the loader map the physical page read-only and executable in the
 module arena. Published pages and their module slots remain pinned.
 
+The kernel reserves one 4 KiB frame for a native boot filter and four
+more if sealed loading is requested. Before SMP starts it splits large
+direct mappings as necessary and removes those frames from the physical
+direct map. The allocator refuses to free them or pin them for DMA.
+The loader uses an RW/NX staging mapping and waits for invalidation on
+the other CPUs before mapping those bytes RX. Both transitions check
+the page tables, including the absence of the direct alias. The general
+mapping API cannot create a new alias or unmap a reserved code page.
+A failed proof returns the frame to the staging pool.
+
 ## Sealed module loading
 
 The optional `pcc_seal` flag requires a boot filter. Once trusted boot
@@ -147,7 +159,8 @@ access until reboot. The maximum chain costs 640 logical blocks per frame.
 The basic proof covers read bounds, termination and the restricted native
 translation. A program that accepts everything can satisfy those properties
 but fails the IPv4 and ARP contract. Neither version guarantees availability.
-The boot configuration, policy selection, kernel, physical direct map, DMA
-devices, native boot drivers and their buffer contracts remain trusted.
+The boot configuration, policy selection, kernel, DMA devices, native
+boot drivers and their buffer contracts remain trusted. Page-table and
+allocator checks do not isolate devices that can write physical RAM directly.
 There is no policy authentication, guarantee against microarchitectural
 side channels or generic verification of arbitrary C driver binaries.
