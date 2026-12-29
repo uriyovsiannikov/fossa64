@@ -1,4 +1,4 @@
-# musl runtime for OpenSillicon
+# musl runtime for Fossa64
 
 The x86-64 port builds static musl and shared libc.so.1. See the [runtime linker](../../../rtld/README.md) for the ELF ABI.
 musl is now the sole libc in the build graph; the former native libc sources
@@ -283,7 +283,7 @@ ABI v14 retires the dedicated DNS-server and IPv4-configuration syscalls
 (slots 93 and 94). Native network queries use sysctl: `net.interface` is the
 active device name, `net.inet.ip.config` is an `os_ipv4_config`, and
 `net.inet.ip.dns` is four IPv4 octets. The latter two return EAGAIN while DHCP
-configuration is unavailable. These are OpenSillicon MIB nodes, not a complete
+configuration is unavailable. These are Fossa64 MIB nodes, not a complete
 BSD routing or interface tree. ifconfig and libc's resolver use this shared
 interface. Rebuild static applications for ABI v14.
 The unused `/proc/netif` export and the private userspace network wrappers
