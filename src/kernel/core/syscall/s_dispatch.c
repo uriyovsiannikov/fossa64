@@ -156,6 +156,10 @@ syscall_dispatch(struct interrupt_frame *frame)
 	const struct syscall_route *route = number <
 	    sizeof(syscall_routes) / sizeof(syscall_routes[0]) ?
 	    &syscall_routes[number] : NULL;
+	/* Retired slots have no service to restrict. Preserve ENOSYS even
+	 * for callers whose policy denies the numeric slot. */
+	if (route && !route->local && !route->bsp)
+		route = NULL;
 	struct smp_cpu *cpu = smp_current_cpu();
 
 	/* Defer calls that need BSP-owned services until the AP releases the process. */
