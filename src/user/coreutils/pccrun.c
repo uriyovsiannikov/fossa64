@@ -1,0 +1,102 @@
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/opensillicon.h>
+#include <unistd.h>
+
+static const char *const names[256] = {
+#define OS_SYSCALL(name, number) [number] = #name + sizeof("SYSCALL_") - 1,
+#include "abi/syscall_list.h"
+#undef OS_SYSCALL
+};
+
+struct certificate {
+	char magic[4];
+	struct os_pcc_record code[OS_PCC_LIMIT];
+};
+
+_Static_assert(sizeof(struct certificate) == OS_PCC_SYSCALL_MAX, "PSC v1 layout");
+
+/* A length guard, a sequence of comparisons, then accept and drop. */
+static size_t
+deny_list(struct certificate *cert, char *list)
+{
+	struct os_pcc_record *code = cert->code;
+	size_t n = 1;
+	memcpy(cert->magic, OS_PCC_SYSCALL_MAGIC, 4);
+	for (char *name; (name = strsep(&list, ",")) != NULL;) {
+		unsigned int id;
+		for (id = 0; id < 256; id++)
+			if (names[id] && !strcasecmp(name, names[id]))
+				break;
+		if (id == 256) {
+			fprintf(stderr, "pccrun: unknown syscall '%s'\n", name);
+			return 0;
+		}
+		if (n >= OS_PCC_LIMIT - 2) {
+			fputs("pccrun: too many syscall names\n", stderr);
+			return 0;
+		}
+		code[n++] = (struct os_pcc_record){
+			.op = OS_PCC_EQUAL, .value = id, .minimum = 1
+		};
+	}
+	code[0] = (struct os_pcc_record){.op = OS_PCC_SHORT, .argument = 1};
+	for (size_t i = 0; i < n; i++) {
+		code[i].target = n + 1;
+		code[i].rank = n + 1 - i;
+	}
+	code[n++] = (struct os_pcc_record){.op = OS_PCC_ACCEPT, .rank = 1, .minimum = 1};
+	code[n++] = (struct os_pcc_record){.op = OS_PCC_DROP, .rank = 1};
+	return 4 + n * sizeof(*code);
+}
+
+static size_t
+read_policy(struct certificate *cert, const char *path)
+{
+	FILE *file = fopen(path, "rb");
+	if (!file) {
+		perror(path);
+		return 0;
+	}
+	size_t size = fread(cert, 1, sizeof(*cert), file);
+	if (!size || fgetc(file) != EOF || ferror(file)) {
+		fprintf(stderr, "pccrun: cannot read a bounded policy from %s\n", path);
+		size = 0;
+	}
+	fclose(file);
+	return size;
+}
+
+int
+main(int argc, char **argv)
+{
+	struct certificate cert;
+	size_t size;
+	if (argc == 2 && !strcmp(argv[1], "-l")) {
+		for (unsigned int i = 0; i < 256; i++)
+			if (names[i])
+				printf("%u %s\n", i, names[i]);
+		return fflush(stdout) == EOF;
+	}
+	if (argc >= 4 && !strcmp(argv[1], "-d"))
+		size = deny_list(&cert, argv[2]);
+	else if (argc >= 4 && !strcmp(argv[1], "-f"))
+		size = read_policy(&cert, argv[2]);
+	else {
+		fputs("usage: pccrun -l | pccrun (-d name[,name...] | -f file.psc) command [args...]\n",
+		    stderr);
+		return 2;
+	}
+	if (!size)
+		return 2;
+	if (os_pcc_restrict(&cert, size)) {
+		perror("pccrun: policy rejected");
+		return 1;
+	}
+	execvp(argv[3], argv + 3);
+	int code = errno == ENOENT ? 127 : 126;
+	perror(argv[3]);
+	return code;
+}
