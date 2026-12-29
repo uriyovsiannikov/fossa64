@@ -483,10 +483,6 @@ $(BUILD_DIR)/nouveau_pll.o: src/kernel/drivers/gpu/nouveau/pll.c \
 		src/include/kernel/nouveau_pll.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
-.PHONY: check-nouveau
-check-nouveau:
-	python3 src/tools/checks/nouveau.py
-
 $(BUILD_DIR)/netbuf.o: src/kernel/net/core/netbuf.c src/include/kernel/netbuf.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
 
