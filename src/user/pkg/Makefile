@@ -1271,7 +1271,7 @@ src/tools/pkg/repo/_pkges/minecraft-1.0.0.spkg: $(MINECRAFT_BUILD)/minecraft $(M
 
 TCC_PACKAGE_DIR := src/tools/pkg/repo/_src/tcc
 TCC_SOURCE := $(TCC_PACKAGE_DIR)/tinycc
-TCC_PORT := $(TCC_PACKAGE_DIR)/opensillicon
+TCC_PORT := $(TCC_PACKAGE_DIR)/fossa64
 TCC_BUILD := $(BUILD_DIR)/tcc
 TCC_STAGE := $(TCC_BUILD)/stage
 TCC_HEADERS := $(shell find src/build/musl/sysroot/include -type f -name '*.h' 2>/dev/null)
