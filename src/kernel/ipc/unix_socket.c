@@ -850,15 +850,6 @@ unix_socket_is_object(const struct fd_object *object)
 	return object != NULL && object->operations == &socket_operations;
 }
 
-void *
-unix_socket_wait_channel(struct fd_object *object, bool reading)
-{
-	struct unix_socket_state *state = socket_state(object);
-	if (state == NULL)
-		return NULL;
-	return reading ? (void *)&state->read_wait : (void *)&state->write_wait;
-}
-
 /* Queued descriptors can contain UNIX sockets, including cycles. Treat every
  * reference not owned by an ancillary queue as a root, then mark the queued
  * descriptor graph. Detach unreachable queues before releasing references,

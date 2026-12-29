@@ -28,7 +28,6 @@ int unix_socket_set_option(struct fd_object *object, uint64_t option,
 	const void *value, size_t length);
 int unix_socket_bytes_available(struct fd_object *object, size_t *available);
 bool unix_socket_is_object(const struct fd_object *object);
-void *unix_socket_wait_channel(struct fd_object *object, bool reading);
 
 /* Message helpers transfer the references in rights[] on successful send. */
 int unix_socket_send_message(struct fd_object *object, const void *buffer,
