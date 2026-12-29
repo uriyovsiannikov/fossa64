@@ -96,21 +96,26 @@ read_policy(struct certificate *cert, const char *path)
 }
 
 static int
-status(void)
+status(bool contract)
 {
 	struct os_pcc_status info;
 	size_t length = sizeof(info);
-	if (sysctlbyname("kern.pcc", &info, &length, NULL, 0) < 0) {
-		perror("pccrun: kern.pcc");
+	const char *node = contract ? "kern.pcc_exec" : "kern.pcc";
+	if (sysctlbyname(node, &info, &length, NULL, 0) < 0) {
+		perror(contract ? "pccrun: kern.pcc_exec" : "pccrun: kern.pcc");
 		return 1;
 	}
 	if (length != sizeof(info) || info.version != OS_PCC_STATUS_VERSION ||
 	    info.guard_count > OS_PCC_GUARD_LIMIT) {
-		fputs("pccrun: unsupported kern.pcc format\n", stderr);
+		fprintf(stderr, "pccrun: unsupported %s format\n", node);
 		return 1;
 	}
-	printf("pcc syscalls=%s denied_calls=%" PRIu64 " blocked=",
-	    info.active ? "restricted" : "off", info.denied_calls);
+	if (contract)
+		printf("pcc exec=%s rejected_images=%" PRIu64 " blocked=",
+		    info.active ? "required" : "off", info.denied_calls);
+	else
+		printf("pcc syscalls=%s denied_calls=%" PRIu64 " blocked=",
+		    info.active ? "restricted" : "off", info.denied_calls);
 	int listed = 0;
 	for (unsigned int i = 0; i < 256; i++) {
 		if (!names[i] || (info.allowed[i / 64] & (1ULL << (i % 64))))
@@ -133,8 +138,8 @@ main(int argc, char **argv)
 {
 	struct certificate cert;
 	size_t size;
-	if (argc == 2 && !strcmp(argv[1], "-s"))
-		return status();
+	if (argc == 2 && (!strcmp(argv[1], "-s") || !strcmp(argv[1], "-S")))
+		return status(!strcmp(argv[1], "-S"));
 	if (argc == 2 && !strcmp(argv[1], "-l")) {
 		for (unsigned int i = 0; i < 256; i++)
 			if (names[i])
@@ -147,7 +152,8 @@ main(int argc, char **argv)
 	else if (contract || (argc >= 4 && !strcmp(argv[1], "-f")))
 		size = read_policy(&cert, argv[2]);
 	else {
-		fputs("usage: pccrun -l | -s\n"
+		fputs("usage: pccrun -l | -s | -S\n"
+		    "       pccrun -e required.psc -S\n"
 		    "       pccrun (-d names | -a names | -f file.psc | -e required.psc) command [args...]\n"
 		    "-e requires matching executable notes on this and every subsequent exec.\n"
 		    "names are comma-separated. -a requires execve and includes exit, exit_group and sigreturn.\n",
@@ -160,6 +166,8 @@ main(int argc, char **argv)
 		perror(contract ? "pccrun: contract rejected" : "pccrun: policy rejected");
 		return 1;
 	}
+	if (contract && argc == 4 && !strcmp(argv[3], "-S"))
+		return status(true);
 	execvp(argv[3], argv + 3);
 	int code = errno == ENOENT ? 127 : 126;
 	perror(argv[3]);
