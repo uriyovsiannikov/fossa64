@@ -2,6 +2,7 @@
 import mmap
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -40,15 +41,20 @@ def boot(iso, case, expected):
 def mutations(blob):
     module = b"module_string: net/pcc"
     if blob.startswith(b"\x7fELF"):
-        proof = 352 + (len(blob) - 356) // 24 * 16
+        # sh_offset of section 3 in the assembler's canonical ELF64 layout.
+        proof, = struct.unpack_from("<Q", blob, 64 + 3 * 64 + 24)
         prefix = b"pcc: native RX module rejected: "
         yield "layout", blob, 16, 2, prefix + b"invalid ELF layout"
         yield "zero-rank", blob, proof + 9, 0, prefix + b"invalid proof"
+        if blob[proof + 3] == 2:
+            yield "forged-types", blob, proof + 12, 3, prefix + b"invalid proof"
         yield "text", blob, 352, blob[352] ^ 1, prefix + b"code mismatch"
         yield "missing", module, -1, ord("x"), prefix + b"missing module"
     else:
         rejection = b"pcc: missing or invalid RX proof, halting"
         yield "zero-rank", blob, 9, 0, rejection
+        if blob[3] == 2:
+            yield "forged-types", blob, 12, 3, rejection
         yield "missing", module, -1, ord("x"), rejection
 
 
