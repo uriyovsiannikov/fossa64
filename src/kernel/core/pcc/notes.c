@@ -31,10 +31,17 @@ pcc_syscall_notes(struct pcc_syscalls *policy, const uint8_t *data,
 		if (end > size)
 			return false;
 		if (read32(data + 8) == OS_PCC_NOTE_TYPE) {
-			if (next.active || namesz != sizeof(OS_PCC_NOTE_NAME))
+			const char *owner;
+			if (next.active)
+				return false;
+			if (namesz == sizeof(OS_PCC_NOTE_NAME))
+				owner = OS_PCC_NOTE_NAME;
+			else if (namesz == sizeof(OS_PCC_LEGACY_NOTE_NAME))
+				owner = OS_PCC_LEGACY_NOTE_NAME;
+			else
 				return false;
 			for (size_t i = 0; i < namesz; i++)
-				if (data[12 + i] != OS_PCC_NOTE_NAME[i])
+				if (data[12 + i] != owner[i])
 					return false;
 			if (!pcc_syscall_restrict(&next, data + desc, descsz))
 				return false;

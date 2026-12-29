@@ -61,7 +61,7 @@ def check(qemu, cpu, firmware, cc, work):
         "src/user/rtld/start.S", "src/user/rtld/rtld.c", PORT / "overlay/raw.s",
         *note, "-o", rtld)
     boot("policy-on-rtld", False, rtld)
-    owner = b"OpenSillicon\0"
+    owner = b"Fossa64\0"
     replace_once(rtld, struct.pack("<I", 0x505343) + owner, bytes(4) + owner)
     boot("unrelated-rtld-note", True, rtld)
 

@@ -2,7 +2,8 @@
 #define ABI_PCC_H
 
 /* ELF PT_NOTE with this owner and type carries a complete PSC image. */
-#define OS_PCC_NOTE_NAME "OpenSillicon"
+#define OS_PCC_NOTE_NAME "Fossa64"
+#define OS_PCC_LEGACY_NOTE_NAME "OpenSillicon"
 #define OS_PCC_NOTE_TYPE 0x505343
 
 #ifndef __ASSEMBLER__

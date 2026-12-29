@@ -72,6 +72,8 @@ main(void)
 {
 	check_alignment(4, OS_PCC_NOTE_NAME, sizeof(OS_PCC_NOTE_NAME));
 	check_alignment(8, OS_PCC_NOTE_NAME, sizeof(OS_PCC_NOTE_NAME));
+	check_alignment(4, OS_PCC_LEGACY_NOTE_NAME, sizeof(OS_PCC_LEGACY_NOTE_NAME));
+	check_alignment(8, OS_PCC_LEGACY_NOTE_NAME, sizeof(OS_PCC_LEGACY_NOTE_NAME));
 	puts("PSC notes: alignment, lengths, owner, truncation and duplicates passed");
 	return 0;
 }
