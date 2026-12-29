@@ -81,6 +81,7 @@ reset_loaded_image(struct elf_loaded_image *loaded)
 	loaded->page_addresses = NULL;
 	loaded->plan.entry = 0;
 	loaded->plan.interp_base = 0;
+	loaded->plan.legacy_interpreter = false;
 	loaded->plan.page_count = 0;
 	loaded->plan.segment_count = 0;
 }
@@ -92,6 +93,7 @@ copy_plan(struct elf_load_plan *destination, const struct elf_load_plan *source)
 
 	destination->syscalls = source->syscalls;
 	destination->interp_base = source->interp_base;
+	destination->legacy_interpreter = source->legacy_interpreter;
 	destination->entry = source->entry;
 	destination->program_header_address = source->program_header_address;
 	destination->program_header_entry_size =
@@ -167,6 +169,7 @@ validate(const void *image, size_t image_size,
 	bias = rtld ? RTLD_BASE : (read_u16(bytes + 16) == 3 ? PIE_BASE : 0);
 	plan->syscalls = (struct pcc_syscalls){0};
 	plan->interp_base = 0;
+	plan->legacy_interpreter = false;
 	if (read_u64(bytes + 24) > UINT64_MAX - bias)
 		return false;
 	plan->entry = bias + read_u64(bytes + 24);
@@ -212,13 +215,16 @@ validate(const void *image, size_t image_size,
 			continue;
 		}
 		if (type == ELF_PROGRAM_INTERPRETER) {
-			if (rtld || plan->interp_base || file_size != sizeof(ELF_RTLD_PATH) ||
+			bool legacy = file_size == sizeof(ELF_LEGACY_RTLD_PATH);
+			const char *path = legacy ? ELF_LEGACY_RTLD_PATH : ELF_RTLD_PATH;
+			if (rtld || plan->interp_base || (!legacy && file_size != sizeof(ELF_RTLD_PATH)) ||
 			    !range_in_file(offset, file_size, image_size))
 				return false;
 			for (j = 0; j < file_size; j++)
-				if (bytes[offset + j] != ELF_RTLD_PATH[j])
+				if (bytes[offset + j] != path[j])
 					return false;
 			plan->interp_base = RTLD_BASE;
+			plan->legacy_interpreter = legacy;
 			continue;
 		}
 		if (type == ELF_PROGRAM_DYNAMIC) {

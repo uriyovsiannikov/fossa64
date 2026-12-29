@@ -1884,7 +1884,12 @@ load_program(const void *image, size_t size, struct elf_loaded_image *loaded)
 	if (!elf_image_validate(image, size, &plan))
 		return false;
 	if (plan.interp_base) {
-		if (vfs_lookup(ELF_RTLD_PATH, &node))
+		/* Old programs prefer the current loader on upgraded systems.
+		 * Only a missing file on an old root permits the former path. */
+		int rc = vfs_lookup(ELF_RTLD_PATH, &node);
+		if (rc == -ENOENT && plan.legacy_interpreter)
+			rc = vfs_lookup(ELF_LEGACY_RTLD_PATH, &node);
+		if (rc)
 			return false;
 		ok = node->type == VNODE_REGULAR && !node->uid && !(node->mode & 022) &&
 		    vfs_access(node, 0, 0, VFS_ACCESS_EXEC) &&
