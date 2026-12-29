@@ -30,12 +30,14 @@ ea41ef4e5facae406444aa97e4b3bd26cc8156ef2d393a9cc8ef84ab51e3ea22 https://dl-cdn.
 c00be4eae7087567b686ca879199f562cb6cf1f01d61de4a893daa29453b5bfb https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/libxpresent-1.0.1-r3.apk
 7e09e2250ef46187f1dda74a39890c93c24a0dce27859d71abe7759a198be895 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/libxpresent-dev-1.0.1-r3.apk
 56450e92f107aaafa9488152092588455cbbb2e726da28343c5afea878dc2778 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/libxres-1.2.2-r3.apk
+3fdbebd48cc008b6de55d0824e1a70cf734141f16f0956647e41dcee9b09ee84 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/setxkbmap-1.3.4-r0.apk
 acb165d452149e5df8c70aa9025ab619345911b571c72c90d11fc204ace119de https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/startup-notification-0.12-r8.apk
 4ac3ac2921c43fcec2c6f8fa84b8b70b2bb4236fd2611873c7a59540125ea35d https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/vte3-0.80.4-r0.apk
 c6537f0122b72cd769c7376d83ab80fc081e45af7c292dfba0285f3ace070966 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/vte3-dev-0.80.4-r0.apk
 4ee8a23412a1192c98a3a5fd310b06273618289b6f5b5802d8f098db6c65ac26 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/xauth-1.1.3-r0.apk
 7f10421ef1981ea84392ecd01662e63c9062d5f18340c434321aced0e9727c3c https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/xdpyinfo-1.3.4-r1.apk
 45928cfec9b9e42af4b974f357ac62f0bd4bb8b170a171d8dbe78c05457a28db https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/xprop-1.2.8-r0.apk
+8c79bc6faa7b98e19bbd46994d1d798ee96fa961823b54bac24b921e0cdc1e7a https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/xrandr-1.5.2-r0.apk
 4137701c864499ddac2ff91455ef1ac4c36575a58aada70faef728798a7c1465 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/xwininfo-1.1.6-r0.apk
 377fdefda0b5230f4ae7f1c078de734218ec1fb231ddee93c457dcc300087ae0 https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/at-spi2-core-dev-2.56.5-r0.apk
 f034b94f65c15f1b6a6f8633dbaabbed00c2263fc9605e7a88380e3e4faf9c94 https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/at-spi2-core-libs-2.56.5-r0.apk
@@ -142,6 +144,7 @@ f399f0cf1923b5bb863c5cce0b5c43f9ba019bdb74085087aa10a906034b95b3 https://dl-cdn.
 8f579a499aee8b42ee7fbc1ad906b10e6fd8fa7828b1fbff0d8fd5e8c863f9c8 https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/wayland-libs-cursor-1.23.1-r3.apk
 2b04173744dfb274f6f546c8232ea3f046bf71255fa94660bc849009bd4ac8a4 https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/wayland-libs-egl-1.23.1-r3.apk
 ad4bc6f19f88418215019a66acdc6ff0cd2d4781c5afe9d74c368af7f31d95a8 https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/xcb-util-0.4.1-r3.apk
+8558dc0e7f09516fce73c575da3c3c2bdec4019fe8537f7a91d642aebdb2444f https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/xkbcomp-1.5.0-r0.apk
 ada308f15e725bca0fe8c75f64cf088c0be4df844d8d07ebad416ddfcaddaf40 https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/xkeyboard-config-2.43-r0.apk
 a2867ed1f059055ca06e97a3254a38658624137469d87cbbca8b591502f14655 https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/xorgproto-2024.1-r0.apk
 c319342f34edca1cbf238507c2c6a8b045a3b5fb5b56764de8b62dfea489166f https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/xtrans-1.5.2-r0.apk

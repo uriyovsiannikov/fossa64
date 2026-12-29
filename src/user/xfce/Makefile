@@ -5,7 +5,7 @@ XFCE_DIR := $(BUILD_DIR)/xfce
 XFCE_ISO := $(XFCE_DIR)/fossa64-xfce.iso
 XFCE_RUNTIME := $(XFCE_DIR)/ld-fossa64.so.1
 XFCE_TOOLS := $(XFCE_DIR)/startxfce4 $(XFCE_DIR)/iceauth
-XFCE_SERVER := $(XFCE_DIR)/Xfossa $(XFCE_DIR)/fossa.xkm
+XFCE_SERVER := $(XFCE_DIR)/Xfossa
 XFCE_CC := $(BUILD_DIR)/musl/sysroot/bin/musl-gcc
 XFCE_ACCEL ?= $(if $(shell test -r /dev/kvm && test -w /dev/kvm && echo yes),kvm,tcg)
 XFCE_CPU = $(if $(filter kvm,$(XFCE_ACCEL)),host,$(QEMU_CPU))
@@ -27,7 +27,7 @@ $(XFCE_RUNTIME): $(XFCE_PORT)/loader.sh $(XFCE_PORT)/loader.patch $(XFCE_PORT)/d
 		$(LIBC_ARCHIVE) | $(XFCE_DIR)
 	+sh $(XFCE_PORT)/loader.sh
 
-$(XFCE_SERVER) &: $(XFCE_DIR)/sysroot.ready $(XFCE_PORT)/xserver.sh \
+$(XFCE_SERVER): $(XFCE_DIR)/sysroot.ready $(XFCE_PORT)/xserver.sh \
 		$(XFCE_PORT)/xserver.patch $(XFCE_PORT)/fossa.c $(LIBC_ARCHIVE) $(SHARED_LIBC)
 	bash $(XFCE_PORT)/xserver.sh
 

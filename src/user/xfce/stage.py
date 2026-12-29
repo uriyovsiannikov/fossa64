@@ -81,7 +81,7 @@ class Stage:
         for name in ('Xfossa', 'startxfce4', 'iceauth', 'xfce4-terminal'):
             self.elf('usr/bin/' + name, build / name)
         for name in (
-            'dbus-daemon dbus-send gdk-pixbuf-query-loaders xauth xdpyinfo xprop xwininfo '
+            'dbus-daemon dbus-send gdk-pixbuf-query-loaders xauth xdpyinfo xprop xwininfo xkbcomp setxkbmap xrandr '
             'xfce4-session xfce4-session-logout xfce4-panel xfwm4 xfdesktop xfsettingsd '
             'xfconf-query thunar xfce4-appfinder exo-open exo-desktop-item-edit xfce4-about '
             'xfce4-settings-manager xfce4-settings-editor xfce4-mime-helper xfce4-mime-settings '
@@ -106,7 +106,7 @@ class Stage:
         for entry in sorted(root.glob('usr/share/dbus-1/services/org.xfce.*.service')):
             path = self.copy(entry.relative_to(root))
             path.write_text(path.read_text().replace('/usr/bin/Thunar', '/usr/bin/thunar'))
-        self.copy('usr/share/X11/xkb/fossa.xkm', build / 'fossa.xkm')
+        self.data('usr/share/X11/xkb')
         self.copy('etc/fonts/fonts.conf', port / 'fonts.conf')
         self.copy('etc/xdg/xfce4/panel/default.xml', port / 'panel.xml')
         # The session starts xfsettingsd itself. Keep its SM metadata

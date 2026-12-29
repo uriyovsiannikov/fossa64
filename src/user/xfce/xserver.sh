@@ -41,7 +41,7 @@ meson setup "${setup[@]}" --cross-file cross.ini --prefix=/usr --buildtype=relea
     -Dmitshm=false -Dudev=false -Dudev_kms=false -Dhal=false -Dsha1=libcrypto \
     -Dsecure-rpc=false -Dxdmcp=false -Ddocs=false -Ddevel-docs=false \
     -Ddefault_font_path=built-ins -Dxkb_dir=/usr/share/X11/xkb \
+    -Dxkb_default_layout=us,ru -Dxkb_default_options=grp:alt_shift_toggle \
     -Dxkb_output_dir=/tmp -Dxkb_bin_dir=/usr/bin "$obj" "$x"
 ninja -C "$obj" -j"${JOBS:-8}" hw/vfb/Xvfb
 strip -o Xfossa "$obj"/hw/vfb/Xvfb
-xkbcli compile-keymap --layout us | xkbcomp -w 0 -xkm - fossa.xkm
