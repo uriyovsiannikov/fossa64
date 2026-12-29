@@ -1,11 +1,14 @@
 #include <errno.h>
 #include <inttypes.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/opensillicon.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
+
+#include "abi/syscall.h"
 
 static const char *const names[256] = {
 #define OS_SYSCALL(name, number) [number] = &(#name)[sizeof("SYSCALL_") - 1],
@@ -20,11 +23,13 @@ struct certificate {
 
 _Static_assert(sizeof(struct certificate) == OS_PCC_SYSCALL_MAX, "PSC v1 layout");
 
-/* A length guard, a sequence of comparisons, then accept and drop. */
+/* A length guard, a sequence of comparisons, then the default and match
+ * verdicts. Short input always branches to the drop verdict. */
 static size_t
-deny_list(struct certificate *cert, char *list)
+compile_list(struct certificate *cert, char *list, bool allow)
 {
 	struct os_pcc_record *code = cert->code;
+	bool selected[256] = {0};
 	size_t n = 1;
 	memcpy(cert->magic, OS_PCC_SYSCALL_MAGIC, 4);
 	for (char *name; (name = strsep(&list, ",")) != NULL;) {
@@ -36,6 +41,19 @@ deny_list(struct certificate *cert, char *list)
 			fprintf(stderr, "pccrun: unknown syscall '%s'\n", name);
 			return 0;
 		}
+		selected[id] = true;
+	}
+	if (allow) {
+		if (!selected[SYSCALL_EXECVE]) {
+			fputs("pccrun: allow list must include execve\n", stderr);
+			return 0;
+		}
+		selected[SYSCALL_EXIT] = selected[SYSCALL_EXIT_GROUP] = true;
+		selected[SYSCALL_SIGRETURN] = true;
+	}
+	for (unsigned int id = 0; id < 256; id++) {
+		if (!selected[id])
+			continue;
 		if (n >= OS_PCC_LIMIT - 2) {
 			fputs("pccrun: too many syscall names\n", stderr);
 			return 0;
@@ -49,8 +67,14 @@ deny_list(struct certificate *cert, char *list)
 		code[i].target = n + 1;
 		code[i].rank = n + 1 - i;
 	}
-	code[n++] = (struct os_pcc_record){.op = OS_PCC_ACCEPT, .rank = 1, .minimum = 1};
-	code[n++] = (struct os_pcc_record){.op = OS_PCC_DROP, .rank = 1};
+	if (allow)
+		code[0].target = n;
+	code[n++] = (struct os_pcc_record){
+		.op = allow ? OS_PCC_DROP : OS_PCC_ACCEPT, .rank = 1, .minimum = !allow
+	};
+	code[n++] = (struct os_pcc_record){
+		.op = allow ? OS_PCC_ACCEPT : OS_PCC_DROP, .rank = 1, .minimum = allow
+	};
 	return 4 + n * sizeof(*code);
 }
 
@@ -110,12 +134,13 @@ main(int argc, char **argv)
 				printf("%u %s\n", i, names[i]);
 		return fflush(stdout) == EOF;
 	}
-	if (argc >= 4 && !strcmp(argv[1], "-d"))
-		size = deny_list(&cert, argv[2]);
+	if (argc >= 4 && (!strcmp(argv[1], "-d") || !strcmp(argv[1], "-a")))
+		size = compile_list(&cert, argv[2], !strcmp(argv[1], "-a"));
 	else if (argc >= 4 && !strcmp(argv[1], "-f"))
 		size = read_policy(&cert, argv[2]);
 	else {
-		fputs("usage: pccrun -l | pccrun -s | pccrun (-d name[,name...] | -f file.psc) command [args...]\n",
+		fputs("usage: pccrun -l | pccrun -s | pccrun (-d names | -a names | -f file.psc) command [args...]\n"
+		    "names are comma-separated. -a requires execve and includes exit, exit_group and sigreturn.\n",
 		    stderr);
 		return 2;
 	}
