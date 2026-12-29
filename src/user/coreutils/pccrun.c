@@ -104,7 +104,8 @@ status(void)
 		perror("pccrun: kern.pcc");
 		return 1;
 	}
-	if (length != sizeof(info) || info.version != OS_PCC_STATUS_VERSION) {
+	if (length != sizeof(info) || info.version != OS_PCC_STATUS_VERSION ||
+	    info.guard_count > OS_PCC_GUARD_LIMIT) {
 		fputs("pccrun: unsupported kern.pcc format\n", stderr);
 		return 1;
 	}
@@ -118,6 +119,12 @@ status(void)
 		listed = 1;
 	}
 	puts(listed ? "" : "none");
+	for (size_t i = 0; i < info.guard_count; i++) {
+		const struct os_pcc_guard *g = &info.guards[i];
+		const char *name = g->number < 256 ? names[g->number] : NULL;
+		printf("require %s[%u] arg%u & 0x%" PRIx64 " = 0x%" PRIx64 "\n",
+		    name ? name : "unknown", g->number, g->argument, g->mask, g->expected);
+	}
 	return fflush(stdout) == EOF;
 }
 

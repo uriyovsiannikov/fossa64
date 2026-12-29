@@ -1194,6 +1194,10 @@ process_pcc_status(struct os_pcc_status *status)
 	for (size_t i = 0; i < 4; i++)
 		status->allowed[i] = status->active ? group->syscalls.allowed[i] : UINT64_MAX;
 	status->denied_calls = __atomic_load_n(&group->denied_calls, __ATOMIC_RELAXED);
+	status->guard_count = group->syscalls.count;
+	for (size_t i = 0; i < OS_PCC_GUARD_LIMIT; i++)
+		status->guards[i] = i < status->guard_count ? group->syscalls.guards[i] :
+		    (struct os_pcc_guard){0};
 	return true;
 }
 

@@ -41,14 +41,15 @@ struct os_pcc_guard {
 	uint64_t expected;
 };
 
-/* kern.pcc returns the calling process's effective syscall mask. A set
- * bit permits entry into the usual syscall handler and permission checks. */
-#define OS_PCC_STATUS_VERSION 1U
+/* A set bit permits dispatch only when all matching argument guards hold. */
+#define OS_PCC_STATUS_VERSION 2U
 struct os_pcc_status {
 	uint32_t version;
 	uint32_t active;
 	uint64_t allowed[4];
 	uint64_t denied_calls;
+	uint64_t guard_count;
+	struct os_pcc_guard guards[OS_PCC_GUARD_LIMIT];
 };
 
 #endif /* !__ASSEMBLER__ */
