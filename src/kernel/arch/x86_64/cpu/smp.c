@@ -204,10 +204,6 @@ initialize_cpu_tables(struct smp_cpu *cpu)
 	gdt_load(&pointer);
 	__asm__ volatile ("ltr %0" : : "r" ((uint16_t)GDT_TSS_SELECTOR));
 	write_msr(IA32_GS_BASE, (uintptr_t)cpu);
-#if defined(KERNEL_TEST_SMP_FAIL_INIT_LOGICAL_CPU)
-	if (!cpu->bsp && cpu->logical_id == KERNEL_TEST_SMP_FAIL_INIT_LOGICAL_CPU)
-		return false;
-#endif
 	return cpu_from_gs_base() == cpu;
 }
 
@@ -264,10 +260,6 @@ smp_init(struct limine_mp_response *response, uint64_t tsc_frequency,
 		info->extra_argument = (uintptr_t)&cpus[i];
 		__atomic_store_n(&cpus[i].state, SMP_CPU_STARTING,
 		    __ATOMIC_RELEASE);
-#if defined(KERNEL_TEST_SMP_TIMEOUT_LOGICAL_CPU)
-		if (i == KERNEL_TEST_SMP_TIMEOUT_LOGICAL_CPU)
-			continue;
-#endif
 		__atomic_store_n(&info->goto_address, smp_ap_entry_trampoline,
 		    __ATOMIC_RELEASE);
 	}
@@ -344,10 +336,6 @@ smp_ap_entry(struct limine_mp_info *info)
 	}
 	__atomic_store_n(&cpu->active_address_space,
 	    vmm_kernel_address_space(), __ATOMIC_RELEASE);
-#if defined(KERNEL_TEST_SMP_AP_EXCEPTION_LOGICAL_CPU)
-	if (cpu->logical_id == KERNEL_TEST_SMP_AP_EXCEPTION_LOGICAL_CPU)
-		__asm__ volatile ("ud2" : : : "memory");
-#endif
 	/* The shared IDT may now use the CPU-local GS and TSS. */
 	idt_load();
 	__atomic_store_n(&cpu->stage, SMP_CPU_STAGE_TABLES_READY,
