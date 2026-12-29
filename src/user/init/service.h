@@ -1,5 +1,5 @@
-#ifndef OPENSILLICON_SERVICE_H
-#define OPENSILLICON_SERVICE_H
+#ifndef FOSSA64_SERVICE_H
+#define FOSSA64_SERVICE_H
 
 #define SERVICE_SOCKET "/var/run/svctl.sock"
 #define SERVICE_NAME_SIZE 32

@@ -1,5 +1,5 @@
-#ifndef OPEN_SILLICON_PKG_TLS_H
-#define OPEN_SILLICON_PKG_TLS_H
+#ifndef FOSSA64_PKG_TLS_H
+#define FOSSA64_PKG_TLS_H
 
 #include <stddef.h>
 #include <sys/types.h>

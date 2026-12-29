@@ -1,5 +1,5 @@
-#ifndef OPEN_SILLICON_PKG_SHA256_H
-#define OPEN_SILLICON_PKG_SHA256_H
+#ifndef FOSSA64_PKG_SHA256_H
+#define FOSSA64_PKG_SHA256_H
 #include <stddef.h>
 #include <stdint.h>
 struct pkg_sha256 {

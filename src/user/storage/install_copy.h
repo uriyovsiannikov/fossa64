@@ -1,5 +1,5 @@
-#ifndef OPENSILLICON_INSTALL_COPY_H
-#define OPENSILLICON_INSTALL_COPY_H
+#ifndef FOSSA64_INSTALL_COPY_H
+#define FOSSA64_INSTALL_COPY_H
 #include <stddef.h>
 #include <stdint.h>
 #define INSTALL_PATH_MAX 256U

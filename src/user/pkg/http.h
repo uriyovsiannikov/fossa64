@@ -1,5 +1,5 @@
-#ifndef OPEN_SILLICON_PKG_HTTP_H
-#define OPEN_SILLICON_PKG_HTTP_H
+#ifndef FOSSA64_PKG_HTTP_H
+#define FOSSA64_PKG_HTTP_H
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>

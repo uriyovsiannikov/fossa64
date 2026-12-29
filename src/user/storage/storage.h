@@ -1,5 +1,5 @@
-#ifndef OPENSILLICON_STORAGE_H
-#define OPENSILLICON_STORAGE_H
+#ifndef FOSSA64_STORAGE_H
+#define FOSSA64_STORAGE_H
 #include <stddef.h>
 #include <stdint.h>
 /* Controller ranges published by the AHCI and NVMe boot drivers. */

@@ -1,5 +1,5 @@
-#ifndef OPEN_SILLICON_PKG_FORMAT_H
-#define OPEN_SILLICON_PKG_FORMAT_H
+#ifndef FOSSA64_PKG_FORMAT_H
+#define FOSSA64_PKG_FORMAT_H
 #include <stddef.h>
 #include <stdint.h>
 /* Static GTK/XFCE executables exceed 16 MiB even without debug sections. */
