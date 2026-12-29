@@ -59,15 +59,24 @@ threads=[threading.Thread(target=incoming_connect,daemon=True),threading.Thread(
 for thread in threads: thread.start()
 link = ["-DMUSL_CHECK_SHARED"] if os.environ.get("MUSL_CHECK_SHARED") == "1" else [
     '-static', '-no-pie', '-Wl,-T,src/user/thirdparty/musl/opensillicon/linker.ld']
+policy=p/'netcalls.psc'
+fixture=p/'pcc-probe.elf'
+run('python3','src/tools/packers/pcc.py','--syscalls','src/user/pcc/netcalls.filter',policy)
+run('src/build/musl/sysroot/bin/musl-gcc','-O2','-Isrc/include',*link,'-Wl,--build-id=none',
+    '-DPCC_POLICY="'+str(policy)+'"','src/user/pcc/note.S',
+    'src/user/thirdparty/musl/opensillicon/check_pcc_elf.c','-o',fixture)
+offset=fixture.read_bytes().index(policy.read_bytes())
 run('src/build/musl/sysroot/bin/musl-gcc','-O2','-fno-stack-protector','-mno-red-zone',
     '-Isrc/include','-Isrc/build/nano/ncurses/include',*link,
+    '-DMUSL_PCC_OFFSET='+str(offset),
     '-DMUSL_TEST_TCP_PORT='+str(tcp.getsockname()[1]),
     '-DMUSL_TEST_TCP_REFUSED_PORT='+str(refused.getsockname()[1]),'-DMUSL_TEST_UDP_PORT='+str(udp.getsockname()[1]),
     '-Wl,--build-id=none','src/user/thirdparty/musl/opensillicon/check.c',
     'src/build/nano/ncurses/lib/libncurses.a','-o',p/'check.elf')
-run('python3','src/tools/packers/mksilliconfs.py',p/'root.img','--inodes','1024','--reserve-mib','32','--size-from',p/'check.elf')
+run('python3','src/tools/packers/mksilliconfs.py',p/'root.img','--inodes','1024','--reserve-mib','32','--size-from',p/'check.elf',fixture)
 run('src/build/populate_root',p/'root.img',str(p/'check.elf'),'src/build/shell.elf','--runtime',
-    'src/build/ld-opensillicon.so.1','src/build/musl/sysroot/lib/libc.so.1','src/build/rescue-sh.elf','--module','src/build/modules/e1000.ko','--module',p/'module_file_probe.ko')
+    'src/build/ld-opensillicon.so.1','src/build/musl/sysroot/lib/libc.so.1','src/build/rescue-sh.elf',
+    '--libc',fixture,'--module','src/build/modules/e1000.ko','--module',p/'module_file_probe.ko')
 for src,dst in [('src/limine/BOOTX64.EFI','EFI/BOOT/BOOTX64.EFI'),('src/limine/limine-uefi-cd.bin','boot/limine-uefi-cd.bin'),(os.environ.get('MUSL_CHECK_KERNEL','src/build/kernel.elf'),'boot/kernel.elf'),('src/build/initramfs.cpio','boot/initramfs.cpio'),(p/'root.img','boot/root.img')]:shutil.copyfile(src,iso/dst)
 (iso/'limine.conf').write_text('timeout: 0\n/musl check\n protocol: limine\n path: boot():/boot/kernel.elf\n module_path: boot():/boot/initramfs.cpio\n module_string: initramfs\n module_path: boot():/boot/root.img\n module_string: live-root\n cmdline: os_probe=bootargs token=verified\n resolution: 1024x768x32\n')
 run('xorriso','-as','mkisofs','-R','-r','-J','--efi-boot','boot/limine-uefi-cd.bin','-efi-boot-part','--efi-boot-image','--protective-msdos-label',iso,'-o',p/'check.iso')
