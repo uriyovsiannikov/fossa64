@@ -87,9 +87,12 @@ static int run(const char *path, int expected)
 int main(void)
 {
 	snapshots();
+	/* A fresh root serves both interpreter names. An old root only serves old binaries. */
 	if (!run("/bin/sh", 0) || !run("/bin/libc-test", 0) ||
+	    rename("/libexec/ld-fossa64.so.1", "/libexec/ld-opensillicon.so.1") ||
+	    !run("/bin/sh", 126) || !run("/bin/libc-test", 0) ||
 	    unlink("/usr/local/lib/libfixture.so.1") || !run("/bin/libc-test", 127) ||
-	    unlink("/libexec/ld-fossa64.so.1") || !run("/bin/sh", 126) ||
+	    unlink("/libexec/ld-opensillicon.so.1") || !run("/bin/libc-test", 126) ||
 	    !run("/rescue/sh", 0))
 		return 1;
 	counts(0,0);
