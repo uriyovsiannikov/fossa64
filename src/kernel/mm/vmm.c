@@ -2943,26 +2943,3 @@ vmm_unmap_page(struct address_space *space, uint64_t virtual_address,
 	spinlock_unlock_irqrestore(&space->user_lock, flags_saved);
 	return result;
 }
-
-bool
-vmm_map_shared_object(struct address_space *space, uint64_t base,
-	struct shm_object *object)
-{
-	if (!initialized || !user_access_space_valid(space))
-		return false;
-	uint64_t flags_saved = spinlock_lock_irqsave(&space->user_lock);
-	bool result = vmm_map_shared_object_locked(space, base, object);
-	spinlock_unlock_irqrestore(&space->user_lock, flags_saved);
-	return result;
-}
-
-bool
-vmm_unmap_shared_object(struct address_space *space, uint64_t base)
-{
-	if (!initialized || !user_access_space_valid(space))
-		return false;
-	uint64_t flags_saved = spinlock_lock_irqsave(&space->user_lock);
-	bool result = vmm_unmap_shared_object_locked(space, base);
-	spinlock_unlock_irqrestore(&space->user_lock, flags_saved);
-	return result;
-}
