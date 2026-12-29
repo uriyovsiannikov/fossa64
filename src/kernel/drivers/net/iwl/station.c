@@ -11,6 +11,9 @@ enum { PHY=0x108, MAC=0x308, LINK=0x309, STA=0x30a, REMOVE_STA=0x30c,
        SCD=0x517, TX=0x1c, MPDU=0xc1 };
 enum { ADD=1, MODIFY, REMOVE };
 enum { MGMT, DATA };
+enum { SESSION_CMD=0x305, SESSION_NOTIF=0x3fb };
+static enum { SESSION_IDLE, SESSION_WAIT, SESSION_ACTIVE, SESSION_FAILED } session;
+static struct wlan_tx_trace trace;
 static struct iwl_transport *io;
 static struct iwl_scan *scan;
 static const struct iwl_nvm *nvm;
@@ -19,6 +22,7 @@ static struct iwl_network ap;
 static struct wpa_keys keys;
 static uint8_t busy;
 static unsigned int state, last_cmd, sequence, aid;
+static uint16_t response_status, tx_status, mgmt_failure;
 static bool authenticated, rejected, lost;
 static uint64_t tx_count, rx_count, last_seen;
 static struct tx_queue { uint16_t number, next; } queues[2];
@@ -51,10 +55,12 @@ static void receive_frame(const uint8_t *p, size_t n)
 		if ((h[0]==0xc0 || h[0]==0xa0) && len>=26) lost=true;
 		if (group || len<30 || (p[3]&32)) return;
 		if (h[0]==0xb0 && !le16(h+24) && le16(h+26)==2) {
-			rejected=le16(h+28)!=0;
+			response_status=le16(h+28);
+			rejected=response_status!=0;
 			authenticated=!rejected;
 		} else if (h[0]==0x10 && authenticated) {
-			rejected=le16(h+26)!=0;
+			response_status=le16(h+26);
+			rejected=response_status!=0;
 			if (!rejected) aid=le16(h+28)&0x3fff;
 		}
 		return;
@@ -129,6 +135,14 @@ static int poll_event(void)
 		return -1;
 	}
 	int id=le16(io->packet);
+	/* SESSION_PROTECTION_NOTIFICATION v2/v3 can precede the command ACK.
+	 * The only configured link and the association profile both have ID 0. */
+	if (id==SESSION_NOTIF && io->length==16 && session!=SESSION_IDLE) {
+		uint32_t n[4];
+		memcpy(n,io->packet+4,sizeof(n));
+		if (!n[0] && !n[3])
+			session=n[1]==1 && n[2]==1 ? SESSION_ACTIVE : SESSION_FAILED;
+	}
 	if (id==MPDU) receive_frame(io->packet+4,io->length);
 	return id;
 }
@@ -146,6 +160,34 @@ static bool command(unsigned int id, const void *buf, size_t size)
 	}
 	fault();
 	return false;
+}
+
+/* Reserve airtime before the unassociated station has a normal quota.
+ * SESSION_PROTECTION_CMD v2: link, action, association, TU, repeats, interval. */
+static bool session_start(void)
+{
+	uint32_t request[6]={0,ADD,0,900000/1024,0,0};
+	session=SESSION_WAIT;
+	if (!command(SESSION_CMD,request,sizeof(request))) {
+		session=SESSION_IDLE;
+		return false;
+	}
+	uint64_t start=timer_monotonic_ns();
+	while (session==SESSION_WAIT && timer_monotonic_ns()-start<500000000ULL) {
+		if (poll_event()<0) return false;
+		__asm__ volatile("pause");
+	}
+	if (session==SESSION_ACTIVE) return true;
+	mgmt_failure=session==SESSION_WAIT ? WLAN_MGMT_SESSION_TIMEOUT : WLAN_MGMT_SESSION_DENIED;
+	return false;
+}
+
+static bool session_stop(void)
+{
+	uint32_t request[6]={0,REMOVE};
+	bool cancel=session==SESSION_ACTIVE || session==SESSION_WAIT;
+	session=SESSION_IDLE;
+	return !cancel || command(SESSION_CMD,request,sizeof(request));
 }
 
 /* Intel fw/api/mac-cfg.h MAC v3, LINK v7, STA v2 and PHY v4. */
@@ -201,7 +243,7 @@ static bool queue_cmd(unsigned int index, bool remove)
 	if (!command(SCD,q,sizeof(q))) return false;
 	if (remove) { queues[index].number=0; return true; }
 	unsigned int number=le16(io->packet+4);
-	if (io->length!=8 || !number || number>=512 || number==queues[1-index].number) {
+	if (io->length!=8 || le16(io->packet+6) || !number || number>=512 || number==queues[1-index].number) {
 		fault();
 		return false;
 	}
@@ -243,17 +285,29 @@ static bool transmit_mpdu(unsigned int index, size_t len)
 	ring->bytes[slot]=len;
 	__atomic_thread_fence(__ATOMIC_RELEASE);
 	q->next++;
+	if (index==MGMT)
+		trace=(struct wlan_tx_trace){.queue=q->number,.next=q->next};
 	last_cmd=TX;
 	io->bar[0x460/4]=(unsigned int)q->number<<16 | q->next;
 	uint64_t start=timer_monotonic_ns();
 	while (timer_monotonic_ns()-start<500000000ULL) {
 		int event=poll_event();
 		if (event<0) return false;
-		if ((event==TX || event==0x11c) && io->length>=48 && io->packet[4]==1 &&
-		    le16(io->packet+40)==q->number && le16(io->packet+48)==q->next)
-			return io->packet[44]==1 || io->packet[44]==2;
+		if (event!=TX && event!=0x11c) continue;
+		if (index==MGMT) {
+			trace.events++;
+			trace.length=io->length;
+			trace.reported_queue=io->length>=38 ? le16(io->packet+40) : 0;
+			trace.reported_next=io->length>=48 ? le16(io->packet+48) : 0;
+		}
+		if (io->length>=48 && io->packet[4]==1 &&
+		    le16(io->packet+40)==q->number && le16(io->packet+48)==q->next) {
+			tx_status=io->packet[44];
+			return tx_status==1 || tx_status==2;
+		}
 		__asm__ volatile("pause");
 	}
+	if (index==MGMT) mgmt_failure=WLAN_MGMT_TX_TIMEOUT;
 	fault();
 	return false;
 }
@@ -309,13 +363,20 @@ static bool management(bool assoc)
 			len+=sizeof(iwl_client_rsn);
 		}
 	}
-	if (!transmit_mpdu(MGMT,len)) return false;
+	tx_status=response_status=0;
+	if (!transmit_mpdu(MGMT,len)) {
+		if (!mgmt_failure)
+			mgmt_failure=state==WLAN_FAULT ? WLAN_MGMT_RADIO_FAULT : WLAN_MGMT_TX_FAILED;
+		return false;
+	}
 	uint64_t start=timer_monotonic_ns();
 	while (!lost && !rejected && timer_monotonic_ns()-start<1500000000ULL) {
 		if (assoc ? aid!=0 : authenticated) return true;
 		if (poll_event()<0) break;
 		__asm__ volatile("pause");
 	}
+	mgmt_failure=state==WLAN_FAULT ? WLAN_MGMT_RADIO_FAULT :
+	    rejected ? WLAN_MGMT_REJECTED : lost ? WLAN_MGMT_LOST : WLAN_MGMT_NO_RESPONSE;
 	return false;
 }
 
@@ -338,7 +399,7 @@ static void leave(void)
 			(void)transmit_mpdu(MGMT,26);
 		}
 		uint32_t peer=0;
-		if (!queue_cmd(DATA,true) || !queue_cmd(MGMT,true) ||
+		if (!session_stop() || !queue_cmd(DATA,true) || !queue_cmd(MGMT,true) ||
 		    !command(REMOVE_STA,&peer,sizeof(peer)) ||
 		    !link_cmd(MODIFY,1,false) || !link_cmd(REMOVE,0,false) ||
 		    !phy_cmd(REMOVE) || !mac_cmd(REMOVE)) fault();
@@ -369,9 +430,10 @@ static unsigned int join(const struct wlan_request *r)
 		return WLAN_NO_ENTROPY;
 	ap=*best;
 	if (!configure()) { fault(); return WLAN_CONFIG_ERROR; }
+	if (!session_start()) return WLAN_CONFIG_ERROR;
 	if (!management(false)) return WLAN_AUTH_ERROR;
 	if (!management(true)) return WLAN_ASSOC_ERROR;
-	if (!mac_cmd(MODIFY) || !link_cmd(MODIFY,0x1e,true) || !peer_cmd())
+	if (!mac_cmd(MODIFY) || !link_cmd(MODIFY,0x1e,true) || !peer_cmd() || !session_stop())
 		return WLAN_CONFIG_ERROR;
 	uint64_t start=timer_monotonic_ns();
 	while (ap.security==WLAN_PSK && !keys.installed) {
@@ -408,7 +470,16 @@ static void control(const struct wlan_request *r, struct wlan_status *out)
 			if (io->outstanding) fault();
 		}
 	} else if (r->action==WLAN_CONNECT) {
+		trace=(struct wlan_tx_trace){0};
+		tx_status=response_status=0;
+		mgmt_failure=WLAN_MGMT_OK;
 		out->result=join(r);
+		if (mgmt_failure) {
+			report(&out->current,&ap);
+			out->trace=trace;
+			out->mgmt_failure=mgmt_failure;
+			out->mgmt_status=mgmt_failure==WLAN_MGMT_REJECTED ? response_status : tx_status;
+		}
 		if (out->result) {
 			out->last_command=last_cmd;
 			leave();
@@ -421,7 +492,7 @@ static void control(const struct wlan_request *r, struct wlan_status *out)
 	memcpy(out->mac,dev.mac_address,6);
 	out->count=scan->count;
 	for (unsigned int i=0;i<scan->count;i++) report(&out->aps[i],&scan->networks[i]);
-	report(&out->current,&ap);
+	if (!out->mgmt_failure) report(&out->current,&ap);
 	__atomic_clear(&busy,__ATOMIC_RELEASE);
 }
 

@@ -41,6 +41,8 @@ static enum scenario mode;
 static unsigned int submitted;
 static struct net_device *wlan;
 static bool secure;
+static unsigned int auth_failure;
+static bool protected_session, mismatch;
 static wlan_control_fn control;
 int module_prepare_unload(void);
 
@@ -105,8 +107,13 @@ respond(struct iwl_queue_memory *q)
 		if (last[num]==(door&65535)) return;
 		last[num]=door&65535;
 		const uint8_t *frame=q->tx[num-1].frame+32;
+		if (num==1 && frame[0]!=0xc0) assert(protected_session);
+		if (auth_failure==WLAN_MGMT_TX_TIMEOUT && !mismatch) return;
 		uint8_t *tx=reply(q,0x1c,0x8000,48);
 		tx[0]=1; tx[36]=num; tx[40]=1; tx[44]=door;
+		if (mismatch) { tx[36]=num+1; return; }
+		if (auth_failure==WLAN_MGMT_TX_FAILED) { tx[40]=0x83; return; }
+		if (auth_failure==WLAN_MGMT_NO_RESPONSE) return;
 		if (num==1 && frame[0]!=0xc0) {
 			uint8_t *r=reply(q,0xc1,0x8000,94);
 			r[0]=30; r[12]=3; r[42]=6;
@@ -114,7 +121,10 @@ respond(struct iwl_queue_memory *q)
 			r[0]=frame[0] ? 0xb0 : 0x10;
 			memcpy(r+4,wlan->mac_address,6);
 			r[10]=r[16]=2;
-			if (frame[0]) r[26]=2;
+			if (frame[0]) {
+				r[26]=2;
+				if (auth_failure==WLAN_MGMT_REJECTED) r[28]=13;
+			}
 			else {
 				r[28]=7;
 				if (secure) start_keys(q);
@@ -145,6 +155,25 @@ respond(struct iwl_queue_memory *q)
 		if (op==0x10d) {
 			uint8_t *done=reply(q,15,0x8000,16);
 			done[0]=done[6]=1;
+		}
+		if (op==0x305) {
+			assert(c[4]==24 && !c[8] && !c[16]);
+			bool add=c[12]==1;
+			assert(add || c[12]==3);
+			assert(add!=protected_session);
+			protected_session=add;
+			if (add) assert((c[20]+256*c[21])==878);
+			/* Exercise both orders of ACK and asynchronous notification. */
+			if (secure) reply(q,op,submitted,0);
+			if (!add || auth_failure!=WLAN_MGMT_SESSION_TIMEOUT) {
+				uint8_t *n=reply(q,0x3fb,0x8000,16);
+				n[4]=auth_failure!=WLAN_MGMT_SESSION_DENIED;
+				n[8]=add;
+				if (!n[4]) protected_session=false;
+			}
+			if (!secure) reply(q,op,submitted,0);
+			submitted++;
+			return;
 		}
 		if (op==0x517 && !c[8]) {
 			uint8_t *rsp=reply(q,op,submitted++,8);
@@ -512,6 +541,18 @@ int main(int argc, char **argv)
 		assert(!live && next == 4096 && releases == claims);
 	}
 	secure = argc == 3;
+	if (secure) {
+		if (!strcmp(argv[2],"tx-timeout")) auth_failure=WLAN_MGMT_TX_TIMEOUT;
+		else if (!strcmp(argv[2],"tx-failed")) auth_failure=WLAN_MGMT_TX_FAILED;
+		else if (!strcmp(argv[2],"rejected")) auth_failure=WLAN_MGMT_REJECTED;
+		else if (!strcmp(argv[2],"no-response")) auth_failure=WLAN_MGMT_NO_RESPONSE;
+		else if (!strcmp(argv[2],"session-timeout")) auth_failure=WLAN_MGMT_SESSION_TIMEOUT;
+		else if (!strcmp(argv[2],"session-denied")) auth_failure=WLAN_MGMT_SESSION_DENIED;
+		else if (!strcmp(argv[2],"wrong-queue")) {
+			auth_failure=WLAN_MGMT_TX_TIMEOUT;
+			mismatch=true;
+		} else assert(!strcmp(argv[2],"wpa2"));
+	}
 	bootargs="iwl-wlan";
 	mode=SCAN;
 	submitted=0;
@@ -530,6 +571,23 @@ int main(int argc, char **argv)
 		memcpy(req.pmk,pmk,32);
 	}
 	control(&req,&out);
+	if (auth_failure) {
+		if (auth_failure==WLAN_MGMT_SESSION_TIMEOUT || auth_failure==WLAN_MGMT_SESSION_DENIED)
+			assert(out.result==WLAN_CONFIG_ERROR && out.last_command==0x305 && !protected_session);
+		else assert(out.result==WLAN_AUTH_ERROR && out.last_command==0x1c);
+		if (auth_failure==WLAN_MGMT_TX_TIMEOUT) {
+			assert(out.trace.queue==1 && out.trace.next==1 && out.trace.events==mismatch);
+			if (mismatch) assert(out.trace.reported_queue==2 && out.trace.reported_next==1);
+		}
+		assert(out.mgmt_failure==auth_failure && out.current.channel==6);
+		assert(out.mgmt_status==(auth_failure==WLAN_MGMT_REJECTED ? 13 :
+		    auth_failure==WLAN_MGMT_TX_FAILED ? 0x83 :
+		    auth_failure==WLAN_MGMT_NO_RESPONSE ? 1 : 0));
+		assert(out.state==(auth_failure==WLAN_MGMT_TX_TIMEOUT ? WLAN_FAULT : WLAN_IDLE));
+		free(image);
+		return 0;
+	}
+	assert(!protected_session);
 	assert(!out.result && out.state==WLAN_JOINED && net_device_link_up(wlan));
 	if (!secure) {
 		struct netbuf_ref ref;

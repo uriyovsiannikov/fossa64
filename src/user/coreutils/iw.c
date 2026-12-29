@@ -115,6 +115,20 @@ int main(int argc, char **argv)
 		fprintf(stderr, "iw: %s (last command 0x%04x)\n",
 		    out.result < sizeof(errors)/sizeof(*errors) ? errors[out.result] : "unknown error",
 		    out.last_command);
+		if (out.mgmt_failure) {
+			static const char *const reasons[] = {"ok", "TX completion timeout",
+			    "TX failed", "radio fault", "AP rejected request",
+			    "link lost", "no AP response after TX",
+			    "session start timeout", "session not granted"};
+			fprintf(stderr, "iw: ch %u %s (%s status 0x%04x)\n",
+			    out.current.channel, out.mgmt_failure < sizeof(reasons)/sizeof(*reasons) ?
+			    reasons[out.mgmt_failure] : "unknown failure",
+			    out.mgmt_failure == WLAN_MGMT_REJECTED ? "AP" : "TX", out.mgmt_status);
+			if (out.mgmt_failure==WLAN_MGMT_TX_TIMEOUT)
+				fprintf(stderr, "iw: TX queue/next=%u/%u events=%u last=%u/%u bytes=%u\n",
+				    out.trace.queue, out.trace.next, out.trace.events,
+				    out.trace.reported_queue, out.trace.reported_next, out.trace.length);
+		}
 		return 1;
 	}
 	printf("wlan0  ");

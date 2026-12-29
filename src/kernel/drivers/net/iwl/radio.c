@@ -118,6 +118,7 @@ iwl_collect_mpdu(struct iwl_scan *s, const struct iwl_nvm *n,
 	if (i == n->count)
 		return;
 	const uint8_t *ssid = NULL;
+	uint8_t primary = 0;
 	uint8_t size = 0, dtim = 1, rsn_len = 0;
 	const uint8_t *rsn = NULL;
 	for (size_t pos = 36; pos < bytes;) {
@@ -128,6 +129,16 @@ iwl_collect_mpdu(struct iwl_scan *s, const struct iwl_nvm *n,
 				return;
 			ssid = frame + pos + 2;
 			size = frame[pos + 1];
+		}
+		/* Adjacent 2.4 GHz channels overlap. RX metadata describes the
+		 * tuned channel, DS Parameter Set and HT Operation identify the AP. */
+		if (frame[pos] == 3 || frame[pos] == 61) {
+			if (frame[pos+1] != (frame[pos] == 3 ? 1 : 22))
+				return;
+			uint8_t ch = frame[pos+2];
+			if (!ch || (primary && primary != ch))
+				return;
+			primary = ch;
 		}
 		if (frame[pos] == 48) {
 			if (rsn) return;
@@ -140,6 +151,16 @@ iwl_collect_mpdu(struct iwl_scan *s, const struct iwl_nvm *n,
 	}
 	if (!ssid)
 		return;
+	if (!primary)
+		primary = p[42];
+	if (primary != p[42]) {
+		if (primary > 14 || p[42] > 14 ||
+		    primary + 4 < p[42] || p[42] + 4 < primary)
+			return;
+		for (i = 0; i < n->count && n->channels[i] != primary; i++) {}
+		if (i == n->count)
+			return;
+	}
 	for (i = 0; i < s->count; i++) {
 		unsigned int j = 0;
 		while (j < 6 && s->networks[i].bssid[j] == bssid[j])
@@ -156,7 +177,7 @@ iwl_collect_mpdu(struct iwl_scan *s, const struct iwl_nvm *n,
 		for (unsigned int j = 0; j < 6; j++)
 			ap->bssid[j] = bssid[j];
 	}
-	ap->channel = p[42];
+	ap->channel = primary;
 	ap->interval = frame[32] | frame[33] << 8;
 	ap->capabilities = frame[34] | frame[35] << 8;
 	ap->dtim = dtim;
