@@ -609,6 +609,11 @@ _start(void)
 		kernel_halt();
 	}
 	klog_status("VMM", true, NULL);
+	if ((native_pcc || seal_modules) &&
+	    !kernel_module_prepare_pcc(native_pcc, seal_modules)) {
+		klog("pcc: cannot isolate native code frames, halting\n");
+		kernel_halt();
+	}
 	/* Native text needs a fresh physical page and an RX mapping. Require
 	 * the exact requested engine, even if a valid VM image is supplied. */
 	if (native_pcc) {

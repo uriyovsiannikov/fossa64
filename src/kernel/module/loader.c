@@ -356,6 +356,51 @@ reserve_module(const char *name, size_t name_length, struct loaded_module **out)
 
 enum filter_kind { BOOT_FILTER, BOOT_IPV4_ARP, EXTRA_FILTER };
 
+struct filter_frame {
+	uint64_t physical;
+	bool busy;
+};
+
+static struct filter_frame filter_frames[1 + PCC_EXTRA_LIMIT];
+static size_t filter_frame_count;
+
+bool
+kernel_module_prepare_pcc(bool native, bool seal)
+{
+	if (filter_frame_count || (!native && !seal))
+		return false;
+	size_t count = (native ? 1U : 0U) + (seal ? PCC_EXTRA_LIMIT : 0U);
+	while (filter_frame_count < count) {
+		if (!vmm_reserve_code_frame(&filter_frames[filter_frame_count].physical))
+			return false;
+		filter_frame_count++;
+	}
+	return true;
+}
+
+static struct filter_frame *
+acquire_filter_frame(void)
+{
+	struct filter_frame *frame = NULL;
+	uint64_t flags = spinlock_lock_irqsave(&module_lock);
+	for (size_t i = 0; i < filter_frame_count; i++)
+		if (!filter_frames[i].busy) {
+			frame = &filter_frames[i];
+			frame->busy = true;
+			break;
+		}
+	spinlock_unlock_irqrestore(&module_lock, flags);
+	return frame;
+}
+
+static bool
+unmap_filter_frame(uint64_t base, const struct filter_frame *frame)
+{
+	uint64_t physical;
+	return vmm_unmap_page(vmm_kernel_address_space(), base, &physical) &&
+	    physical == frame->physical;
+}
+
 static enum kernel_module_error
 install_filter(const char *name, size_t length, const void *image, size_t size,
     enum filter_kind kind)
@@ -363,7 +408,6 @@ install_filter(const char *name, size_t length, const void *image, size_t size,
 	bool additional = kind == EXTRA_FILTER;
 	struct loaded_module *module;
 	struct pcc_program program = {0};
-	uint64_t physical;
 	_Static_assert(sizeof(struct pcc_text) <= PAGE_SIZE, "PCC text fits one page");
 
 	if (additional && pcc_snapshot().additional >= PCC_EXTRA_LIMIT)
@@ -373,10 +417,15 @@ install_filter(const char *name, size_t length, const void *image, size_t size,
 		return result;
 	const size_t slot = (size_t)(module - modules);
 	const uint64_t base = VMM_MODULE_ARENA_START + slot * MODULE_SLOT_SIZE;
+	struct filter_frame *frame = acquire_filter_frame();
 	result = KERNEL_MODULE_NO_MEMORY;
-	if (!pmm_alloc_page(&physical))
+	if (!frame)
 		goto abandon;
-	struct pcc_text *text = (void *)(uintptr_t)(vmm_hhdm_offset() + physical);
+	if (!vmm_map_page(vmm_kernel_address_space(), base, frame->physical, VMM_WRITE))
+		goto release;
+	if (!vmm_check_code_frame(base, frame->physical, false))
+		goto unmap;
+	struct pcc_text *text = (void *)(uintptr_t)base;
 	memset(text, 0xcc, PAGE_SIZE);
 	enum pcc_check checked = pcc_verify_native(image, size, &program, text);
 	if (checked == PCC_VALID && kind == BOOT_IPV4_ARP && !program.ipv4_arp)
@@ -385,29 +434,35 @@ install_filter(const char *name, size_t length, const void *image, size_t size,
 		result = checked == PCC_INVALID_ELF ? KERNEL_MODULE_INVALID_ELF :
 		    checked == PCC_INVALID_PROOF ? KERNEL_MODULE_INVALID_PROOF :
 		    KERNEL_MODULE_CODE_MISMATCH;
-		goto release;
+		goto unmap;
 	}
-	/* Only the verified text goes into the executable module mapping.
-	 * No writable module alias, dynamic linking or relocation pass. */
-	if (!vmm_map_page(vmm_kernel_address_space(), base, physical, VMM_EXEC))
+	/* Complete the writable mapping's TLB shootdown before installing
+	 * an executable mapping of those same verified bytes. */
+	if (!unmap_filter_frame(base, frame))
+		return KERNEL_MODULE_BUSY;
+	if (!vmm_map_page(vmm_kernel_address_space(), base, frame->physical, VMM_EXEC))
 		goto release;
+	if (!vmm_check_code_frame(base, frame->physical, true))
+		goto unmap;
 	uint64_t flags = spinlock_lock_irqsave(&module_lock);
 	if (!pcc_publish_native(&program, (pcc_entry)(uintptr_t)base, additional)) {
 		spinlock_unlock_irqrestore(&module_lock, flags);
-		uint64_t unmapped;
-		if (!vmm_unmap_page(vmm_kernel_address_space(), base, &unmapped) ||
-		    unmapped != physical)
-			return KERNEL_MODULE_BUSY;
 		result = KERNEL_MODULE_POLICY_FULL;
-		goto release;
+		goto unmap;
 	}
 	module->pinned = true;
 	module->loaded = true;
 	spinlock_unlock_irqrestore(&module_lock, flags);
 	return KERNEL_MODULE_OK;
 
+unmap:
+	/* Quarantine both reservations on an unexpected mapping mismatch. */
+	if (!unmap_filter_frame(base, frame))
+		return KERNEL_MODULE_BUSY;
 release:
-	(void)pmm_free_page(physical);
+	flags = spinlock_lock_irqsave(&module_lock);
+	frame->busy = false;
+	spinlock_unlock_irqrestore(&module_lock, flags);
 abandon:
 	(void)unmap_and_free(module, slot);
 	return result;

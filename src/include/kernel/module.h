@@ -66,6 +66,7 @@ enum kernel_module_error kernel_module_load(const char *name,
 	const void *image, size_t image_size);
 /* Boot-only, after PMM/VMM setup and before SMP. The restricted PCC
  * format has no symbol lookup, relocations or module_init callback. */
+bool kernel_module_prepare_pcc(bool native, bool seal);
 enum kernel_module_error kernel_module_install_pcc(const void *image, size_t size,
     bool require_ipv4_arp);
 /* One-way transition on the boot CPU after trusted driver setup and
