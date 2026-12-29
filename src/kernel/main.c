@@ -80,7 +80,6 @@ initialize_filesystems(const struct boot_info *info)
 		kernel_halt();
 	}
 	vnode_put(ramfs_root);
-	klog_status("RAMFS", true, NULL);
 	error = vfs_create_path("/init", VNODE_DIRECTORY, 0755, &created);
 	if (error == 0)
 		vnode_put(created);
@@ -91,7 +90,6 @@ initialize_filesystems(const struct boot_info *info)
 		kernel_halt();
 	}
 	vnode_put(initramfs_root);
-	klog_status("initramfs", true, NULL);
 	klog("root: initramfs and ramfs mounted\n");
 }
 
@@ -190,8 +188,6 @@ mount_system_root(const struct limine_file *live_root)
 	} else {
 		device = NULL;
 	}
-	klog(live_root != NULL ? "root: mounting live image\n" :
-	    "root: mounting disk image\n");
 	if (device != NULL)
 		error = silliconfs_mount(device, &disk_root);
 	else {
@@ -199,8 +195,7 @@ mount_system_root(const struct limine_file *live_root)
 		error = 0;
 	}
 	if (error != 0) {
-		klog_status("SilliconFS", false, "root mount failed");
-		klog("silliconfs error ");
+		klog("SilliconFS: root mount failed, error ");
 		klog_u64((uint64_t)(-error));
 		klog("\n");
 		kernel_halt();
@@ -225,14 +220,12 @@ mount_system_root(const struct limine_file *live_root)
 		}
 	}
 	if (error != 0) {
-		klog_status("SilliconFS", false, "/tmp setup failed");
-		klog("silliconfs /tmp error ");
+		klog("SilliconFS: /tmp setup failed, error ");
 		klog_u64((uint64_t)(-error));
 		klog("\n");
 		kernel_halt();
 	}
 	vnode_put(temporary_directory);
-	klog_status("SilliconFS", true, NULL);
 	klog(live_root != NULL ? "root: live image mounted\n" :
 	    "root: disk image mounted; initramfs at /init\n");
 	struct vnode *mountpoint = NULL;
@@ -249,12 +242,10 @@ mount_system_root(const struct limine_file *live_root)
 	if (error == 0)
 		error = devfs_mount("/dev");
 	if (error != 0) {
-		klog_status("devfs", false, "mount failed; boot continues with mountpoint unchanged");
-		klog("Fossa64: devfs error ");
+		klog("devfs: mount failed, error ");
 		klog_u64((uint64_t)(-error));
 		klog("\n");
-	} else
-		klog_status("devfs", true, NULL);
+	}
 }
 
 static bool boot_has_option(const char *option);
@@ -443,23 +434,14 @@ report_smp_bootstrap(void)
 		klog("; using bsp\n");
 	} else if (mp_request.response != NULL && smp_init(mp_request.response,
 	    timer_tsc_frequency(), timer_ap_initial_count())) {
-		klog("smp: bsp ready; cpus ");
+		klog("smp: cpus ");
 		klog_u64(smp_discovered_count());
 		klog(" online ");
 		klog_u64(smp_online_count());
-		klog("; secondary cpus ready\n");
+		klog(smp_online_count() == smp_discovered_count() ? "; ready\n" : "; partial\n");
 		if (!smp_tlb_shootdown_all()) {
 			klog("panic: smp tlb shootdown acknowledgement timed out\n");
 			kernel_halt();
-		}
-		if (smp_online_count() == smp_discovered_count())
-			klog_status("SMP", true, "all discovered CPUs online");
-		else {
-			klog("smp: partial, online ");
-			klog_u64(smp_online_count());
-			klog("/");
-			klog_u64(smp_discovered_count());
-			klog(" cpus\n");
 		}
 	} else {
 		klog("smp: unavailable; using bsp\n");
@@ -599,18 +581,15 @@ _start(void)
 		klog_status("bootstrap allocator", false, "initialization failed");
 		kernel_halt();
 	}
-	klog_status("bootstrap allocator", true, NULL);
 	if (!pmm_init(&info, &allocator)) {
 		klog_status("PMM", false, "physical memory initialization failed");
 		kernel_halt();
 	}
-	klog_status("PMM", true, NULL);
 	framebuffer_boot_splash(info.framebuffer, 1, "booting vmm");
 	if (!vmm_init(&info)) {
 		klog_status("VMM", false, "virtual memory initialization failed");
 		kernel_halt();
 	}
-	klog_status("VMM", true, NULL);
 	if ((pcc.native || pcc.seal) &&
 	    !kernel_module_prepare_pcc(pcc.native, pcc.seal)) {
 		klog("pcc: cannot isolate native code frames, halting\n");
@@ -668,13 +647,11 @@ _start(void)
 		klog_status("heap", false, "kernel heap initialization failed");
 		kernel_halt();
 	}
-	klog_status("heap", true, NULL);
 	framebuffer_boot_splash(info.framebuffer, 3, "starting console");
 	if (!kernel_driver_api_export()) {
 		klog_status("kernel module exports", false, "export registration failed");
 		kernel_halt();
 	}
-	klog_status("kernel module exports", true, "driver API 2.0");
 	if (!tty_init(info.framebuffer)) {
 		klog_status("console", false, "terminal initialization failed");
 		kernel_halt();
@@ -682,7 +659,6 @@ _start(void)
 	framebuffer_boot_splash(info.framebuffer, 3, "starting hardware");
 	if (!framebuffer_device_init(info.framebuffer))
 		klog("userspace framebuffer api unavailable\n");
-	klog_status("console", true, NULL);
 	if (!tty_framebuffer_available())
 		klog("framebuffer unavailable; serial console active\n");
 	if (!tty_keyboard_available())
@@ -695,12 +671,10 @@ _start(void)
 		klog_status("IOAPIC", false, "initialization failed");
 		kernel_halt();
 	}
-	klog_status("ACPI and IOAPIC", true, NULL);
 	if (!pci_enumerate(record_pci_device, NULL)) {
 		klog_status("PCI", false, "device enumeration failed");
 		kernel_halt();
 	}
-	klog_status("PCI", true, NULL);
 	if (!boot_has_option("i915=off")) {
 		bool bcs_present = boot_has_option("i915=bcs-present");
 		bool bcs_damage = bcs_present || boot_has_option("i915=bcs-damage");
@@ -817,17 +791,11 @@ virtio_rng_probe_done:
 			    "bounded manager read failed; provider not trusted");
 		}
 	}
-#else
-	klog_status("VirtIO RNG", false,
-	    "runtime probing disabled outside the explicit QEMU profile");
 #endif
-	klog_status("PCI", true, "device enumeration complete");
 	framebuffer_boot_splash(info.framebuffer, 4, "mounting system");
 	process_system_init();
 	syscall_init();
-	klog_status("process subsystem", true, NULL);
 	initialize_filesystems(&info);
-	klog_status("VFS", true, NULL);
 	mount_system_root(info.live_root);
 	if (iwl_present) {
 		const char *path = "/boot/modules/iwlprobe.ko";
@@ -839,10 +807,9 @@ virtio_rng_probe_done:
 		const char *path = i219_present ? "/boot/modules/i219.ko" :
 		    "/boot/modules/e1000.ko";
 		enum kernel_module_error result = kernel_module_load_path(module, path);
-		klog_status(module, result == KERNEL_MODULE_OK, path);
 		if (result != KERNEL_MODULE_OK) {
 			klog(module);
-			klog(" module load error ");
+			klog(": module load error ");
 			klog_u64(result);
 			klog("; boot continues without network\n");
 		}
@@ -862,7 +829,6 @@ virtio_rng_probe_done:
 		klog_status("scheduler", false, "initialization failed");
 		kernel_halt();
 	}
-	klog_status("scheduler", true, NULL);
 	__asm__ volatile ("sti" : : : "memory");
 	if (boot_has_option("i915_irq=msi") && !boot_has_option("i915=wopcm") &&
 	    !boot_has_option("i915=guc-reset") && !boot_has_option("i915=guc-pin")) {
