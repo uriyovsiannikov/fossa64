@@ -17,6 +17,7 @@ static struct iwl_transport io;
 static struct iwl_scan results;
 static struct iwl_nvm nvm;
 static uint8_t request[IWL_SCAN_BYTES];
+static uint8_t pending_mcc[3];
 
 static uint32_t
 read_le32(const uint8_t *p)
@@ -24,8 +25,22 @@ read_le32(const uint8_t *p)
 	return p[0] | p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
+bool
+iwl_mcc_event(bool joined)
+{
+	const uint8_t *p = io.packet + 4;
+	if (!nvm.mcc_supported || !(io.packet[3] & 0x80) ||
+	    !iwl_mcc_notice(p, io.length) || (joined && p[2] == 5))
+		return false;
+	// wait for the in flight command to finish before replying to CHUB
+	for (unsigned int i = 0; i < sizeof(pending_mcc); i++)
+		pending_mcc[i] = p[i];
+	nvm.country[0] = nvm.country[1] = 0;
+	return true;
+}
+
 static bool
-exchange(const struct iwl_radio_config *cfg, enum command cmd,
+exchange(const struct iwl_radio_config *cfg, unsigned int cmd,
     const void *payload, size_t length)
 {
 	bool ack = cmd == PNVM_DONE;
@@ -62,6 +77,8 @@ exchange(const struct iwl_radio_config *cfg, enum command cmd,
 			event = 0;
 		} else if (id == RX_MPDU && event == SCAN_DONE) {
 			iwl_collect_mpdu(&results, &nvm, data, io.length);
+		} else if (id == IWL_MCC_CHUB) {
+			iwl_mcc_event(false);
 		} else if (!ack && sequence == seq && iwl_ack(&io, id, sequence)) {
 			if (cmd == GET_NVM && !iwl_decode_nvm(cfg, data, io.length, &nvm))
 				return false;
@@ -72,6 +89,36 @@ exchange(const struct iwl_radio_config *cfg, enum command cmd,
 	}
 	klog("iwlprobe: firmware command or notification timeout\n");
 	return false;
+}
+
+bool
+iwl_refresh_mcc(void)
+{
+	if (!nvm.mcc_supported)
+		return true;
+	nvm.country[0] = nvm.country[1] = 0;
+	// ZZ with GET_CURRENT asks the device for its own profile. only a
+	// firmware notification can supply a specific country and source
+	for (unsigned int attempt = 0; attempt < 3; attempt++) {
+		uint8_t cmd[IWL_MCC_BYTES] = {'Z', 'Z', 0x10};
+		bool update = pending_mcc[2] != 0;
+		if (update) {
+			for (unsigned int i = 0; i < sizeof(pending_mcc); i++)
+				cmd[i] = pending_mcc[i];
+			pending_mcc[2] = 0;
+		}
+		if (!exchange(NULL, IWL_MCC_UPDATE, cmd, sizeof(cmd)))
+			return false;
+		if (pending_mcc[2])
+			continue;
+		if (iwl_mcc_response(&nvm, io.packet + 4, io.length))
+			return true;
+		// a lower priority source can be rejected. read back the
+		// current profile once, leaving only passive scans on failure
+		if (!update)
+			break;
+	}
+	return true;
 }
 
 static void
@@ -114,6 +161,8 @@ bool iwl_scan_once(struct iwl_boot *boot, volatile uint32_t *bar,
     const struct iwl_radio_config *cfg, bool persist)
 {
 	results.count = 0;
+	nvm.mcc_supported = false;
+	pending_mcc[2] = 0;
 	if (!iwl_transport_open(&io, boot, bar)) {
 		klog("iwlprobe: scan unavailable, check RF kill and MAC status\n");
 		return false;
@@ -142,6 +191,8 @@ bool iwl_scan_once(struct iwl_boot *boot, volatile uint32_t *bar,
 		klog("iwlprobe: NVM read or validation failed\n");
 		return false;
 	}
+	if (!persist)
+		nvm.mcc_supported = false;
 	klog("iwlprobe: NVM version=");
 	klog_u64(nvm.version);
 	klog(" TX mask=");
@@ -157,8 +208,10 @@ bool iwl_scan_once(struct iwl_boot *boot, volatile uint32_t *bar,
 		klog("iwlprobe: antenna or scan configuration failed\n");
 		return false;
 	}
-	if (!iwl_rescan()) {
-		klog("iwlprobe: passive scan failed\n");
+	unsigned int last_cmd;
+	if (!iwl_rescan(&last_cmd)) {
+		klog(last_cmd == IWL_MCC_UPDATE ? "iwlprobe: MCC query failed\n" :
+		    "iwlprobe: passive scan failed\n");
 		return false;
 	}
 	if (!persist)
@@ -166,13 +219,21 @@ bool iwl_scan_once(struct iwl_boot *boot, volatile uint32_t *bar,
 	return persist && iwl_station_start(&io, &results, &nvm);
 }
 
-bool iwl_rescan(void)
+bool iwl_rescan(unsigned int *last_cmd)
 {
 	results.count = 0;
+	*last_cmd = IWL_MCC_UPDATE;
+	if (!iwl_refresh_mcc())
+		return false;
+	*last_cmd = SCAN_REQ;
 	if (!iwl_passive_request(&nvm, request, sizeof(request)) ||
 	    !exchange(NULL, SCAN_REQ, request, sizeof(request))) {
-		klog("iwlprobe: passive scan failed\n");
+		results.count = 0;
 		return false;
+	}
+	if (pending_mcc[2]) {
+		*last_cmd = IWL_MCC_UPDATE;
+		return iwl_refresh_mcc();
 	}
 	return true;
 }

@@ -135,6 +135,8 @@ static int poll_event(void)
 		return -1;
 	}
 	int id=le16(io->packet);
+	if (id==IWL_MCC_CHUB && iwl_mcc_event(state==WLAN_JOINED) && ap.channel)
+		lost=true;
 	// SESSION_PROTECTION_NOTIFICATION v2/v3 can precede the command ACK.
 	// the only configured link and the association profile both have ID 0
 	if (id==SESSION_NOTIF && io->length==16 && session!=SESSION_IDLE) {
@@ -261,7 +263,7 @@ static bool configure(void)
 static bool transmit_mpdu(unsigned int index, size_t len)
 {
 	struct tx_queue *q=&queues[index];
-	if (state==WLAN_FAULT || !q->number || len<24 || len>sizeof(frame)) return false;
+	if (state==WLAN_FAULT || lost || !q->number || len<24 || len>sizeof(frame)) return false;
 	struct iwl_tx_ring *ring=&io->boot->rx->tx[index];
 	unsigned int slot=q->next&255;
 	uint64_t addr=io->boot->base+offsetof(struct iwl_queue_memory,tx)+
@@ -412,6 +414,12 @@ static void leave(void)
 
 static unsigned int join(const struct wlan_request *r)
 {
+	last_cmd=IWL_MCC_UPDATE;
+	if (!iwl_refresh_mcc()) {
+		fault();
+		return WLAN_CONFIG_ERROR;
+	}
+	last_cmd=0;
 	const struct iwl_network *best=NULL;
 	bool restricted=false;
 	for (unsigned int i=0;i<scan->count;i++) {
@@ -465,8 +473,7 @@ static void control(const struct wlan_request *r, struct wlan_status *out)
 	else if (r->action==WLAN_DISCONNECT) leave();
 	else if (r->action && state==WLAN_JOINED) out->result=WLAN_BUSY;
 	else if (r->action==WLAN_SCAN) {
-		last_cmd=0x10d;
-		if (!iwl_rescan()) {
+		if (!iwl_rescan(&last_cmd)) {
 			out->result=WLAN_SCAN_ERROR;
 			if (io->outstanding) fault();
 		}
