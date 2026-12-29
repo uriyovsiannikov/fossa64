@@ -4,7 +4,7 @@ SECTIONS
 	. = 0x400000;
 	.text : { *(.text .text.*) } :text
 	.rodata : { *(.rodata*) *(.eh_frame*) *(.note.gnu.property) } :text
-	.note.opensillicon.psc : { KEEP(*(.note.opensillicon.psc)) } :text :psc
+	.note.fossa64.psc : { KEEP(*(.note.fossa64.psc .note.opensillicon.psc)) } :text :psc
 	. = ALIGN(0x1000);
 	.tdata : { *(.tdata .tdata.*) } :data :tls
 	.tbss (NOLOAD) : { *(.tbss .tbss.*) *(.tcommon) } :data :tls

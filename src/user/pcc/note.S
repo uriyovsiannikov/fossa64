@@ -6,7 +6,7 @@
 #error "define PCC_POLICY to the quoted path of a PSC certificate"
 #endif
 
-.section .note.opensillicon.psc,"a",@note
+.section .note.fossa64.psc,"a",@note
 .balign 4
 .long 2f - 1f
 .long 4f - 3f
