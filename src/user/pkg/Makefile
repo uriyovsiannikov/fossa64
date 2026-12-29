@@ -1209,7 +1209,7 @@ $(MINIJVM_OSMESA): $(MINIJVM_MESA_ARCHIVE) $(MINIJVM_DIR)/fossa64/build-mesa.sh 
 		$(abspath src/build/musl/sysroot/include) "$(CC)" "$(HOST_CC)"
 
 $(MINIJVM_BUILD)/java: $(MINIJVM_SOURCES) $(SHARED_LIBC) $(BUILD_DIR)/x11/.apps-ready \
-		$(MINIJVM_OSMESA) $(BUILD_DIR)/mbedtls/libmbedcrypto.a $(DYNAMIC_CRT)
+		$(MINIJVM_OSMESA) $(BUILD_DIR)/mbedtls/.pkg-ready $(DYNAMIC_CRT)
 	sh $(MINIJVM_DIR)/fossa64/build.sh $(MINIJVM_DIR) $(MINIJVM_BUILD) \
 		$(CC) $(SHARED_LIBC) $(DYNAMIC_CRT) $(X11_PREFIX) $(MINIJVM_MESA) \
 		$(MINIJVM_OSMESA) $(X11_DOOM_LIBS) $(X11_PREFIX)/lib/libi18n.a \
