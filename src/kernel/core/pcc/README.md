@@ -303,8 +303,12 @@ Set `pcc=netcalls` in a service file under `/etc/service.d/` to load
 `/etc/pcc/netcalls.psc`. The value is a basename of 1 to 31 ASCII letters,
 digits, hyphens or underscores. The directory and regular file must be
 root-owned and must not grant write access to group or other users.
-The default console has no policy. For a one-shot test service use a file
-named `policy-check.conf` with these contents.
+The standard `/etc/service.d/console.conf` requests no policy. If the
+service directory is missing, init reports the error and does not start
+an implicit console.
+
+For a one-shot test service use a file named `policy-check.conf` with
+these contents.
 
 ```ini
 command=/bin/pccrun -s
