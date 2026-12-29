@@ -181,14 +181,21 @@ parse_command(struct service *service, const char *value)
 }
 
 static bool
-install_policies(const struct service *service)
+install_policies(const struct service *service, bool preflight)
 {
 	/* Install the contract first. The syscall filter can block further
 	 * changes to either policy, including PCC_REQUIRE_EXEC itself. */
 	const struct certificate *contract = &service->exec_contract;
 	const struct certificate *policy = &service->policy_image;
-	return (!contract->size || !os_pcc_require_exec(contract->bytes, contract->size)) &&
-	    (!policy->size || !os_pcc_restrict(policy->bytes, policy->size));
+	if (contract->size) {
+		if (os_pcc_require_exec(contract->bytes, contract->size))
+			return false;
+		/* Check as the service user before a launcher policy can block
+		 * the query itself. Exec always rechecks the actual image. */
+		if (preflight && os_pcc_check_exec(service->command))
+			return false;
+	}
+	return !policy->size || !os_pcc_restrict(policy->bytes, policy->size);
 }
 
 /* Keep PID 1 unrestricted. A disposable child asks the kernel to check
@@ -201,8 +208,11 @@ policies_valid(const struct service *service)
 	pid_t child = fork();
 	if (child < 0)
 		return false;
-	if (!child)
-		_exit(install_policies(service) ? 0 : 1);
+	if (!child) {
+		if (setgid(service->gid) < 0 || setuid(service->uid) < 0)
+			_exit(1);
+		_exit(install_policies(service, true) ? 0 : 1);
+	}
 	int status;
 	pid_t waited;
 	do {
@@ -558,7 +568,7 @@ open_service_log(const char *name)
 static void
 restrict_service(const struct service *service)
 {
-	if (!install_policies(service)) {
+	if (!install_policies(service, false)) {
 		report(service->name, "PCC policy rejected");
 		_exit(126);
 	}
