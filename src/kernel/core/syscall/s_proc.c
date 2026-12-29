@@ -139,6 +139,17 @@ syscall_proc_bsp(struct interrupt_frame *frame)
 	uint64_t error = 0;
 
 	switch (number) {
+	case SYSCALL_PCC_CHECK_EXEC: {
+		char path[VFS_PATH_MAX];
+		int rc = copy_user_string(frame->rdi, path, sizeof(path));
+		if (!rc)
+			rc = process_check_exec_contract(path);
+		if (rc)
+			error = errno_from_kernel(rc);
+		else
+			frame->rax = 0;
+		break;
+	}
 	case SYSCALL_PCC_RESTRICT:
 	case SYSCALL_PCC_REQUIRE_EXEC: {
 		int rc = process_install_pcc(frame->rdi, frame->rsi,

@@ -2484,6 +2484,34 @@ snapshot_executable(const char *path, char canonical[VFS_PATH_MAX],
 	return rc;
 }
 
+int
+process_check_exec_contract(const char *path)
+{
+	struct process *caller = current_process;
+	if (!caller || !caller->group->exec_contract.active)
+		return -EINVAL;
+	struct os_credentials credentials;
+	char canonical[VFS_PATH_MAX];
+	bool set_id;
+	void *image;
+	size_t size;
+	int rc = snapshot_executable(path, canonical, &credentials, &set_id, &image, &size);
+	if (rc)
+		return rc;
+	/* No interpreter lookup, page mappings, credential or counter updates.
+	 * Actual exec always takes its own fresh snapshot and rechecks the note. */
+	struct elf_load_plan plan;
+	struct pcc_syscalls combined;
+	if (!elf_image_validate(image, size, &plan))
+		rc = -ENOEXEC;
+	else if (!pcc_syscall_refines(&plan.syscalls, &caller->group->exec_contract, NULL))
+		rc = -EPERM;
+	else if (!pcc_syscall_intersect(&combined, &caller->group->syscalls, &plan.syscalls))
+		rc = -E2BIG;
+	(void)kheap_free(image);
+	return rc;
+}
+
 struct interrupt_frame *
 process_exec_path_env(struct interrupt_frame *frame, const char *path,
 	size_t argc, const char *const argv[], size_t envc, const char *const envp[], uint64_t *error)
