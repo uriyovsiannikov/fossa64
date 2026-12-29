@@ -1,0 +1,8 @@
+# Accept untagged IPv4 and ARP only. EtherType occupies bytes 12 and 13.
+short 14 reject
+eq 12 0x08 protocol
+reject: drop
+protocol: eq 13 0x00 pass
+eq 13 0x06 pass
+drop
+pass: accept
