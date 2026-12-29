@@ -11,6 +11,7 @@ pccrun -d mkdir,unlink pccrun -s
 pccrun -d mkdir mkdir /tmp/pcc-test
 pccrun -f /etc/pcc/netcalls.psc uname
 pccrun -f /etc/pcc/netcalls.psc ping 10.15.3.2
+pccrun -f /etc/pcc/localipc.psc svctl list
 pccrun -f /etc/pcc/readopen.psc cat /etc/hosts
 pccrun -f /etc/pcc/readopen.psc touch /tmp/pcc-test
 ```
@@ -20,7 +21,9 @@ with `EPERM`. Under the [netcalls example](../../../user/pcc/netcalls.filter),
 `uname` still runs and `ping` fails at the ICMP call. The
 [readopen example](../../../user/pcc/readopen.filter) permits `cat` to
 open an existing file for reading and denies `touch` a writable descriptor.
-The invoking shell keeps its original permissions.
+The [localipc example](../../../user/pcc/localipc.filter) permits `svctl`
+to reach init through its Unix socket. The invoking shell keeps its
+original permissions.
 
 - `-l` prints native ABI numbers and names. The names come from the
   [syscall registry](../../../include/abi/syscall_list.h).
@@ -62,9 +65,10 @@ src/build/pcc-check --syscalls example.psc
 ```
 
 In a root image built with `populate_root --pcc-policy example.psc`
-the file is available at `/etc/pcc/example.psc`. The Makefile builds
-`src/user/pcc/netcalls.filter` and `src/user/pcc/readopen.filter` this way.
-An installed file is inert until a caller selects it.
+the file is available at `/etc/pcc/example.psc`. The standard root and
+Weston images include `netcalls`, `localipc`, `readopen` and `reader`
+from [the example policies](../../../user/pcc/). An installed file is
+inert until a caller selects it.
 
 The host checker links the kernel verifier and reports blocked names and
 argument tests. Pass multiple files to preview their intersection in order.
