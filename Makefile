@@ -30,7 +30,10 @@ QEMU_NETWORK := -netdev user,id=net0,net=10.15.3.0/24,host=10.15.3.2,dhcpstart=1
 	-device e1000,netdev=net0,id=e1000,mac=52:54:00:15:03:01
 qemu_disk = -drive file="$(1)",if=none,id=rootdisk,format=raw -device ide-hd,drive=rootdisk,bus=ide.0
 
-run: $(ROOT_IMAGE)
+# Only an explicit "make root" should replace an existing writable image.
+ifeq ($(wildcard $(ROOT_IMAGE)),)
+run run-gui: $(ROOT_IMAGE)
+endif
 run: private DISPLAY_FLAGS := -display none
 run-gui: private DISPLAY_FLAGS := -smp 8 -nic none -display gtk
 run run-gui: check-ovmf iso
