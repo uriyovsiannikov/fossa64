@@ -34,6 +34,15 @@ static struct address_space *address_spaces;
 static bool initialized;
 static struct spinlock address_space_lifecycle_lock = SPINLOCK_INITIALIZER;
 static struct spinlock kernel_mapping_lock = SPINLOCK_INITIALIZER;
+/* The boot CPU owns the module arena. Published frames can never return
+ * to staging. Zero is outside the module arena and marks a free frame. */
+static struct {
+	uint64_t physical;
+	uint64_t address;
+	bool executable;
+} code_frames[PMM_CODE_FRAME_MAX];
+static size_t code_frame_count;
+static struct spinlock code_lock = SPINLOCK_INITIALIZER;
 static bool copy_physical_page(uint64_t source, uint64_t destination);
 static bool unmap_user_page(struct address_space *space,
 	uint64_t virtual_address, uint64_t *physical_address, bool allow_private, bool *was_text);
@@ -354,6 +363,19 @@ vmm_reserve_code_frame(uint64_t *physical)
 	__atomic_store_n(leaf, 0, __ATOMIC_RELEASE);
 	__asm__ volatile ("invlpg (%0)" : : "r" (address) : "memory");
 	*physical = page;
+	return true;
+}
+
+bool
+vmm_reserve_code_frames(size_t count)
+{
+	if (!count || count > PMM_CODE_FRAME_MAX || code_frame_count)
+		return false;
+	while (code_frame_count < count) {
+		if (!vmm_reserve_code_frame(&code_frames[code_frame_count].physical))
+			return false;
+		code_frame_count++;
+	}
 	return true;
 }
 
@@ -849,6 +871,66 @@ vmm_unmap_page_locked(struct address_space *space, uint64_t virtual_address,
 	result = unmap_user_page(space, virtual_address, physical_address, false, NULL);
 	if (kernel_mapping)
 		spinlock_unlock_irqrestore(&kernel_mapping_lock, kernel_lock_flags);
+	return result;
+}
+
+bool
+vmm_stage_code(uint64_t address)
+{
+	if (!vmm_mutation_allowed() || address < VMM_MODULE_ARENA_START ||
+	    address >= VMM_MODULE_ARENA_END || (address & (PAGE_SIZE - 1)))
+		return false;
+	uint64_t flags = spinlock_lock_irqsave(&code_lock);
+	bool result = false;
+	for (size_t i = 0; i < code_frame_count; i++) {
+		if (code_frames[i].address)
+			continue;
+		uint64_t physical = code_frames[i].physical;
+		if (!map_page_internal(&kernel_space, address, physical, VMM_WRITE))
+			break;
+		if (!vmm_check_code_frame(address, physical, false)) {
+			klog("panic: invalid code staging mapping\n");
+			kernel_halt();
+		}
+		code_frames[i].address = address;
+		result = true;
+		break;
+	}
+	spinlock_unlock_irqrestore(&code_lock, flags);
+	return result;
+}
+
+bool
+vmm_finish_code(uint64_t address, bool publish)
+{
+	if (!vmm_mutation_allowed() || !address)
+		return false;
+	uint64_t flags = spinlock_lock_irqsave(&code_lock);
+	bool result = false;
+	for (size_t i = 0; i < code_frame_count; i++) {
+		if (code_frames[i].address != address || code_frames[i].executable)
+			continue;
+		uint64_t physical;
+		/* Complete the RW mapping's shootdown before installing RX. */
+		if (!vmm_unmap_page_locked(&kernel_space, address, &physical) ||
+		    physical != code_frames[i].physical) {
+			klog("panic: code staging frame ownership lost\n");
+			kernel_halt();
+		}
+		if (!publish || !map_page_internal(&kernel_space, address, physical, VMM_EXEC)) {
+			code_frames[i].address = 0;
+			result = !publish;
+			break;
+		}
+		if (!vmm_check_code_frame(address, physical, true)) {
+			klog("panic: invalid executable code mapping\n");
+			kernel_halt();
+		}
+		code_frames[i].executable = true;
+		result = true;
+		break;
+	}
+	spinlock_unlock_irqrestore(&code_lock, flags);
 	return result;
 }
 

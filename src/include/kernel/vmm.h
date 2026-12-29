@@ -98,6 +98,9 @@ bool vmm_init_secondary(void);
  * be returned to the general allocator. */
 bool vmm_reserve_code_frame(uint64_t *physical);
 bool vmm_check_code_frame(uint64_t address, uint64_t physical, bool executable);
+bool vmm_reserve_code_frames(size_t count);
+bool vmm_stage_code(uint64_t address);
+bool vmm_finish_code(uint64_t address, bool publish);
 bool vmm_map_page(struct address_space *space, uint64_t virtual_address,
 	uint64_t physical_address, unsigned int flags);
 bool vmm_unmap_page(struct address_space *space, uint64_t virtual_address,
