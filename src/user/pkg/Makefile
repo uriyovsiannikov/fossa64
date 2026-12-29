@@ -1222,7 +1222,7 @@ $(MINIJVM_BUILD)/lwjgl.jar: $(MINIJVM_LWJGL_CLASSES) $(MINIJVM_DIR)/fossa64/buil
 	sh $(MINIJVM_DIR)/fossa64/build-classlib.sh $(MINIJVM_DIR)/lwjgl $@ $(JAVAC) $(JAR)
 
 src/tools/pkg/repo/_pkges/minijvm-2021.12.4.spkg: $(MINIJVM_BUILD)/java \
-		$(MINIJVM_BUILD)/minijvm_rt.jar $(MINIJVM_BUILD)/lwjgl.jar $(MINIJVM_DIR)/README.md $(MINIJVM_DIR)/LICENSE \
+		$(MINIJVM_BUILD)/minijvm_rt.jar $(MINIJVM_BUILD)/lwjgl.jar $(MINIJVM_DIR)/LICENSE \
 		src/tools/pkg/repo/_src/twm/deps/libpng/LICENSE \
 		$(MINIJVM_DIR)/licenses/mbedtls.Apache-2.0.txt $(BUILD_DIR)/pkg/pkg-build
 	install -D -m 755 $< $(MINIJVM_STAGE)/usr/bin/java
@@ -1232,7 +1232,6 @@ src/tools/pkg/repo/_pkges/minijvm-2021.12.4.spkg: $(MINIJVM_BUILD)/java \
 	install -D -m 644 $(MINIJVM_MESA)/docs/license.html $(MINIJVM_STAGE)/usr/share/licenses/minijvm/mesa.html
 	install -D -m 644 src/tools/pkg/repo/_src/twm/deps/libpng/LICENSE $(MINIJVM_STAGE)/usr/share/licenses/minijvm/libpng.LICENSE
 	install -D -m 644 $(MINIJVM_DIR)/licenses/mbedtls.Apache-2.0.txt $(MINIJVM_STAGE)/usr/share/licenses/minijvm/mbedtls.Apache-2.0.txt
-	install -D -m 644 $(MINIJVM_DIR)/README.md $(MINIJVM_STAGE)/usr/share/doc/minijvm/README.md
 	$(BUILD_DIR)/pkg/pkg-build minijvm 2021.12.4 $(MINIJVM_STAGE) $@ 'miniJVM with a Java 8 class library subset'
 
 MINECRAFT_DIR := src/tools/pkg/repo/_src/minecraft
