@@ -1,5 +1,8 @@
 #include <dirent.h>
 #include <errno.h>
+#include <limits.h>
+#include <locale.h>
+#include <wchar.h>
 #include <paths.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -307,6 +310,52 @@ resume_editor:
 	}
 }
 
+// The editor stores byte offsets, but a UTF-8 terminal moves in columns.
+// Only complete characters enter the line, including through completion.
+static size_t
+character_bytes(const char *text, size_t available, int *width)
+{
+	mbstate_t state = {0};
+	wchar_t wc;
+	size_t n = mbrtowc(&wc, text, available, &state);
+	if (!n || n > available)
+		return 0;
+	*width = wcwidth(wc);
+	return *width < 0 ? 0 : n;
+}
+
+static size_t
+previous_character(const char *line, size_t cursor)
+{
+	do {
+		cursor--;
+	} while (cursor && ((uint8_t)line[cursor] & 0xc0) == 0x80);
+	return cursor;
+}
+
+static size_t
+next_character(const char *line, size_t length, size_t cursor)
+{
+	do {
+		cursor++;
+	} while (cursor < length && ((uint8_t)line[cursor] & 0xc0) == 0x80);
+	return cursor;
+}
+
+static size_t
+display_width(const char *text, size_t length)
+{
+	size_t columns = 0;
+	while (length) {
+		int width;
+		size_t n = character_bytes(text, length, &width);
+		columns += n ? (size_t)width : 1;
+		text += n ? n : 1;
+		length -= n ? n : 1;
+	}
+	return columns;
+}
+
 static void
 redraw_line(const char *line, size_t length, size_t cursor)
 {
@@ -316,13 +365,15 @@ redraw_line(const char *line, size_t length, size_t cursor)
 	if (cursor_visible && !xterm_cursor) {
 		fwrite(line, 1, cursor, stdout);
 		fputs("\033[7m", stdout);
-		if (cursor < length)
-			fwrite(line + cursor, 1, 1, stdout);
-		else
+		size_t end = cursor;
+		if (cursor < length) {
+			end = next_character(line, length, cursor);
+			fwrite(line + cursor, 1, end - cursor, stdout);
+		} else {
 			fputs(" ", stdout);
+		}
 		fputs("\033[0m", stdout);
-		if (cursor < length)
-			fwrite(line + cursor + 1, 1, length - cursor - 1, stdout);
+		fwrite(line + end, 1, length - end, stdout);
 	} else {
 		fwrite(line, 1, length, stdout);
 	}
@@ -330,7 +381,9 @@ redraw_line(const char *line, size_t length, size_t cursor)
 	if (cursor_visible && !xterm_cursor && cursor == length) {
 		fputs("\033[1D", stdout);
 	} else if (cursor < length) {
-		printf("\033[%zuD", length - cursor);
+		size_t columns = display_width(line + cursor, length - cursor);
+		if (columns)
+			printf("\033[%zuD", columns);
 	}
 }
 
@@ -402,20 +455,25 @@ completion_common_prefix(const struct completion_candidate *candidates,
 }
 
 static void
-insert_completion(char *line, size_t *length, size_t *cursor,
+insert_text(char *line, size_t *length, size_t *cursor,
 	const char *text, size_t text_length)
 {
+	size_t valid = 0;
 	if (text_length > LINE_CAPACITY - 1 - *length)
 		text_length = LINE_CAPACITY - 1 - *length;
-	if (text_length == 0)
+	while (valid < text_length) {
+		int width;
+		size_t n = character_bytes(text + valid, text_length - valid, &width);
+		if (!n)
+			break;
+		valid += n;
+	}
+	if (!valid)
 		return;
-	for (size_t i = *length; i > *cursor; i--)
-		line[i + text_length - 1] = line[i - 1];
-	for (size_t i = 0; i < text_length; i++)
-		line[*cursor + i] = text[i];
-	*length += text_length;
-	*cursor += text_length;
-	line[*length] = '\0';
+	memmove(line + *cursor + valid, line + *cursor, *length - *cursor + 1);
+	memcpy(line + *cursor, text, valid);
+	*length += valid;
+	*cursor += valid;
 }
 
 static void
@@ -508,7 +566,7 @@ complete_line(char *line, size_t *length, size_t *cursor)
 			else if (count == 1 && *cursor == *length)
 				replacement[replacement_length++] = ' ';
 			if (replacement_length > word_length)
-				insert_completion(line, length, cursor,
+				insert_text(line, length, cursor,
 				    replacement + word_length,
 				    replacement_length - word_length);
 		}
@@ -533,10 +591,10 @@ complete_line(char *line, size_t *length, size_t *cursor)
 		return;
 	size_t common_length = completion_common_prefix(candidates, count);
 	if (common_length > word_length)
-		insert_completion(line, length, cursor,
+		insert_text(line, length, cursor,
 		    candidates[0].name + word_length, common_length - word_length);
 	if (count == 1 && *cursor == *length)
-		insert_completion(line, length, cursor, " ", 1);
+		insert_text(line, length, cursor, " ", 1);
 	if (count > 1) {
 		int restore_cursor = cursor_visible;
 		cursor_visible = 0;
@@ -557,6 +615,8 @@ read_command_line(char *line)
 {
 	size_t length = 0;
 	size_t cursor = 0;
+	char pending[MB_LEN_MAX];
+	size_t used = 0;
 	line[0] = '\0';
 	history_position = history_count;
 	for (;;) {
@@ -575,6 +635,22 @@ read_command_line(char *line)
 		if (amount < 0)
 			return -errno;
 		cursor_visible = 1;
+		if ((uint8_t)character >= 0x80U) {
+			mbstate_t state = {0};
+			if (MB_CUR_MAX == 1)
+				continue;
+			pending[used++] = character;
+			size_t n = mbrtowc(NULL, pending, used, &state);
+			if (n == (size_t)-2 && used < sizeof(pending))
+				continue;
+			if (n == used) {
+				insert_text(line, &length, &cursor, pending, used);
+				redraw_line(line, length, cursor);
+			}
+			used = 0;
+			continue;
+		}
+		used = 0;
 		if (character == '\n' || character == '\r') {
 			line[length] = '\0';
 			// the cursor is a highlighted character. remove the highlight
@@ -616,13 +692,13 @@ read_command_line(char *line)
 				break;
 			case 'C':
 				if (cursor < length) {
-					cursor++;
+					cursor = next_character(line, length, cursor);
 					redraw_line(line, length, cursor);
 				}
 				break;
 			case 'D':
 				if (cursor != 0) {
-					cursor--;
+					cursor = previous_character(line, cursor);
 					redraw_line(line, length, cursor);
 				}
 				break;
@@ -645,12 +721,10 @@ read_command_line(char *line)
 		}
 		if (character == '\b' || (uint8_t)character == 0x7fU) {
 			if (cursor != 0) {
-				size_t i;
-				for (i = cursor; i < length; i++)
-					line[i - 1] = line[i];
-				length--;
-				cursor--;
-				line[length] = '\0';
+				size_t start = previous_character(line, cursor);
+				memmove(line + start, line + cursor, length - cursor + 1);
+				length -= cursor - start;
+				cursor = start;
 				redraw_line(line, length, cursor);
 			}
 			continue;
@@ -661,11 +735,9 @@ read_command_line(char *line)
 				return 0;
 			}
 			if (cursor < length) {
-				size_t i;
-				for (i = cursor; i + 1 < length; i++)
-					line[i] = line[i + 1];
-				length--;
-				line[length] = '\0';
+				size_t end = next_character(line, length, cursor);
+				memmove(line + cursor, line + end, length - end + 1);
+				length -= end - cursor;
 				redraw_line(line, length, cursor);
 			}
 			continue;
@@ -674,17 +746,9 @@ read_command_line(char *line)
 			fputs("^C\n", stdout);
 			return -ECANCELED;
 		}
-		if ((uint8_t)character < 0x20U || (uint8_t)character > 0x7eU ||
-		    length + 1 >= LINE_CAPACITY)
+		if ((uint8_t)character < 0x20U)
 			continue;
-		{
-			size_t i;
-			for (i = length; i > cursor; i--)
-				line[i] = line[i - 1];
-			line[cursor++] = character;
-			length++;
-			line[length] = '\0';
-		}
+		insert_text(line, &length, &cursor, &character, 1);
 		cursor_visible = 1;
 		redraw_line(line, length, cursor);
 	}
@@ -798,6 +862,8 @@ main(int argc, char **argv)
 		fputs("usage: sh [-c command] [--xterm]\n", stdout);
 		_exit(2);
 	}
+	if (getenv("LANG") || getenv("LC_CTYPE") || getenv("LC_ALL"))
+		(void)setlocale(LC_CTYPE, "");
 	if (tcgetattr(STDIN_FILENO, &command_attributes) < 0) {
 		perror("sh: cannot read terminal attributes");
 		return 1;
