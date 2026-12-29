@@ -48,6 +48,13 @@ def check(checker, work):
         expect(0, "OPENAT[106] arg2 & 0x643 = 0x0", "--syscalls", *args)
     deny = emit("deny", assemble_syscalls("short 1 d\nsyscall openat d\naccept\nd: drop"))
     expect(0, "guards=0 blocked=OPENAT", "--syscalls", files, deny)
+    expect(0, "guards=0 blocked=OPENAT", "--requires", files, "--syscalls", deny)
+    expect(0, "guards=1", "--requires", files, "--syscalls", files, net)
+    expect(1, "candidate permits OPENAT[106](0x0, 0x0, 0x643, 0x0, 0x0, 0x0)",
+           "--requires", files, "--syscalls", net)
+    expect(1, "candidate permits OPENAT[106](0x0, 0x0, 0x0,", "--requires", deny,
+           "--syscalls", files)
+    expect(1, "invalid required policy", "--requires", required, "--syscalls", files)
     expect(1, "Ethernet proof", "--rx", files)
     expect(1, "invalid PSC", "--syscalls", net, emit("mandatory", b"PSC" + assemble("drop")[3:]))
     print("PCC checker: domains, contracts, rejected objects and PSC intersections passed")
