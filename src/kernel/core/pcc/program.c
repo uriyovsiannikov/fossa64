@@ -52,7 +52,7 @@ check_types(const struct pcc_instruction *program, size_t pc)
 }
 
 static bool
-check(const struct pcc_instruction *program, size_t n, size_t pc)
+check(const struct pcc_instruction *program, size_t n, size_t pc, bool arguments)
 {
 	const struct pcc_instruction *i = &program[pc];
 	unsigned int fallthrough = i->minimum;
@@ -70,7 +70,13 @@ check(const struct pcc_instruction *program, size_t n, size_t pc)
 			fallthrough = i->argument;
 		break;
 	case PCC_EQUAL:
-		if (i->argument >= i->minimum)
+		if (i->argument >= i->minimum || (arguments && i->argument != 0))
+			return false;
+		break;
+	case PCC_CLEAR:
+	case PCC_SET:
+		if (!arguments || !i->value || !i->argument || i->argument >= OS_PCC_INPUT_SIZE ||
+		    i->argument >= i->minimum || i->target >= n || program[i->target].op != PCC_DROP)
 			return false;
 		break;
 	default:
@@ -91,9 +97,10 @@ verify(struct pcc_program *out, const void *image, size_t size, bool syscalls)
 	out->ipv4_arp = false;
 	out->arguments = false;
 	if (!p || size < 4 || p[0] != 'P' || p[1] != (syscalls ? 'S' : 'C') ||
-	    p[2] != 'C' || (p[3] != 1 && (syscalls || p[3] != 2)))
+	    p[2] != 'C' || (p[3] != 1 && p[3] != 2))
 		return false;
-	bool contract = p[3] == 2;
+	bool contract = !syscalls && p[3] == 2;
+	bool arguments = syscalls && p[3] == 2;
 	size_t stride = contract ? PCC_CONTRACT_RECORD_SIZE : PCC_RECORD_SIZE;
 	if (size < 4 + stride || size > 4 + PCC_LIMIT * stride || (size - 4) % stride)
 		return false;
@@ -109,9 +116,10 @@ verify(struct pcc_program *out, const void *image, size_t size, bool syscalls)
 	if (program[0].minimum != 0 || (contract && program[0].types != ALL_TYPES))
 		return false;
 	for (size_t pc = 0; pc < n; pc++)
-		if (!check(program, n, pc) || (contract && !check_types(program, pc)))
+		if (!check(program, n, pc, arguments) || (contract && !check_types(program, pc)))
 			return false;
 	out->ipv4_arp = contract;
+	out->arguments = arguments;
 	out->count = n;
 	return true;
 }
@@ -146,6 +154,13 @@ pcc_evaluate(const struct pcc_program *program, const uint8_t *data, size_t leng
 			if (i->argument >= length)
 				return false;
 			pc = data[i->argument] == i->value ? i->target : pc + 1;
+			break;
+		case PCC_CLEAR:
+		case PCC_SET:
+			if (i->argument >= length)
+				return false;
+			pc = (data[i->argument] & i->value) == (i->op == PCC_SET ? i->value : 0) ?
+			    pc + 1 : i->target;
 			break;
 		default:
 			return false;
