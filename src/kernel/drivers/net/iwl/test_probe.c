@@ -451,7 +451,7 @@ int main(int argc, char **argv)
 	assert(module_init() != 0 && releases == 1 && unmaps == 0);
 	map_failed = false;
 	assert(module_init() == 0 && releases == 2 && unmaps == 1);
-	assert(strstr(log_text, "HW_REV=0x00000460 HW_RF_ID=0x0010a100"));
+	assert(!strstr(log_text, "HW_REV="));
 	assert(requests == 1 && strstr(log_text, "invalid or unsupported"));
 	csr[0x28 / 4] = UINT32_MAX;
 	assert(module_init() != 0 && releases == 3 && unmaps == 2 && requests == 1);
@@ -466,7 +466,11 @@ int main(int argc, char **argv)
 	image = malloc(image_size);
 	assert(image && fread(image, 1, image_size, file) == image_size);
 	fclose(file);
+	bootargs = "verbose";
 	assert(module_init() == 0 && strstr(log_text, "DMA unavailable"));
+	assert(strstr(log_text, "HW_REV=0x00000460 HW_RF_ID=0x0010a100"));
+	assert(strstr(log_text, "firmware API "));
+	bootargs = "";
 	struct dma_boot_contract contract = {
 		.requested_revision_honored = true,
 		.loaded_base_revision = DMA_REQUIRED_LIMINE_BASE_REVISION
