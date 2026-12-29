@@ -172,7 +172,7 @@ int posix_spawn(pid_t *restrict res, const char *restrict path,
 	char *const argv[restrict], char *const envp[restrict])
 {
 	pid_t pid;
-#ifndef OPEN_SILLICON
+#ifndef FOSSA64
 	char stack[1024+PATH_MAX];
 #endif
 	int ec=0, cs;
@@ -197,7 +197,7 @@ int posix_spawn(pid_t *restrict res, const char *restrict path,
 		goto fail;
 	}
 
-#ifdef OPEN_SILLICON
+#ifdef FOSSA64
 	/* Native fork gives the spawn child a private image. The error pipe
 	 * already synchronizes exec/failure with the parent; no shared VM or
 	 * vfork personality is needed for POSIX spawn semantics. */

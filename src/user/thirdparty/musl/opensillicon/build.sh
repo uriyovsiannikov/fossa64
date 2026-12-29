@@ -44,7 +44,7 @@ C
 cp -p "$port/overlay/restore.s" "$build/source/src/signal/x86_64/restore.s"
 cd "$build/obj"
 if [ ! -f config.mak ] || [ "$port/build.sh" -nt config.mak ]; then
- AR="${AR:-ar}" RANLIB="${RANLIB:-ranlib}" CC="${CC:-gcc}" CFLAGS="-DOPEN_SILLICON -O2 -mno-red-zone -fno-stack-protector -I$root/src/include" \
+ AR="${AR:-ar}" RANLIB="${RANLIB:-ranlib}" CC="${CC:-gcc}" CFLAGS="-DFOSSA64 -O2 -mno-red-zone -fno-stack-protector -I$root/src/include" \
   ../source/configure --target=x86_64 --enable-wrapper=gcc --disable-shared \
    --prefix="$build/sysroot" > configure.log
 fi
