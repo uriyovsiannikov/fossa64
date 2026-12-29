@@ -468,7 +468,7 @@ sync_kernel_mapping(uint64_t virtual_address)
 }
 
 static bool
-vmm_map_page_locked(struct address_space *space, uint64_t virtual_address,
+map_page_internal(struct address_space *space, uint64_t virtual_address,
 	uint64_t physical_address, unsigned int flags)
 {
 	bool kernel_mapping = (flags & VMM_USER) == 0;
@@ -532,6 +532,13 @@ vmm_map_page_locked(struct address_space *space, uint64_t virtual_address,
 	if (kernel_mapping)
 		spinlock_unlock_irqrestore(&kernel_mapping_lock, kernel_lock_flags);
 	return true;
+}
+
+static bool
+vmm_map_page_locked(struct address_space *space, uint64_t virtual_address,
+	uint64_t physical_address, unsigned int flags)
+{
+	return map_page_internal(space, virtual_address, physical_address, flags);
 }
 
 static bool
