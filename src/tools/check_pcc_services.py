@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from check_pcc_net import guest, wait_for
+from check_pcc_net import command, guest, wait_for
 from packers.pcc import assemble_syscalls
 from pcc_guest import BUILD, package, prepare
 
@@ -19,6 +19,31 @@ def check_no_services(qemu, cpu, firmware, root):
         if b"/% " in log.read_bytes():
             raise RuntimeError("an unconfigured console started")
     print("PCC services: missing configuration reported without a fallback console")
+
+
+def check_rescue(qemu, cpu, firmware, probe, root):
+    root = root / "rescue"
+    root.mkdir()
+    console = root / "console.conf"
+    console.write_text("command=/bin/sh\nuid=1000\ngid=1000\nconsole=yes\n"
+                       "restart=always\npcc=console\n")
+    # Refuse the dynamic linker's map operation, forcing init to respawn
+    # the console with the static shell. Its children must stay restricted.
+    policy = root / "console.psc"
+    policy.write_bytes(assemble_syscalls(
+        "short 49 deny\nsyscall map_library deny\nsyscall socketpair deny\n"
+        "syscall openat flags\naccept\nflags: require 2 0x643 0 deny\naccept\ndeny: drop"))
+    iso = prepare(root, BUILD / "init.elf", files=[
+        ("--libc", probe), ("--service", console), ("--pcc-policy", policy)])
+    image = root / "test.iso"
+    package(iso, image)
+    log = root / "serial.log"
+    with guest(qemu, cpu, firmware, image, log) as (vm, _):
+        wait_for(vm, log, b"ld-fossa64: mmap failed")
+        wait_for(vm, log, b"init: console: starting static rescue shell")
+        wait_for(vm, log, b"/% ")
+        command(vm, log, "/bin/libc-test worker", rb"\nblocked\r?\n")
+    print("PCC services: static rescue shell retained the console policy after rtld failure")
 
 
 def check(qemu, cpu, firmware, probe, root):
@@ -76,6 +101,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
         check(*sys.argv[1:], Path(work))
         check_no_services(*sys.argv[1:4], Path(work))
+        check_rescue(*sys.argv[1:], Path(work))
         flags = Path("src/user/pcc/readopen.filter").read_text()
         deny = "short 1 d\nsyscall openat d\naccept\nd: drop"
         for case in (("matching", "pcccat.elf", flags, True),
