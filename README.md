@@ -5,7 +5,7 @@
   <img src="other/fossa64.png" alt="Fossa64 shell with the fetch package in QEMU" width="620">
 </div>
 
-Fossa64 is an experimental unix-like operating system with a modular
+Fossa64 is an experimental Unix-like operating system with a modular
 monolithic kernel and a native userspace.
 
 ## architecture
@@ -28,23 +28,55 @@ hardware - uefi - smp - pci - disk - nic - hda - gpu - usb
 
 ## build and run
 
-on a linux x86_64 host, install gcc, gnu binutils, gnu make, py3, qemu-x86 and `xorriso`, then run:
+Use an x86_64 Linux host with GCC, GNU binutils, GNU Make 4.3+, Python 3.10+,
+Bash, standard build tools, `flock`, libpng development headers and `xorriso`.
+Install QEMU for x86_64 and OVMF to boot the images.
 
 ```sh
-make
-make root      # build the root filesystem
-make run-gui   # graphical display
+make -j4 run-live
 ```
+
+The live session runs in memory. It boots the current build without using a
+writable disk. To build just the image, run `make live-iso`. The result is
+`src/build/fossa64-live.iso`. Set `OVMF_CODE=/path/to/OVMF_CODE.fd` if the
+firmware is installed in a nonstandard location.
+
+```sh
+make run-gui   # QEMU window with the framebuffer console
+make run       # serial console
+```
+
+Both disk modes create `src/build/root.img` on first boot and reuse it.
+An existing disk keeps its installed userland and logo. Use a new filename
+such as `make run-gui ROOT_IMAGE=src/build/second.img` for a fresh disk.
+Back up any data you want to keep before `make root`, which can replace
+the selected disk, or `make clean`, which removes `src/build/`.
+
+## packages
+
+The base system includes `pkg` and `sysupgrade`. The shell screenshot shows
+the optional `fetch` package. Port sources, package recipes, the archive
+builder, repository server and publishing tools live in the separate
+`fossa64-repo` checkout. The base system builds without it.
+
+```sh
+make -C "$HOME/fossa64-repo" FOSSA64_SRC="$PWD" list
+make -C "$HOME/fossa64-repo" FOSSA64_SRC="$PWD" fetch
+```
+
+The optional `make run-weston` target uses fonts and libraries from
+`$HOME/fossa64-repo`. Set `FOSSA64_REPO` to use another directory.
 
 ## source map
 
-- `src/kernel/` - kernel, architecture code, drivers, filesystems, and networking.
-- `src/user/` - init, shell, utilities, musl under `thirdparty/musl/`, and xorg components.
-- `src/include/` - kernel and userspace abi headers.
-- `src/tools/` - image and filesystem build tools.
-- `src/build/` - generated build artifacts.
+- `src/kernel/` contains the kernel, drivers, filesystems and networking.
+- `src/user/` contains init, the shell, utilities, the runtime and Weston.
+- `src/include/` holds the kernel and userspace ABI headers.
+- `src/tools/` contains the build and image creation tools.
+- `tests/` holds boot, storage, installer and policy checks.
+- `src/build/` contains generated files, disk images and logs.
 
 ## license
 
-project code is available under the [bsd 2-clause license](LICENSE). vendored
+Project code is available under the [BSD 2-Clause license](LICENSE). Vendored
 and third-party components retain their respective licenses.
