@@ -168,7 +168,7 @@
 #endif
 
 #if defined(OPEN_SILLICON_KERNEL)
-#include "acopensillicon.h"
+#include "acfossa64.h"
 
 #elif defined(_LINUX) || defined(__linux__)
 #include "aclinux.h"

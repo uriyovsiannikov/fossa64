@@ -1,10 +1,10 @@
 /******************************************************************************
- * OpenSillicon ACPICA platform configuration.
+ * Fossa64 ACPICA platform configuration.
  * Local glue for the freestanding x86_64 kernel; no host OS headers/runtime.
  ******************************************************************************/
 
-#ifndef __ACOPENSILLICON_H__
-#define __ACOPENSILLICON_H__
+#ifndef __ACFOSSA64_H__
+#define __ACFOSSA64_H__
 
 #include <stddef.h>
 #include <stdint.h>

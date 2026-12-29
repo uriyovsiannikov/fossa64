@@ -1,5 +1,5 @@
-#ifndef OPENSILLICON_CTYPE_H
-#define OPENSILLICON_CTYPE_H
+#ifndef FOSSA64_CTYPE_H
+#define FOSSA64_CTYPE_H
 
 int isalnum(int character);
 int isalpha(int character);

@@ -617,7 +617,7 @@ $(BUILD_DIR)/user_entry_c.o: src/kernel/arch/x86_64/context/user_entry.c \
 
 $(BUILD_DIR)/acpica/%.o: $(ACPICA_ROOT)/%.c \
 		$(ACPICA_ROOT)/include/platform/acenv.h \
-		$(ACPICA_ROOT)/include/platform/acopensillicon.h \
+		$(ACPICA_ROOT)/include/platform/acfossa64.h \
 		$(ACPICA_ROOT)/include/ctype.h
 	mkdir -p $(dir $@)
 	$(CC) $(ACPICA_CFLAGS) -c $< -o $@
