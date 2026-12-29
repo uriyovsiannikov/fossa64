@@ -63,88 +63,88 @@ $(BUILD_DIR)/main.o: src/kernel/main.c src/include/kernel/pcc.h src/include/kern
 		src/include/kernel/tty.h \
 		src/include/kernel/framebuffer_device.h \
 		src/limine/limine.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/boot.o: src/kernel/core/boot/boot.c src/include/kernel/boot.h src/limine/limine.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/boot_entropy.o: src/kernel/core/boot/boot_entropy.c \
 		src/include/kernel/boot_entropy.h src/limine/limine.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/entropy.o: src/kernel/random/entropy.c src/include/kernel/entropy.h \
 		src/include/kernel/random.h src/include/kernel/rdseed.h \
 		src/include/kernel/virtio_rng.h src/include/kernel/spinlock.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -DFOSSA64_KERNEL -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -DFOSSA64_KERNEL -c $< -o $@
 
 $(BUILD_DIR)/rdseed.o: src/kernel/drivers/entropy/rdseed.c \
 		src/include/kernel/rdseed.h src/include/kernel/spinlock.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -DFOSSA64_KERNEL -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -DFOSSA64_KERNEL -c $< -o $@
 
 $(BUILD_DIR)/virtio_rng.o: src/kernel/drivers/entropy/virtio_rng.c \
 		src/include/kernel/virtio_rng.h src/include/kernel/dma.h \
 		src/include/arch/x86_64/pci.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -DFOSSA64_KERNEL -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -DFOSSA64_KERNEL -c $< -o $@
 
 $(BUILD_DIR)/pmm.o: src/kernel/mm/pmm.c src/include/kernel/pmm.h \
 		src/include/kernel/boot.h src/include/kernel/spinlock.h src/limine/limine.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/text_pages.o: src/kernel/mm/text.c src/include/kernel/text.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/vmm.o: src/kernel/mm/vmm.c src/include/kernel/vmm.h \
 		src/include/arch/x86_64/copy.h \
 		src/include/kernel/pmm.h src/include/kernel/boot.h src/include/kernel/log.h \
 		src/include/kernel/shm.h src/include/kernel/smp.h src/include/kernel/spinlock.h \
 		src/limine/limine.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/dma.o: src/kernel/mm/dma.c src/include/kernel/dma.h \
 		src/include/kernel/pmm.h src/include/kernel/vmm.h src/include/kernel/log.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/dma_ring.o: src/kernel/mm/dma_ring.c src/include/kernel/dma_ring.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/shm.o: src/kernel/mm/shm.c src/include/kernel/shm.h \
 		src/include/kernel/vmm.h src/include/kernel/pmm.h src/include/kernel/heap.h \
 		src/include/kernel/log.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/heap.o: src/kernel/mm/heap.c src/include/kernel/heap.h \
 		src/include/kernel/vmm.h src/include/kernel/pmm.h \
 		src/include/kernel/spinlock.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/log.o: src/kernel/core/log/log.c src/include/kernel/log.h src/include/kernel/tty.h \
 		src/include/kernel/framebuffer.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/fd.o: src/kernel/proc/fd.c src/include/kernel/fd.h src/include/kernel/log.h \
 		src/include/kernel/heap.h src/include/kernel/vfs.h src/include/kernel/tty.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/pipe.o: src/kernel/ipc/pipe.c src/include/kernel/pipe.h \
 		src/include/kernel/process.h src/include/kernel/fd.h src/include/kernel/heap.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c src/kernel/ipc/pipe.c -o $@
+	$(CC) $(KERNEL_CFLAGS) -c src/kernel/ipc/pipe.c -o $@
 
 $(BUILD_DIR)/pipe_buffer.o: src/kernel/ipc/pipe_buffer.c src/include/kernel/pipe.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/unix_socket.o: src/kernel/ipc/unix_socket.c \
 		src/include/kernel/unix_socket.h src/include/kernel/fd.h \
 		src/include/kernel/process.h src/include/kernel/heap.h \
 		src/include/kernel/spinlock.h src/include/abi/unix_socket.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/terminal.o: src/kernel/tty/term/terminal.c src/include/kernel/terminal.h \
 		src/include/kernel/fd.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/keyboard.o: src/kernel/tty/ctrl/keyboard.c \
 		src/include/arch/x86_64/ps2_keyboard.h src/include/kernel/terminal.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 # Only the host needs libpng. The kernel and init consume the generated pixels.
 $(BUILD_DIR)/mklogo: src/tools/packers/mklogo.c | $(BUILD_DIR)
@@ -173,48 +173,48 @@ check-framebuffer: | $(BUILD_DIR)
 $(BUILD_DIR)/framebuffer_device.o: src/kernel/tty/fb/framebuffer_device.c \
 		src/include/kernel/framebuffer_device.h src/include/abi/framebuffer.h \
 		src/include/kernel/vmm.h src/limine/limine.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/tty.o: src/kernel/tty/term/tty.c src/include/kernel/tty.h \
 		src/include/kernel/terminal.h src/include/kernel/framebuffer.h \
 		src/include/arch/x86_64/ps2_keyboard.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/ps2_keyboard.o: src/kernel/drivers/input/ps2/ps2_keyboard.c \
 		src/include/arch/x86_64/ps2_keyboard.h src/include/kernel/terminal.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/string.o: src/kernel/core/lib/string.c | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/vfs.o: src/kernel/fs/vfs/vfs.c src/include/kernel/vfs.h \
 		src/include/kernel/fd.h src/include/kernel/heap.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/devfs.o: src/kernel/fs/devfs/devfs.c src/include/kernel/devfs.h \
 		src/include/kernel/vfs.h src/include/kernel/fd.h src/include/kernel/heap.h \
 		src/include/kernel/tty.h src/include/kernel/log.h src/include/kernel/random.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/hda_probe.o: src/kernel/drivers/audio/hda_probe.c src/include/kernel/hda_probe.h src/include/arch/x86_64/pci_resource.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/sysinfo.o: src/kernel/core/sysinfo.c src/include/kernel/sysinfo.h src/include/kernel/i915.h \
 		src/include/abi/sysctl.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/ramfs.o: src/kernel/fs/ramfs/ramfs.c src/include/kernel/vfs.h \
 		src/include/kernel/heap.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/initramfs.o: src/kernel/fs/initramfs/initramfs.c src/include/kernel/vfs.h \
 		src/include/kernel/heap.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/silliconfs.o: src/kernel/fs/silliconfs/silliconfs.c \
 		src/include/kernel/silliconfs.h src/include/kernel/vfs.h \
 		src/include/kernel/heap.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 SYSCALL_SOURCES := s_dispatch s_device s_file s_io s_memory s_net s_proc \
 	s_system s_time
@@ -223,19 +223,19 @@ SYSCALL_OBJECTS := $(addprefix $(BUILD_DIR)/syscall/,$(addsuffix .o,$(SYSCALL_SO
 $(BUILD_DIR)/syscall/%.o: src/kernel/core/syscall/%.c \
 		src/kernel/core/syscall/syscall_internal.h | $(BUILD_DIR)
 	mkdir -p $(@D)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/elf.o: src/kernel/proc/elf.c src/include/kernel/elf.h src/include/kernel/vmm.h \
 		src/include/kernel/heap.h src/include/kernel/pmm.h src/include/kernel/shm.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/module.o: src/kernel/module/module.c src/include/kernel/module.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/module_loader.o: src/kernel/module/loader.c src/include/kernel/module.h \
 		src/include/kernel/vmm.h src/include/kernel/pmm.h src/include/kernel/heap.h \
 		src/include/kernel/spinlock.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/process.o: src/kernel/proc/process.c src/include/kernel/process.h \
 		src/include/kernel/syscall.h src/include/abi/syscall.h \
@@ -244,60 +244,60 @@ $(BUILD_DIR)/process.o: src/kernel/proc/process.c src/include/kernel/process.h \
 		src/include/kernel/smp.h \
 		src/include/kernel/network_service.h \
 		src/include/arch/x86_64/gdt.h src/include/arch/x86_64/fpu.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/signal_state.o: src/kernel/proc/signal_state.c \
 		src/include/kernel/signal_state.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/interrupts.o: src/kernel/arch/x86_64/interrupts/interrupts.c \
 		src/include/arch/x86_64/gdt.h src/include/arch/x86_64/interrupts.h \
 		src/include/kernel/log.h src/include/kernel/process.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/gdt.o: src/kernel/arch/x86_64/cpu/gdt.c src/include/arch/x86_64/gdt.h \
 		src/include/kernel/smp.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/smp.o: src/kernel/arch/x86_64/cpu/smp.c src/include/kernel/smp.h \
 		src/include/arch/x86_64/interrupts.h src/include/arch/x86_64/lapic.h \
 		src/include/kernel/spinlock.h src/include/kernel/log.h src/include/kernel/vmm.h \
 		src/include/kernel/scheduler.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -Ilimine -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -Ilimine -c $< -o $@
 
 $(BUILD_DIR)/smp_topology.o: src/kernel/arch/x86_64/cpu/smp_topology.c \
 		src/include/kernel/smp.h src/limine/limine.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -Ilimine -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -Ilimine -c $< -o $@
 
 $(BUILD_DIR)/smp_asm.o: src/kernel/arch/x86_64/cpu/smp.S src/include/abi/syscall.h src/include/abi/syscall_list.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_ASFLAGS) -Isrc/include -c $< -o $@
 
 $(BUILD_DIR)/fpu.o: src/kernel/arch/x86_64/cpu/fpu.c \
 		src/include/arch/x86_64/fpu.h src/include/kernel/log.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/random.o: src/kernel/random/random.c src/include/kernel/random.h \
 		src/include/kernel/spinlock.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/lapic.o: src/kernel/arch/x86_64/controllers/lapic.c \
 		src/include/arch/x86_64/lapic.h src/include/kernel/vmm.h src/include/kernel/log.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/ioapic.o: src/kernel/arch/x86_64/controllers/ioapic.c \
 		src/include/arch/x86_64/ioapic.h src/include/arch/x86_64/acpi.h \
 		src/include/kernel/vmm.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/pci.o: src/kernel/drivers/bus/pci/pci.c \
 		src/include/arch/x86_64/pci.h src/include/arch/x86_64/acpi.h \
 		src/include/kernel/vmm.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/pci_resource.o: src/kernel/drivers/bus/pci/pci_resource.c \
 		src/include/arch/x86_64/pci_resource.h src/include/arch/x86_64/pci.h \
 		src/include/kernel/vmm.h src/include/kernel/log.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 I915_DIR := src/kernel/drivers/gpu/i915
 I915_VENDOR := $(I915_DIR)/upstream
@@ -484,14 +484,14 @@ $(BUILD_DIR)/nouveau_pll.o: src/kernel/drivers/gpu/nouveau/pll.c \
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/netbuf.o: src/kernel/net/core/netbuf.c src/include/kernel/netbuf.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/pcc_native.o: src/kernel/module/pcc_native.c src/include/kernel/pcc_native.h \
 		src/include/kernel/pcc_program.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/pcc_program.o: src/kernel/core/pcc/program.c src/include/kernel/pcc_program.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/pcc_notes.o: src/kernel/core/pcc/notes.c src/include/kernel/pcc_syscall.h \
 		src/include/abi/pcc.h | $(BUILD_DIR)
@@ -499,15 +499,15 @@ $(BUILD_DIR)/pcc_notes.o: src/kernel/core/pcc/notes.c src/include/kernel/pcc_sys
 
 $(BUILD_DIR)/pcc_syscalls.o: src/kernel/core/pcc/syscalls.c src/include/kernel/pcc_syscall.h \
 		src/include/kernel/pcc_program.h src/include/abi/syscall_list.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/pcc.o: src/kernel/net/core/pcc.c src/include/kernel/pcc.h \
 		src/include/kernel/pcc_program.h src/include/kernel/pcc_native.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/netdev.o: src/kernel/net/core/netdev.c src/include/kernel/pcc.h src/include/kernel/netdev.h \
 		src/include/kernel/netbuf.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/udp_socket.o: src/kernel/net/udp/udp_socket.c \
 		src/include/kernel/udp_socket.h \
@@ -515,62 +515,62 @@ $(BUILD_DIR)/udp_socket.o: src/kernel/net/udp/udp_socket.c \
 		src/include/kernel/netdev.h src/include/kernel/netbuf.h \
 		src/include/kernel/fd.h src/include/kernel/timer.h src/include/kernel/errno.h \
 		src/include/kernel/icmp_echo.h src/include/kernel/spinlock.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/tcp_socket.o: src/kernel/net/tcp/tcp_socket.c \
 		src/include/kernel/tcp_socket.h src/include/kernel/cyclone_net.h \
 		src/include/kernel/errno.h src/include/kernel/fd.h src/include/kernel/spinlock.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/network_service.o: src/kernel/net/service/network_service.c \
 		src/include/kernel/network_service.h src/include/kernel/udp_socket.h \
 		src/include/kernel/errno.h src/include/kernel/spinlock.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/e1000_profile.o: src/kernel/drivers/net/e1000/e1000_profile.c \
 		src/include/kernel/e1000_profile.h src/include/arch/x86_64/pci.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/e1000_ring.o: src/kernel/drivers/net/e1000/e1000_ring.c \
 		src/include/kernel/e1000_ring.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/e1000.o: src/kernel/drivers/net/e1000/e1000.c src/include/kernel/e1000.h \
 		src/include/kernel/e1000_profile.h src/include/arch/x86_64/pci_resource.h \
 		src/include/kernel/e1000_ring.h src/include/kernel/dma.h \
 		src/include/kernel/dma_ring.h src/include/kernel/netdev.h \
 		src/include/kernel/netbuf.h src/include/kernel/log.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/e1000_reset.o: src/kernel/drivers/net/e1000/e1000_reset.c src/include/kernel/e1000.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/nvme.o: src/kernel/drivers/storage/nvme.c src/include/arch/x86_64/nvme.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/ahci.o: src/kernel/drivers/storage/ahci.c \
 		src/include/arch/x86_64/ahci.h src/include/arch/x86_64/pci.h \
 		src/include/kernel/block.h src/include/kernel/errno.h src/include/kernel/dma.h src/include/kernel/pmm.h \
 		src/include/kernel/vmm.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/block.o: src/kernel/fs/block/block.c src/include/kernel/block.h \
 		src/include/kernel/errno.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/mount.o: src/kernel/fs/block/mount.c src/include/kernel/mount.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/root_device.o: src/kernel/fs/block/root_device.c src/include/kernel/root_device.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/gpt.o: src/kernel/fs/block/gpt.c src/include/kernel/gpt.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/block_silliconfs.o: src/kernel/fs/block/block_silliconfs.c \
 		src/include/kernel/block_silliconfs.h src/include/kernel/block.h \
 		src/include/kernel/errno.h src/include/kernel/silliconfs.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/acpi.o: src/kernel/arch/x86_64/firmware/acpi.c \
 		src/include/arch/x86_64/acpi.h src/include/kernel/heap.h \
@@ -579,18 +579,18 @@ $(BUILD_DIR)/acpi.o: src/kernel/arch/x86_64/firmware/acpi.c \
 		src/kernel/arch/x86_64/firmware/acpica/source/include/acpiosxf.h \
 		src/kernel/arch/x86_64/firmware/acpica/source/include/acpixf.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -DFOSSA64_KERNEL \
-		-isystem src/kernel/arch/x86_64/firmware/acpica/source/include -Iinclude -c $< -o $@
+		-isystem src/kernel/arch/x86_64/firmware/acpica/source/include -c $< -o $@
 
 $(BUILD_DIR)/timer.o: src/kernel/arch/x86_64/timer/timer.c \
 		src/include/arch/x86_64/lapic.h src/include/arch/x86_64/interrupts.h \
 		src/include/kernel/timer.h src/include/kernel/process.h src/include/kernel/log.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/scheduler.o: src/kernel/sched/scheduler.c \
 		src/include/kernel/scheduler.h src/include/kernel/heap.h src/include/kernel/vmm.h \
 		src/include/kernel/smp.h src/include/kernel/spinlock.h \
 		src/include/kernel/log.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/gdt_asm.o: src/kernel/arch/x86_64/cpu/gdt.S | $(BUILD_DIR)
 	$(CC) $(KERNEL_ASFLAGS) -c $< -o $@
@@ -606,7 +606,7 @@ $(BUILD_DIR)/user_entry.o: src/kernel/arch/x86_64/context/user_entry.S | $(BUILD
 
 $(BUILD_DIR)/user_entry_c.o: src/kernel/arch/x86_64/context/user_entry.c \
 		src/include/arch/x86_64/user.h src/include/kernel/smp.h src/include/kernel/log.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/acpica/%.o: $(ACPICA_ROOT)/%.c \
 		$(ACPICA_ROOT)/include/platform/acenv.h \
@@ -788,13 +788,13 @@ $(BUILD_DIR)/fossa64.iso $(BUILD_DIR)/fossa64-live.iso $(PCC_IMAGES): \
 
 $(BUILD_DIR)/pty.o: src/kernel/tty/term/pty.c src/include/kernel/pty.h src/include/kernel/pipe.h \
 		src/include/kernel/fd.h
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/driver_api.o: src/kernel/module/driver_api.c \
 		src/include/kernel/cyclone_net.h \
 		src/include/kernel/udp_socket.h src/include/kernel/tcp_socket.h \
 		src/include/kernel/network_service.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 PCC_TEST_CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include $(PCC_TEST_EXTRA)
 
