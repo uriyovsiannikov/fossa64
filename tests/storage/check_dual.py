@@ -121,7 +121,7 @@ def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, befor
                "-device", "nvme,drive=d,serial=DUALTEST", "-nic", "none",
                "-display", "none", "-serial", f"file:{log}", "-monitor", "stdio"]
     index = {"reboot": 4, "shutdown": 5}.get(mode, 1)
-    if mode in ("install", "reject", "cancel", "changed"):
+    if mode in ("install", "reject", "cancel", "changed", "gap", "gap-changed"):
         check_live_menu(iso, work)
         index = 0
         command.extend(["-cdrom", iso, "-boot", "order=d"])
@@ -170,31 +170,38 @@ def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, befor
                 for char in "scinstall":
                     key(char)
                 key("ret")
-                wait_for(b"Erase entire disk: select target")
+                wait_for(b"Choose a disk")
                 key("esc")
                 wait_for(b"Installation cancelled")
                 # The prepared-partition cancellation must produce a new message.
                 first_cancel = log.stat().st_size
-            for char in "scinstall --dual":
-                key({" ": "spc", "-": "minus"}.get(char, char))
+            for char in "scinstall":
+                key(char)
             key("ret")
-            wait_for(b"Dual boot: select prepared disk")
+            wait_for(b"Choose a disk", start=first_cancel if mode == "cancel" else 0)
             if before_select:
                 before_select()
             key("ret")
             if mode == "reject":
-                wait_for(b"Need one unused ESP")
+                wait_for(b"Unavailable")
                 return
-            wait_for(b"FORMAT nvme0n1p3 nvme0n1p4")
+            gap = mode.startswith("gap")
+            wait_for(b"Create in free space" if gap else b"Format prepared pair")
+            key("ret")
+            phrase = ("CREATE" if gap else "FORMAT") + " nvme0n1p3 nvme0n1p4"
+            wait_for(phrase.encode())
             if mode == "cancel":
                 key("esc")
                 wait_for(b"Installation cancelled", start=first_cancel)
                 return
             if before_confirm:
                 before_confirm()
-            for char in "FORMAT nvme0n1p3 nvme0n1p4":
+            for char in phrase:
                 key("spc" if char == " " else "shift-" + char.lower() if char.isupper() else char)
             key("ret")
+            if mode == "gap-changed":
+                wait_for(b"INSTALLATION FAILED at adding GPT partitions")
+                return
             if mode == "changed":
                 wait_for(b"INSTALLATION FAILED at rechecking prepared partitions")
                 return
