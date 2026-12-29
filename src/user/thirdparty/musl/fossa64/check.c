@@ -970,9 +970,15 @@ static int pcc_contract_child(void)
  CHECK(!setgid(1000) && !setuid(1000));
  CHECK(os_pcc_require_exec(NULL,sizeof pcc_allow_all)==-1 && errno==EFAULT);
  CHECK(os_pcc_require_exec(pcc_allow_all,5)==-1 && errno==EINVAL);
+ CHECK(os_pcc_check_exec("/bin/libc-test")==-1 && errno==EINVAL);
  CHECK(!pcc_contract_status(0,0,0));
  CHECK(!os_pcc_require_exec(pcc_allow_all,sizeof pcc_allow_all));
  char *args[]={"pcc-check","--pcc-args-check",NULL};
+ CHECK(os_pcc_check_exec(NULL)==-1 && errno==EFAULT);
+ CHECK(os_pcc_check_exec("/missing-pcc-target")==-1 && errno==ENOENT);
+ CHECK(os_pcc_check_exec("/sbin/init")==-1 && errno==EPERM);
+ CHECK(os_pcc_check_exec("/bin/libc-test")==0);
+ CHECK(!pcc_contract_status(1,0,0));
  CHECK(execv("/sbin/init",args)==-1 && errno==EPERM);
  CHECK(!pcc_contract_status(1,1,0));
  CHECK(!pcc_bit_rule(os_pcc_require_exec,SYSCALL_OPENAT,17,0x40,OS_PCC_CLEAR));
@@ -987,6 +993,8 @@ static int pcc_contract_child(void)
      pcc_bit_rule(os_pcc_require_exec,SYSCALL_OPENAT,18,8,OS_PCC_CLEAR) ||
      pcc_bit_test(SYSCALL_OPENAT,18,8,OS_PCC_CLEAR)) _exit(112);
   args[1]="combined";
+  if(os_pcc_check_exec("/bin/libc-test")!=-1 || errno!=EPERM ||
+     pcc_contract_status(1,0,0x840)) _exit(114);
   if(execv("/bin/libc-test",args)!=-1 || errno!=EPERM ||
      pcc_contract_status(1,1,0x840)) _exit(113);
   _exit(0);
@@ -995,6 +1003,7 @@ static int pcc_contract_child(void)
  CHECK(waitpid(child,&result,0)==child && WIFEXITED(result) && !WEXITSTATUS(result));
  CHECK(!pcc_contract_status(1,1,0x40));
  args[1]="contract";
+ CHECK(os_pcc_check_exec("/bin/libc-test")==0);
  execv("/bin/libc-test",args);
  return 1;
 }
