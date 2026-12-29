@@ -764,6 +764,14 @@ $(BUILD_DIR)/driver_api.o: src/kernel/module/driver_api.c \
 
 PCC_TEST_CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include $(PCC_TEST_EXTRA)
 
+# Use the fixture expected by the e1000 probes even when boot checks reach
+# the shared image prerequisites first. All guests use disposable roots.
+.PHONY: check-pcc-all
+check-pcc-all: override PCC_SOURCE := src/kernel/net/core/ethernet.filter
+check-pcc-all: check-pcc check-pcc-native check-pcc-boot check-pcc-native-boot \
+		check-pcc-net check-pcc-native-net check-pcc-seal check-pcc-services \
+		musl-check musl-system-check
+
 .PHONY: check-pcc-sanitize
 check-pcc-sanitize:
 	$(MAKE) BUILD_DIR="$(BUILD_DIR)/pcc-sanitize" \
