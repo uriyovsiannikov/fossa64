@@ -22,7 +22,7 @@ def wait_for(vm, log, pattern, start=0, timeout=60):
     raise RuntimeError(f"missing {pattern!r} in {data[-1000:]!r}")
 
 
-def counters(vm, log):
+def counters(vm, log, engine):
     offset = log.stat().st_size
     for char in "netconf -p\n":
         key = {" ": "spc", "-": "minus", "\n": "ret"}.get(char, char)
@@ -30,11 +30,11 @@ def counters(vm, log):
         vm.stdin.flush()
         time.sleep(0.06)
     result = wait_for(vm, log, rb"pcc rx=verified instructions=7 max_steps=5 "
-                      rb"accepted=(\d+) dropped=(\d+)", offset, 15)
+                      rb"accepted=(\d+) dropped=(\d+) engine=" + engine.encode(), offset, 15)
     return tuple(map(int, result.groups()))
 
 
-def check(qemu, cpu, firmware, image, log):
+def check(qemu, cpu, firmware, image, engine, log):
     host, nic = socket.socketpair()
     with host, nic:
         cmd = [qemu, "-machine", "q35", "-cpu", cpu, "-m", "1024M", "-smp", "2",
@@ -48,16 +48,16 @@ def check(qemu, cpu, firmware, image, log):
                 nic.close()
                 host.settimeout(3)
                 wait_for(vm, log, b"/% ")
-                before = counters(vm, log)
+                before = counters(vm, log, engine)
                 # The isolated socket is the only sender on this virtual wire.
                 for ethertype in (0x0800, 0x86DD, 0x0806, 0x8100, 0x88B5):
                     frame = struct.pack("!6s6sH46x", b"\xff" * 6,
                                         b"\x02\0\0\0\0\x01", ethertype)
                     host.sendall(struct.pack("!I", len(frame)) + frame)
-                after = counters(vm, log)
+                after = counters(vm, log, engine)
                 if (after[0] - before[0], after[1] - before[1]) != (2, 3):
                     raise AssertionError(f"unexpected RX counters: {before} -> {after}")
-                print("PCC QEMU e1000: two frames passed, three dropped")
+                print(f"PCC {engine} QEMU e1000: two frames passed, three dropped")
             finally:
                 vm.terminate()
                 try:

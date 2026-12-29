@@ -759,8 +759,12 @@ check-pcc-boot: check-ovmf pcc-iso
 	python3 src/tools/check_pcc.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
 		$(BUILD_DIR)/opensillicon-pcc.iso $(BUILD_DIR)/rx.pcc
 
-.PHONY: check-pcc-net
-check-pcc-net: override PCC_SOURCE := src/kernel/net/core/ethernet.filter
+.PHONY: check-pcc-net check-pcc-native-net
+check-pcc-net check-pcc-native-net: override PCC_SOURCE := src/kernel/net/core/ethernet.filter
 check-pcc-net: check-ovmf pcc-iso
 	python3 src/tools/check_pcc_net.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
-		$(BUILD_DIR)/opensillicon-pcc.iso
+		$(BUILD_DIR)/opensillicon-pcc.iso vm
+
+check-pcc-native-net: check-ovmf pcc-native-iso
+	python3 src/tools/check_pcc_net.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
+		$(BUILD_DIR)/opensillicon-pcc-native.iso x86_64
