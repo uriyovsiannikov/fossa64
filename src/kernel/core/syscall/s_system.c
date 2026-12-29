@@ -64,7 +64,8 @@ static int sysctl_value(const int name[2], struct sysctl_value *value)
 		case KERN_MODULES:
 			return sysctl_report(KERNEL_INFO_MODULES, value);
 		case KERN_PCC:
-			if (!process_pcc_status(&value->number.pcc))
+		case KERN_PCC_EXEC:
+			if (!process_pcc_status(&value->number.pcc, name[1] == KERN_PCC_EXEC))
 				return ESRCH;
 			value->data = &value->number.pcc;
 			value->size = sizeof(value->number.pcc);

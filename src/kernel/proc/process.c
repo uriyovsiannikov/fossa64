@@ -1187,20 +1187,23 @@ process_syscall_allowed(const struct interrupt_frame *frame)
 }
 
 bool
-process_pcc_status(struct os_pcc_status *status)
+process_pcc_status(struct os_pcc_status *status, bool exec_contract)
 {
 	struct process *caller = current_process;
 	if (!caller || !status)
 		return false;
 	const struct process_group *group = caller->group;
+	const struct pcc_syscalls *policy = exec_contract ? &group->exec_contract :
+	    &group->syscalls;
 	status->version = OS_PCC_STATUS_VERSION;
-	status->active = group->syscalls.active;
+	status->active = policy->active;
 	for (size_t i = 0; i < 4; i++)
-		status->allowed[i] = status->active ? group->syscalls.allowed[i] : UINT64_MAX;
-	status->denied_calls = __atomic_load_n(&group->denied_calls, __ATOMIC_RELAXED);
-	status->guard_count = group->syscalls.count;
+		status->allowed[i] = status->active ? policy->allowed[i] : UINT64_MAX;
+	status->denied_calls = exec_contract ? group->rejected_images :
+	    __atomic_load_n(&group->denied_calls, __ATOMIC_RELAXED);
+	status->guard_count = policy->count;
 	for (size_t i = 0; i < OS_PCC_GUARD_LIMIT; i++)
-		status->guards[i] = i < status->guard_count ? group->syscalls.guards[i] :
+		status->guards[i] = i < status->guard_count ? policy->guards[i] :
 		    (struct os_pcc_guard){0};
 	return true;
 }
