@@ -17,6 +17,7 @@
 #include <abi/drm.h>
 #include <linux/input.h>
 #include <libweston/libweston.h>
+#include <libweston-desktop/libweston-desktop.h>
 #include <libweston/backend-headless.h>
 #include <libweston/windowed-output-api.h>
 #include "libweston-internal.h"
@@ -25,6 +26,8 @@
 #include "keymap.h"
 
 static struct os_framebuffer_info fb;
+static int ui_scale;
+static struct weston_output *screen_output;
 static volatile sig_atomic_t stopping;
 static int failed, checking, painted;
 int demo_client(int check);
@@ -92,6 +95,13 @@ struct weston_config *wet_get_config(struct weston_compositor *ec)
 /* The headless backend emulates completion with a timer. Weston schedules
  * the next repaint one repaint window before the following frame. */
 static int finish_delay_ms = 16;
+static bool flip_complete;
+/* Only synchronous display latches provide pacing. The ordinary
+ * framebuffer and failed submissions keep their original timer path. */
+int os_latch_paced(void)
+{
+	return flip_complete;
+}
 static bool track_frames, waiting_frame;
 static uint32_t presented_sequence;
 static unsigned retries_left;
@@ -186,7 +196,7 @@ int os_frame_pending(void)
 
 int os_finish_delay_ms(void)
 {
-	return finish_delay_ms;
+	return flip_complete ? 0 : finish_delay_ms;
 }
 
 /* This frontend owns a single output. Pixman draws directly into its
@@ -195,8 +205,293 @@ static void *shared_output;
 static bool batch_enabled;
 static size_t shared_length;
 static uint32_t drm_fb, drm_crtc;
-static bool flip_complete, first_frame;
+static bool first_frame;
 static uint64_t flip_cookie;
+
+/* One persistent lazy color layer. Inside this region the dumb FB may
+ * be stale. Resolve only the pixels needed for a subsequent Pixman draw. */
+static pixman_region32_t solid;
+static uint32_t solid_color;
+static bool solid_live, compose_disabled;
+
+static struct weston_plane cursor_plane;
+static struct weston_seat *cursor_seat;
+static bool cursor_active, cursor_unavailable;
+static int cursor_x, cursor_y;
+
+static void hide_cursor(void)
+{
+	if (!cursor_active)
+		return;
+	struct os_drm_cursor cmd = {.fb_id = drm_fb, .op = OS_CURSOR_HIDE};
+	if (drm_fd >= 0 && ioctl(drm_fd, OS_DRM_CURSOR, &cmd))
+		cursor_unavailable = true;
+	cursor_active = false;
+}
+
+static bool show_cursor(struct weston_view *v)
+{
+	static uint32_t image[4096], last[4096];
+	struct weston_surface *s = v->surface;
+	struct weston_buffer_viewport *vp = &s->buffer_viewport;
+	if (checking || drm_fd < 0 || !drm_fb || first_frame || cursor_unavailable ||
+	    v->transform.enabled || v->geometry.parent || v->geometry.scissor_enabled ||
+	    v->alpha != 1.0f || vp->buffer.transform || (vp->buffer.scale != 1 && vp->buffer.scale != ui_scale) ||
+	    vp->buffer.src_width != wl_fixed_from_int(-1) || vp->surface.width != -1 ||
+	    s->width < 1 || s->height < 1 || s->width > 64 / ui_scale || s->height > 64 / ui_scale ||
+	    !s->buffer_ref.buffer)
+		return false;
+	struct wl_shm_buffer *shm = wl_shm_buffer_get(s->buffer_ref.buffer->resource);
+	int w = s->width * vp->buffer.scale, h = s->height * vp->buffer.scale;
+	if (!shm || wl_shm_buffer_get_format(shm) != WL_SHM_FORMAT_ARGB8888 ||
+	    wl_shm_buffer_get_width(shm) != w || wl_shm_buffer_get_height(shm) != h ||
+	    wl_shm_buffer_get_stride(shm) < w * 4)
+		return false;
+	struct os_drm_cursor cmd = {.fb_id = drm_fb, .op = OS_CURSOR_MOVE,
+	    .x = v->geometry.x * ui_scale, .y = v->geometry.y * ui_scale};
+	memset(image, 0, sizeof(image));
+	wl_shm_buffer_begin_access(shm);
+	const uint8_t *p = wl_shm_buffer_get_data(shm);
+	/* Native HiDPI sprites already contain physical pixels. */
+	int repeat = ui_scale / vp->buffer.scale;
+	for (int y = 0; y < h * repeat; y++) {
+		const uint8_t *row = p + (size_t)(y / repeat) * wl_shm_buffer_get_stride(shm);
+		if (repeat == 1)
+			memcpy(image + y * 64, row, w * 4);
+		else
+			for (int x = 0; x < w * repeat; x++)
+				memcpy(&image[y * 64 + x], row + (x / repeat) * 4, 4);
+	}
+	wl_shm_buffer_end_access(shm);
+	if (!cursor_active || memcmp(last, image, sizeof(last))) {
+		cmd.op = OS_CURSOR_SET;
+		cmd.pixels = (uintptr_t)image;
+	} else if (cmd.x == cursor_x && cmd.y == cursor_y)
+		return true;
+	if (ioctl(drm_fd, OS_DRM_CURSOR, &cmd)) {
+		if (errno == EOPNOTSUPP || errno == ENOTTY || errno == EIO)
+			cursor_unavailable = true;
+		return false;
+	}
+	if (cmd.op == OS_CURSOR_SET)
+		memcpy(last, image, sizeof(last));
+	cursor_x = cmd.x;
+	cursor_y = cmd.y;
+	cursor_active = true;
+	return true;
+}
+
+static void assign_planes(struct weston_output *out, void *data)
+{
+	struct weston_pointer *pointer = weston_seat_get_pointer(cursor_seat);
+	struct weston_paint_node *node;
+	bool top = true, assigned = false;
+	pixman_region32_clear(&cursor_plane.damage);
+	wl_list_for_each(node, &out->paint_node_z_order_list, z_order_link) {
+		struct weston_view *v = node->view;
+		bool sprite = pointer && v == pointer->sprite;
+		/* Preserve the SHM reference through the first primary latch. */
+		v->surface->keep_buffer = sprite;
+		bool hw = top && sprite && node->surf_xform_valid && show_cursor(v);
+		weston_view_move_to_plane(v, hw ? &cursor_plane : &out->compositor->primary_plane);
+		v->psf_flags = 0;
+		assigned |= hw;
+		top = false;
+	}
+	if (!assigned)
+		hide_cursor();
+}
+
+static void paint_color(uint32_t *pixels, pixman_region32_t *region)
+{
+	int n;
+	pixman_box32_t *boxes = pixman_region32_rectangles(region, &n);
+	for (int i = 0; i < n; i++) {
+		pixman_box32_t b = boxes[i];
+		for (int y = b.y1; y < b.y2; y++)
+			for (int x = b.x1; x < b.x2; x++)
+				pixels[y * fb.width + x] = solid_color;
+	}
+}
+
+void os_resolve_color(uint32_t *pixels)
+{
+	if (solid_live && pixels == shared_output) {
+		paint_color(pixels, &solid);
+		pixman_region32_fini(&solid);
+		solid_live = false;
+	}
+}
+
+bool os_defer_color(uint32_t *pixels, pixman_region32_t *area, bool opaque, uint32_t color)
+{
+	if (pixels != shared_output || drm_fd < 0 || compose_disabled || checking)
+		return false;
+	pixman_box32_t *b = pixman_region32_extents(area);
+	if (!pixman_region32_not_empty(area) || b->x1 < 0 || b->y1 < 0 ||
+	    b->x2 > (int)fb.width || b->y2 > (int)fb.height) {
+		os_resolve_color(pixels);
+		return false;
+	}
+	if (opaque && solid_live && color != solid_color)
+		os_resolve_color(pixels);
+	if (!solid_live) {
+		if (!opaque)
+			return false;
+		pixman_region32_init(&solid);
+		solid_color = color;
+		solid_live = true;
+	}
+	pixman_region32_t next, overlap;
+	pixman_region32_init(&next);
+	pixman_region32_init(&overlap);
+	bool ok = opaque ? pixman_region32_union(&next, &solid, area) :
+	    pixman_region32_intersect(&overlap, &solid, area) &&
+	    pixman_region32_subtract(&next, &solid, area);
+	if (ok) {
+		if (!opaque)
+			paint_color(pixels, &overlap);
+		pixman_region32_fini(&solid);
+		solid = next;
+	} else {
+		pixman_region32_fini(&next);
+		os_resolve_color(pixels);
+	}
+	pixman_region32_fini(&overlap);
+	return ok && opaque;
+}
+
+/* One synchronous output. Keep visibility in logical units. Track only the top desktop view.
+ * Any commit invalidates the old pixels, even if the buffer is reused. */
+static struct weston_compositor *desktop;
+static struct weston_view *tracked;
+static struct wl_listener destroyed, committed;
+static pixman_region32_t visible;
+static int old_x, old_y;
+static bool unchanged;
+
+static void forget_view(struct wl_listener *listener, void *data)
+{
+	if (!tracked)
+		return;
+	wl_list_remove(&destroyed.link);
+	wl_list_remove(&committed.link);
+	pixman_region32_fini(&visible);
+	tracked = NULL;
+}
+
+static void invalidate_view(struct wl_listener *listener, void *data)
+{
+	unchanged = false;
+}
+
+/* Subtract bounding boxes, including translucent shadows and cursor,
+ * in both frames. Keep freshly rendered pixels in SHM for fallback. */
+static void track_move(pixman_region32_t *move, struct os_drm_compose *cmd)
+{
+	struct weston_view *v;
+	pixman_region32_t now;
+	pixman_region32_init_rect(&now, 0, 0, screen_output->width, screen_output->height);
+	wl_list_for_each(v, &desktop->view_list, link) {
+		if (v->plane == &cursor_plane)
+			continue;
+		if (!weston_surface_is_desktop_surface(v->surface)) {
+			if (!pixman_region32_subtract(&now, &now, &v->transform.boundingbox))
+				break;
+			continue;
+		}
+		if (v->transform.enabled || v->transform.dirty || v->alpha != 1.0f ||
+		    v->geometry.parent || v->geometry.scissor_enabled ||
+		    !pixman_region32_intersect(&now, &now, &v->transform.opaque) ||
+		    !pixman_region32_not_empty(&now))
+			break;
+		int x = v->geometry.x, y = v->geometry.y;
+		int64_t dx = (int64_t)x - old_x, dy = (int64_t)y - old_y;
+		if (v == tracked && unchanged && !first_frame && (dx || dy) &&
+		    dx * ui_scale >= INT16_MIN && dx * ui_scale <= INT16_MAX &&
+		    dy * ui_scale >= INT16_MIN && dy * ui_scale <= INT16_MAX) {
+			pixman_region32_translate(&visible, dx, dy);
+			if (pixman_region32_intersect(move, &visible, &now)) {
+				weston_output_region_from_global(screen_output, move);
+				cmd->dx = dx * ui_scale;
+				cmd->dy = dy * ui_scale;
+			}
+		}
+		forget_view(NULL, NULL);
+		tracked = v;
+		visible = now;
+		old_x = x;
+		old_y = y;
+		unchanged = true;
+		destroyed.notify = forget_view;
+		committed.notify = invalidate_view;
+		wl_signal_add(&v->destroy_signal, &destroyed);
+		wl_signal_add(&v->surface->commit_signal, &committed);
+		return;
+	}
+	pixman_region32_fini(&now);
+	forget_view(NULL, NULL);
+}
+
+static bool compose_color(const pixman_box32_t *damage, int n)
+{
+	struct os_drm_compose cmd = {.fb_id = drm_fb, .color = solid_color};
+	pixman_box32_t screen = {0, 0, fb.width, fb.height};
+	pixman_region32_t rest, move, empty;
+	pixman_region32_init(&rest);
+	pixman_region32_init(&move);
+	pixman_region32_init(&empty);
+	pixman_region32_t *fills = solid_live ? &solid : &empty;
+	track_move(&move, &cmd);
+	bool ok = pixman_region32_inverse(&rest, fills, &screen) &&
+	    pixman_region32_intersect(&move, &move, &rest) &&
+	    pixman_region32_subtract(&rest, &rest, &move);
+	pixman_region32_t *parts[] = {fills, &move, &rest};
+	for (int pass = 0; ok && pass < 3; pass++) {
+		int count;
+		pixman_box32_t *boxes = pixman_region32_rectangles(parts[pass], &count);
+		if (count > (int)(OS_DRM_BOXES - cmd.count)) {
+			ok = false;
+			break;
+		}
+		for (int i = 0; i < count; i++) {
+			pixman_box32_t b = boxes[i];
+			cmd.boxes[cmd.count++] = (struct drm_clip_rect){b.x1, b.y1, b.x2, b.y2};
+		}
+		if (!pass)
+			cmd.fills = cmd.count;
+		if (pass == 1)
+			cmd.moves = cmd.count - cmd.fills;
+	}
+	pixman_region32_fini(&rest);
+	pixman_region32_fini(&move);
+	pixman_region32_fini(&empty);
+	if (!ok || (!cmd.fills && !cmd.moves))
+		return false;
+	if (first_frame || n > (int)OS_FB_MAX_DAMAGE) {
+		damage = &screen;
+		n = 1;
+	}
+	for (int i = 0; i < n; i++) {
+		pixman_box32_t b = damage[i];
+		cmd.damage[cmd.damage_count++] = (struct drm_clip_rect){b.x1, b.y1, b.x2, b.y2};
+	}
+	/* The original ioctl treats all non-fill boxes as FB copies. */
+	if ((!cmd.moves || ioctl(drm_fd, OS_DRM_MOVE, &cmd)) &&
+	    ioctl(drm_fd, OS_DRM_COMPOSE, &cmd)) {
+		compose_disabled = true;
+		fprintf(stderr, "weston: direct fill unavailable, restoring pixels\n");
+		return false;
+	}
+	static bool reported;
+	if (cmd.fills && !reported) {
+		fprintf(stderr, "weston: DRM direct fill active\n");
+		reported = true;
+	}
+	first_frame = false;
+	flip_complete = true;
+	return true;
+}
 
 static void drm_output_release(void)
 {
@@ -240,6 +535,7 @@ static void *drm_output_alloc(void)
 				drm_fd = fd;
 				drm_fb = cmd.fb_id;
 				first_frame = true;
+				compose_disabled = false;
 				uint32_t crtc = 0;
 				struct drm_mode_card_res res = {
 					.count_crtcs = 1, .crtc_id_ptr = (uintptr_t)&crtc
@@ -290,6 +586,12 @@ void *os_output_alloc(size_t bytes)
 void os_output_free(void *pixels)
 {
 	if (pixels && pixels == shared_output) {
+		hide_cursor();
+		forget_view(NULL, NULL);
+		if (solid_live) {
+			pixman_region32_fini(&solid);
+			solid_live = false;
+		}
 		drm_output_release();
 		munmap(pixels, shared_length);
 		shared_length = 0;
@@ -334,7 +636,14 @@ static bool present_flip(void)
 
 static int present_shared(uint32_t *pixels, const pixman_box32_t *boxes, int n)
 {
-	flip_complete = false;
+	pixman_box32_t screen = {0, 0, fb.width, fb.height};
+	if (drm_fd >= 0 && !checking && !compose_disabled && compose_color(boxes, n))
+		return 0;
+	if (solid_live && pixman_region32_not_empty(&solid)) {
+		os_resolve_color(pixels);
+		boxes = &screen;
+		n = 1;
+	}
 	if (drm_fd >= 0) {
 		bool full = first_frame || n > (int)OS_FB_MAX_DAMAGE ||
 		    (n == 1 && !boxes[0].x1 && !boxes[0].y1 &&
@@ -342,6 +651,26 @@ static int present_shared(uint32_t *pixels, const pixman_box32_t *boxes, int n)
 		first_frame = false;
 		if (full && drm_crtc && present_flip())
 			return 0;
+		/* DIRTYFB may fall back to a CPU blit. Request an explicit
+		 * synchronous latch for ordinary damage on the BCS path. */
+		if (track_frames && !compose_disabled && !checking) {
+			struct os_drm_compose sync = {.fb_id = drm_fb};
+			if (full) {
+				boxes = &screen;
+				n = 1;
+			}
+			for (int i = 0; i < n; i++)
+				sync.damage[sync.damage_count++] = (struct drm_clip_rect){
+				    boxes[i].x1, boxes[i].y1, boxes[i].x2, boxes[i].y2};
+			if (!ioctl(drm_fd, OS_DRM_COMPOSE, &sync)) {
+				flip_complete = true;
+				return 0;
+			}
+			compose_disabled = true;
+			/* The firmware buffer may have missed earlier damage. */
+			boxes = &screen;
+			n = 1;
+		}
 		struct drm_clip_rect clips[OS_FB_MAX_DAMAGE];
 		struct drm_mode_fb_dirty_cmd cmd = { .fb_id = drm_fb };
 		if (n <= (int)OS_FB_MAX_DAMAGE) {
@@ -380,8 +709,9 @@ static int present_shared(uint32_t *pixels, const pixman_box32_t *boxes, int n)
 	return ioctl(1, OS_TIOCPRESENT, &req);
 }
 
-int present_frame(uint32_t *pixels, pixman_region32_t *damage)
+static int present_pixels(uint32_t *pixels, pixman_region32_t *damage)
 {
+	flip_complete = false;
 	int n;
 	pixman_box32_t *boxes = pixman_region32_rectangles(damage, &n);
 	if (n && batch_enabled && pixels == shared_output) {
@@ -422,8 +752,27 @@ int present_frame(uint32_t *pixels, pixman_region32_t *damage)
 	return 0;
 }
 
+/* Weston passes global damage to the backend. Both DRM and the CPU
+ * framebuffer consume physical rectangles. Keep Weston's region intact. */
+int present_frame(uint32_t *pixels, pixman_region32_t *damage)
+{
+	if (ui_scale == 1)
+		return present_pixels(pixels, damage);
+	pixman_region32_t physical;
+	pixman_region32_init(&physical);
+	if (!pixman_region32_copy(&physical, damage)) {
+		pixman_region32_fini(&physical);
+		return -1;
+	}
+	weston_output_region_from_global(screen_output, &physical);
+	int rc = present_pixels(pixels, &physical);
+	pixman_region32_fini(&physical);
+	return rc;
+}
+
 static int output_init(struct weston_compositor *ec)
 {
+	desktop = ec;
 	struct weston_headless_backend_config config = {
 		.base.struct_version = WESTON_HEADLESS_BACKEND_CONFIG_VERSION,
 		.base.struct_size = sizeof config,
@@ -438,9 +787,10 @@ static int output_init(struct weston_compositor *ec)
 	struct weston_output *out = weston_compositor_create_output_with_head(ec, head);
 	if (!out)
 		return -1;
-	weston_output_set_scale(out, 1);
+	screen_output = out;
+	weston_output_set_scale(out, ui_scale);
 	weston_output_set_transform(out, WL_OUTPUT_TRANSFORM_NORMAL);
-	if (api->output_set_size(out, fb.width, fb.height) < 0)
+	if (api->output_set_size(out, fb.width / ui_scale, fb.height / ui_scale) < 0)
 		return -1;
 	if (fb.refresh_millihz >= 48000 && fb.refresh_millihz <= 240000) {
 		out->current_mode->refresh = fb.refresh_millihz;
@@ -452,6 +802,11 @@ static int output_init(struct weston_compositor *ec)
 		track_frames = true;
 		fprintf(stderr, "weston: framebuffer refresh %u mHz\n",
 		    fb.refresh_millihz);
+	}
+	if (!checking) {
+		weston_plane_init(&cursor_plane, ec, 0, 0);
+		weston_compositor_stack_plane(ec, &cursor_plane, &ec->primary_plane);
+		out->assign_planes = assign_planes;
 	}
 	return weston_output_enable(out);
 }
@@ -505,7 +860,7 @@ static void input_poll(struct weston_seat *seat)
 		if (y < 0) y = 0;
 		if (x >= fb.width) x = fb.width - 1;
 		if (y >= fb.height) y = fb.height - 1;
-		notify_motion_absolute(seat, &now, x, y);
+		notify_motion_absolute(seat, &now, (double)x / ui_scale, (double)y / ui_scale);
 		for (int b = 0; b < 3; b++)
 			if ((m.buttons ^ previous) & (1 << b))
 				notify_button(seat, &now, buttons[b], (m.buttons >> b) & 1);
@@ -519,8 +874,27 @@ int main(int argc, char **argv)
 	int zero = 0, one = 1, rc = 1;
 	struct weston_seat seat;
 	pid_t child = -1;
-	int kiosk = argc > 1 && !strcmp(argv[1], "--kiosk");
-	if (kiosk) {
+	int kiosk = 0;
+	while (argc > 1) {
+		if (!kiosk && !strcmp(argv[1], "--kiosk"))
+			kiosk = 1;
+		else if (!ui_scale && (!strncmp(argv[1], "--scale=", 8) ||
+		    (!strcmp(argv[1], "--scale") && argc > 2))) {
+			const char *value = argv[1] + strlen("--scale");
+			if (*value == '=')
+				value++;
+			else {
+				value = argv[2];
+				argv++;
+				argc--;
+			}
+			if (strcmp(value, "1") && strcmp(value, "2")) {
+				fprintf(stderr, "weston: use --scale=1 or --scale=2\n");
+				return 1;
+			}
+			ui_scale = value[0] - '0';
+		} else
+			break;
 		argv++;
 		argc--;
 	}
@@ -530,7 +904,7 @@ int main(int argc, char **argv)
 	if (argc == 2 && !strcmp(argv[1], "--client"))
 		return demo_client(0);
 	if (!demo && !launch && argc > 1) {
-		fprintf(stderr, "usage: weston [--kiosk] [--demo | --check | --client | -- program [args...]]\n");
+		fprintf(stderr, "usage: weston [--scale=1|2] [--kiosk] [--demo | --check | --client | -- program [args...]]\n");
 		return 1;
 	}
 	if (os_framebuffer_info(&fb) || !fb.width || !fb.height ||
@@ -540,6 +914,14 @@ int main(int argc, char **argv)
 		fprintf(stderr, "weston: requires a 32-bit XRGB framebuffer\n");
 		return 1;
 	}
+	if (!ui_scale)
+		ui_scale = fb.width == 3120 && fb.height == 2080 ? 2 : 1;
+	if (fb.width % ui_scale || fb.height % ui_scale) {
+		fprintf(stderr, "weston: framebuffer dimensions must be divisible by scale\n");
+		return 1;
+	}
+	fprintf(stderr, "weston: scale %d, logical desktop %lux%lu\n",
+	    ui_scale, fb.width / ui_scale, fb.height / ui_scale);
 	char dir[64];
 	snprintf(dir, sizeof dir, "/tmp/weston-%u", getuid());
 	if (mkdir(dir, 0700) && errno != EEXIST) {
@@ -562,6 +944,7 @@ int main(int argc, char **argv)
 	if (!display || !log)
 		return 1;
 	struct weston_compositor *ec = weston_compositor_create(display, log, NULL, NULL);
+	cursor_seat = &seat;
 	if (!ec || output_init(ec))
 		goto done;
 	ec->exit = compositor_exit;
@@ -628,6 +1011,7 @@ int main(int argc, char **argv)
 	}
 	ioctl(0, OS_TIOCSINPUT, &zero);
 restore:
+	hide_cursor();
 	ioctl(1, OS_TIOCSFB, &one);
 release:
 	ec->state = WESTON_COMPOSITOR_OFFSCREEN;
@@ -638,6 +1022,8 @@ release:
 	}
 	weston_seat_release(&seat);
 done:
+	if (cursor_plane.compositor)
+		weston_plane_release(&cursor_plane);
 	if (ec)
 		weston_compositor_destroy(ec);
 	wl_display_destroy(display);

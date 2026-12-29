@@ -16,6 +16,9 @@ while read -r hash path; do
 done < "$port/sources"
 (cd "$root" && sh "$port/deps.sh")
 patch --batch -p0 < "$port/native.patch"
+patch --batch -p0 < "$port/color.patch"
+patch --batch -p0 < "$port/cadence.patch"
+patch --batch -p0 < "$port/dispatch.patch"
 patch --batch -p0 < "$port/clients.patch"
 w=weston-10.0.1
 wl=wayland-1.21.0

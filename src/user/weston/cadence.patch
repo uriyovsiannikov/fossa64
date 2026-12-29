@@ -1,0 +1,43 @@
+--- weston-10.0.1/libweston/backend-headless/headless.c
++++ weston-10.0.1/libweston/backend-headless/headless.c
+@@ -142,8 +142,30 @@
+ 				 &ec->primary_plane.damage, damage);
+ 
+ 	extern int os_finish_delay_ms(void);
+-	wl_event_source_timer_update(output->finish_frame_timer, os_finish_delay_ms());
+-
++	int delay = os_finish_delay_ms();
++	if (delay > 0)
++		wl_event_source_timer_update(output->finish_frame_timer, delay);
++
++	return 0;
++}
++
++/* The single native output may already have latched during repaint.
++ * Finish only here, after core has entered REPAINT_AWAITING_COMPLETION. */
++static int
++headless_repaint_flush(struct weston_compositor *ec, void *data)
++{
++	extern int os_finish_delay_ms(void);
++	struct weston_output *out;
++	(void)data;
++	if (os_finish_delay_ms() > 0)
++		return 0;
++	wl_list_for_each(out, &ec->output_list, link) {
++		if (out->repainted) {
++			struct timespec ts;
++			weston_compositor_read_presentation_clock(ec, &ts);
++			weston_output_finish_frame(out, &ts, 0);
++		}
++	}
+ 	return 0;
+ }
+ 
+@@ -448,6 +470,7 @@
+ 		goto err_free;
+ 
+ 	b->base.destroy = headless_destroy;
++	b->base.repaint_flush = headless_repaint_flush;
+ 	b->base.create_output = headless_output_create;
+ 
+ 	if (config->use_pixman && config->use_gl) {

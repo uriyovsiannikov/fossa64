@@ -1,0 +1,38 @@
+--- weston-10.0.1/libweston/pixman-renderer.c
++++ weston-10.0.1/libweston/pixman-renderer.c
+@@ -106,6 +106,8 @@
+ 		return -1;
+ 	}
+ 
++	extern void os_resolve_color(uint32_t *);
++	os_resolve_color(pixman_image_get_data(po->hw_buffer));
+ 	out_buf = pixman_image_create_bits(format,
+ 		width,
+ 		height,
+@@ -358,6 +360,26 @@
+ 		mask_image = pixman_image_create_solid_fill(&mask);
+ 	} else {
+ 		mask_image = NULL;
++	}
++
++	/* The native desktop shell stretches a single opaque SHM pixel
++	 * over its background. Read it only inside the SHM access guard. */
++	extern bool os_defer_color(uint32_t *, pixman_region32_t *, bool, uint32_t);
++	uint32_t pixel = 0;
++	if (!source_clip && !mask_image && !pr->repaint_debug &&
++	    ps->buffer_ref.buffer && vp->buffer.src_width == wl_fixed_from_int(-1) &&
++	    pixman_image_get_width(ps->image) == 1 && pixman_image_get_height(ps->image) == 1) {
++		pixman_format_code_t fmt = pixman_image_get_format(ps->image);
++		if (fmt == PIXMAN_x8r8g8b8 || fmt == PIXMAN_a8r8g8b8) {
++			pixel = *pixman_image_get_data(ps->image);
++			if (fmt == PIXMAN_x8r8g8b8)
++				pixel |= 0xff000000;
++		}
++	}
++	if (os_defer_color(pixman_image_get_data(target_image), repaint_output,
++			   (pixel >> 24) == 255, pixel)) {
++		wl_shm_buffer_end_access(ps->buffer_ref.buffer->shm_buffer);
++		return;
+ 	}
+ 
+ 	if (source_clip)

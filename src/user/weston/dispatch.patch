@@ -1,0 +1,62 @@
+--- wayland-1.21.0/src/event-loop.c
++++ wayland-1.21.0/src/event-loop.c
+@@ -547,6 +547,6 @@
+  * \memberof wl_event_source
+  */
+-WL_EXPORT int
+-wl_event_source_timer_update(struct wl_event_source *source, int ms_delay)
++static int
++timer_update(struct wl_event_source *source, int ms_delay, bool immediate)
+ {
+ 	struct wl_event_source_timer *tsource =
+@@ -554,5 +554,5 @@
+ 	struct wl_timer_heap *timers = &tsource->base.loop->timers;
+ 
+-	if (ms_delay > 0) {
++	if (immediate || ms_delay > 0) {
+ 		struct timespec deadline;
+ 
+@@ -584,4 +584,18 @@
+ }
+ 
++WL_EXPORT int
++wl_event_source_timer_update(struct wl_event_source *source, int ms_delay)
++{
++	return timer_update(source, ms_delay, false);
++}
++
++/* Timer dispatch snapshots all due timers before callbacks run.
++ * A new deadline of now runs on the next dispatch, without recursion. */
++int
++os_timer_next_dispatch(struct wl_event_source *source)
++{
++	return timer_update(source, 0, true);
++}
++
+ WL_EXPORT struct wl_event_source *
+ wl_event_loop_add_signal(struct wl_event_loop *loop,
+--- weston-10.0.1/libweston/compositor.c
++++ weston-10.0.1/libweston/compositor.c
+@@ -2992,6 +2992,7 @@
+ 		return ret;
+ 
++	extern int os_latch_paced(void);
+ 	msec_to_repaint = timespec_sub_to_msec(&output->next_repaint, now);
+-	if (msec_to_repaint > 1)
++	if (!os_latch_paced() && msec_to_repaint > 1)
+ 		return ret;
+ 
+@@ -3051,4 +3052,13 @@
+ 	if (!any_should_repaint)
+ 		return;
++
++	/* Native synchronous flips already pace this single output.
++	 * A positive poll timeout rounds up to a 10 ms scheduler tick. */
++	extern int os_latch_paced(void);
++	extern int os_timer_next_dispatch(struct wl_event_source *);
++	if (os_latch_paced()) {
++		os_timer_next_dispatch(compositor->repaint_timer);
++		return;
++	}
+ 
+ 	/* Even if we should repaint immediately, add the minimum 1 ms delay.
