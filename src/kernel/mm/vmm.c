@@ -302,6 +302,60 @@ vmm_init_secondary(void)
 	return load_kernel_root();
 }
 
+/* Only the boot CPU may change large direct mappings, before SMP and
+ * before user address spaces exist. Query callers never split tables. */
+static uint64_t *
+kernel_leaf(uint64_t address, bool split, bool executable)
+{
+	uint64_t *table = table_virtual(kernel_space.root_physical);
+	for (unsigned int shift = 39; shift > 12; shift -= 9) {
+		if (!table)
+			return NULL;
+		uint64_t *slot = &table[(address >> shift) & 511];
+		uint64_t entry = *slot;
+		if (!(entry & PTE_PRESENT) || (executable && (entry & PTE_NX)))
+			return NULL;
+		if (entry & PTE_LARGE) {
+			uint64_t physical, *children;
+			if (!split || shift == 39 || !new_table(&physical, &children))
+				return NULL;
+			if (!direct_split_entries(entry, shift, children)) {
+				(void)pmm_free_page(physical);
+				return NULL;
+			}
+			/* Publish only complete, equivalent subtrees. Flush the old
+			 * translation before changing any individual child. */
+			entry = physical | PTE_PRESENT |
+			    (entry & (PTE_WRITE | PTE_USER | PTE_NX));
+			__atomic_store_n(slot, entry, __ATOMIC_RELEASE);
+			if (!load_kernel_root())
+				kernel_halt();
+		}
+		table = table_virtual(entry & PTE_ADDRESS);
+	}
+	return table ? &table[(address >> 12) & 511] : NULL;
+}
+
+bool
+vmm_reserve_code_frame(uint64_t *physical)
+{
+	uint64_t page;
+	if (!initialized || !physical || smp_discovered_count() || address_spaces ||
+	    read_cr3() != kernel_space.root_physical || !pmm_alloc_page(&page))
+		return false;
+	uint64_t address = hhdm_offset + page;
+	uint64_t *leaf = address >= hhdm_offset && !(address & (PAGE_SIZE - 1)) ?
+	    kernel_leaf(address, true, false) : NULL;
+	if (!leaf || (*leaf & (PTE_ADDRESS | PTE_PRESENT)) != (page | PTE_PRESENT)) {
+		(void)pmm_free_page(page);
+		return false;
+	}
+	__atomic_store_n(leaf, 0, __ATOMIC_RELEASE);
+	__asm__ volatile ("invlpg (%0)" : : "r" (address) : "memory");
+	*physical = page;
+	return true;
+}
+
 static bool
 map_in_root(uint64_t root_physical, uint64_t virtual_address,
 	uint64_t physical_address, unsigned int flags)
