@@ -44,14 +44,16 @@ def build_test_uki(work, kernel):
     run("objcopy", *options, stub, work / "test.efi")
 
 
-def fixture(work, kernel):
+def fixture(work, kernel, gap=False):
     disk = work / "dual.img"
     with disk.open("xb") as f:
-        f.truncate(1024 * MIB)
+        f.truncate((1280 if gap else 1024) * MIB)
     layout = f"""label: gpt
 size=64MiB, type=U
 size=160MiB, type=linux
-size=128MiB, type=U
+"""
+    if not gap:
+        layout += f"""size=128MiB, type=U
 size=512MiB, type={ROOT_TYPE}
 """
     run("sfdisk", disk, input=layout.encode())
@@ -85,11 +87,7 @@ size=512MiB, type={ROOT_TYPE}
 
 def check_gap(work, args):
     """Use real FAT32 and Btrfs, with synthetic PE boot-manager paths."""
-    disk, parts = fixture(work, None)
-    run("sfdisk", "--delete", disk, "3", "4")
-    with disk.open("r+b") as f:
-        f.truncate(1280 * MIB)
-    run("sfdisk", "--relocate", "gpt-bak-std", disk)
+    disk, parts = fixture(work, None, gap=True)
     esp = f"{disk}@@{parts[0]['start'] * 512}"
     run("mmd", "-i", esp, "::/EFI", "::/EFI/Microsoft", "::/EFI/Microsoft/Boot",
         "::/EFI/ubuntu")
@@ -104,6 +102,22 @@ def check_gap(work, args):
                 digest.update(f.read(min(MIB, 225 * MIB - f.tell())))
             return digest.digest()
 
+    # Change only a boot-code byte after review, leaving both GPT CRCs valid.
+    # The installer must compare the original snapshot before writing anything.
+    def toggle_marker():
+        with disk.open("r+b") as f:
+            f.seek(30)
+            value = f.read(1)[0]
+            f.seek(30)
+            f.write(bytes([value ^ 1]))
+            f.flush()
+            os.fsync(f.fileno())
+
+    before = protected_hash(disk, [])
+    boot(disk, work, *args, mode="gap-changed", before_confirm=toggle_marker)
+    toggle_marker()
+    if protected_hash(disk, []) != before:
+        raise RuntimeError("writes after changed disk snapshot")
     before = existing()
     boot(disk, work, *args, mode="gap")
     run("sfdisk", "--verify", disk)
@@ -224,6 +238,9 @@ def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, befor
                 return
             gap = mode.startswith("gap")
             wait_for(b"Create in free space" if gap else b"Format prepared pair")
+            if gap:
+                wait_for(b"Windows Boot Manager")
+                wait_for(b"Ubuntu")
             key("ret")
             phrase = ("CREATE" if gap else "FORMAT") + " nvme0n1p3 nvme0n1p4"
             wait_for(phrase.encode())
