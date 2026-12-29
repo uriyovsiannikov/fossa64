@@ -41,6 +41,14 @@ int gpt_layout_plan(
     const struct storage_io *, uint32_t esp_mib, struct gpt_layout *);
 int gpt_layout_write(
     const struct storage_io *, uint32_t esp_mib, const uint8_t uuids[48]);
+/* A snapshot of the exact table approved by the user. */
+struct gpt_space {
+	struct gpt_layout layout;
+	uint32_t esp_number, root_number, sector;
+	uint8_t disk_id[16], entries[128 * 128], mbr[512];
+};
+int gpt_space_plan(const struct storage_io *, struct gpt_space *);
+int gpt_space_apply(const struct storage_io *, const struct gpt_space *, const uint8_t ids[32]);
 struct esp_file {
 	void *context;
 	uint64_t bytes;

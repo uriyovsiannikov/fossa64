@@ -4,6 +4,11 @@
 #include "storage.h"
 #define MIB (1024U * 1024U)
 #define TABLE_BYTES 16384U
+static const uint8_t esp_type[16] = {0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8,
+	    0xd2, 0x11, 0xba, 0x4b, 0, 0xa0, 0xc9, 0x3e, 0xc9, 0x3b};
+static const uint8_t sfs_type[16] = {0x46, 0x4c, 0x49, 0x53, 0, 0x53, 0,
+	    0x40, 0x80, 0, 0x4f, 0x50, 0x45, 0x4e, 0x53, 0x49};
+
 int
 gpt_layout_plan(
     const struct storage_io *io, uint32_t esp_mib, struct gpt_layout *p)
@@ -89,10 +94,6 @@ int
 gpt_layout_write(
     const struct storage_io *io, uint32_t esp_mib, const uint8_t uuids[48])
 {
-	static const uint8_t esp_type[16] = {0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8,
-	    0xd2, 0x11, 0xba, 0x4b, 0, 0xa0, 0xc9, 0x3e, 0xc9, 0x3b};
-	static const uint8_t sfs_type[16] = {0x46, 0x4c, 0x49, 0x53, 0, 0x53, 0,
-	    0x40, 0x80, 0, 0x4f, 0x50, 0x45, 0x4e, 0x53, 0x49};
 	static const uint8_t zero[16];
 	struct gpt_layout layout;
 	int error = gpt_layout_plan(io, esp_mib, &layout);
@@ -170,4 +171,108 @@ gpt_layout_write(
 out:
 	free(array);
 	return error;
+}
+
+static uint64_t
+read_lba(const uint8_t *p)
+{
+	uint64_t value = 0;
+	for (unsigned i = 0; i < 8; i++)
+		value |= (uint64_t)p[i] << (8 * i);
+	return value;
+}
+
+/* Accept only the standard 128 x 128 layout. Reconstruct both headers
+ * with the observed disk ID, bounds and array CRC, then compare every byte. */
+int
+gpt_space_plan(const struct storage_io *io, struct gpt_space *space)
+{
+	static const uint8_t zero[128];
+	uint8_t block[4096];
+	if (!io || !io->read || !space)
+		return -EINVAL;
+	memset(space, 0, sizeof(*space));
+	struct gpt_layout *l = &space->layout;
+	int error = gpt_layout_plan(io, 512, l);
+	if (error)
+		return error;
+	uint32_t sector = space->sector = io->sector;
+	if (io->read(io->context, 0, block, sector))
+		return -EIO;
+	memcpy(space->mbr, block, 512);
+	uint8_t length[4];
+	storage_le32(length, l->sectors - 1 > UINT32_MAX ? UINT32_MAX : l->sectors - 1);
+	if (block[510] != 0x55 || block[511] != 0xaa || block[450] != 0xee ||
+	    memcmp(block + 454, "\1\0\0\0", 4) || memcmp(block + 458, length, 4) ||
+	    memcmp(block + 462, zero, 48))
+		return -EINVAL;
+	if (io->read(io->context, sector, block, sector) ||
+	    io->read(io->context, 2 * sector, space->entries, TABLE_BYTES))
+		return -EIO;
+	uint64_t first = read_lba(block + 40), last = read_lba(block + 48);
+	if (first < l->first_usable || last > l->last_usable || first > last ||
+	    !memcmp(block + 56, zero, 16))
+		return -EINVAL;
+	l->first_usable = first;
+	l->last_usable = last;
+	memcpy(space->disk_id, block + 56, 16);
+	uint32_t crc = storage_crc32(space->entries, TABLE_BYTES);
+	for (int backup = 0; backup <= 1; backup++) {
+		header(block, io, l, space->disk_id, crc, backup);
+		if (verify(io, (backup ? l->sectors - 1 : 1) * sector, block, sector) ||
+		    verify(io, read_lba(block + 72) * sector, space->entries, TABLE_BYTES))
+			return -EINVAL;
+	}
+
+	/* Insertion sort the occupied extents without renumbering any entries. */
+	struct extent { uint64_t start, end; } used[128];
+	unsigned count = 0;
+	for (unsigned i = 0; i < 128; i++) {
+		const uint8_t *e = space->entries + 128 * i;
+		if (!memcmp(e, zero, 16)) {
+			if (memcmp(e, zero, 128))
+				return -EINVAL;
+			if (!space->esp_number)
+				space->esp_number = i + 1;
+			else if (!space->root_number)
+				space->root_number = i + 1;
+			continue;
+		}
+		uint64_t start = read_lba(e + 32), end = read_lba(e + 40);
+		if (start < first || end > last || start > end ||
+		    !memcmp(e + 16, zero, 16) || !memcmp(e, sfs_type, 16))
+			return -EINVAL;
+		for (unsigned j = 0; j < i; j++)
+			if (!memcmp(e + 16, space->entries + j * 128 + 16, 16))
+				return -EINVAL;
+		unsigned j = count++;
+		while (j && used[j - 1].start > start) {
+			used[j] = used[j - 1];
+			j--;
+		}
+		used[j] = (struct extent){start, end + 1};
+	}
+	if (!count || !space->root_number)
+		return -ENOSPC;
+	uint64_t align = MIB / sector, cursor = first, best = 0;
+	for (unsigned i = 0; i <= count; i++) {
+		uint64_t limit = i == count ? last + 1 : used[i].start;
+		if (limit < cursor)
+			return -EINVAL;
+		uint64_t start = (cursor + align - 1) / align * align;
+		uint64_t end = limit / align * align;
+		if (start <= UINT32_MAX && end > start && end - start > best) {
+			best = end - start;
+			l->esp_first = start;
+		}
+		if (i < count)
+			cursor = used[i].end;
+	}
+	if (best < 1024 * align)
+		return -ENOSPC;
+	l->root_first = l->esp_first + l->esp_sectors;
+	l->root_sectors = best - l->esp_sectors;
+	if (l->root_sectors > 65536 * align)
+		l->root_sectors = 65536 * align;
+	return 0;
 }
