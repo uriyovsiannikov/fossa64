@@ -726,6 +726,7 @@ $(BUILD_DIR)/driver_api.o: src/kernel/module/driver_api.c \
 
 .PHONY: check-pcc
 check-pcc: | $(BUILD_DIR)
+	python3 -B src/tools/packers/test_pcc.py
 	python3 src/tools/packers/pcc.py src/kernel/net/core/ethernet.filter $(BUILD_DIR)/test.pcc
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include \
 		$(addprefix src/kernel/net/core/,test_pcc.c pcc.c netdev.c netbuf.c) -o $(BUILD_DIR)/test-pcc
