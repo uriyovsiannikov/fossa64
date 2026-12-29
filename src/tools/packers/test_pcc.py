@@ -1,10 +1,31 @@
 import struct
 import unittest
 
-from pcc import assemble
+from pcc import assemble, assemble_syscalls, native_object
 
 
 class ProofTests(unittest.TestCase):
+    def test_syscall_names_and_domain(self):
+        source = ("short 1 deny\ncheck: syscall MkDir deny # comment\n"
+                  "syscall SOCKET deny\naccept\ndeny: drop")
+        proof = assemble_syscalls(source)
+        reference = assemble("short 1 deny\neq 0 80 deny\neq 0 113 deny\naccept\ndeny: drop")
+        self.assertEqual(proof, b"PSC\x01" + reference[4:])
+        with self.assertRaises(ValueError):
+            native_object(proof)
+        with self.assertRaises(ValueError):
+            assemble(source)
+
+    def test_syscall_rejection(self):
+        template = "short 1 deny\nsyscall {} deny\naccept\ndeny: drop"
+        for name in ("exit", "exit_group", "sigreturn", "no_such_call", "80", "mkdir extra", ""):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                assemble_syscalls(template.format(name))
+        for source in ("drop", "short 2 deny\naccept\ndeny: drop",
+                       "short 1 deny\neq 0 1 deny\naccept\ndeny: drop"):
+            with self.subTest(source=source), self.assertRaises(ValueError):
+                assemble_syscalls(source)
+
     def test_contract(self):
         source = ("short 14 deny\neq 12 8 low\ndeny: drop\nlow: eq 13 0 pass\n"
                   "eq 13 6 pass\ndrop\npass: accept")
