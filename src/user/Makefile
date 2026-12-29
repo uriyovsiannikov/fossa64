@@ -113,7 +113,7 @@ IWL_FW_FILES = $(if $(IWL_FW_DIR),$(addprefix $(IWL_FW_DIR)/,iwlwifi-bz-b0-hr-b0
 
 SERVICE_CONFIGS ?= $(wildcard src/user/init/*.conf)
 
-PSC_POLICIES := $(addprefix $(BUILD_DIR)/pcc/,netcalls.psc readopen.psc reader.psc)
+PSC_POLICIES := $(addprefix $(BUILD_DIR)/pcc/,netcalls.psc localipc.psc readopen.psc reader.psc)
 
 $(BUILD_DIR)/coreutils/pcc-check.elf: $(PCC_CHECK_INPUTS) $(DYNAMIC_CRT) $(SHARED_LIBC) src/user/Makefile
 	mkdir -p $(@D)
