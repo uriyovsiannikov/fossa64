@@ -15,7 +15,7 @@ cc=${CC:-gcc}
 build_triplet=$(sh "$root/src/tools/pkg/repo/_src/twm/deps/libX11/config.guess")
 gcc_include=$($cc -print-file-name=include)
 cflags="-D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE -std=c11 -O2 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -m64 -mno-red-zone"
-cppflags="-DOPEN_SILLICON -nostdinc -isystem $gcc_include -I$root/src/build/musl/sysroot/include -I$root/src/build/musl/sysroot/include/sys -I$prefix/include -I$root/src/tools/pkg/repo/_src/twm/deps/libz -idirafter /usr/include"
+cppflags="-DFOSSA64 -DOPEN_SILLICON -nostdinc -isystem $gcc_include -I$root/src/build/musl/sysroot/include -I$root/src/build/musl/sysroot/include/sys -I$prefix/include -I$root/src/tools/pkg/repo/_src/twm/deps/libz -idirafter /usr/include"
 export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig:$prefix/share/pkgconfig"
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 
@@ -59,7 +59,7 @@ mkdir -p "$prefix/lib/pkgconfig"
 cat > "$prefix/lib/pkgconfig/libjpeg.pc" <<EOF
 prefix=$prefix
 Name: libjpeg
-Description: OpenSillicon static libjpeg-turbo
+Description: Fossa64 static libjpeg-turbo
 Version: 3.2.0
 Libs: -L${prefix}/lib -ljpeg
 Cflags: -I${prefix}/include
@@ -103,7 +103,7 @@ mkdir -p "$root/src/build/x11/feh"
 cd "$root/src/build/x11/feh"
 # Keep all generated objects and dependency files outside the source tree.
 tar -cf - -C "$root/src/tools/pkg/repo/_src/twm/feh" . | tar -xf -
-cat > opensillicon_config.h <<'EOF'
+cat > fossa64_config.h <<'EOF'
 #define PREFIX "/usr"
 #define PACKAGE "feh"
 #define VERSION "3.13.1"
@@ -112,6 +112,6 @@ fi
 cd "$root/src/build/x11/feh"
 build_component "PKG feh" make ${feh_force:-} -C src -j2 curl=0 xinerama=0 exif=0 magic=0 mkstemps=0 \
     PREFIX=/usr CC="$cc" \
-    CFLAGS="$cflags $cppflags -I$prefix/include/freetype2 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -include $root/src/build/x11/feh/opensillicon_config.h" \
+    CFLAGS="$cflags $cppflags -I$prefix/include/freetype2 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -include $root/src/build/x11/feh/fossa64_config.h" \
     LDFLAGS="$(cat "$root/src/mk/dynamic.flags") -no-pie $root/src/build/musl/sysroot/lib/Scrt1.o -L$prefix/lib -L$root/src/build/libz" \
     LDLIBS="-Wl,--start-group $root/src/build/musl/sysroot/lib/libc.so.1 $prefix/lib/libi18n.a -lImlib2 -lfreetype -lpng -ljpeg $root/src/build/libz/libz.a -lXext -lX11 -lxcb -lXau -Wl,--end-group -lgcc"
