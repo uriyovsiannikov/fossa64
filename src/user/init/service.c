@@ -175,6 +175,24 @@ parse_command(struct service *service, const char *value)
 	return true;
 }
 
+/* Keep PID 1 unrestricted. A disposable child asks the kernel to check
+ * the exact snapshot before a reload can replace a working policy. */
+static bool
+policy_valid(const uint8_t *certificate, size_t size)
+{
+	pid_t child = fork();
+	if (child < 0)
+		return false;
+	if (!child)
+		_exit(os_pcc_restrict(certificate, size) ? 1 : 0);
+	int status;
+	pid_t waited;
+	do {
+		waited = waitpid(child, &status, 0);
+	} while (waited < 0 && errno == EINTR);
+	return waited == child && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
 /* Snapshot a trusted regular file at config read time. Subsequent
  * restarts use these exact bytes until an administrator reloads init. */
 static bool
@@ -205,9 +223,10 @@ read_policy(struct service *service, const char *name)
 	uint8_t trailing;
 	valid = valid && read(fd, &trailing, 1) == 0;
 	close(fd);
-	if (valid)
-		service->certificate_size = used;
-	return valid;
+	if (!valid || !policy_valid(service->certificate, used))
+		return false;
+	service->certificate_size = used;
+	return true;
 }
 
 static bool
