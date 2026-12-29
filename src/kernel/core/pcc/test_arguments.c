@@ -8,12 +8,12 @@
 #include "kernel/pcc_syscall.h"
 
 /* A fixed-number branch followed by a single argument requirement. */
-static uint8_t sample[] = {
+static const uint8_t template[] = {
 	'P', 'S', 'C', 2,
 	PCC_SHORT, 0, 49, 0, 5, 4, 0, 0,
 	PCC_EQUAL, SYSCALL_OPENAT, 0, 0, 3, 3, 49, 0,
 	PCC_ACCEPT, 0, 0, 0, 0, 1, 49, 0,
-	PCC_CLEAR, 1, 1, 0, 5, 2, 49, 0,
+	PCC_CLEAR, 1, 48, 0, 5, 2, 49, 0,
 	PCC_ACCEPT, 0, 0, 0, 0, 1, 49, 0,
 	PCC_DROP, 0, 0, 0, 0, 1, 0, 0
 };
@@ -21,6 +21,8 @@ static uint8_t sample[] = {
 static void
 test_offsets(void)
 {
+	uint8_t sample[sizeof(template)];
+	memcpy(sample, template, sizeof(sample));
 	for (unsigned int op = PCC_CLEAR; op <= PCC_SET; op++) {
 		for (unsigned int byte = 0; byte < 48; byte++) {
 			for (unsigned int bit = 1; bit < 256; bit <<= 1) {
@@ -51,8 +53,7 @@ test_offsets(void)
 static void
 test_invalid(void)
 {
-	uint8_t saved[sizeof(sample)];
-	memcpy(saved, sample, sizeof(sample));
+	uint8_t sample[sizeof(template)];
 	static const struct { unsigned int pos; uint8_t bad; } mutations[] = {
 		{3, 1}, {3, 3}, {14, 1}, {28, 99}, {29, 0}, {30, 0}, {30, 49},
 		{31, 1}, {32, 4}, {32, 6}, {32, 255}, {33, 1}, {34, 48},
@@ -60,23 +61,23 @@ test_invalid(void)
 	};
 	struct pcc_syscalls policy = {0};
 	for (size_t i = 0; i < sizeof(mutations) / sizeof(*mutations); i++) {
+		memcpy(sample, template, sizeof(sample));
 		sample[mutations[i].pos] = mutations[i].bad;
 		assert(!pcc_syscall_restrict(&policy, sample, sizeof(sample)));
 		assert(!policy.active && !policy.count);
-		memcpy(sample, saved, sizeof(sample));
 	}
+	memcpy(sample, template, sizeof(sample));
 	sample[1] = 'C';
 	struct pcc_program program;
 	assert(!pcc_verify(&program, sample, sizeof(sample)));
-	memcpy(sample, saved, sizeof(sample));
 }
 
 static void
 test_intersection(void)
 {
 	struct pcc_syscalls p = {0};
-	sample[28] = PCC_CLEAR;
-	sample[29] = 1;
+	uint8_t sample[sizeof(template)];
+	memcpy(sample, template, sizeof(sample));
 	for (size_t i = 0; i < OS_PCC_GUARD_LIMIT; i++) {
 		sample[13] = 32 + i;
 		sample[30] = 1 + i;
@@ -84,7 +85,8 @@ test_intersection(void)
 		assert(pcc_syscall_restrict(&p, sample, sizeof(sample)));
 		assert(p.count == i + 1);
 	}
-	struct pcc_syscalls previous = p;
+	struct pcc_syscalls previous;
+	memcpy(&previous, &p, sizeof(p));
 	sample[13] = 64;
 	assert(!pcc_syscall_restrict(&p, sample, sizeof(sample)));
 	assert(!memcmp(&p, &previous, sizeof(p)));
