@@ -1,11 +1,16 @@
 #!/bin/sh
 set -eu
+module=$1 firmware=$2 notice=$3 pnvm=$4
+shift 4
 d=src/build/weston
 iso=$d/iso
 mkdir -p "$iso/EFI/BOOT" "$iso/boot"
-python3 src/tools/packers/mksilliconfs.py "$d/root.img" --inodes 1024 --reserve-mib 32 --size-from "$d"/stage/usr/bin/* "$d"/stage/usr/share/weston/* "$@"
+python3 src/tools/packers/mksilliconfs.py "$d/root.img" --inodes 1024 --reserve-mib 32 --size-from "$d"/stage/usr/bin/* "$d"/stage/usr/share/weston/* "$@" \
+ ${module:+"$module" "$firmware" "$notice"} ${pnvm:+"$pnvm"}
 src/build/populate_root "$d/root.img" src/build/init.elf src/build/shell.elf --weston-stage "$d/stage" --service src/user/init/console.conf --runtime \
- src/build/ld-opensillicon.so.1 src/build/musl/sysroot/lib/libc.so.1 src/build/rescue-sh.elf --coreutils "$@"
+ src/build/ld-opensillicon.so.1 src/build/musl/sysroot/lib/libc.so.1 src/build/rescue-sh.elf \
+ ${module:+--module "$module" --iwl-firmware "$firmware" "$notice"} ${pnvm:+--iwl-pnvm "$pnvm"} \
+ --coreutils "$@"
 cp src/limine/BOOTX64.EFI "$iso/EFI/BOOT/"
 cp src/limine/limine-uefi-cd.bin src/build/kernel.elf src/build/initramfs.cpio "$d/root.img" "$iso/boot/"
 cat >"$iso/limine.conf" <<'CONF'

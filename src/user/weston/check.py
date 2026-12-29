@@ -10,10 +10,11 @@ drm = '--drm' in sys.argv
 flip = '--flip' in sys.argv
 if drm or flip:
     base /= 'flip-test' if flip else 'drm-test'
-bcs = '--bcs-present' in sys.argv
+polling = '--bcs-polling' in sys.argv
+bcs = polling or '--bcs-present' in sys.argv
 iso = base / ('i915-guc.iso' if bcs else 'check.iso')
 if bcs:
-    base /= 'bcs-test'
+    base /= 'bcs-polling-test' if polling else 'bcs-test'
     base.mkdir(exist_ok=True)
 log = base / 'serial.log'
 shot = base / 'frame.ppm'
@@ -67,9 +68,12 @@ def frame_visible(terminal=False):
 
 try:
     if bcs:
-        # Confirm the single manual test entry on the GuC ISO with QEMU VGA.
+        # Select the requested test entry on the GuC ISO with QEMU VGA.
         wait_for(lambda: b'BdsDxe: starting' in log.read_bytes(), 'No UEFI boot')
         time.sleep(3)
+        if polling:
+            monitor('sendkey down 40')
+            time.sleep(0.3)
         monitor('sendkey ret 40')
     wait_for(lambda: b'/% ' in log.read_bytes(), 'No console prompt')
     if bcs:
@@ -79,6 +83,9 @@ try:
                  'Wrong GuC ISO menu entry')
         wait_for(lambda: b'BCS0 unavailable, using CPU framebuffer' in log.read_bytes(),
                  'Missing CPU fallback diagnosis')
+        if not polling:
+            wait_for(lambda: b'vblank MSI unavailable, retaining polling' in log.read_bytes(),
+                     'Missing MSI fallback diagnosis')
         run_command('pciconf -g')
         wait_for(lambda: b'i915: absent or disabled' in log.read_bytes(), 'Expected QEMU VGA')
     run_command('weston')
@@ -108,11 +115,15 @@ try:
     run_command('weston --check')
     wait_for(lambda: b'WESTON_PASS' in log.read_bytes(), 'Second session failed')
     if bcs:
+        if polling and b'vblank MSI unavailable' in log.read_bytes():
+            raise RuntimeError('Polling entry attempted MSI')
         if log.read_bytes().count(b'weston: shared framebuffer active') != 2:
             raise RuntimeError('Expected shared framebuffer fallback in both sessions')
         print('BCS_FALLBACK_PASS: GuC ISO and CPU presentation without Intel hardware')
     if flip:
         serial = log.read_bytes()
+        if b'weston: direct fill unavailable, restoring pixels' not in serial:
+            raise RuntimeError('No fallback after unsupported direct fill')
         if serial.count(b'weston: DRM flip event sequence ') != 2 or b'missing DRM flip event' in serial:
             raise RuntimeError('Expected matched flip events in both sessions')
         if b'weston: DRM vblank event sequence ' not in serial:
@@ -121,6 +132,8 @@ try:
         print('FLIP_PASS: PAGE_FLIP, poll, read and matching cookie in both sessions')
     if drm:
         serial = log.read_bytes()
+        if b'weston: DRM direct fill active' not in serial or b'direct fill unavailable' in serial:
+            raise RuntimeError('Expected desktop background via DRM direct fill')
         if serial.count(b'weston: DRM DIRTYFB active') != 2 or b'DRM DIRTYFB:' in serial:
             raise RuntimeError('Expected successful DRM damage in both sessions')
         print('DRM_PASS: ADDFB2 and DIRTYFB in both sessions')

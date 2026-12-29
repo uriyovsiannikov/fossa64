@@ -11,7 +11,7 @@ releases the mapping and device claim after probing.
 On the development machine Linux identified an AX201 160 MHz with
 revision 0x461 and RF ID 0x10a100 and loaded
 `iwlwifi-bz-b0-hr-b0-100.ucode`. These are reference observations.
-By default the probe reads the optional image into host memory after releasing PCI
+Without an iwl boot option the probe reads the optional image into host memory after releasing PCI
 resources and logs the version and runtime section counts. This checks
 structure only. It does not authenticate the firmware, upload it to the
 radio or create an interface.
@@ -20,7 +20,8 @@ radio or create an interface.
 
 Set `IWL_FW_DIR` to a directory with the uncompressed Intel firmware and
 its license. Use the same variable for `make live-iso` or `make run`.
-A plain `make root` omits the firmware files. Example for Arch Linux with
+The build automatically uses `src/build/iwl-fw` when present. Pass
+`IWL_FW_DIR=` to omit the firmware. Example for Arch Linux with
 linux-firmware-intel and zstd installed
 
 ```sh
@@ -119,8 +120,10 @@ and [receive descriptors](https://github.com/torvalds/linux/blob/v6.16/drivers/n
 
 ## Persistent station (experimental)
 
-Select **OpenSillicon Live (Intel AX201 wlan0)** or use `iwl-wlan` on
-the kernel command line. This profile takes the single CycloneTCP network
+With firmware included, the first **OpenSillicon Live** and **Weston Live
+(Intel 7d51)** entries pass `iwl-wlan` automatically. The Weston GuC polling
+entry and **OpenSillicon Live (without Wi-Fi)** omit it. For a custom entry,
+add `iwl-wlan` to the kernel command line. This profile takes the single CycloneTCP network
 slot before wired NICs and pins the PCI and DMA resources until reboot.
 Wait for `iwlprobe: wlan0 ready, radio online`. The two diagnostic modes
 above still stop DMA and cannot serve interactive requests.

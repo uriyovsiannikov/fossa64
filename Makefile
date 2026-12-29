@@ -6,6 +6,8 @@ LIVE_ROOT_IMAGE := $(BUILD_DIR)/live-root.img
 QEMU_CPU ?= max
 include src/kernel/drivers/input/usb/Makefile
 include src/kernel/Makefile
+# Use locally staged Intel firmware when present. IWL_FW_DIR= opts out.
+IWL_FW_DIR ?= $(wildcard $(BUILD_DIR)/iwl-fw)
 include src/kernel/module/Makefile
 include src/user/Makefile
 include src/user/pkg/Makefile
@@ -133,10 +135,13 @@ weston-package: $(WESTON_DIR)/stage.ready $(BUILD_DIR)/pkg/pkg-build
 
 weston-iso: $(WESTON_DIR)/check.iso
 
-$(WESTON_DIR)/check.iso: $(WESTON_DIR)/stage.ready $(BUILD_DIR)/populate_root $(RUNTIME_FILES) $(COREUTILS_ELFS) \
+WESTON_IWL_MODULE := $(if $(IWL_FW_FILES),$(BUILD_DIR)/modules/iwlprobe.ko)
+$(WESTON_DIR)/check.iso: src/user/weston/iso.sh $(BUILD_DIR)/iwl-config $(WESTON_IWL_MODULE) $(IWL_FW_FILES) $(IWL_PNVM) \
+		$(WESTON_DIR)/stage.ready $(BUILD_DIR)/populate_root $(RUNTIME_FILES) $(COREUTILS_ELFS) \
 		$(BUILD_DIR)/init.elf $(BUILD_DIR)/shell.elf src/user/init/console.conf \
 		$(BUILD_DIR)/kernel.elf $(BUILD_DIR)/initramfs.cpio src/tools/packers/mksilliconfs.py
-	sh src/user/weston/iso.sh $(COREUTILS_ELFS)
+	sh src/user/weston/iso.sh '$(WESTON_IWL_MODULE)' '$(firstword $(IWL_FW_FILES))' \
+		'$(word 2,$(IWL_FW_FILES))' '$(IWL_PNVM)' $(COREUTILS_ELFS)
 
 .PHONY: weston-i915-iso
 weston-i915-iso: $(WESTON_DIR)/i915.iso
@@ -163,23 +168,25 @@ $(WESTON_DIR)/i915.iso $(WESTON_DIR)/i915-guc.iso: $(WESTON_DIR)/check.iso Makef
 		fi; \
 	fi; \
 	{ printf 'timeout: no\n'; \
+	  entry() { \
+	    printf '/Weston Live (Intel 7d51 %s)\n' "$$1"; \
+	    printf '    protocol: limine\n    path: boot():/boot/kernel.elf\n'; \
+	    printf '    module_path: boot():/boot/initramfs.cpio\n    module_string: initramfs\n'; \
+	    printf '    module_path: boot():/boot/root.img\n    module_string: live-root\n'; \
+	    printf '    resolution: 3120x2080x32\n'; \
+	    if [ '$(@F)' = i915-guc.iso ]; then \
+	      printf '    module_path: boot():/boot/mtl_guc_70.bin\n    module_string: i915/mtl_guc_70.bin\n'; \
+	      if [ -n '$(I915_PANEL_EDID)' ]; then \
+	        printf '    module_path: boot():/boot/panel.edid\n    module_string: i915/panel.edid\n'; \
+	      fi; \
+	    fi; \
+	    printf '    cmdline: %s\n' "$$2"; \
+	  }; \
 	  if [ '$(@F)' = i915-guc.iso ]; then \
-		printf '/Weston Live (Intel 7d51 GuC BCS0 test, may hang)\n'; \
+		entry 'GuC BCS0 + vblank MSI$(if $(WESTON_IWL_MODULE), + wlan0), may hang' 'i915=bcs-present i915_irq=msi$(if $(WESTON_IWL_MODULE), iwl-wlan)'; \
+		entry 'GuC BCS0 polling, may hang' 'i915=bcs-present'; \
 	  else \
-		printf '/Weston Live (Intel 7d51 display probe)\n'; \
-	  fi; \
-	  printf '    protocol: limine\n    path: boot():/boot/kernel.elf\n'; \
-	  printf '    module_path: boot():/boot/initramfs.cpio\n    module_string: initramfs\n'; \
-	  printf '    module_path: boot():/boot/root.img\n    module_string: live-root\n'; \
-	  printf '    resolution: 3120x2080x32\n'; \
-	  if [ '$(@F)' = i915-guc.iso ]; then \
-		printf '    module_path: boot():/boot/mtl_guc_70.bin\n    module_string: i915/mtl_guc_70.bin\n'; \
-		if [ -n '$(I915_PANEL_EDID)' ]; then \
-			printf '    module_path: boot():/boot/panel.edid\n    module_string: i915/panel.edid\n'; \
-		fi; \
-		printf '    cmdline: i915=bcs-present\n'; \
-	  else \
-		printf '    cmdline: i915=probe\n'; \
+		entry 'display probe$(if $(WESTON_IWL_MODULE), + wlan0)' 'i915=probe$(if $(WESTON_IWL_MODULE), iwl-wlan)'; \
 	  fi; } > "$$tree/limine.conf"; \
 	$(XORRISO) -as mkisofs -R -r -J --efi-boot boot/limine-uefi-cd.bin \
 		-efi-boot-part --efi-boot-image --protective-msdos-label "$$tree" -o "$$image"; \
@@ -188,13 +195,17 @@ $(WESTON_DIR)/i915.iso $(WESTON_DIR)/i915-guc.iso: $(WESTON_DIR)/check.iso Makef
 weston-check: check-ovmf weston-iso
 	python3 src/user/weston/check.py
 
-.PHONY: weston-bcs-check
+.PHONY: weston-bcs-check weston-bcs-polling-check
+weston-bcs-polling-check: check-ovmf weston-i915-guc-iso
+	python3 src/user/weston/check.py --bcs-polling
+
 weston-bcs-check: check-ovmf weston-i915-guc-iso
 	python3 src/user/weston/check.py --bcs-present
 
 # Keep the test-only card wrapper out of both distributable ISO trees.
 .PHONY: weston-drm-check weston-flip-check
 weston-drm-check: WESTON_TEST_KIND := drm
+weston-drm-check: WESTON_TEST_WRAP := --wrap=i915_compose
 weston-flip-check: WESTON_TEST_KIND := flip
 weston-flip-check: WESTON_TEST_CFLAGS := -DTEST_FLIP_EVENTS
 weston-flip-check: WESTON_TEST_WRAP := --wrap=i915_boot_snapshot --wrap=i915_page_flip \
