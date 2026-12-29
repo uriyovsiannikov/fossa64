@@ -844,8 +844,73 @@ static int pcc_child_check(void)
  return 0;
 }
 
+static int pcc_require_bit(unsigned char nr, unsigned char offset, unsigned char bit)
+{
+ const unsigned char code[]={
+  'P','S','C',2,
+  OS_PCC_SHORT,0,OS_PCC_INPUT_SIZE,0,5,4,0,0,
+  OS_PCC_EQUAL,nr,0,0,3,3,OS_PCC_INPUT_SIZE,0,
+  OS_PCC_ACCEPT,0,0,0,0,1,OS_PCC_INPUT_SIZE,0,
+  OS_PCC_SET,bit,offset,0,5,2,OS_PCC_INPUT_SIZE,0,
+  OS_PCC_ACCEPT,0,0,0,0,1,OS_PCC_INPUT_SIZE,0,
+  OS_PCC_DROP,0,0,0,0,1,0,0
+ };
+ return os_pcc_restrict(code,sizeof code);
+}
+
+static long pcc_call_with_args(const uint64_t *a)
+{
+ return __os_raw(SYSCALL_GET_ABI_VERSION,a[0],a[1],a[2],a[3],a[4],a[5]);
+}
+
+static int pcc_argument_check(int after_exec)
+{
+ uint64_t args[OS_PCC_ARGUMENTS];
+ for(unsigned i=0;i<OS_PCC_ARGUMENTS;i++) {
+  /* Unique high bits distinguish registers and expose truncation to 32 bits. */
+  args[i]=1ULL<<(58+i);
+  if(!after_exec) CHECK(!pcc_require_bit(SYSCALL_GET_ABI_VERSION,8+8*i,4U<<i));
+ }
+ CHECK(pcc_call_with_args(args)==SYSCALL_ABI_VERSION);
+ for(unsigned i=0;i<OS_PCC_ARGUMENTS;i++) {
+  uint64_t saved=args[i];
+  args[i]=0;
+  CHECK(pcc_call_with_args(args)==-EPERM);
+  args[i]=saved;
+ }
+ struct os_pcc_status info;
+ size_t n=sizeof info;
+ CHECK(sysctlbyname("kern.pcc",&info,&n,NULL,0)==0 && n==sizeof info);
+ CHECK(info.active && info.guard_count==OS_PCC_ARGUMENTS);
+ CHECK(info.denied_calls==(after_exec ? 2 : 1)*OS_PCC_ARGUMENTS);
+ for(unsigned i=0;i<OS_PCC_GUARD_LIMIT;i++) {
+  const struct os_pcc_guard *g=&info.guards[i];
+  if(i<OS_PCC_ARGUMENTS) {
+   CHECK(g->number==SYSCALL_GET_ABI_VERSION && g->argument==i);
+   CHECK(g->mask==args[i] && g->expected==args[i]);
+  } else CHECK(!g->number && !g->argument && !g->mask && !g->expected);
+ }
+ return 0;
+}
+
+static int pcc_register_check(void)
+{
+ pid_t child=fork(); CHECK(child>=0);
+ if(!child) {
+  if(setgid(1000) || setuid(1000) || pcc_argument_check(0)) _exit(105);
+  char *args[]={"pcc-check","--pcc-args-check",NULL};
+  execv("/sbin/init",args);
+  _exit(106);
+ }
+ int status;
+ CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==0);
+ puts("PSC_ARGS_PASS: six 64-bit registers, status and exec inheritance");
+ return 0;
+}
+
 static int pcc_check(void)
 {
+ CHECK(pcc_register_check()==0);
  CHECK(pcc_exec_case(0,0)==0);
  pid_t child=fork(); CHECK(child>=0);
  if(!child) _exit(pcc_child_check());
@@ -2453,6 +2518,8 @@ static int spawn_check(void)
 
 int main(int argc, char **argv)
 {
+ if(argc==2 && !strcmp(argv[1],"--pcc-args-check"))
+  return pcc_argument_check(1);
  if(argc==2 && !strcmp(argv[1],"--pcc-exec-check"))
   return !pcc_status_check(1,2) && pcc_is_restricted() && !pcc_status_check(1,4) ? 42 : 103;
  if(argc==2 && !strcmp(argv[1],"--spawn-exit-check")) return 37;
