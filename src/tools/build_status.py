@@ -49,18 +49,10 @@ def label_for(target, source):
     fixed = {
         "kernel.elf": "KERNEL link", "root.img": "ROOT filesystem",
         "fossa64.iso": "ISO boot image", "initramfs.cpio": "INITRAMFS",
-        "libc.a": "LIB libc", "libz.a": "LIB zlib",
-        "libfontenc.a": "LIB libfontenc", "libXfont.a": "LIB libXfont",
-        "X": "PKG TinyX", ".apps-ready": "PKG X11 applications",
-        ".fossa64-configured": "PKG TinyX configure", "nano": "USER nano",
-        "pkg-server": "HOST pkg-server", "pkg-host": "HOST pkg-client",
-        "pkg-build": "HOST pkg-build", "populate_root": "HOST root image tools",
+        "libc.a": "LIB libc", "libncurses.a": "LIB ncurses",
+        "populate_root": "HOST root image tools",
     }
     basename = Path(target).name
-    if "/netsurf/" in target:
-        return "PKG NetSurf"
-    if "/build/doom/" in target:
-        return "DOOM link"
     if basename in fixed:
         return fixed[basename]
     if "/acpica/" in target:
@@ -68,8 +60,6 @@ def label_for(target, source):
     if "/cyclone/" in target:
         return "KERNEL CycloneTCP/" + target.split("/cyclone/", 1)[1].removesuffix(".o")
     for prefix, group in (("src/kernel/", "KERNEL"), ("src/user/thirdparty/musl/", "MUSL"),
-                          ("src/tools/pkg/repo/_src/doom/", "DOOM"),
-                          ("src/tools/pkg/repo/_src/twm/deps/", "LIB"),
                           ("src/user/", "USER"), ("src/tools/", "HOST")):
         if source.startswith(prefix):
             name = source[len(prefix):]
@@ -78,8 +68,6 @@ def label_for(target, source):
         return "USER " + basename[:-4]
     if basename.endswith(".ko"):
         return "MODULE " + basename[:-3]
-    if basename.endswith(".spkg"):
-        return "PKG " + basename[:-5]
     if "test" in basename:
         return "TEST " + basename
     return "KERNEL " + basename.removesuffix(".o")
