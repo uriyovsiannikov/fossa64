@@ -73,6 +73,7 @@ struct esp_menu {
 	struct esp_entry entries[ESP_ENTRY_MAX];
 };
 void esp_discover(const struct storage_io *, const uint8_t uuid[16], struct esp_menu *);
+const char *esp_loader_name(const char *path);
 int esp_valid_path(const char *path);
 /* Returns the config length or a negative errno. */
 int esp_limine_config(char *, size_t, const uint8_t root_uuid[16],

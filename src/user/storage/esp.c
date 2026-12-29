@@ -28,6 +28,36 @@ root_entry(char *config, size_t capacity, const uint8_t root_uuid[16])
 	return length;
 }
 
+/* Identify boot managers by path, without claiming their OS still boots. */
+const char *
+esp_loader_name(const char *path)
+{
+	const char *file = strrchr(path, '/');
+	if (!file)
+		return NULL;
+	file++;
+	if (!strcasecmp(file, "bootmgfw.efi"))
+		return "Windows Boot Manager";
+	if (!strncasecmp(path, "/EFI/Linux/", 11))
+		return "Linux EFI kernel";
+	if (!strcasecmp(file, "systemd-bootx64.efi"))
+		return "Linux (systemd-boot)";
+	if (!strcasecmp(file, "refind_x64.efi"))
+		return "rEFInd";
+	if (!strcasecmp(file, "liminex64.efi"))
+		return "Limine";
+	if (strcasecmp(file, "shimx64.efi") && strcasecmp(file, "grubx64.efi"))
+		return NULL;
+	static const char *vendors[] = {"Ubuntu", "Fedora", "Debian", "openSUSE", "Manjaro"};
+	for (unsigned i = 0; i < sizeof(vendors) / sizeof(*vendors); i++) {
+		size_t n = strlen(vendors[i]);
+		if (!strncasecmp(path, "/EFI/", 5) && !strncasecmp(path + 5, vendors[i], n) &&
+		    path[5 + n] == '/')
+			return vendors[i];
+	}
+	return !strcasecmp(file, "shimx64.efi") ? "UEFI shim" : "GRUB";
+}
+
 int
 esp_limine_config(char *config, size_t capacity, const uint8_t root_uuid[16],
     const struct esp_menu *menu)
@@ -43,14 +73,15 @@ esp_limine_config(char *config, size_t capacity, const uint8_t root_uuid[16],
 			return -EINVAL;
 		char id[37], label[ESP_PATH_MAX + 1];
 		uuid_format(entry->uuid, id);
+		const char *name = esp_loader_name(entry->path);
 		strcpy(label, entry->path + 5);
 		label[strlen(label) - 4] = 0;
 		for (char *p = label; *p; p++)
 			if (*p == '/')
 				*p = ' ';
 		int extra = snprintf(config + length, capacity - length,
-		    "/%s [%.8s]\n protocol: efi\n path: guid(%s):%s\n",
-		    label, id, id, entry->path);
+		    "/%s%s%s [%.8s]\n protocol: efi\n path: guid(%s):%s\n",
+		    name ? name : "", name ? " - " : "", label, id, id, entry->path);
 		if (extra < 0 || (size_t)extra >= capacity - length)
 			return -EOVERFLOW;
 		length += extra;
