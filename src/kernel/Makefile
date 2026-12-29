@@ -790,6 +790,8 @@ check-pcc: | $(BUILD_DIR)
 		$(addprefix src/kernel/core/pcc/,test_notes.c notes.c syscalls.c program.c) \
 		-o $(BUILD_DIR)/test-pcc-notes
 	$(BUILD_DIR)/test-pcc-notes
+	$(CC) $(PCC_TEST_CFLAGS) src/kernel/mm/test_pcc_paging.c -o $(BUILD_DIR)/test-pcc-paging
+	$(BUILD_DIR)/test-pcc-paging
 
 .PHONY: check-pcc-native
 check-pcc-native: | $(BUILD_DIR)
