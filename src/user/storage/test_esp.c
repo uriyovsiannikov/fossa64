@@ -51,11 +51,27 @@ main(void)
 		files[i] = (struct esp_file){config, (size_t)n, read_mem};
 	assert(!esp_matches_root(&io, root));
 	assert(!esp_format(&io, 2048, 1, files));
+	struct fat32_layout layout;
+	assert(!fat32_plan(&io, &layout));
+	uint8_t *volume = disk + layout.data_start * io.sector;
+	assert(!memcmp(volume, "FOSSA64    ", 11));
+	for (unsigned i = 0; i < 2; i++) {
+		uint8_t *boot = disk + i * 6 * io.sector;
+		assert(!memcmp(boot + 3, "FOSSA64 ", 8));
+		assert(!memcmp(boot + 71, volume, 11));
+		/* A kernel update must leave an older disk's identity intact. */
+		memcpy(boot + 3, "OPENOS  ", 8);
+		memcpy(boot + 71, "SILLICON   ", 11);
+	}
+	memcpy(volume, "SILLICON   ", 11);
 	assert(esp_matches_root(&io, root));
 	assert(!esp_matches_root(&io, other));
 	writes = 0;
 	assert(esp_update_boot(&io, files, files, other) < 0 && !writes);
 	assert(!esp_update_boot(&io, files, files, root) && writes);
+	assert(!memcmp(volume, "SILLICON   ", 11));
+	assert(!memcmp(disk + 3, "OPENOS  ", 8));
+	assert(!memcmp(disk + 71, volume, 11));
 	assert(esp_matches_root(&io, root));
 	struct esp_menu targets = {.count = 3};
 	strcpy(targets.entries[0].path, "/EFI/Linux/Workstation-6.15.3-test-x64.efi");
@@ -72,7 +88,6 @@ main(void)
 	files[1].bytes = n;
 	assert(!esp_format(&io, 2048, 1, files));
 	assert(esp_matches_root(&io, root) && !esp_matches_root(&io, other));
-	struct fat32_layout layout;
 	assert(!fat32_plan(&io, &layout));
 	uint8_t *menu = disk + (layout.data_start + 5) * 512;
 	assert(!memcmp(menu, config, n));
