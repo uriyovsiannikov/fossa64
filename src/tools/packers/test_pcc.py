@@ -5,6 +5,24 @@ from pcc import assemble
 
 
 class ProofTests(unittest.TestCase):
+    def test_contract(self):
+        source = ("short 14 deny\neq 12 8 low\ndeny: drop\nlow: eq 13 0 pass\n"
+                  "eq 13 6 pass\ndrop\npass: accept")
+        proof = assemble(source, ipv4_arp=True)
+        self.assertEqual(proof[:4], b"PCC\x02")
+        self.assertEqual(proof[12::9], bytes([63, 63, 63, 7, 6, 4, 3]))
+        for invalid in (
+            "accept",
+            "short 14 deny\neq 12 8 pass\ndeny: drop\npass: accept",
+            "short 14 deny\neq 13 0 pass\ndeny: drop\npass: accept",
+            source.replace("eq 12 8", "eq 12 7"),
+            source.replace("eq 13 6", "eq 13 1"),
+            source.replace("short 14 deny", "short 14 pass"),
+            source.replace("eq 12 8 low", "eq 11 8 pass\neq 12 8 low"),
+        ):
+            with self.subTest(source=invalid), self.assertRaises(ValueError):
+                assemble(invalid, ipv4_arp=True)
+
     def test_bad_programs(self):
         for source in [
             "", "eq 0 1 end\nend: drop", "again: short 1 again\naccept",

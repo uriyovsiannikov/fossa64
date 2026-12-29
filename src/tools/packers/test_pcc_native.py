@@ -9,7 +9,16 @@ from pcc import assemble, native_object
 
 
 def examples():
-    yield Path("src/kernel/net/core/ethernet.filter").read_text()
+    sample = Path("src/kernel/net/core/ethernet.filter").read_text()
+    yield assemble(sample, ipv4_arp=True)
+    # 24 contract blocks and 25 basic blocks have the same object length.
+    for count, contract in [(24, True), (25, False), (128, True)]:
+        yield assemble("short 1 deny\n" * (count - 1) + "deny: drop", contract)
+    yield from (assemble(source) for source in basic_examples(sample))
+
+
+def basic_examples(sample):
+    yield sample
     yield "accept"
     yield "drop"
     yield "short 65535 deny\neq 65534 73 pass\ndeny: drop\npass: accept"
@@ -34,8 +43,7 @@ def examples():
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
         obj, proof = Path(work) / "rx.ko", Path(work) / "rx.pcc"
-        for index, source in enumerate(examples(), 1):
-            program = assemble(source)
+        for index, program in enumerate(examples(), 1):
             proof.write_bytes(program)
             obj.write_bytes(native_object(program))
             subprocess.run([sys.argv[1], obj, proof], check=True, stdout=subprocess.DEVNULL)
