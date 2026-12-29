@@ -770,9 +770,12 @@ static int pcc_is_restricted(void)
         __os_raw(256+SYSCALL_GET_ABI_VERSION,0,0,0,0,0,0)==-78; /* Native ENOSYS. */
 }
 
+enum { PCC_WORKERS=4, PCC_ITERATIONS=128 };
+
 static void *pcc_worker(void *arg)
 {
- if(!pcc_is_restricted()) return NULL;
+ for(unsigned i=0;i<PCC_ITERATIONS;i++)
+  if(!pcc_is_restricted()) return NULL;
  if(os_pcc_restrict(pcc_allow_all,sizeof pcc_allow_all)!=-1 || errno!=EBUSY)
   return NULL;
  return arg;
@@ -834,13 +837,17 @@ static int pcc_child_check(void)
  }
  int status;
  CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==42);
- pthread_t worker;
- void *result;
- CHECK(pthread_create(&worker,NULL,pcc_worker,code)==0);
- CHECK(pthread_join(worker,&result)==0 && result==code);
- CHECK(pcc_status_check(1,7)==0);
+ pthread_t workers[PCC_WORKERS];
+ for(unsigned i=0;i<PCC_WORKERS;i++)
+  CHECK(pthread_create(&workers[i],NULL,pcc_worker,code)==0);
+ for(unsigned i=0;i<PCC_WORKERS;i++) {
+  void *result;
+  CHECK(pthread_join(workers[i],&result)==0 && result==code);
+ }
+ uint64_t denied=5+2*PCC_WORKERS*PCC_ITERATIONS;
+ CHECK(pcc_status_check(1,denied)==0);
  CHECK(pcc_is_restricted());
- CHECK(pcc_status_check(1,9)==0);
+ CHECK(pcc_status_check(1,denied+2)==0);
  return 0;
 }
 
