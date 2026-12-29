@@ -1,4 +1,4 @@
-#include <sys/opensillicon.h>
+#include <sys/fossa64.h>
 #include "abi/syscall.h"
 #include "syscall.h"
 
@@ -20,6 +20,13 @@ int
 os_pcc_restrict(const void *image, size_t size)
 {
 	return __syscall_ret(__os_native_call(SYSCALL_PCC_RESTRICT,
+	    (long)image, (long)size, 0, 0, 0, 0));
+}
+
+int
+os_pcc_require_exec(const void *image, size_t size)
+{
+	return __syscall_ret(__os_native_call(SYSCALL_PCC_REQUIRE_EXEC,
 	    (long)image, (long)size, 0, 0, 0, 0));
 }
 
