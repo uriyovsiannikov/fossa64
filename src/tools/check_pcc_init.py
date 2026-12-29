@@ -59,6 +59,12 @@ def check(qemu, cpu, firmware, cc, work):
     run(compiler, *flags, PORT / "check_pcc_elf.c", *note, "-o", init)
     replace_once(init, owner + proof, owner.lower() + proof)
     boot("wrong-owner", False)
+    replace_once(init, owner.lower() + proof, owner + proof)
+    # A correct certificate never authorizes a different runtime linker.
+    # Keep the loader installed at the standard path and alter only PT_INTERP.
+    interpreter = b"/libexec/ld-fossa64.so.1\0"
+    replace_once(init, interpreter, interpreter.replace(b"fossa64", b"foreign"))
+    boot("wrong-interpreter", False)
 
     # Keep main unchanged across the two loader tests. Only the note type
     # changes, so rejecting the first loader cannot be a general link failure.
