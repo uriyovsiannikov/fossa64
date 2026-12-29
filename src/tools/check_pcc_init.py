@@ -26,7 +26,7 @@ def check(qemu, cpu, firmware, cc, work):
     policy.write_bytes(proof)
     note = [f'-DPCC_POLICY="{policy}"', "src/user/pcc/note.S"]
     init = work / "probe.elf"
-    rtld = work / "ld-opensillicon.so.1"
+    rtld = work / "ld-fossa64.so.1"
     compiler = BUILD / "musl/sysroot/bin/musl-gcc"
     flags = ["-O2", "-Isrc/include", "-Wl,--build-id=none"]
 

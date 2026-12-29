@@ -1,4 +1,4 @@
-RTLD := $(BUILD_DIR)/ld-opensillicon.so.1
+RTLD := $(BUILD_DIR)/ld-fossa64.so.1
 SHARED_LIBC := $(LIBC_BUILD_DIR)/libc.so.1
 DYNAMIC_CRT := $(LIBC_BUILD_DIR)/Scrt1.o
 # Legacy archives containing absolute relocations need dynamic ET_EXEC.

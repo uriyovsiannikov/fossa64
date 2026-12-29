@@ -8,7 +8,7 @@ mkdir -p "$iso/EFI/BOOT" "$iso/boot"
 python3 src/tools/packers/mksilliconfs.py "$d/root.img" --inodes 1024 --reserve-mib 32 --size-from "$d"/stage/usr/bin/* "$d"/stage/usr/share/weston/* "$@" \
  ${module:+"$module" "$firmware" "$notice"} ${pnvm:+"$pnvm"}
 src/build/populate_root "$d/root.img" src/build/init.elf src/build/shell.elf --weston-stage "$d/stage" --service src/user/init/console.conf --runtime \
- src/build/ld-opensillicon.so.1 src/build/musl/sysroot/lib/libc.so.1 src/build/rescue-sh.elf \
+ src/build/ld-fossa64.so.1 src/build/musl/sysroot/lib/libc.so.1 src/build/rescue-sh.elf \
  ${module:+--module "$module" --iwl-firmware "$firmware" "$notice"} ${pnvm:+--iwl-pnvm "$pnvm"} \
  --coreutils "$@"
 cp src/limine/BOOTX64.EFI "$iso/EFI/BOOT/"

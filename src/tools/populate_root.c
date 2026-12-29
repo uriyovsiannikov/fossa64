@@ -272,7 +272,7 @@ main(int argc, char **argv)
 	    (error = add_directory("/usr/local", 0755)) ||
 	    (error = add_directory("/usr/local/lib", 0755)) ||
 	    (error = add_directory("/rescue", 0755)) ||
-	    (error = add_file("/libexec/ld-opensillicon.so.1", runtime[0], 0755)) ||
+	    (error = add_file("/libexec/ld-fossa64.so.1", runtime[0], 0755)) ||
 	    (error = add_file("/lib/libc.so.1", runtime[1], 0644)) ||
 	    (error = add_file("/rescue/sh", runtime[2], 0755)))) {
 		fprintf(stderr, "runtime installation failed: %d\n", error);

@@ -33,7 +33,7 @@ def prepare(work, init, *, modules=(), files=(), extra_options="", rtld=None):
 """ + extra_options)
     modules = [BUILD / "modules/e1000.ko", *modules]
     root = boot / "root.img"
-    runtime = [rtld or BUILD / "ld-opensillicon.so.1", BUILD / "musl/sysroot/lib/libc.so.1",
+    runtime = [rtld or BUILD / "ld-fossa64.so.1", BUILD / "musl/sysroot/lib/libc.so.1",
                BUILD / "rescue-sh.elf"]
     shell = BUILD / "shell.elf"
     run(sys.executable, "src/tools/packers/mksilliconfs.py", root, "--inodes", "1024",

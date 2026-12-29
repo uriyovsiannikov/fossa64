@@ -41,7 +41,7 @@ static void message(const char *s)
 
 static _Noreturn void fail(const char *s)
 {
-	message("ld-opensillicon: ");
+	message("ld-fossa64: ");
 	message(s);
 	message("\n");
 	sys(EXIT_GROUP,127,0,0);

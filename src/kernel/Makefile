@@ -890,7 +890,7 @@ $(BUILD_DIR)/pcc-seal-probe.elf $(BUILD_DIR)/pcc-service-probe.elf: $(LIBC_ARCHI
 .PHONY: check-pcc-seal check-pcc-services check-pcc-init
 check-pcc-seal check-pcc-services check-pcc-init: check-ovmf $(BUILD_DIR)/kernel.elf \
 		$(BUILD_DIR)/modules/e1000.ko $(BUILD_DIR)/populate_root $(BUILD_DIR)/shell.elf \
-		$(BUILD_DIR)/initramfs.cpio $(BUILD_DIR)/ld-opensillicon.so.1 \
+		$(BUILD_DIR)/initramfs.cpio $(BUILD_DIR)/ld-fossa64.so.1 \
 		$(LIBC_BUILD_DIR)/libc.so.1 $(BUILD_DIR)/rescue-sh.elf
 check-pcc-init:
 	python3 -B src/tools/check_pcc_init.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" "$(CC)"
