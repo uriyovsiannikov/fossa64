@@ -30,7 +30,7 @@ setup pix pixman-0.42.2 -Dtests=disabled -Dgtk=disabled -Dlibpng=disabled -Dopen
 ninja -C pix pixman/libpixman-1.a
 setup xkb libxkbcommon-1.5.0 -Denable-x11=false -Denable-tools=false -Denable-docs=false -Denable-wayland=false -Denable-xkbregistry=false
 ninja -C xkb libxkbcommon.a
-# Use the port's existing static PNG and FreeType libraries, without X11.
+# use the port's existing static PNG and FreeType libraries, without X11
 zlib=$FOSSA64_REPO/ports/twm/deps/libz
 mkdir -p pc
 cat >pc/zlib.pc <<PC

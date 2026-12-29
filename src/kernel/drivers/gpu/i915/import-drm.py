@@ -71,16 +71,16 @@ with tarfile.open(archive) as source:
             lines = data.splitlines(keepends=True)
             data = b'\n'.join(b''.join(lines[a-1:b]) for a, b in spans)
             if name == i915 + 'gt/uc/intel_uc_fw.c':
-                # Keep the DMA setup body separate from the CSS decoder.
+                # keep the DMA setup body separate from the CSS decoder
                 dma = out / (name + '.dma.inc')
                 dma.parent.mkdir(parents=True, exist_ok=True)
                 dma.write_bytes(b''.join(lines[:4] + lines[1101:1121]))
                 checks.append(f'{sha256(dma.read_bytes()).hexdigest()}  {name}.dma.inc\n')
             if name == i915 + 'gt/uc/intel_guc_reg.h':
-                # Both WOPCM masks reach bit 31.
+                # both WOPCM masks reach bit 31
                 data = data.replace(b'ffff <<', b'ffffU <<').replace(b'0x02 << GS_AUTH', b'0x02U << GS_AUTH')
             if name == i915 + 'gt/intel_migrate.c':
-                # The native compiler uses ISO C signed shift semantics.
+                # the native compiler uses ISO C signed shift semantics
                 data = data.replace(b'!is_lmem <<', b'(u32)!is_lmem <<')
             name += '.inc'
         path = out / name

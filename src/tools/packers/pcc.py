@@ -89,8 +89,8 @@ def _assemble(source, ipv4_arp, syscalls):
         records.append((op, value, arg, target))
         edges.append([(target, 0), (pc + 1, arg if op == 2 else 0)])
 
-    # Longest path to a verdict. Reverse postorder then visits all
-    # predecessors before joining their length guarantees.
+    # longest path to a verdict. reverse postorder then visits all
+    # predecessors before joining their length guarantees
     rank, order = {}, []
 
     def visit(pc):
@@ -180,8 +180,8 @@ def native_object(proof):
     text = bytearray()
     layout = "<BBHBBHx" if proof[3] == 2 else "<BBHBBH"
     for pc, (op, value, arg, target, _, _) in enumerate(struct.iter_unpack(layout, proof[4:])):
-        # A logical instruction occupies one 16-byte basic block. Branches
-        # end at the next block boundary, including on backward edges.
+        # a logical instruction occupies one 16 byte basic block. branches
+        # end at the next block boundary, including on backward edges
         displacement = (target - pc - 1) * 16
         if op in (0, 1):
             block = struct.pack("<BI", 0xB8, op) + b"\xc3" + b"\xcc" * 10

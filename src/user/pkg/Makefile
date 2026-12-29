@@ -1,4 +1,4 @@
-# Native package client and shared support for sysupgrade.
+# native package client and shared support for sysupgrade
 PKG_DIR := src/user/pkg
 PKG_COMMON := $(PKG_DIR)/format.c $(PKG_DIR)/sha256.c $(PKG_DIR)/io.c
 PKG_CLIENT := $(PKG_DIR)/pkg.c $(PKG_DIR)/http.c $(PKG_DIR)/tls.c $(PKG_COMMON)

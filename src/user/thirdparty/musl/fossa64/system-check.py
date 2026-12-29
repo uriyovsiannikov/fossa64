@@ -103,7 +103,7 @@ with tempfile.TemporaryDirectory(prefix='musl-qmp-') as temporary:
                  '/bin/cat: Operation not permitted'),
                 ('pccrun -e /etc/pcc/readopen.psc -f /etc/pcc/netcalls.psc /bin/pcccat /etc/hosts',
                  '127.0.0.1 localhost'),
-                # The inherited openat restriction takes effect before the loader opens libc.
+                # the inherited openat restriction takes effect before the loader opens libc
                 ('pccrun -e /etc/pcc/readopen.psc -d openat /bin/pcccat /etc/hosts',
                  'ld-fossa64: libc.so.1'),
                 ('pccrun -e /etc/pcc/readopen.psc /bin/cat /etc/hosts', '/bin/cat: Operation not permitted'),
@@ -205,7 +205,7 @@ with tempfile.TemporaryDirectory(prefix='musl-qmp-') as temporary:
                     command('human-monitor-command', {'command-line': 'sendkey ' + key + ' 1'})
                     time.sleep(.03)
                 end = wait_for(expected, offset) if expected is not None else offset
-                # Kernel diagnostics can appear between the cwd and prompt writes.
+                # kernel diagnostics can appear between the cwd and prompt writes
                 prompt = wait_for('# ', end)
                 finished = wait_for('% ', prompt)
                 if expected is None:

@@ -1,5 +1,5 @@
-# Shared presentation helper for external component builders. Outside the
-# quiet make session, commands retain their ordinary stdout/stderr and status.
+# shared presentation helper for external component builders. outside the
+# quiet make session, commands retain their ordinary stdout/stderr and status
 build_component() {
     build_label=$1
     shift

@@ -1,5 +1,5 @@
-# Keep the original shell and recipe boundaries. Only presentation changes:
-# every command still executes in its own /bin/sh, including recursive make.
+# keep the original shell and recipe boundaries. only presentation changes:
+# every command still executes in its own /bin/sh, including recursive make
 V ?= 0
 BUILD_SPINNER ?= 1
 BUILD_STATUS_SCRIPT ?= $(abspath src/tools/build_status.py)

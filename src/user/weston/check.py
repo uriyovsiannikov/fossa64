@@ -68,7 +68,7 @@ def frame_visible(terminal=False):
 
 try:
     if bcs:
-        # Select the requested test entry on the GuC ISO with QEMU VGA.
+        # select the requested test entry on the GuC ISO with QEMU VGA
         wait_for(lambda: b'BdsDxe: starting' in log.read_bytes(), 'No UEFI boot')
         time.sleep(3)
         if polling:
@@ -88,8 +88,8 @@ try:
                      'Missing MSI fallback diagnosis')
         run_command('pciconf -g')
         wait_for(lambda: b'i915: absent or disabled' in log.read_bytes(), 'Expected QEMU VGA')
-    # Exercise Wayland, the terminal and its shell under the packaged policy.
-    # Keep the second launch and the display-specific tests as plain controls.
+    # exercise Wayland, the terminal and its shell under the packaged policy.
+    # keep the second launch and the display specific tests as plain controls
     restricted = not (bcs or drm or flip)
     run_command('pccrun -f /etc/pcc/localipc.psc weston' if restricted else 'weston')
     wait_for(lambda: b'weston: desktop ready' in log.read_bytes(), 'Panel failed')

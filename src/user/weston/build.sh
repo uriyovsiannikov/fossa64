@@ -38,7 +38,7 @@ cp gen/config.h "$wl/config.h"
 echo '#include "config.h"' >gen/git-version.h
 sed 's/@WESTON_VERSION_MAJOR@/10/g;s/@WESTON_VERSION_MINOR@/0/g;s/@WESTON_VERSION_MICRO@/1/g;s/@WESTON_VERSION@/10.0.1/g' "$w/include/libweston/version.h.in" >gen/libweston/version.h
 sed 's/@WAYLAND_VERSION_MAJOR@/1/g;s/@WAYLAND_VERSION_MINOR@/21/g;s/@WAYLAND_VERSION_MICRO@/0/g;s/@WAYLAND_VERSION@/1.21.0/g' "$wl/src/wayland-version.h.in" >gen/wayland-version.h
-# Only numeric key codes, pixel formats and UAPI scalar types are needed.
+# only numeric key codes, pixel formats and UAPI scalar types are needed
 cp /usr/include/linux/input-event-codes.h gen/linux/input.h
 printf '#include <stdint.h>\ntypedef uint32_t __u32; typedef uint64_t __u64; typedef int32_t __s32;\n' >gen/linux/types.h
 echo '#include <sys/ioctl.h>' >gen/linux/ioctl.h

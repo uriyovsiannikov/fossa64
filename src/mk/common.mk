@@ -6,7 +6,7 @@ HOST_CC ?= cc
 LD := ld
 XORRISO ?= xorriso
 QEMU ?= qemu-system-x86_64
-# Distributions install x86_64 UEFI firmware under different names.
+# distributions install x86_64 UEFI firmware under different names
 OVMF_CODE ?= $(firstword $(wildcard \
 	/usr/share/OVMF/OVMF_CODE.fd \
 	/usr/share/OVMF/OVMF_CODE_4M.fd \
@@ -41,7 +41,7 @@ COREUTILS := ls cat echo pwd true false clear uname head tail wc seq mkdir rm \
 	pciconf netconf usbconf cpuconf blkconf newfs_silliconfs gpart \
 	installboot mount umount sync doas pccrun pcccat pcc-check
 COREUTILS_ELFS := $(addprefix $(BUILD_DIR)/coreutils/,$(addsuffix .elf,$(COREUTILS)))
-# Keep the host image builder's destination order identical to the ELF inputs.
+# keep the host image builder's destination order identical to the ELF inputs
 ROOT_UTILITY_FLAGS := -DROOT_UTILITY_NAMES='$(foreach name,$(COREUTILS),"$(name)",)'
 
 ACPICA_ROOT := src/kernel/arch/x86_64/firmware/acpica/source
@@ -68,7 +68,7 @@ ACPICA_CFLAGS := $(KERNEL_CFLAGS) -Wno-unused-parameter -fno-builtin \
 $(BUILD_DIR):
 	mkdir -p $@
 
-# Shared variables are exported for nested make invocations and tool scripts.
+# shared variables are exported for nested make invocations and tool scripts
 export CC LD XORRISO QEMU OVMF_CODE BUILD_DIR ISO_ROOT
 export LIBC_BUILD_DIR LIBC_ARCHIVE LIBC_CFLAGS
 export KERNEL_CFLAGS KERNEL_LDFLAGS KERNEL_ASFLAGS

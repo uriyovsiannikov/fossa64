@@ -1,4 +1,4 @@
-# Optional Wayland session. Keep third-party downloads out of the base build.
+# optional Wayland session. keep third party downloads out of the base build
 FOSSA64_REPO ?= $(HOME)/fossa64-repo
 PORTS_DIR := $(abspath $(FOSSA64_REPO))
 WESTON_FREETYPE := $(PORTS_DIR)/build/x11/prefix/lib/libfreetype.a
@@ -105,7 +105,7 @@ weston-bcs-polling-check: check-ovmf weston-i915-guc-iso
 weston-bcs-check: check-ovmf weston-i915-guc-iso
 	python3 src/user/weston/check.py --bcs-present
 
-# Keep the test-only card wrapper out of both distributable ISO trees.
+# keep the test only card wrapper out of both distributable ISO trees
 .PHONY: weston-drm-check weston-flip-check
 weston-drm-check: WESTON_TEST_KIND := drm
 weston-drm-check: WESTON_TEST_WRAP := --wrap=i915_compose

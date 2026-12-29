@@ -1,4 +1,4 @@
-# ET_REL modules use the kernel code model and the explicitly exported API.
+# ET_REL modules use the kernel code model and the explicitly exported API
 MODULE_CFLAGS := $(KERNEL_CFLAGS) -g0 -fno-asynchronous-unwind-tables -fno-unwind-tables
 MODULE_OBJECTS := $(addprefix $(BUILD_DIR)/modules/,e1000.ko i219probe.ko i219.ko iwlprobe.ko)
 
@@ -83,7 +83,7 @@ iwl-check: $(CYCLONE_STACK_OBJECTS) $(if $(IWL_FW_DIR),$(LIVE_ROOT_IMAGE))
 		-o $(BUILD_DIR)/test_iwl_root
 	$(BUILD_DIR)/test_iwl_root $(LIVE_ROOT_IMAGE) $(firstword $(IWL_FW_FILES)) $(IWL_PNVM)
 
-# Build the same allocation-free crypto objects into the simulator and driver.
+# build the same allocation free crypto objects into the simulator and driver
 IWL_TLS := src/user/thirdparty/mbedtls
 IWL_CRYPTO_FLAGS := -I$(IWL_DIR) -I$(IWL_TLS)/include -DMBEDTLS_CONFIG_FILE='"iwl_crypto_config.h"'
 IWL_PRIMITIVES := aes sha1 ccm block_cipher constant_time

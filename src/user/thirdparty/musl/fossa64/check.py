@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Boot the standalone musl probe as init on Fossa64.
-# Requires built kernel, initramfs, populate_root, shell and OVMF.
+# boot the standalone musl probe as init on Fossa64.
+# requires built kernel, initramfs, populate_root, shell and OVMF
 from pathlib import Path
 import os,shutil,subprocess,time,socket,threading
 accel = os.environ.get("QEMU_ACCEL", "kvm" if os.access("/dev/kvm", os.R_OK | os.W_OK) else "tcg")
@@ -8,14 +8,14 @@ cpu = "host" if accel == "kvm" else "max"
 p=Path('src/build/musl-check'); iso=p/'iso'
 (iso/'EFI/BOOT').mkdir(parents=True,exist_ok=True);(iso/'boot').mkdir(exist_ok=True)
 def run(*args):subprocess.run(list(map(str,args)),check=True,stdout=subprocess.DEVNULL)
-# A hardware-independent module exercises the same file loader as boot drivers.
+# a hardware independent module exercises the same file loader as boot drivers
 (p/'module_file_probe.c').write_text('int module_init(void) { return 0; }\nvoid module_fini(void) {}\n')
 run(os.environ.get('CC','gcc'),'-std=c11','-O2','-ffreestanding','-fno-stack-protector',
     '-fno-pic','-fno-pie','-m64','-mno-red-zone','-mcmodel=kernel',
     '-fno-asynchronous-unwind-tables','-fno-unwind-tables','-c',
     p/'module_file_probe.c','-o',p/'module_file_probe.ko')
 run('objcopy','--remove-section=.note.gnu.property',p/'module_file_probe.ko')
-# Local echo peers exercise real guest IPv4 traffic through QEMU user networking.
+# local echo peers exercise real guest IPv4 traffic through QEMU user networking
 tcp=socket.socket(); tcp.bind(('127.0.0.1',0)); tcp.listen(1); tcp.settimeout(90)
 udp=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); udp.bind(('127.0.0.1',0)); udp.settimeout(90)
 refused=socket.socket(); refused.bind(('127.0.0.1',0))

@@ -1,7 +1,7 @@
 RTLD := $(BUILD_DIR)/ld-fossa64.so.1
 SHARED_LIBC := $(LIBC_BUILD_DIR)/libc.so.1
 DYNAMIC_CRT := $(LIBC_BUILD_DIR)/Scrt1.o
-# Legacy archives containing absolute relocations need dynamic ET_EXEC.
+# legacy archives containing absolute relocations need dynamic ET_EXEC
 LINK_FLAGS := $(file <src/mk/dynamic.flags)
 DYNAMIC_EXEC_FLAGS := $(LINK_FLAGS) -no-pie
 DYNAMIC_FLAGS := $(LINK_FLAGS) -pie
@@ -48,7 +48,7 @@ $(BUILD_DIR)/coreutils/svctl.elf: $(BUILD_DIR)/svctl.o $(DYNAMIC_CRT) \
 $(BUILD_DIR)/user_shell.o: src/user/shell/shell.c src/include/abi/exec.h $(LIBC_ARCHIVE) | $(BUILD_DIR)
 	$(CC) $(LIBC_CFLAGS) -Isrc/user -c $< -o $@
 
-# Utilities using the public POSIX runtime need libc startup and headers.
+# utilities using the public POSIX runtime need libc startup and headers
 POSIX_COREUTILS := ls rm uname sleep tail cat head wc stat which pwd mkdir kill basename dirname echo clear seq touch true false host ifconfig ping ps kldload kldunload poweroff reboot pccrun
 DEVICECONF_COREUTILS := cpuconf usbconf pciconf blkconf netconf kldstat
 $(addprefix $(BUILD_DIR)/coreutils/,$(addsuffix .o,$(DEVICECONF_COREUTILS) deviceconf)): $(BUILD_DIR)/coreutils/%.o: src/user/coreutils/%.c src/user/coreutils/deviceconf.h $(LIBC_ARCHIVE) src/user/Makefile
@@ -96,10 +96,10 @@ $(NCURSES_ARCHIVE): $(NCURSES_SOURCE)/ncurses-6.5.tar.gz $(NCURSES_SOURCE)/build
 	+sh $(NCURSES_SOURCE)/build.sh
 	touch $@
 
-# Optional CA for a private HTTPS package repository.
+# optional CA for a private HTTPS package repository
 PKG_CA_CERT ?=
 
-# Optional local directory with the uncompressed Intel image and its notice.
+# optional local directory with the uncompressed Intel image and its notice
 IWL_FW_DIR ?=
 IWL_PNVM = $(if $(IWL_FW_DIR),$(wildcard $(IWL_FW_DIR)/iwlwifi-bz-b0-hr-b0.pnvm))
 IWL_FW_FILES = $(if $(IWL_FW_DIR),$(addprefix $(IWL_FW_DIR)/,iwlwifi-bz-b0-hr-b0-100.ucode LICENCE.iwlwifi_firmware))
@@ -118,8 +118,8 @@ $(BUILD_DIR)/pcc/%.psc: src/user/pcc/%.filter src/tools/packers/pcc.py \
 	@mkdir -p $(@D)
 	$(call assemble_checked_policy,--syscalls,,$<,$@)
 
-# Link an independent copy of cat with a mandatory PSC. Keep plain cat
-# available as a control and for callers that require ordinary permissions.
+# link an independent copy of cat with a mandatory PSC. keep plain cat
+# available as a control and for callers that require ordinary permissions
 $(BUILD_DIR)/pcc/reader-note.o: src/user/pcc/note.S $(BUILD_DIR)/pcc/reader.psc src/include/abi/pcc.h
 	$(CC) -Isrc/include -DPCC_POLICY='"$(BUILD_DIR)/pcc/reader.psc"' -c $< -o $@
 
@@ -138,9 +138,9 @@ ROOT_PAYLOAD = $(RUNTIME_FILES) $(BUILD_DIR)/kernel-boot.elf $(BUILD_DIR)/initra
 		src/user/thirdparty/mbedtls/fossa64/ca-certificates.crt \
 		$(PSC_POLICIES) $(COREUTILS_ELFS)
 
-# Use the kernel's main-image parser, including PT_INTERP and PSC checks,
-# for every executable shipped in the guest. The example launch policy is
-# only an input to the host checker and is never applied to the root image.
+# use the kernel's main image parser, including PT_INTERP and PSC checks,
+# for every executable shipped in the guest. the example launch policy is
+# only an input to the host checker and is never applied to the root image
 ROOT_PROGRAMS := $(filter-out $(BUILD_DIR)/kernel-boot.elf,$(filter %.elf,$(ROOT_PAYLOAD)))
 .PHONY: check-pcc-userspace
 check-pcc-all: check-pcc-userspace
@@ -152,7 +152,7 @@ check-pcc-userspace: $(ROOT_PROGRAMS) $(BUILD_DIR)/pcc/netcalls.psc $(BUILD_DIR)
 LIVE_ROOT_RESERVE_MIB ?= 128
 ROOT_RESERVE_MIB ?= 256
 ROOT_INODES ?= 1024
-# Rebuild when switching between images with and without local firmware.
+# rebuild when switching between images with and without local firmware
 .PHONY: check-iwl-config
 check-iwl-config:
 

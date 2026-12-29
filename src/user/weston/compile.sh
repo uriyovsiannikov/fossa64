@@ -18,6 +18,6 @@ done
 printf '%s\0' "${sources[@]}" | xargs -0 -P 10 -n1 bash -c 'src=${!#}; "${@:1:$#-1}" -c "$src" -o "obj/${src##*/}.o"' _ "$cc" "${flags[@]}"
 objects=()
 for src in "${sources[@]}"; do objects+=("obj/${src##*/}.o"); done
-# --gc-sections must retain both halves of musl's crti/crtn routines.
+# --gc-sections must retain both halves of musl's crti/crtn routines
 sed 's/\*(.text .text.\*)/*(.text .text.*) KEEP(*(.init)) KEEP(*(.fini))/' "$root/src/user/thirdparty/musl/fossa64/linker.ld" >gen/weston.ld
 "$cc" -static -no-pie -Wl,--gc-sections,--build-id=none,-T,gen/weston.ld "${objects[@]}" pix/pixman/libpixman-1.a xkb/libxkbcommon.a ffi/.libs/libffi.a -o weston

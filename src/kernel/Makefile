@@ -1,4 +1,4 @@
-# Internal file rules; included from the root build graph.
+# internal file rules; included from the root build graph
 
 kernel: $(BUILD_DIR)/kernel.elf
 
@@ -147,7 +147,7 @@ $(BUILD_DIR)/keyboard.o: src/kernel/tty/ctrl/keyboard.c \
 		src/include/arch/x86_64/ps2_keyboard.h src/include/kernel/terminal.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
-# Only the host needs libpng. The kernel and init consume the generated pixels.
+# only the host needs libpng. the kernel and init consume the generated pixels
 $(BUILD_DIR)/mklogo: src/tools/packers/mklogo.c | $(BUILD_DIR)
 	$(HOST_CC) -std=c11 -O2 -Wall -Wextra -Werror $< -lpng -o $@
 
@@ -714,8 +714,8 @@ pcc-native-iso: $(BUILD_DIR)/fossa64-pcc-native.iso
 pcc-disk-iso: $(BUILD_DIR)/fossa64-pcc-disk.iso
 pcc-native-disk-iso: $(BUILD_DIR)/fossa64-pcc-native-disk.iso
 
-# Only replace the last usable artifact after the kernel checker accepts
-# the assembler's output. Parameters are mode, contract flag, source, output.
+# only replace the last usable artifact after the kernel checker accepts
+# the assembler's output. parameters are mode, contract flag, source, output
 define assemble_checked_policy
 	@set -eu; tmp=$$(mktemp "$(4).tmp.XXXXXX"); \
 	trap 'rm -f "$$tmp"' EXIT HUP INT TERM; \
@@ -724,7 +724,7 @@ define assemble_checked_policy
 	chmod 644 "$$tmp"; mv -f "$$tmp" "$(4)"
 endef
 
-# Reassemble even when switching to an older source with PCC_SOURCE=.
+# reassemble even when switching to an older source with PCC_SOURCE=
 pcc-filter pcc-native-filter: $(PCC_SOURCE) src/tools/packers/pcc.py $(BUILD_DIR)/pcc-check
 pcc-filter:
 	$(call assemble_checked_policy,--rx,$(PCC_PROOF_FLAG),$(PCC_SOURCE),$(BUILD_DIR)/rx.pcc)
@@ -793,5 +793,5 @@ $(BUILD_DIR)/driver_api.o: src/kernel/module/driver_api.c \
 
 include tests/pcc/checks.mk
 
-# These objects share KERNEL_CFLAGS, including the debug path mapping.
+# these objects share KERNEL_CFLAGS, including the debug path mapping
 $(KERNEL_OBJECTS) $(USBX_KERNEL_OBJECTS) $(USBX_OBJECTS): src/mk/common.mk

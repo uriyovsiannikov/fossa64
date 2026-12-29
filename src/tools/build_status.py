@@ -82,7 +82,7 @@ def log_name(target):
         relative = Path(target).absolute().relative_to(output)
     except ValueError:
         relative = Path("steps") / re.sub(r"[^a-zA-Z0-9_.+-]", "_", target)
-    # Append rather than replace the suffix: foo.o and foo.elf have separate logs.
+    # append rather than replace the suffix: foo.o and foo.elf have separate logs
     return str(relative) + ".log"
 
 
@@ -114,7 +114,7 @@ class Display:
                 state = json.loads(self.state_path.read_text())
             except (OSError, ValueError):
                 state = {}
-            # Remove entries left behind by killed processes.
+            # remove entries left behind by killed processes
             for key in list(state):
                 try:
                     os.kill(state[key]["pid"], 0)
@@ -146,7 +146,7 @@ class Display:
                     width = os.get_terminal_size(self.fd).columns or 100
                 except OSError:
                     width = 100
-                # Keep the spinner visible even for long source paths.
+                # keep the spinner visible even for long source paths
                 self.stream.write(line[:max(1, width-3)] + " " + frame)
             self.stream.flush()
             self.state_path.write_text(json.dumps(state))
@@ -161,7 +161,7 @@ class Display:
 
 def execute(command, target, source, label=None, quiet_setup=False):
     session = os.environ.get("BUILD_STATUS_SESSION") or uuid.uuid4().hex[:12]
-    # Session comes from make or our own UUID; it must never escape the log root.
+    # session comes from make or our own UUID; it must never escape the log root
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", session):
         raise ValueError("invalid build log session")
     directory = Path(os.environ.get("BUILD_LOG_DIR", "src/build/logs")) / session
@@ -246,8 +246,8 @@ def main():
         source = os.environ.get("BUILD_STATUS_SOURCE", "")
         command = (shlex.split(os.environ.get("BUILD_STATUS_REAL_SHELL", "/bin/sh")) +
                    shlex.split(os.environ.get("BUILD_STATUS_REAL_FLAGS", "-c")) + [text])
-        # $(shell ...) is a make query, never a build step. Interactive apps
-        # and test output remain attached to the real terminal as well.
+        # $(shell ...) is a make query, never a build step. interactive apps
+        # and test output remain attached to the real terminal as well
         if not target or target in LIVE_TARGETS or target.startswith("run-") or target.endswith("-test") or dry_run():
             os.execvp(command[0], command)
         first = text.lstrip().split(None, 1)[0] if text.strip() else ""

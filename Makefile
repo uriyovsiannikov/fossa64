@@ -5,7 +5,7 @@ LIVE_ROOT_IMAGE := $(BUILD_DIR)/live-root.img
 QEMU_CPU ?= max
 include src/kernel/drivers/input/usb/Makefile
 include src/kernel/Makefile
-# Use locally staged Intel firmware when present. IWL_FW_DIR= opts out.
+# use locally staged Intel firmware when present. IWL_FW_DIR= opts out
 IWL_FW_DIR ?= $(wildcard $(BUILD_DIR)/iwl-fw)
 include src/kernel/module/Makefile
 include src/user/Makefile
@@ -30,7 +30,7 @@ QEMU_NETWORK := -netdev user,id=net0,net=10.15.3.0/24,host=10.15.3.2,dhcpstart=1
 	-device e1000,netdev=net0,id=e1000,mac=52:54:00:15:03:01
 qemu_disk = -drive file="$(1)",if=none,id=rootdisk,format=raw -device ide-hd,drive=rootdisk,bus=ide.0
 
-# Only an explicit "make root" should replace an existing writable image.
+# only an explicit "make root" should replace an existing writable image
 ifeq ($(wildcard $(ROOT_IMAGE)),)
 run run-gui: $(ROOT_IMAGE)
 endif
@@ -45,8 +45,8 @@ run-live: check-ovmf live-iso
 run-pcc: check-ovmf pcc-iso
 run-pcc-native: check-ovmf pcc-native-iso
 
-# Both disk modes share a separate writable image. Initialize it once,
-# never refreshing it implicitly from a newer build of the live root.
+# both disk modes share a separate writable image. initialize it once,
+# never refreshing it implicitly from a newer build of the live root
 PCC_DISK ?= $(BUILD_DIR)/pcc-root.img
 $(BUILD_DIR)/pcc-root.img: | $(LIVE_ROOT_IMAGE)
 	@set -eu; tmp=$$(mktemp '$@.tmp.XXXXXX'); \
