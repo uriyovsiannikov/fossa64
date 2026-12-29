@@ -193,7 +193,9 @@ ui_layout(const struct install_options *o)
 		}
 		if (total > (unsigned)rows)
 			row(LINES - 11, "PgUp / PgDn or [ ] to scroll");
-		option(LINES - 10, !erase_disk, "  Install alongside    Keep existing systems  ");
+		option(LINES - 10, !erase_disk, o->alongside ?
+		    "  Install alongside    Keep existing systems  " :
+		    "  Install alongside    Unavailable  ");
 		if (o->alongside) {
 			snprintf(text, sizeof(text), "  %s: %llu MiB EFI + %llu MiB Fossa64",
 			    o->alongside == FREE_SPACE ? "Create in free space" : "Format prepared pair",
@@ -307,11 +309,14 @@ ui_confirm(const char *phrase, enum install_mode mode)
 	snprintf(prompt, sizeof(prompt), "Type %s:", phrase);
 	curs_set(1);
 	int confirmed = 0;
+	bool mismatch = false;
 	for (;;) {
 		status("3 / 4    Review changes");
 		row(3, mode == FREE_SPACE ? "Add two partitions in unallocated space. Keep existing ones." :
 		    mode == PREPARED ? "Only the two listed partitions will be erased." :
 		    "All partitions on this disk will be replaced.");
+		if (mismatch)
+			row(LINES - 7, "That did not match. Check the target and try again.");
 		row(LINES - 6, prompt);
 		row(LINES - 2, "Enter: confirm   Esc: cancel");
 		row(LINES - 5, answer);
@@ -320,8 +325,14 @@ ui_confirm(const char *phrase, enum install_mode mode)
 		refresh();
 		int key = read_key();
 		if (enter(key)) {
-			confirmed = !overflow && strcmp(answer, phrase) == 0;
-			break;
+			if (!overflow && !strcmp(answer, phrase)) {
+				confirmed = 1;
+				break;
+			}
+			mismatch = true;
+			length = overflow = 0;
+			answer[0] = 0;
+			continue;
 		}
 		if (key == ERR) {
 			confirmed = -errno;
