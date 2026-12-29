@@ -747,6 +747,20 @@ static const unsigned char pcc_allow_all[]={
  'P','S','C',1, OS_PCC_ACCEPT,0,0,0,0,1,0,0
 };
 
+static int pcc_status_check(unsigned active, uint64_t denied)
+{
+ struct os_pcc_status info;
+ size_t n=sizeof info;
+ CHECK(sysctlbyname("kern.pcc",&info,&n,NULL,0)==0 && n==sizeof info);
+ CHECK(info.version==OS_PCC_STATUS_VERSION && info.active==active);
+ CHECK(info.denied_calls==denied);
+ for(unsigned id=0;id<256;id++) {
+  int blocked=active && (id==SYSCALL_GET_ABI_VERSION || id==SYSCALL_MKDIR);
+  CHECK(!!(info.allowed[id/64] & (1ULL<<(id%64)))==!blocked);
+ }
+ return 0;
+}
+
 static int pcc_is_restricted(void)
 {
  /* Exercise both a CPU-local route and a BSP service. A null path would
@@ -807,12 +821,14 @@ static int pcc_child_check(void)
  CHECK(os_pcc_restrict(code,sizeof code)==-1 && errno==EINVAL);
  CHECK(os_pcc_restrict(pcc_allow_all,sizeof pcc_allow_all)==0);
  CHECK(pcc_is_restricted());
+ CHECK(pcc_status_check(1,3)==0);
  char *args[]={"pcc-check","--pcc-exec-check",NULL};
  CHECK(execv("/missing-pcc-target",args)==-1 && errno==ENOENT);
  CHECK(pcc_is_restricted());
+ CHECK(pcc_status_check(1,5)==0);
  pid_t child=fork(); CHECK(child>=0);
  if(!child) {
-  if(!pcc_is_restricted()) _exit(101);
+  if(pcc_status_check(1,0) || !pcc_is_restricted()) _exit(101);
   execv("/sbin/init",args);
   _exit(102);
  }
@@ -822,7 +838,9 @@ static int pcc_child_check(void)
  void *result;
  CHECK(pthread_create(&worker,NULL,pcc_worker,code)==0);
  CHECK(pthread_join(worker,&result)==0 && result==code);
+ CHECK(pcc_status_check(1,7)==0);
  CHECK(pcc_is_restricted());
+ CHECK(pcc_status_check(1,9)==0);
  return 0;
 }
 
@@ -835,6 +853,7 @@ static int pcc_check(void)
  CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==0);
  CHECK(__os_raw(SYSCALL_GET_ABI_VERSION,0,0,0,0,0,0)==SYSCALL_ABI_VERSION);
  CHECK(__os_raw(SYSCALL_MKDIR,0,0,0,0,0,0)==-EFAULT);
+ CHECK(pcc_status_check(0,0)==0);
  puts("PSC_PASS: unprivileged restrictions, fork, exec and pthread inheritance");
  const char *path="/bin/libc-test";
  CHECK(chmod(path,04755)==0 && pcc_exec_case(0,EPERM)==0);
@@ -2434,7 +2453,8 @@ static int spawn_check(void)
 
 int main(int argc, char **argv)
 {
- if(argc==2 && !strcmp(argv[1],"--pcc-exec-check")) return pcc_is_restricted() ? 42 : 103;
+ if(argc==2 && !strcmp(argv[1],"--pcc-exec-check"))
+  return !pcc_status_check(1,2) && pcc_is_restricted() && !pcc_status_check(1,4) ? 42 : 103;
  if(argc==2 && !strcmp(argv[1],"--spawn-exit-check")) return 37;
  if(argc==2 && !strcmp(argv[1],"--spawn-child-check")) {
   sigset_t mask; struct sigaction action;
