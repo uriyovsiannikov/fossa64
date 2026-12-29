@@ -24,7 +24,7 @@ make check-pcc-native-boot
 make check-pcc-native-net
 make check-pcc-seal
 make run-pcc
-make pcc-iso PCC_SOURCE=path/to/my.filter
+make pcc-iso PCC_SOURCE=path/to/my.filter PCC_CONTRACT=basic
 make pcc-native-iso PCC_SOURCE=path/to/my.filter
 ```
 
@@ -35,8 +35,9 @@ a private mapping from writable to executable.
 
 The output under `src/build/` is `rx.pcc` and `opensillicon-pcc.iso` for
 the interpreter, or `rx.pcc.ko` and `opensillicon-pcc-native.iso` for native
-execution. For a custom Limine entry use one `module_string: net/pcc` and
-the corresponding boot mode above. The selected engine never falls back
+execution. Both demonstration ISOs default to `PCC_CONTRACT=ipv4-arp`.
+For a custom Limine entry use one `module_string: net/pcc`, the boot mode
+above and `pcc_ipv4_arp` to require this contract. The selected engine never falls back
 to the other format. The native module appears as `pcc-rx` in `kldstat`.
 
 Run `netconf -p` or read `net.pcc` with `sysctlbyname`. The counters count
@@ -63,10 +64,11 @@ Use one instruction per line, optional labels ending in a colon, and
 | `short N label` | 2 | Jump if frame length is less than N, otherwise continue |
 | `eq K V label` | 3 | Jump if byte K equals V, otherwise continue |
 
-The header is ASCII `PCC` followed by version byte 1. Each of 1–128 records
+The header is ASCII `PCC` followed by a version byte. Each of 1–128 records
 contains opcode (u8), V (u8), N or K (u16), destination (u8), rank (u8)
-and minimum frame length (u16). Integers are little-endian. Unused operands
-must be zero. Every instruction carries its own rank and length claim.
+and minimum frame length (u16). Version 1 ends there. Version 2 adds an
+EtherType mask (u8) to each record. Integers are little-endian. Unused
+operands must be zero.
 
 The entry minimum is zero. Each edge must imply the destination minimum.
 Only the fallthrough of `short N` strengthens the lower bound to the larger
@@ -79,6 +81,30 @@ Each rank lies between one and the program size. Every edge strictly
 decreases rank and both verdicts have rank one. Thus every path terminates
 within 128 instructions, including paths that jump backward. The interpreter
 also checks the step budget and read bounds at runtime.
+
+## Optional EtherType contract
+
+The `--ipv4-arp` assembler flag generates a version 2 certificate. Its
+six-bit mask overapproximates which outer EtherTypes may reach each block.
+Bits 0 through 5 denote the following combinations, in order.
+
+| Byte 12 | Byte 13 = 00 | Byte 13 = 06 | Other low byte |
+| --- | --- | --- | --- |
+| 08 | IPv4, bit 0 | ARP, bit 1 | bit 2 |
+| Other high byte | bit 3 | bit 4 | bit 5 |
+
+Entry must allow all six classes. Comparisons at offsets 12 and 13 may
+eliminate classes on either branch. Comparing one member of an "other"
+class cannot eliminate the whole class on mismatch. The checker verifies
+that each edge preserves all still-feasible classes. An accept instruction
+must prove at least 14 bytes and a subset of bits 0 and 1. This is a
+sufficient condition. More complex safe programs may be rejected if the
+six classes cannot express their invariants.
+
+`pcc_ipv4_arp` rejects a missing policy or a valid version 1 policy. For
+other protocols, explicitly select `PCC_CONTRACT=basic` when building the
+image. Additional restrictions can use either certificate version because
+they never override a rejection by the boot filter.
 
 ## Native objects
 
@@ -115,8 +141,9 @@ access until reboot. The maximum chain costs 640 logical blocks per frame.
 
 ## Trust boundary
 
-The proof covers read bounds, termination and the restricted native
-translation. A program that accepts everything can satisfy those properties.
+The basic proof covers read bounds, termination and the restricted native
+translation. A program that accepts everything can satisfy those properties
+but fails the IPv4 and ARP contract. Neither version guarantees availability.
 The boot configuration, policy selection, kernel, physical direct map, DMA
 devices, native boot drivers and their buffer contracts remain trusted.
 There is no policy authentication, guarantee against microarchitectural
