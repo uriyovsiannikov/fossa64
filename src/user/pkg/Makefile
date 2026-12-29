@@ -965,7 +965,7 @@ TINYX_CPPFLAGS := -nostdinc -I$(abspath src/include) \
 	-I$(abspath $(TINYX_SOURCE_DIR)/include) \
 	-I$(abspath $(TINYX_BUILD_DIR)/include) \
 	-isystem $(shell $(CC) -print-file-name=include) -idirafter /usr/include \
-	-DOPEN_SILLICON
+	-DFOSSA64 -DOPEN_SILLICON
 TINYX_CFLAGS := -std=gnu11 -O2 -ffreestanding -fno-builtin \
 	-fno-stack-protector -fno-pic -fno-pie -m64 -mno-red-zone \
 	-msse2 -mfpmath=sse -Wno-unused-parameter
@@ -976,7 +976,7 @@ TINYX_SOURCES := $(shell find src/tools/pkg/repo/_src/twm/tinyx -type f ! -path 
 
 # Configure only when sources or the build configuration change. Runtime
 # archives are link inputs; changing libc must not regenerate the source tree.
-TINYX_CONFIG_STAMP := $(TINYX_BUILD_DIR)/.opensillicon-configured
+TINYX_CONFIG_STAMP := $(TINYX_BUILD_DIR)/.fossa64-configured
 $(TINYX_CONFIG_STAMP): $(TINYX_SOURCES) src/user/pkg/Makefile src/mk/common.mk \
         $(wildcard src/build/musl/sysroot/include/*.h src/build/musl/sysroot/include/sys/*.h) \
         $(wildcard src/include/abi/*.h) \
@@ -988,15 +988,15 @@ $(TINYX_CONFIG_STAMP): $(TINYX_SOURCES) src/user/pkg/Makefile src/mk/common.mk \
 	touch $(TINYX_SOURCE_DIR)/configure.ac
 	cd $(TINYX_SOURCE_DIR) && autoreconf -fi
 	cd $(TINYX_BUILD_DIR) && \
-		OPEN_SILLICON_LIBS='$(TINYX_FONT_LIBS)' \
-		OPEN_SILLICON_CRT0='$(abspath $(DYNAMIC_CRT))' \
-		OPEN_SILLICON_LDFLAGS='$(DYNAMIC_EXEC_FLAGS)' \
+		FOSSA64_LIBS='$(TINYX_FONT_LIBS)' \
+		FOSSA64_CRT0='$(abspath $(DYNAMIC_CRT))' \
+		FOSSA64_LDFLAGS='$(DYNAMIC_EXEC_FLAGS)' \
 		CPPFLAGS='$(TINYX_CPPFLAGS)' CFLAGS='$(TINYX_CFLAGS)' \
 		PKG_CONFIG_PATH='$(abspath $(LIBXFONT_BUILD_DIR)):$(abspath $(LIBFONTENC_PKGCONFIG)):$(abspath $(X11_PREFIX)/share/pkgconfig)'$${PKG_CONFIG_PATH:+:"$$PKG_CONFIG_PATH"} \
 		ac_cv_func_readlink=no \
 		ac_cv_lib_z_inflateInit2_=yes ac_cv_lib_m_hypot=yes \
 		$(abspath $(TINYX_SOURCE_DIR))/configure --host=x86_64-elf \
-		--enable-kdrive --enable-xopensillicon \
+		--enable-kdrive --enable-xfossa64 \
 				--with-fontdir=/usr/share/fonts \
 		--with-default-font-path=built-ins,/usr/share/fonts/misc
 	touch $@

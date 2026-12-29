@@ -56,7 +56,7 @@ sha256sum "$root/src/build/musl/sysroot/lib/libc.so.1" "$root/src/build/musl/sys
 
 mode=full
 if [ -f "$stamp" ] && cmp -s "$tmp" "$stamp" &&
-	[ -x "$root/src/build/tinyx/target/kdrive/opensillicon/X" ] &&
+	[ -x "$root/src/build/tinyx/target/kdrive/fossa64/X" ] &&
 	[ -x "$root/src/build/x11/twm/src/twm" ] &&
 	[ -x "$root/src/build/x11/xterm/xterm" ] &&
 	[ -x "$root/src/build/x11/feh/src/feh" ]; then

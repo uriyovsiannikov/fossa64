@@ -21,7 +21,7 @@ LIBFONTENC_BUILD_DIR ?= src/build/libfontenc
 LIBXFONT_BUILD_DIR ?= src/build/libxfont
 TINYX_BUILD_DIR ?= src/build/tinyx/target
 TINYX_SOURCE_DIR ?= src/build/tinyx/source
-TINYX_BINARY := $(TINYX_BUILD_DIR)/kdrive/opensillicon/X
+TINYX_BINARY := $(TINYX_BUILD_DIR)/kdrive/fossa64/X
 LIBC_ARCHIVE := $(LIBC_BUILD_DIR)/libc.a
 
 LIBZ_ARCHIVE := $(LIBZ_BUILD_DIR)/libz.a

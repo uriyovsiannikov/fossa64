@@ -52,7 +52,7 @@ def label_for(target, source):
         "libc.a": "LIB libc", "libz.a": "LIB zlib",
         "libfontenc.a": "LIB libfontenc", "libXfont.a": "LIB libXfont",
         "X": "PKG TinyX", ".apps-ready": "PKG X11 applications",
-        ".opensillicon-configured": "PKG TinyX configure", "nano": "USER nano",
+        ".fossa64-configured": "PKG TinyX configure", "nano": "USER nano",
         "pkg-server": "HOST pkg-server", "pkg-host": "HOST pkg-client",
         "pkg-build": "HOST pkg-build", "populate_root": "HOST root image tools",
     }
