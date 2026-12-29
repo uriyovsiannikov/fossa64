@@ -1190,7 +1190,7 @@ JAR ?= jar
 MINIJVM_DIR := src/tools/pkg/repo/_src/minijvm
 MINIJVM_BUILD := $(BUILD_DIR)/minijvm
 MINIJVM_STAGE := $(MINIJVM_BUILD)/stage
-MINIJVM_SOURCES := $(shell find $(MINIJVM_DIR)/vendor $(MINIJVM_DIR)/opensillicon -type f)
+MINIJVM_SOURCES := $(shell find $(MINIJVM_DIR)/vendor $(MINIJVM_DIR)/fossa64 -type f)
 MINIJVM_CLASSES := $(shell find $(MINIJVM_DIR)/classlib -type f)
 MINIJVM_LWJGL_CLASSES := $(shell find $(MINIJVM_DIR)/lwjgl/java -type f)
 MINIJVM_MESA_ARCHIVE := $(MINIJVM_BUILD)/mesa/MesaLib-7.8.2.tar.bz2
@@ -1204,22 +1204,22 @@ $(MINIJVM_MESA_ARCHIVE):
 	printf '%s  %s\n' 505bf418dceba05837f4ea1b1972b9620c35f8cb94bc4d1e6d573c15f562576d $@.tmp | sha256sum -c -
 	mv $@.tmp $@
 
-$(MINIJVM_OSMESA): $(MINIJVM_MESA_ARCHIVE) $(MINIJVM_DIR)/opensillicon/build-mesa.sh $(LIBC_ARCHIVE)
-	+sh $(MINIJVM_DIR)/opensillicon/build-mesa.sh $(abspath $<) $(abspath $(dir $<)) \
+$(MINIJVM_OSMESA): $(MINIJVM_MESA_ARCHIVE) $(MINIJVM_DIR)/fossa64/build-mesa.sh $(LIBC_ARCHIVE)
+	+sh $(MINIJVM_DIR)/fossa64/build-mesa.sh $(abspath $<) $(abspath $(dir $<)) \
 		$(abspath src/build/musl/sysroot/include) "$(CC)" "$(HOST_CC)"
 
 $(MINIJVM_BUILD)/java: $(MINIJVM_SOURCES) $(SHARED_LIBC) $(BUILD_DIR)/x11/.apps-ready \
 		$(MINIJVM_OSMESA) $(BUILD_DIR)/mbedtls/libmbedcrypto.a $(DYNAMIC_CRT)
-	sh $(MINIJVM_DIR)/opensillicon/build.sh $(MINIJVM_DIR) $(MINIJVM_BUILD) \
+	sh $(MINIJVM_DIR)/fossa64/build.sh $(MINIJVM_DIR) $(MINIJVM_BUILD) \
 		$(CC) $(SHARED_LIBC) $(DYNAMIC_CRT) $(X11_PREFIX) $(MINIJVM_MESA) \
 		$(MINIJVM_OSMESA) $(X11_DOOM_LIBS) $(X11_PREFIX)/lib/libi18n.a \
 		$(X11_PREFIX)/lib/libpng16.a $(LIBZ_ARCHIVE) $(BUILD_DIR)/mbedtls/libmbedcrypto.a
 
-$(MINIJVM_BUILD)/minijvm_rt.jar: $(MINIJVM_CLASSES) $(MINIJVM_DIR)/opensillicon/build-classlib.sh
-	sh $(MINIJVM_DIR)/opensillicon/build-classlib.sh $(MINIJVM_DIR)/classlib $@ $(JAVAC) $(JAR)
+$(MINIJVM_BUILD)/minijvm_rt.jar: $(MINIJVM_CLASSES) $(MINIJVM_DIR)/fossa64/build-classlib.sh
+	sh $(MINIJVM_DIR)/fossa64/build-classlib.sh $(MINIJVM_DIR)/classlib $@ $(JAVAC) $(JAR)
 
-$(MINIJVM_BUILD)/lwjgl.jar: $(MINIJVM_LWJGL_CLASSES) $(MINIJVM_DIR)/opensillicon/build-classlib.sh
-	sh $(MINIJVM_DIR)/opensillicon/build-classlib.sh $(MINIJVM_DIR)/lwjgl $@ $(JAVAC) $(JAR)
+$(MINIJVM_BUILD)/lwjgl.jar: $(MINIJVM_LWJGL_CLASSES) $(MINIJVM_DIR)/fossa64/build-classlib.sh
+	sh $(MINIJVM_DIR)/fossa64/build-classlib.sh $(MINIJVM_DIR)/lwjgl $@ $(JAVAC) $(JAR)
 
 src/tools/pkg/repo/_pkges/minijvm-2021.12.4.spkg: $(MINIJVM_BUILD)/java \
 		$(MINIJVM_BUILD)/minijvm_rt.jar $(MINIJVM_BUILD)/lwjgl.jar $(MINIJVM_DIR)/README.md $(MINIJVM_DIR)/LICENSE \
