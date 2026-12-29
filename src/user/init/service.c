@@ -380,23 +380,13 @@ compare_services(const void *left, const void *right)
 }
 
 static bool
-read_services(struct service *table, size_t *count, bool strict)
+read_services(struct service *table, size_t *count)
 {
 	struct stat info;
 	struct dirent *entry;
 
 	*count = 0;
 	if (stat(SERVICE_DIR, &info) < 0) {
-		if (errno == ENOENT && !strict) {
-			/* Images built before service configurations were introduced. */
-			struct service *console = &table[(*count)++];
-			strcpy(console->name, "console");
-			parse_command(console, "/bin/sh");
-			console->uid = console->gid = 1000;
-			console->console = console->enabled = true;
-			console->policy = RESTART_ALWAYS;
-			return true;
-		}
 		report(SERVICE_DIR, "cannot check directory");
 		return false;
 	}
@@ -457,7 +447,7 @@ reload_services(uint64_t now)
 
 	if (installer_console != NULL)
 		return "reload unavailable during installation\n";
-	if (!read_services(reloaded, &count, true))
+	if (!read_services(reloaded, &count))
 		return "invalid service configuration; reload rejected\n";
 	for (size_t i = 0; i < service_count; i++) {
 		const struct service *old = &services[i];
@@ -864,7 +854,7 @@ done:
 _Noreturn void
 service_manager(void)
 {
-	(void)read_services(services, &service_count, false);
+	(void)read_services(services, &service_count);
 	configure_installer_console();
 	listener = open_listener();
 	if (listener < 0)
