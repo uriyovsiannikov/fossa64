@@ -764,6 +764,12 @@ $(BUILD_DIR)/driver_api.o: src/kernel/module/driver_api.c \
 
 PCC_TEST_CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include $(PCC_TEST_EXTRA)
 
+.PHONY: check-pcc-sanitize
+check-pcc-sanitize:
+	$(MAKE) BUILD_DIR="$(BUILD_DIR)/pcc-sanitize" \
+		PCC_TEST_EXTRA="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie" \
+		check-pcc check-pcc-native
+
 .PHONY: check-pcc
 check-pcc: | $(BUILD_DIR)
 	python3 -B src/tools/packers/test_pcc.py
