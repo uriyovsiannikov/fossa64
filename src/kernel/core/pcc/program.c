@@ -80,8 +80,8 @@ check(const struct pcc_instruction *program, size_t n, size_t pc)
 	    edge(program, n, pc + 1, fallthrough, i->rank);
 }
 
-bool
-pcc_verify(struct pcc_program *out, const void *image, size_t size)
+static bool
+verify(struct pcc_program *out, const void *image, size_t size, bool syscalls)
 {
 	const uint8_t *p = image;
 	if (!out)
@@ -89,8 +89,8 @@ pcc_verify(struct pcc_program *out, const void *image, size_t size)
 	struct pcc_instruction *program = out->code;
 	out->count = 0;
 	out->ipv4_arp = false;
-	if (!p || size < 4 || p[0] != 'P' || p[1] != 'C' || p[2] != 'C' ||
-	    (p[3] != 1 && p[3] != 2))
+	if (!p || size < 4 || p[0] != 'P' || p[1] != (syscalls ? 'S' : 'C') ||
+	    p[2] != 'C' || (p[3] != 1 && (syscalls || p[3] != 2)))
 		return false;
 	bool contract = p[3] == 2;
 	size_t stride = contract ? PCC_CONTRACT_RECORD_SIZE : PCC_RECORD_SIZE;
@@ -113,6 +113,18 @@ pcc_verify(struct pcc_program *out, const void *image, size_t size)
 	out->ipv4_arp = contract;
 	out->count = n;
 	return true;
+}
+
+bool
+pcc_verify(struct pcc_program *out, const void *image, size_t size)
+{
+	return verify(out, image, size, false);
+}
+
+bool
+pcc_verify_syscalls(struct pcc_program *out, const void *image, size_t size)
+{
+	return verify(out, image, size, true);
 }
 
 bool

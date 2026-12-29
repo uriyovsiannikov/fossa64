@@ -5,11 +5,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define PCC_LIMIT 128U
-#define PCC_RECORD_SIZE 8U
+#include "abi/pcc.h"
+
+#define PCC_LIMIT OS_PCC_LIMIT
+#define PCC_RECORD_SIZE OS_PCC_RECORD_SIZE
 #define PCC_CONTRACT_RECORD_SIZE 9U
 
-enum pcc_opcode { PCC_DROP, PCC_ACCEPT, PCC_SHORT, PCC_EQUAL };
+enum pcc_opcode {
+	PCC_DROP = OS_PCC_DROP, PCC_ACCEPT = OS_PCC_ACCEPT,
+	PCC_SHORT = OS_PCC_SHORT, PCC_EQUAL = OS_PCC_EQUAL
+};
 
 struct pcc_instruction {
 	uint8_t op, value;
@@ -27,6 +32,7 @@ struct pcc_program {
 
 /* Private scratch space, never a published program. Failure clears count. */
 bool pcc_verify(struct pcc_program *out, const void *image, size_t size);
+bool pcc_verify_syscalls(struct pcc_program *out, const void *image, size_t size);
 /* Only evaluate a private or immutable successfully verified program. */
 bool pcc_evaluate(const struct pcc_program *program, const uint8_t *data,
     size_t length);
