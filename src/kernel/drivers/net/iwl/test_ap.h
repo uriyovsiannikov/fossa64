@@ -8,7 +8,7 @@ static uint8_t *key_frame(struct iwl_queue_memory *q, unsigned int size)
 	uint8_t *p = reply(q, 0xc1, 0x8000, 96 + size);
 	p[0] = 32 + size;
 	p[12] = 3;
-	p[42] = 6;
+	p[42] = station_channel;
 	uint8_t *h = p + 64;
 	h[0] = 8; h[1] = 2;
 	memcpy(h + 4, wlan->mac_address, 6);

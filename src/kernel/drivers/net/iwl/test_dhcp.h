@@ -36,7 +36,7 @@ static void dhcp_reply(struct iwl_queue_memory *q, const uint8_t *frame, size_t 
 	desc[0] = (secure ? 376 : 360) & 255;
 	desc[1] = 360 >> 8;
 	desc[12] = 3;
-	desc[42] = 6;
+	desc[42] = station_channel;
 	uint8_t *h = desc + 64;
 	h[0] = 8; h[1] = 2;
 	memset(h + 4, 255, 6);

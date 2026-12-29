@@ -75,8 +75,25 @@ reply(struct iwl_queue_memory *q, unsigned int id, unsigned int seq, size_t leng
 	return p + 8;
 }
 
+static uint8_t station_channel = 6;
+
 #include "test_ap.h"
 #include "test_dhcp.h"
+
+static void
+beacon(struct iwl_queue_memory *q, uint8_t channel, uint8_t energy)
+{
+	uint8_t *b = reply(q, 0xc1, 0x8000, secure ? 128 : 106);
+	b[0] = secure ? 64 : 42;
+	if (secure) memcpy(b+106,iwl_client_rsn,22);
+	b[12] = 3;
+	b[40] = energy;
+	b[42] = channel;
+	b[64] = 0x80;
+	b[80] = channel == station_channel ? 2 : 4; b[96]=100; b[98]=secure ? 17 : 1;
+	b[101] = 4;
+	memcpy(b + 102, "lab\n", 4);
+}
 
 static void
 respond(struct iwl_queue_memory *q)
@@ -107,6 +124,8 @@ respond(struct iwl_queue_memory *q)
 		if (last[num]==(door&65535)) return;
 		last[num]=door&65535;
 		const uint8_t *frame=q->tx[num-1].frame+32;
+		assert((q->tx[num-1].frame[21]&1)==(station_channel>14));
+		assert(frame[4]==2);
 		if (num==1 && frame[0]!=0xc0) assert(protected_session);
 		if (auth_failure==WLAN_MGMT_TX_TIMEOUT && !mismatch) return;
 		uint8_t *tx=reply(q,0x1c,0x8000,48);
@@ -116,7 +135,7 @@ respond(struct iwl_queue_memory *q)
 		if (auth_failure==WLAN_MGMT_NO_RESPONSE) return;
 		if (num==1 && frame[0]!=0xc0) {
 			uint8_t *r=reply(q,0xc1,0x8000,94);
-			r[0]=30; r[12]=3; r[42]=6;
+			r[0]=30; r[12]=3; r[42]=station_channel;
 			r+=64;
 			r[0]=frame[0] ? 0xb0 : 0x10;
 			memcpy(r+4,wlan->mac_address,6);
@@ -140,7 +159,7 @@ respond(struct iwl_queue_memory *q)
 				return;
 			}
 			uint8_t *r=reply(q,0xc1,0x8000,100);
-			r[0]=36; r[12]=3; r[42]=6;
+			r[0]=36; r[12]=3; r[42]=station_channel;
 			r+=64;
 			r[0]=8; r[1]=2; r[10]=r[16]=2;
 			memcpy(r+4,wlan->mac_address,6);
@@ -156,6 +175,8 @@ respond(struct iwl_queue_memory *q)
 			uint8_t *done=reply(q,15,0x8000,16);
 			done[0]=done[6]=1;
 		}
+		if (op==0x108)
+			assert(c[16]==station_channel && c[20]==(station_channel<=14));
 		if (op==0x305) {
 			assert(c[4]==24 && !c[8] && !c[16]);
 			bool add=c[12]==1;
@@ -217,16 +238,7 @@ respond(struct iwl_queue_memory *q)
 		assert(p[4] == 1 && p[8] == 3);
 	if (slot == 5) {
 		assert(p[0] == 1 && p[9] == 8 && p[45] == 1 && p[52] == 6);
-		uint8_t *b = reply(q, 0xc1, 0x8000, secure ? 128 : 106);
-		b[0] = secure ? 64 : 42;
-		if (secure) memcpy(b+106,iwl_client_rsn,22);
-		b[12] = 3;
-		b[40] = 54;
-		b[42] = 6;
-		b[64] = 0x80;
-		b[80] = 2; b[96]=100; b[98]=secure ? 17 : 1;
-		b[101] = 4;
-		memcpy(b + 102, "lab\n", 4);
+		beacon(q, station_channel, 54);
 		if (mode != NO_DONE) {
 			uint8_t *done = reply(q, 15, 0x8000, 16);
 			done[0] = mode == BAD_UID ? 2 : 1;
