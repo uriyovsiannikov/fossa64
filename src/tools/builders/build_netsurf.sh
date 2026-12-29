@@ -39,7 +39,7 @@ source = Path(sys.argv[1])
 source.rename(source.with_name("source.previous." + str(time.time_ns())))
 RESTART
 fi
-f="-Os -flto -ffreestanding -fno-builtin -ffunction-sections -fdata-sections -fno-stack-protector -fno-pic -fno-pie -m64 -mno-red-zone -Wno-error=parentheses -Wno-error=undef -D_XOPEN_SOURCE=700 -DOPEN_SILLICON -nostdinc -isystem $($cc -print-file-name=include) -I$root/src/build/musl/sysroot/include -I$root/src/tools/pkg/repo/_src/twm/deps/libxcb/include -I$p/include -I$x/include -I$root/src/tools/pkg/repo/_src/twm/deps/libz -idirafter /usr/include"
+f="-Os -flto -ffreestanding -fno-builtin -ffunction-sections -fdata-sections -fno-stack-protector -fno-pic -fno-pie -m64 -mno-red-zone -Wno-error=parentheses -Wno-error=undef -D_XOPEN_SOURCE=700 -DFOSSA64 -DOPEN_SILLICON -nostdinc -isystem $($cc -print-file-name=include) -I$root/src/build/musl/sysroot/include -I$root/src/tools/pkg/repo/_src/twm/deps/libxcb/include -I$p/include -I$x/include -I$root/src/tools/pkg/repo/_src/twm/deps/libz -idirafter /usr/include"
 export PKG_CONFIG_LIBDIR="$p/lib/pkgconfig:$x/lib/pkgconfig:$x/share/pkgconfig"
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 # Describe the actual native XCB build, which has no XDMCP or host pthread libs.
@@ -130,7 +130,7 @@ WRAPPER
 chmod +x "$b/native-cc"
 build_component "LIB curl configure" cmake -S "$s/deps/curl" -B "$b/curl" \
     -DCMAKE_SYSTEM_NAME=Generic -DCMAKE_C_COMPILER="$b/native-cc" \
-    -DCMAKE_C_FLAGS="$f -D_POSIX_C_SOURCE=200809L -I$tls_port -include $s/opensillicon/tls_config.h" \
+    -DCMAKE_C_FLAGS="$f -D_POSIX_C_SOURCE=200809L -I$tls_port -include $s/fossa64/tls_config.h" \
     -DCMAKE_EXE_LINKER_FLAGS="" \
     -DCMAKE_C_STANDARD_LIBRARIES="" \
     -DCMAKE_INSTALL_PREFIX="$p" -DCMAKE_BUILD_TYPE=MinSizeRel \
@@ -160,7 +160,7 @@ sed -i '/^Libs.private:/c\Libs.private: -lmbedtls -lmbedx509 -lmbedcrypto -lz' "
 build_component "LIB browser FreeType configure" cmake \
     -S "$root/src/tools/pkg/repo/_src/twm/deps/freetype" -B "$b/freetype" \
     -DCMAKE_SYSTEM_NAME=Generic -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
-    -DCMAKE_C_COMPILER="$cc" -DCMAKE_C_FLAGS="$f -I$s/opensillicon -include $s/opensillicon/freetype_config.h" \
+    -DCMAKE_C_COMPILER="$cc" -DCMAKE_C_FLAGS="$f -I$s/fossa64 -include $s/fossa64/freetype_config.h" \
     -DCMAKE_INSTALL_PREFIX="$p" -DCMAKE_BUILD_TYPE=MinSizeRel \
     -DBUILD_SHARED_LIBS=OFF -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON \
     -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON
@@ -170,14 +170,14 @@ build_component "LIB native runtime" make -C "$root" -j8 src/build/musl/sysroot/
 # Supply native implementations for libraries requested by upstream makefiles.
 ar rcs "$p/lib/libm.a"
 ar rcs "$p/lib/libiconv.a"
-"$cc" $f -c "$s/opensillicon/runtime.c" -o "$b/runtime.o"
+"$cc" $f -c "$s/fossa64/runtime.c" -o "$b/runtime.o"
 if [ ! -f "$b/source/netsurf/Makefile" ]; then cp -a "$s/netsurf" "$b/source/"; fi
-cp "$s/opensillicon/Makefile.config" "$b/source/netsurf/Makefile.config"
+cp "$s/fossa64/Makefile.config" "$b/source/netsurf/Makefile.config"
 # Hold native libraries in a group: their dependency graph contains cycles.
 link="-flto -Os $(cat "$root/src/mk/dynamic.flags") -no-pie -Wl,--gc-sections -Wl,--wrap=main $root/src/build/musl/sysroot/lib/Scrt1.o $b/runtime.o -L$p/lib -L$x/lib -L$root/src/build/libz -L$tls -Wl,--whole-archive $p/lib/libnsfb.a -Wl,--no-whole-archive -Wl,--start-group $root/src/build/musl/sysroot/lib/libc.so.1 -lcss -ldom -lhubbub -lparserutils -lwapcaplet -lnsutils -lnspsl -lutf8proc -lnsbmp -lnsgif -lsvgtiny -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lexpat -lxcb-shm -lxcb-image -lxcb-icccm -lxcb-keysyms -lxcb-util -lxcb -lXau -lfreetype -lpng -ljpeg -lz -liconv -lgcc -Wl,--end-group"
 CFLAGS="$f" \
     build_component "PKG NetSurf XCB" make -j8 -C "$b/source/netsurf" \
-    TARGET=framebuffer HOST=OpenSillicon CC="$cc" CXX="${CXX:-g++}" CCACHE= \
+    TARGET=framebuffer HOST=Fossa64 CC="$cc" CXX="${CXX:-g++}" CCACHE= \
     BUILD_CC="$cc" CWARNFLAGS= CXXWARNFLAGS= COMMON_WARNFLAGS= LDFLAGS="$link" \
     NETSURF_BUILTIN_LOG_FILTER=level:WARNING \
     NETSURF_BUILTIN_VERBOSE_FILTER=level:INFO

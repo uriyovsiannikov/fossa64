@@ -1317,13 +1317,13 @@ src/tools/pkg/repo/_pkges/tcc-0.9.27.spkg: $(TCC_BUILD)/tcc $(TCC_BUILD)/libtcc1
 NETSURF_RESOURCES := adblock.css credits.html default.css internal.css \
 	licence.html netsurf.png quirks.css welcome.html Messages
 $(BUILD_DIR)/pkg/netsurf-stage.ready: $(BUILD_DIR)/netsurf/.ready \
-		src/tools/pkg/repo/_src/netsurf/opensillicon/Choices \
+		src/tools/pkg/repo/_src/netsurf/fossa64/Choices \
 		src/tools/pkg/repo/_src/netsurf/netsurf/COPYING
 	rm -rf $(NETSURF_STAGE)
 	mkdir -p $(NETSURF_STAGE)/usr/bin $(NETSURF_STAGE)/usr/etc/netsurf \
 		$(NETSURF_STAGE)/usr/share/netsurf
 	cp $(BUILD_DIR)/netsurf/netsurf $(NETSURF_STAGE)/usr/bin/netsurf
-	cp src/tools/pkg/repo/_src/netsurf/opensillicon/Choices $(NETSURF_STAGE)/usr/etc/netsurf/Choices
+	cp src/tools/pkg/repo/_src/netsurf/fossa64/Choices $(NETSURF_STAGE)/usr/etc/netsurf/Choices
 	for resource in $(NETSURF_RESOURCES); do cp $(BUILD_DIR)/netsurf/resources/$$resource $(NETSURF_STAGE)/usr/share/netsurf/$$resource; done
 	cp src/tools/pkg/repo/_src/netsurf/netsurf/COPYING $(NETSURF_STAGE)/usr/share/netsurf/COPYING
 	touch $@
