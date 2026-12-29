@@ -825,6 +825,10 @@ X11_DOOM_LIBS := $(X11_PREFIX)/lib/libX11.a $(X11_PREFIX)/lib/libxcb.a \
 $(DOOM_BUILD_DIR):
 	mkdir -p $@
 
+# Never let -idirafter select host libc or X11 headers on a fresh parallel build.
+$(DOOM_OBJECTS): $(LIBC_ARCHIVE) src/user/pkg/Makefile
+$(DOOM_BUILD_DIR)/doomgeneric_fossa64.o: | $(BUILD_DIR)/x11/.apps-ready
+
 $(DOOM_BUILD_DIR)/%.o: $(DOOM_DIR)/doomgeneric/%.c \
 		$(wildcard $(DOOM_DIR)/doomgeneric/*.h) | $(DOOM_BUILD_DIR)
 	$(CC) $(DOOM_CFLAGS) -c $< -o $@
@@ -1170,6 +1174,7 @@ $(QUAKE_BUILD)/%.o: $(QUAKE_DIR)/fossa64/%.c $(QUAKE_HEADERS) src/user/pkg/Makef
 	mkdir -p $(@D)
 	$(CC) $(QUAKE_CFLAGS) -c $< -o $@
 
+$(QUAKE_OBJECTS): $(LIBC_ARCHIVE)
 $(QUAKE_BUILD)/vid_x11.o: | $(BUILD_DIR)/x11/.apps-ready
 
 $(QUAKE_BUILD)/quake: $(QUAKE_OBJECTS) $(BUILD_DIR)/x11/.apps-ready \
