@@ -5,6 +5,46 @@ from pcc import assemble, assemble_syscalls, native_object
 
 
 class ProofTests(unittest.TestCase):
+    def test_require_lowering(self):
+        source = ("short 49 deny\nsyscall openat r\naccept\n"
+                  "r: require 2 0x643 0 deny\nrequire 5 0xff00000000000000 "
+                  "0x8100000000000000 deny\naccept\ndeny: drop")
+        proof = assemble_syscalls(source)
+        self.assertEqual(proof[:4], b"PSC\x02")
+        code = list(struct.iter_unpack("<BBHBBH", proof[4:]))
+        self.assertEqual([r[:4] for r in code[3:7]],
+                         [(4, 0x43, 17, 8), (4, 6, 18, 8),
+                          (4, 0x7e, 48, 8), (5, 0x81, 48, 8)])
+        self.assertEqual(code[0][4], 7)
+        self.assertEqual(code[8][5], 0)
+        with self.assertRaises(ValueError):
+            assemble(source)
+        with self.assertRaises(ValueError):
+            native_object(proof)
+
+    def test_require_rejections(self):
+        template = "short 49 deny\nsyscall openat r\npass: accept\nr: require {}\naccept\ndeny: drop"
+        for args in ("0 0 0 deny", "0 1 2 deny", "6 1 0 deny", "-1 1 0 deny",
+                     "0 1 -1 deny", "0 -1 0 deny", "0 0x10000000000000000 0 deny",
+                     "0 1 0 pass", "1 2 2 bad", "1 2 deny"):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                assemble_syscalls(template.format(args))
+        valid = template.format("5 0xff00000000000000 0 deny")
+        for invalid in (valid.replace("short 49", "short 48"),
+                        valid.replace("syscall openat", "eq 1 5"),
+                        *(valid.replace("openat", n) for n in ("exit", "exit_group", "sigreturn"))):
+            with self.subTest(source=invalid), self.assertRaises(ValueError):
+                assemble_syscalls(invalid)
+
+    def test_guard_limit(self):
+        def guarded(count):
+            return ("short 49 deny\n" +
+                    "".join(f"eq 0 {n} check\n" for n in range(32, 32 + count)) +
+                    "accept\ncheck: require 0 1 0 deny\naccept\ndeny: drop")
+        self.assertEqual(assemble_syscalls(guarded(16))[:4], b"PSC\x02")
+        with self.assertRaises(ValueError):
+            assemble_syscalls(guarded(17))
+
     def test_syscall_names_and_domain(self):
         source = ("short 1 deny\ncheck: syscall MkDir deny # comment\n"
                   "syscall SOCKET deny\naccept\ndeny: drop")
