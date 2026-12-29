@@ -6,6 +6,6 @@ build_component() {
     if [ "${V:-0}" = 1 ] || [ -z "${BUILD_STATUS_SESSION:-}" ]; then
         "$@"
     else
-        python3 "$root/src/tools/build_status.py" --step "$build_label" -- "$@"
+        python3 "${BUILD_STATUS_SCRIPT:-$root/src/tools/build_status.py}" --step "$build_label" -- "$@"
     fi
 }
