@@ -345,7 +345,7 @@ kernel_leaf(uint64_t address, bool split, bool executable)
 	return table ? &table[(address >> 12) & 511] : NULL;
 }
 
-bool
+static bool
 vmm_reserve_code_frame(uint64_t *physical)
 {
 	uint64_t page;
@@ -379,7 +379,7 @@ vmm_reserve_code_frames(size_t count)
 	return true;
 }
 
-bool
+static bool
 vmm_check_code_frame(uint64_t address, uint64_t physical, bool executable)
 {
 	if (!initialized || address < VMM_MODULE_ARENA_START ||
@@ -560,6 +560,8 @@ static bool
 vmm_map_page_locked(struct address_space *space, uint64_t virtual_address,
 	uint64_t physical_address, unsigned int flags)
 {
+	if (pmm_is_code(physical_address))
+		return false;
 	return map_page_internal(space, virtual_address, physical_address, flags);
 }
 
@@ -2938,6 +2940,20 @@ bool
 vmm_unmap_page(struct address_space *space, uint64_t virtual_address,
 	uint64_t *physical_address)
 {
+	if (virtual_address >= VMM_MODULE_ARENA_START &&
+	    virtual_address < VMM_MODULE_ARENA_END) {
+		if (!vmm_mutation_allowed())
+			return false;
+		uint64_t flags = spinlock_lock_irqsave(&code_lock);
+		for (size_t i = 0; i < code_frame_count; i++)
+			if (code_frames[i].address == virtual_address) {
+				spinlock_unlock_irqrestore(&code_lock, flags);
+				return false;
+			}
+		bool ok = vmm_unmap_page_locked(space, virtual_address, physical_address);
+		spinlock_unlock_irqrestore(&code_lock, flags);
+		return ok;
+	}
 	if (virtual_address >= KERNEL_BASE)
 		return vmm_unmap_page_locked(space, virtual_address, physical_address);
 	if (!initialized || !user_access_space_valid(space))
