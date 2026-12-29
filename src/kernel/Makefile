@@ -703,14 +703,16 @@ PCC_PROOF_FLAG = $(error PCC_CONTRACT must be ipv4-arp or basic)
 endif
 .PHONY: pcc-checker pcc-iso pcc-filter pcc-native-iso pcc-native-filter pcc-disk-iso pcc-native-disk-iso
 pcc-checker: $(BUILD_DIR)/pcc-check
-$(BUILD_DIR)/pcc-check: src/tools/pcc_check.c src/kernel/module/pcc_native.c \
+PCC_CHECK_INPUTS := src/tools/pcc_check.c src/kernel/module/pcc_native.c \
 		src/kernel/core/pcc/program.c src/kernel/core/pcc/syscalls.c \
 		src/kernel/core/pcc/notes.c src/kernel/proc/elf.c src/include/kernel/elf.h \
 		src/include/kernel/pcc_native.h src/include/kernel/pcc_program.h \
 		src/include/kernel/pcc_syscall.h src/include/abi/pcc.h \
-		src/include/abi/syscall.h src/include/abi/syscall_list.h | $(BUILD_DIR)
-	$(CC) $(PCC_TEST_CFLAGS) -Isrc/limine -DKERNEL_SPINLOCK_HOST_TEST \
-		-ffunction-sections -fdata-sections -Wl,--gc-sections $(filter %.c,$^) -o $@
+		src/include/abi/syscall.h src/include/abi/syscall_list.h
+PCC_CHECK_FLAGS := -Isrc/limine -DKERNEL_SPINLOCK_HOST_TEST \
+		-ffunction-sections -fdata-sections -Wl,--gc-sections
+$(BUILD_DIR)/pcc-check: $(PCC_CHECK_INPUTS) | $(BUILD_DIR)
+	$(CC) $(PCC_TEST_CFLAGS) $(PCC_CHECK_FLAGS) $(filter %.c,$^) -o $@
 
 pcc-iso: $(BUILD_DIR)/fossa64-pcc.iso
 pcc-native-iso: $(BUILD_DIR)/fossa64-pcc-native.iso

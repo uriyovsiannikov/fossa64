@@ -114,6 +114,12 @@ IWL_FW_FILES = $(if $(IWL_FW_DIR),$(addprefix $(IWL_FW_DIR)/,iwlwifi-bz-b0-hr-b0
 SERVICE_CONFIGS ?= $(wildcard src/user/init/*.conf)
 
 PSC_POLICIES := $(addprefix $(BUILD_DIR)/pcc/,netcalls.psc readopen.psc reader.psc)
+
+$(BUILD_DIR)/coreutils/pcc-check.elf: $(PCC_CHECK_INPUTS) $(DYNAMIC_CRT) $(SHARED_LIBC) src/user/Makefile
+	mkdir -p $(@D)
+	$(CC) $(LIBC_CFLAGS) $(PCC_CHECK_FLAGS) $(DYNAMIC_FLAGS) $(DYNAMIC_CRT) \
+		$(filter %.c,$^) $(SHARED_LIBC) -lgcc -o $@
+
 $(BUILD_DIR)/pcc/%.psc: src/user/pcc/%.filter src/tools/packers/pcc.py \
 		src/include/abi/syscall_list.h $(BUILD_DIR)/pcc-check
 	@mkdir -p $(@D)
