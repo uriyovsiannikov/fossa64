@@ -2,8 +2,9 @@ RTLD := $(BUILD_DIR)/ld-fossa64.so.1
 SHARED_LIBC := $(LIBC_BUILD_DIR)/libc.so.1
 DYNAMIC_CRT := $(LIBC_BUILD_DIR)/Scrt1.o
 # Legacy archives containing absolute relocations need dynamic ET_EXEC.
-DYNAMIC_EXEC_FLAGS := $(shell cat src/mk/dynamic.flags) -no-pie
-DYNAMIC_FLAGS := $(shell cat src/mk/dynamic.flags) -pie
+LINK_FLAGS := $(file <src/mk/dynamic.flags)
+DYNAMIC_EXEC_FLAGS := $(LINK_FLAGS) -no-pie
+DYNAMIC_FLAGS := $(LINK_FLAGS) -pie
 
 $(DYNAMIC_CRT): $(LIBC_ARCHIVE)
 	@test -f $@
