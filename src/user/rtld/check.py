@@ -56,7 +56,7 @@ try:
         time.sleep(0.1)
     frames = executable_pages(build / "musl/sysroot/lib/libc.so.1") + executable_pages(out / "libfixture.so.1")
     shared = f"shared text: {frames} frames, {2*frames} mappings"
-    for expected in ("text snapshots and private writes", shared, "Hello from OpenSillicon!", "ET_EXEC TLS and COPY", "fixture fini",
+    for expected in ("text snapshots and private writes", shared, "Hello from Fossa64!", "ET_EXEC TLS and COPY", "fixture fini",
                      "ld-fossa64: libfixture.so.1", "Available commands:", "RTLD_CHECK_PASS"):
         if expected not in data:
             raise SystemExit(data + "\nMissing " + expected)
