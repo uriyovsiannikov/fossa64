@@ -1,4 +1,6 @@
-#define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700
+
+#include <ftw.h>
 
 #include <errno.h>
 #include <stdio.h>
@@ -108,6 +110,35 @@ add_file(const char *path, const char *host_path, uint32_t mode)
 }
 
 
+// Copy a trusted build tree without following host symlinks or importing
+// special files, ownership, or set-id bits. Existing directories may be shared
+// with the base image, but a staged file must never replace a base file.
+static size_t stage_prefix;
+
+static int
+stage_entry(const char *host, const struct stat *st, int type, struct FTW *info)
+{
+	const char *path = host + stage_prefix;
+	int error = -EINVAL;
+	if (!info->level)
+		return type == FTW_D ? 0 : -ENOTDIR;
+	if (type == FTW_D) {
+		struct vnode *node;
+		error = vfs_lookup(path, &node);
+		if (!error) {
+			error = node->type == VNODE_DIRECTORY ? 0 : -ENOTDIR;
+			vnode_put(node);
+		} else if (error == -ENOENT) {
+			error = add_directory(path, 0755);
+		}
+	} else if (type == FTW_F && S_ISREG(st->st_mode)) {
+		error = add_file(path, host, st->st_mode & 0111 ? 0755 : 0644);
+	}
+	if (error)
+		fprintf(stderr, "cannot stage %s: %d\n", host, error);
+	return error;
+}
+
 static int
 add_data(const char *path, const void *data, size_t length, uint32_t mode)
 {
@@ -135,7 +166,7 @@ main(int argc, char **argv)
 	int coreutils_start = 0;
 	int coreutils_count = 0;
 	const char *libc_path = NULL, *test_library = NULL;
-	const char *weston_path = NULL;
+	const char *weston_path = NULL, *stage = NULL;
 	const char *pkg_ca_path = NULL;
 	const char *iwl_image = NULL, *iwl_notice = NULL, *pnvm = NULL;
 	const char *svctl_path = NULL;
@@ -151,7 +182,7 @@ main(int argc, char **argv)
 
 	if (argc < 4) {
 		fprintf(stderr,
-		    "usage: %s image init-elf shell-elf [--runtime rtld libc rescue-sh] [--libc test] [--test-library so] [--weston-stage directory] [--pkg-ca file.pem] [--svctl elf] [--scinstall elf] [--service file.conf] [--pcc-policy file.psc] [--boot-files loader kernel initramfs] [--iwl-firmware image notice] [--iwl-pnvm file] [--module file.ko] [--coreutils coreutils...]\n",
+		    "usage: %s image init-elf shell-elf [--runtime rtld libc rescue-sh] [--libc test] [--test-library so] [--stage directory] [--weston-stage directory] [--pkg-ca file.pem] [--svctl elf] [--scinstall elf] [--service file.conf] [--pcc-policy file.psc] [--boot-files loader kernel initramfs] [--iwl-firmware image notice] [--iwl-pnvm file] [--module file.ko] [--coreutils coreutils...]\n",
 		    argv[0]);
 		return 2;
 	}
@@ -161,6 +192,9 @@ main(int argc, char **argv)
 			libc_path = argv[++arg];
 		} else if (!strcmp(argv[arg], "--test-library") && arg + 1 < argc) {
 			test_library = argv[++arg];
+		} else if (!strcmp(argv[arg], "--stage") && arg + 1 < argc) {
+			if (stage) return 2;
+			stage = argv[++arg];
 		} else if (strcmp(argv[arg], "--weston-stage") == 0 && arg + 1 < argc) {
 			if (weston_path != NULL) return 2;
 			weston_path = argv[++arg];
@@ -391,6 +425,16 @@ main(int argc, char **argv)
 		fprintf(stderr, "SilliconFS TLS trust population failed: %d\n", error);
 		fclose(image);
 		return 1;
+	}
+	if (stage) {
+		stage_prefix = strlen(stage);
+		while (stage_prefix && stage[stage_prefix-1] == '/')
+			stage_prefix--;
+		if (!stage_prefix || nftw(stage, stage_entry, 16, FTW_PHYS)) {
+			fprintf(stderr, "failed to install stage %s\n", stage);
+			fclose(image);
+			return 1;
+		}
 	}
 	if (weston_path != NULL) {
 		static const char *files[] = {
