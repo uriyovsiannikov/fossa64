@@ -67,12 +67,12 @@ run('src/build/musl/sysroot/bin/musl-gcc','-O2','-Isrc/include',*link,'-Wl,--bui
     'src/user/thirdparty/musl/fossa64/check_pcc_elf.c','-o',fixture)
 offset=fixture.read_bytes().index(policy.read_bytes())
 run('src/build/musl/sysroot/bin/musl-gcc','-O2','-fno-stack-protector','-mno-red-zone',
-    '-Isrc/include','-Isrc/build/nano/ncurses/include',*link,
+    '-Isrc/include','-Isrc/build/ncurses/target/include',*link,
     '-DMUSL_PCC_OFFSET='+str(offset),
     '-DMUSL_TEST_TCP_PORT='+str(tcp.getsockname()[1]),
     '-DMUSL_TEST_TCP_REFUSED_PORT='+str(refused.getsockname()[1]),'-DMUSL_TEST_UDP_PORT='+str(udp.getsockname()[1]),
     '-Wl,--build-id=none','src/user/thirdparty/musl/fossa64/check.c',
-    'src/build/nano/ncurses/lib/libncurses.a','-o',p/'check.elf')
+    'src/build/ncurses/target/lib/libncurses.a','-o',p/'check.elf')
 run('python3','src/tools/packers/mksilliconfs.py',p/'root.img','--inodes','1024','--reserve-mib','32','--size-from',p/'check.elf',fixture)
 run('src/build/populate_root',p/'root.img',str(p/'check.elf'),'src/build/shell.elf','--runtime',
     'src/build/ld-fossa64.so.1','src/build/musl/sysroot/lib/libc.so.1','src/build/rescue-sh.elf',

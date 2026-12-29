@@ -93,15 +93,14 @@ $(BUILD_DIR)/populate_root: src/tools/populate_root.c src/kernel/fs/vfs/vfs.c \
 		src/tools/populate_root.c src/kernel/fs/vfs/vfs.c src/kernel/fs/silliconfs/silliconfs.c \
 		src/kernel/proc/fd.c -o $@
 
-NANO_DIR := src/tools/pkg/repo/_src/nano
-NANO_NCURSES_TARBALL := $(NANO_DIR)/upstream/deps/ncurses-6.5.tar.gz
-NCURSES_DIR := $(BUILD_DIR)/nano/ncurses
+NCURSES_SOURCE := src/user/thirdparty/ncurses
+NCURSES_DIR := $(BUILD_DIR)/ncurses/target
 NCURSES_ARCHIVE := $(NCURSES_DIR)/lib/libncurses.a
 
-$(NCURSES_ARCHIVE): $(NANO_NCURSES_TARBALL) $(NANO_DIR)/build-ncurses.sh \
+$(NCURSES_ARCHIVE): $(NCURSES_SOURCE)/ncurses-6.5.tar.gz $(NCURSES_SOURCE)/build.sh \
 		$(LIBC_ARCHIVE) $(LIBC_BUILD_DIR)/crt1.o src/user/c_linker.ld
-	sh $(NANO_DIR)/build-ncurses.sh
-	touch $(NCURSES_ARCHIVE)
+	+sh $(NCURSES_SOURCE)/build.sh
+	touch $@
 
 # Optional CA for a private HTTPS package repository.
 PKG_CA_CERT ?=
