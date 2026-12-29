@@ -32,6 +32,26 @@ status(void)
 }
 
 static void
+local_ipc(void)
+{
+	struct os_pcc_status initial = status();
+	CHECK(getuid() == 1000 && getgid() == 1000);
+	CHECK(initial.active && initial.guard_count == 2 && !initial.denied_calls);
+	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	CHECK(fd >= 0 && !close(fd));
+	int pair[2];
+	char ch;
+	CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
+	CHECK(write(pair[0], "x", 1) == 1 && read(pair[1], &ch, 1) == 1 && ch == 'x');
+	CHECK(!close(pair[0]) && !close(pair[1]));
+	CHECK(socket(AF_INET, SOCK_STREAM, 0) == -1 && errno == EPERM);
+	CHECK(socket(AF_INET, SOCK_DGRAM, 0) == -1 && errno == EPERM);
+	CHECK(socketpair(AF_INET, SOCK_STREAM, 0, pair) == -1 && errno == EPERM);
+	CHECK(status().denied_calls == 3);
+	puts("PCC_LOCAL_IPC_PASS");
+}
+
+static void
 worker(void)
 {
 	CHECK(getuid() == 1000 && getgid() == 1000 && status().active);
@@ -142,6 +162,8 @@ main(int argc, char **argv)
 	CHECK(argc == 2);
 	if (!strcmp(argv[1], "worker"))
 		worker();
+	else if (!strcmp(argv[1], "localipc"))
+		local_ipc();
 	else if (!strcmp(argv[1], "controller"))
 		controller();
 	else
