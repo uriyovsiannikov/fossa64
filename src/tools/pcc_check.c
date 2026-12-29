@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "abi/syscall.h"
 #include "kernel/elf.h"
 #include "kernel/pcc_native.h"
 #include "kernel/pcc_syscall.h"
@@ -137,6 +138,32 @@ executable(const char *path, const char *contract)
 }
 
 static int
+launch(const char *filter, const char *path, const char *contract)
+{
+	struct pcc_syscalls launcher = {0}, program;
+	size_t size = read_image(filter);
+	if (!size || !pcc_syscall_restrict(&launcher, input, size)) {
+		fprintf(stderr, "%s: invalid launch policy\n", filter);
+		return 1;
+	}
+	if (!pcc_syscall_allowed(&launcher, SYSCALL_EXECVE)) {
+		fprintf(stderr, "%s: launcher denies EXECVE\n", filter);
+		return 1;
+	}
+	if (!read_executable(path, &program))
+		return 1;
+	/* Check the note in isolation. An inherited filter cannot justify
+	 * a weaker proof or compensate for a missing one. */
+	if (contract && check_requirements(&program, contract))
+		return 1;
+	if (!pcc_syscall_intersect(&launcher, &launcher, &program)) {
+		fprintf(stderr, "%s: combined guard limit exceeded\n", path);
+		return 1;
+	}
+	return report_policy(&launcher, 2, NULL);
+}
+
+static int
 ethernet(const char *path, bool native, bool contract)
 {
 	size_t size = read_image(path);
@@ -173,6 +200,10 @@ main(int argc, char **argv)
 		return executable(argv[2], NULL);
 	if (argc == 5 && !strcmp(argv[1], "--requires") && !strcmp(argv[3], "--elf"))
 		return executable(argv[4], argv[2]);
+	if (argc == 4 && !strcmp(argv[1], "--launch"))
+		return launch(argv[2], argv[3], NULL);
+	if (argc == 6 && !strcmp(argv[1], "--requires") && !strcmp(argv[3], "--launch"))
+		return launch(argv[4], argv[5], argv[2]);
 	if (argc >= 5 && !strcmp(argv[1], "--requires") && !strcmp(argv[3], "--syscalls"))
 		return syscalls(argc - 4, argv + 4, argv[2]);
 	if (argc >= 3 && !strcmp(argv[1], "--syscalls"))
@@ -182,6 +213,7 @@ main(int argc, char **argv)
 		return ethernet(argv[argc - 1], !strcmp(argv[1], "--native"), argc == 4);
 	fputs("usage: pcc-check (--rx | --native) [--ipv4-arp] file\n"
 	    "       pcc-check [--requires contract.psc] --elf executable\n"
+	    "       pcc-check [--requires contract.psc] --launch filter.psc executable\n"
 	    "       pcc-check [--requires contract.psc] --syscalls file.psc [file.psc ...]\n", stderr);
 	return 2;
 }
