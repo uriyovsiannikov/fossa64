@@ -451,6 +451,7 @@ main(int argc, char **argv)
 		static const char hosts[] = "127.0.0.1 localhost\n";
 		static const char pkg_conf[] = "https://packages.chipset.bond\n";
 		static const char doas_conf[] =
+		    "permit nopass 1000 as root cmd /bin/scinstall\n"
 		    "permit nopass 1000 as root cmd /bin/iw\n"
 		    "permit nopass 1000 as root cmd /bin/pkg\n"
 		    "permit nopass 1000 as root cmd /bin/reboot args\n"

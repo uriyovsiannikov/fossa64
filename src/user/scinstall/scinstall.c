@@ -285,6 +285,8 @@ save_journal(void)
 int
 main(int argc, char **argv)
 {
+	/* Keep the original argument list for the authorized Live console user. */
+	char **original = argv;
 	bool dual = argc > 1 && !strcmp(argv[1], "--dual");
 	if (dual) {
 		argc--;
@@ -297,9 +299,11 @@ main(int argc, char **argv)
 		return 2;
 	}
 	if (geteuid() != 0) {
-		fputs(
-		    "scinstall: select Fossa64 Installer in the Live boot menu (root required).\n",
-		    stderr);
+		char *command[6] = { "/usr/bin/doas", "/bin/scinstall" };
+		for (int i = 1; original[i]; i++)
+			command[i + 1] = original[i];
+		execv(command[0], command);
+		perror("scinstall: doas");
 		return 1;
 	}
 	if (!live_root()) {
