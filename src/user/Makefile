@@ -113,12 +113,17 @@ IWL_FW_FILES = $(if $(IWL_FW_DIR),$(addprefix $(IWL_FW_DIR)/,iwlwifi-bz-b0-hr-b0
 
 SERVICE_CONFIGS ?= $(wildcard src/user/init/*.conf)
 
+PSC_POLICIES := $(BUILD_DIR)/pcc/netcalls.psc
+$(BUILD_DIR)/pcc/%.psc: src/user/pcc/%.filter src/tools/packers/pcc.py src/include/abi/syscall_list.h
+	@mkdir -p $(@D)
+	python3 src/tools/packers/pcc.py --syscalls $< $@
+
 ROOT_PAYLOAD = $(RUNTIME_FILES) $(BUILD_DIR)/kernel-boot.elf $(BUILD_DIR)/initramfs.cpio \
 		src/limine/BOOTX64.EFI $(BUILD_DIR)/init.elf $(BUILD_DIR)/shell.elf \
 		$(MODULE_OBJECTS) $(IWL_FW_FILES) $(IWL_PNVM) \
 		$(SERVICE_CONFIGS) $(PKG_CA_CERT) $(BUILD_DIR)/coreutils/svctl.elf $(BUILD_DIR)/scinstall/scinstall.elf \
 		src/user/thirdparty/mbedtls/opensillicon/ca-certificates.crt \
-		$(COREUTILS_ELFS)
+		$(PSC_POLICIES) $(COREUTILS_ELFS)
 
 LIVE_ROOT_RESERVE_MIB ?= 128
 ROOT_RESERVE_MIB ?= 256
@@ -143,6 +148,7 @@ $(sort $(ROOT_IMAGE) $(LIVE_ROOT_IMAGE)): $(BUILD_DIR)/iwl-config $(ROOT_PAYLOAD
 		--boot-files src/limine/BOOTX64.EFI $(BUILD_DIR)/kernel-boot.elf $(BUILD_DIR)/initramfs.cpio \
 		$(if $(IWL_FW_FILES),--iwl-firmware $(IWL_FW_FILES)) $(if $(IWL_PNVM),--iwl-pnvm $(IWL_PNVM)) \
 		$(foreach module,$(MODULE_OBJECTS),--module $(module)) \
+		$(foreach policy,$(PSC_POLICIES),--pcc-policy $(policy)) \
 		--svctl $(BUILD_DIR)/coreutils/svctl.elf --scinstall $(BUILD_DIR)/scinstall/scinstall.elf \
 		$(foreach config,$(SERVICE_CONFIGS),--service '$(config)') --coreutils $(COREUTILS_ELFS); \
 	mv -f "$$image_tmp" '$@'
