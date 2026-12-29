@@ -90,12 +90,12 @@ boot_draw_text(uint64_t x, uint64_t y, const char *text, uint32_t color)
 		unsigned int character = (unsigned char)*text;
 		unsigned int glyph = character < 0x80U ? character : 224U;
 		for (unsigned int row = 0; row < FONT_HEIGHT; row++) {
-			uint16_t bits = gallant12x22[glyph][row];
+			uint64_t coverage = maple_mono12x22[glyph][row];
 			for (unsigned int column = 0; column < FONT_WIDTH; column++) {
-				if ((bits & (0x800U >> column)) != 0 &&
-				    x + column < active_framebuffer->width &&
+				if (x + column < active_framebuffer->width &&
 				    y + row < active_framebuffer->height)
-					put_pixel(x + column, y + row, color);
+					put_pixel(x + column, y + row,
+					    font_pixel(coverage, column, color, 0));
 			}
 		}
 	}
@@ -356,11 +356,10 @@ framebuffer_text_draw(void *context, unsigned int terminal,
 	origin_x = (uint64_t)column * FONT_WIDTH;
 	origin_y = (uint64_t)row * FONT_HEIGHT;
 	for (glyph_row = 0; glyph_row < FONT_HEIGHT; glyph_row++) {
-		uint16_t bits = gallant12x22[glyph][glyph_row];
+		uint64_t coverage = maple_mono12x22[glyph][glyph_row];
 
 		for (x = 0; x < FONT_WIDTH; x++) {
-			uint32_t color = (bits & (0x800U >> x)) != 0 ? foreground :
-			    background;
+			uint32_t color = font_pixel(coverage, x, foreground, background);
 
 			put_pixel(origin_x + x, origin_y + glyph_row, color);
 		}
@@ -375,10 +374,10 @@ panic_draw_char(unsigned int column, unsigned int row, uint8_t character)
 	unsigned int glyph = character < 0x80U ? character : 224U;
 
 	for (unsigned int y = 0; y < FONT_HEIGHT; y++) {
-		uint16_t bits = gallant12x22[glyph][y];
+		uint64_t coverage = maple_mono12x22[glyph][y];
 		for (unsigned int x = 0; x < FONT_WIDTH; x++)
 			put_pixel(origin_x + x, origin_y + y,
-			    (bits & (0x800U >> x)) != 0 ? 0xffffffU : 0x880000U);
+			    font_pixel(coverage, x, 0xffffffU, 0x880000U));
 	}
 }
 

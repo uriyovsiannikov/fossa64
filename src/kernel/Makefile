@@ -148,7 +148,7 @@ $(BUILD_DIR)/keyboard.o: src/kernel/tty/ctrl/keyboard.c \
 
 $(BUILD_DIR)/framebuffer.o: src/kernel/tty/fb/framebuffer.c \
 		src/include/kernel/framebuffer.h src/include/kernel/terminal.h \
-		src/kernel/tty/font/font.h src/kernel/tty/font/gallant.go | $(BUILD_DIR)
+		src/kernel/tty/font/font.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
 
 $(BUILD_DIR)/framebuffer_blit.o: src/kernel/tty/fb/framebuffer_blit.c \

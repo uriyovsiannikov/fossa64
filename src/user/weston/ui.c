@@ -15,9 +15,10 @@ void label(uint32_t *pixels, int width, int height, int x, int y,
 		if (c > 127 || x < 0 || y < 0 || y + 22 > height)
 			continue;
 		for (int row = 0; row < 22; row++)
-			for (int col = 0; col < 12; col++)
-				if (gallant12x22[c][row] & (0x800 >> col))
-					pixels[(y + row) * width + x + col] = color;
+			for (int col = 0; col < 12; col++) {
+				uint32_t *pixel = &pixels[(y + row) * width + x + col];
+				*pixel = font_pixel(maple_mono12x22[c][row], col, color, *pixel);
+			}
 	}
 }
 
