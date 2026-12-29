@@ -42,7 +42,7 @@ int main(void)
 	frame[12] = 2;
 	iwl_collect_mpdu(&scan,&n,frame,sizeof(frame));
 	assert(scan.count == 1);
-	/* BR Keenetic on channel 10, heard while scanning channel 9. */
+	// BR Keenetic on channel 10, heard while scanning channel 9
 	struct iwl_nvm overlap = {.count=2, .channels={9,10}};
 	uint8_t beacon[132] = {[0]=44, [12]=3, [42]=9, [64]=0x80,
 	    [80]=2, [101]=3, [102]='a','p','1',3,1,10,61,22,10};
@@ -59,7 +59,7 @@ int main(void)
 	iwl_collect_mpdu(&scan,&overlap,beacon,sizeof(beacon));
 	assert(!scan.count);
 	overlap.count = 2;
-	beacon[105] = 99; /* HT Operation only */
+	beacon[105] = 99; // HT Operation only
 	iwl_collect_mpdu(&scan,&overlap,beacon,sizeof(beacon));
 	assert(scan.count == 1 && scan.networks[0].channel == 10);
 	return 0;

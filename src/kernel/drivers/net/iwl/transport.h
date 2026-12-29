@@ -2,7 +2,7 @@
 #define IWL_TRANSPORT_H
 #include "boot.h"
 
-/* One synchronous command in flight. RX notifications can precede its ACK. */
+// one synchronous command in flight. RX notifications can precede its ACK
 struct iwl_transport {
 	struct iwl_boot *boot;
 	volatile uint32_t *bar;

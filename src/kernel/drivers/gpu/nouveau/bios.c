@@ -1,52 +1,48 @@
-/*
- * Copyright 2005-2006 Erik Waling
- * Copyright 2006 Stephane Marchesin
- * Copyright 2007-2009 Stuart Bennett
- *
- * Permission is hereby granted, free of charge, to any person obtaining a
- * copy of this software and associated documentation files (the "Software"),
- * to deal in the Software without restriction, including without limitation
- * the rights to use, copy, modify, merge, publish, distribute, sublicense,
- * and/or sell copies of the Software, and to permit persons to whom the
- * Software is furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in
- * all copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
- * THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
- * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF
- * OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
- * SOFTWARE.
- */
-/*
- * Copyright 2012 Red Hat Inc.
- *
- * Permission is hereby granted, free of charge, to any person obtaining a
- * copy of this software and associated documentation files (the "Software"),
- * to deal in the Software without restriction, including without limitation
- * the rights to use, copy, modify, merge, publish, distribute, sublicense,
- * and/or sell copies of the Software, and to permit persons to whom the
- * Software is furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in
- * all copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
- * THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
- * OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
- * ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
- * OTHER DEALINGS IN THE SOFTWARE.
- *
- * Authors: Ben Skeggs
- */
-/* NVKM BIOS formats adapted from Linux v6.12; see upstream/bios/.
- * Copyright 2012, 2014 Red Hat Inc. SPDX-License-Identifier: MIT
- * Local changes add explicit bounds and limit support to modern DCB tables. */
+// Copyright 2005-2006 Erik Waling
+// Copyright 2006 Stephane Marchesin
+// Copyright 2007-2009 Stuart Bennett
+//
+// Permission is hereby granted, free of charge, to any person obtaining a
+// copy of this software and associated documentation files (the "Software"),
+// to deal in the Software without restriction, including without limitation
+// the rights to use, copy, modify, merge, publish, distribute, sublicense,
+// and/or sell copies of the Software, and to permit persons to whom the
+// Software is furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+// THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+// WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF
+// OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+// Copyright 2012 Red Hat Inc.
+//
+// Permission is hereby granted, free of charge, to any person obtaining a
+// copy of this software and associated documentation files (the "Software"),
+// to deal in the Software without restriction, including without limitation
+// the rights to use, copy, modify, merge, publish, distribute, sublicense,
+// and/or sell copies of the Software, and to permit persons to whom the
+// Software is furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+// THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
+// OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+// ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+// OTHER DEALINGS IN THE SOFTWARE.
+//
+// Authors: Ben Skeggs
+// NVKM BIOS formats adapted from Linux v6.12; see upstream/bios/.
+// Copyright 2012, 2014 Red Hat Inc. SPDX-License-Identifier: MIT
+// local changes add explicit bounds and limit support to modern DCB tables
 #include "kernel/nouveau_bios.h"
 
 static bool span(size_t size, size_t offset, size_t length)
@@ -150,7 +146,7 @@ nouveau_bios_capture_ex(nouveau_bios_reader reader, void *context,
 		info->header_error = NOUVEAU_ROM_HEADER_OK;
 		for (size_t j = 0; j < sizeof(info->first_bytes); j++)
 			info->first_bytes[j] = 0;
-		/* Headers must fit in the first 4 KiB of each image. */
+		// headers must fit in the first 4 KiB of each image
 		size_t header = capacity - base;
 		if (header > 4096)
 			header = 4096;
@@ -188,8 +184,8 @@ nouveau_bios_capture_ex(nouveau_bios_reader reader, void *context,
 		}
 		info->error = NOUVEAU_ROM_IMAGE_LIMIT;
 	}
-	/* NVKM shadow_image keeps a valid parent's score when its next image
-	 * cannot be read. Never expose the failed image to the table parsers. */
+	// NVKM shadow_image keeps a valid parent's score when its next image
+	// cannot be read. never expose the failed image to the table parsers
 	*size = base;
 	return base != 0;
 }
@@ -200,7 +196,7 @@ struct bios_view {
 	uint32_t image0_size, imaged_addr;
 };
 
-/* NVKM's logical image-D pointers are relative to the end of image zero. */
+// NVKM's logical image D pointers are relative to the end of image zero
 static const uint8_t *pointer(const struct bios_view *bios, uint32_t address,
 	size_t length)
 {
@@ -209,7 +205,7 @@ static const uint8_t *pointer(const struct bios_view *bios, uint32_t address,
 		offset = (size_t)(address - bios->image0_size) + bios->imaged_addr;
 	if (!span(bios->size, offset, length))
 		return NULL;
-	/* A logical range may not straddle the remapping boundary. */
+	// a logical range may not straddle the remapping boundary
 	if (bios->imaged_addr && address < bios->image0_size &&
 	    length > bios->image0_size - address)
 		return NULL;
@@ -231,8 +227,8 @@ static uint32_t find(const uint8_t *data, size_t size, const uint8_t *needle,
 	return 0;
 }
 
-/* BIT C and PLL limits v40, adapted from NVKM bios/pll.c. Optional table
- * errors disable PLL planning, not otherwise usable VBIOS/DCB/EDID. */
+// BIT C and PLL limits v40, adapted from NVKM bios/pll.c. optional table
+// errors disable PLL planning, not otherwise usable VBIOS/DCB/EDID
 static void parse_pll(const struct bios_view *bios,struct nouveau_bios_report *r,
 	const uint8_t *entry)
 {
@@ -287,8 +283,8 @@ static bool parse_bit(const struct bios_view *bios, struct nouveau_bios_report *
 {
 	if (r->bit_offset == 0)
 		return true;
-	/* BIT itself was found in the physical snapshot; only its payload pointers
-	 * use the logical image-D translation. */
+	// BIT itself was found in the physical snapshot; only its payload pointers
+	// use the logical image D translation
 	const uint8_t *bit = bios->data + r->bit_offset;
 	if (!span(bios->size, r->bit_offset, 12) || bit[8] != 12 || bit[9] < 6 ||
 	    !span(bios->size, r->bit_offset + 12, (size_t)bit[9] * bit[10]))
@@ -401,9 +397,9 @@ static enum nouveau_bios_status parse_dcb(const struct bios_view *bios,
 	return NOUVEAU_BIOS_OK;
 }
 
-/* CCB 4.1 encodes PMGR drive/aux independently; 0x1f means absent.
- * Retain a valid DCB even if the optional CCB is malformed. No bus accesses
- * are allowed unless i2c_valid is true. */
+// CCB 4.1 encodes PMGR drive/aux independently; 0x1f means absent.
+// retain a valid DCB even if the optional CCB is malformed. no bus accesses
+// are allowed unless i2c_valid is true
 static void parse_i2c(const struct bios_view *bios, struct nouveau_bios_report *r)
 {
 	const uint8_t *dcb = pointer(bios, r->dcb_offset, 6);

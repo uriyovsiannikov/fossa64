@@ -30,7 +30,7 @@ static bool initialized;
 static bool active;
 static UINT last_error_context, last_error_code;
 
-/* USB HID Keyboard/Keypad usages indexed by usage ID. Bit 7 encodes E0. */
+// USB HID Keyboard/Keypad usages indexed by usage ID. bit 7 encodes E0
 static const uint8_t keyboard_scancodes[0xe8] = {
 	[0x04] = 0x1e, 0x30, 0x2e, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17,
 	0x24, 0x25, 0x26, 0x32, 0x31, 0x18, 0x19, 0x10, 0x13, 0x1f,
@@ -60,8 +60,8 @@ static unsigned int repeat_usage;
 static uint64_t repeat_deadline;
 static struct terminal_key_event repeat_event;
 
-/* USB sends changes in held keys; unlike PS/2 it has no hardware typematic.
- * Only the text console consumes this repeat stream. X owns its own repeat. */
+// USB sends changes in held keys; unlike PS/2 it has no hardware typematic.
+// only the text console consumes this repeat stream. x owns its own repeat
 static bool repeatable_usage(unsigned int usage)
 {
 	return (usage >= 0x04 && usage <= 0x38) ||
@@ -307,7 +307,7 @@ usb_host_input_diagnostics(void)
 bool
 usb_host_available(void)
 {
-	/* Input devices may be plugged in after the host becomes active. */
+	// input devices may be plugged in after the host becomes active
 	return active;
 }
 
@@ -359,7 +359,7 @@ usb_host_keyboard_repeat_poll(struct terminal_key_event *event)
 	if (!repeat_active || now < repeat_deadline)
 		return false;
 	*event = repeat_event;
-	/* Do not replay a backlog after a long-running command or stalled reader. */
+	// do not replay a backlog after a long running command or stalled reader
 	repeat_deadline = now + UINT64_C(33000000);
 	return true;
 }
@@ -427,8 +427,8 @@ usb_host_init(void)
 	if (controller_count == 0)
 		return true;
 
-	/* A BSP-owned pool for the host core. An HCD must provide DMA storage
-	 * separately, using the kernel DMA API for its hardware buffers. */
+	// a BSP owned pool for the host core. an HCD must provide DMA storage
+	// separately, using the kernel DMA API for its hardware buffers
 	void *pool = kheap_alloc(USBX_POOL_SIZE);
 	if (pool == NULL)
 		return false;
@@ -458,8 +458,8 @@ usb_host_init(void)
 		klog("USB: initialization status ");
 		klog_u64(status);
 		klog("\n");
-		/* Registration only allocates from this pool. No HCD, worker,
-		 * callback or caller can retain a live reference on failure. */
+		// registration only allocates from this pool. no HCD, worker,
+		// callback or caller can retain a live reference on failure
 		_ux_system = UX_NULL;
 		_ux_system_host = UX_NULL;
 		(void)kheap_free(pool);

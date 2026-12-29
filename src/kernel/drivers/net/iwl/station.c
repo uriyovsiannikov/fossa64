@@ -5,8 +5,8 @@
 #include "kernel/timer.h"
 #include <string.h>
 
-/* BZ-HR API 100, a single non-MLO infrastructure link. All commands,
- * RX and TX completions share the same polled completion ring. */
+// BZ-HR API 100, a single non MLO infrastructure link. all commands,
+// RX and TX completions share the same polled completion ring
 enum { PHY=0x108, MAC=0x308, LINK=0x309, STA=0x30a, REMOVE_STA=0x30c,
        SCD=0x517, TX=0x1c, MPDU=0xc1 };
 enum { ADD=1, MODIFY, REMOVE };
@@ -101,7 +101,7 @@ static void receive_frame(const uint8_t *p, size_t n)
 	last_seen=timer_monotonic_ns();
 }
 
-/* Report the first failing command before teardown can overwrite it. */
+// report the first failing command before teardown can overwrite it
 static void fault(void)
 {
 	if (state == WLAN_FAULT) return;
@@ -120,7 +120,7 @@ static void fault(void)
 	klog("\n");
 }
 
-/* Never reuse an unacknowledged DMA slot after a timeout. */
+// never reuse an unacknowledged DMA slot after a timeout
 static int poll_event(void)
 {
 	if (state==WLAN_FAULT) return -1;
@@ -135,8 +135,8 @@ static int poll_event(void)
 		return -1;
 	}
 	int id=le16(io->packet);
-	/* SESSION_PROTECTION_NOTIFICATION v2/v3 can precede the command ACK.
-	 * The only configured link and the association profile both have ID 0. */
+	// SESSION_PROTECTION_NOTIFICATION v2/v3 can precede the command ACK.
+	// the only configured link and the association profile both have ID 0
 	if (id==SESSION_NOTIF && io->length==16 && session!=SESSION_IDLE) {
 		uint32_t n[4];
 		memcpy(n,io->packet+4,sizeof(n));
@@ -162,8 +162,8 @@ static bool command(unsigned int id, const void *buf, size_t size)
 	return false;
 }
 
-/* Reserve airtime before the unassociated station has a normal quota.
- * SESSION_PROTECTION_CMD v2: link, action, association, TU, repeats, interval. */
+// reserve airtime before the unassociated station has a normal quota.
+// SESSION_PROTECTION_CMD v2: link, action, association, TU, repeats, interval
 static bool session_start(void)
 {
 	uint32_t request[6]={0,ADD,0,900000/1024,0,0};
@@ -190,7 +190,7 @@ static bool session_stop(void)
 	return !cancel || command(SESSION_CMD,request,sizeof(request));
 }
 
-/* Intel fw/api/mac-cfg.h MAC v3, LINK v7, STA v2 and PHY v4. */
+// Intel fw/api/mac-cfg.h MAC v3, LINK v7, STA v2 and PHY v4
 static bool mac_cmd(unsigned int action)
 {
 	uint32_t m[13]={0,action,5,0,0,14};
@@ -266,7 +266,7 @@ static bool transmit_mpdu(unsigned int index, size_t len)
 	unsigned int slot=q->next&255;
 	uint64_t addr=io->boot->base+offsetof(struct iwl_queue_memory,tx)+
 	    index*sizeof(*ring)+offsetof(struct iwl_tx_ring,frame);
-	/* Legacy four-byte header + TX command v10. Host supplies CCMP. */
+	// legacy four byte header + TX command v10. host supplies CCMP
 	uint8_t *p=ring->frame;
 	memset(p,0,32);
 	p[0]=TX;
@@ -569,7 +569,7 @@ bool iwl_station_start(struct iwl_transport *t, struct iwl_scan *results,
 	dev.name="wlan0";
 	dev.operations=&ops;
 	dev.mtu=1500;
-	/* BZ prefers the OEM strap address and falls back to OTP. */
+	// BZ prefers the OEM strap address and falls back to OTP
 	for (int offset=0x38;offset>=0x30;offset-=8) {
 		uint32_t a=t->bar[offset/4], b=t->bar[offset/4+1];
 		if ((a&0x01000000) || !(a|(b&65535)) || b==UINT32_MAX) continue;

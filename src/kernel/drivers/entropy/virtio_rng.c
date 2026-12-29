@@ -409,7 +409,7 @@ initialize(const struct pci_device_info *device)
 	    VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER);
 	host_features = io_read32(VIRTIO_IO_HOST_FEATURES);
 	(void)host_features;
-	/* The RNG device defines no device-specific features. Negotiate none. */
+	// the RNG device defines no device specific features. negotiate none
 	io_write32(VIRTIO_IO_GUEST_FEATURES, 0);
 	io_write16(VIRTIO_IO_QUEUE_SELECT, 0);
 	queue_size = io_read16(VIRTIO_IO_QUEUE_SIZE);
@@ -508,7 +508,7 @@ virtio_rng_read(void *output, size_t capacity, size_t *received)
 		return VIRTIO_RNG_BUSY;
 	}
 	irq_restore(flags);
-	/* Shutdown can race after the initial availability check on another CPU. */
+	// shutdown can race after the initial availability check on another CPU
 	if (!virtio_rng_available()) {
 		__atomic_store_n(&state.request_active, false, __ATOMIC_RELEASE);
 		return VIRTIO_RNG_UNAVAILABLE;

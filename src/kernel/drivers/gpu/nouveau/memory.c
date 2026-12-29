@@ -1,27 +1,25 @@
-/*
- * Copyright 2012 Red Hat Inc.
- * Copyright 2016 Red Hat Inc.
- *
- * Permission is hereby granted, free of charge, to any person obtaining a
- * copy of this software and associated documentation files (the "Software"),
- * to deal in the Software without restriction, including without limitation
- * the rights to use, copy, modify, merge, publish, distribute, sublicense,
- * and/or sell copies of the Software, and to permit persons to whom the
- * Software is furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in
- * all copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
- * THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
- * OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
- * ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
- * OTHER DEALINGS IN THE SOFTWARE.
- */
-/* Adapted from Linux v6.12 NVKM core/ramht.c, engine/dma/usergf119.c,
- * subdev/fb/gp102.c. Native CPU staging, no Linux runtime dependencies. */
+// Copyright 2012 Red Hat Inc.
+// Copyright 2016 Red Hat Inc.
+//
+// Permission is hereby granted, free of charge, to any person obtaining a
+// copy of this software and associated documentation files (the "Software"),
+// to deal in the Software without restriction, including without limitation
+// the rights to use, copy, modify, merge, publish, distribute, sublicense,
+// and/or sell copies of the Software, and to permit persons to whom the
+// Software is furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+// THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
+// OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+// ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+// OTHER DEALINGS IN THE SOFTWARE.
+// adapted from Linux v6.12 NVKM core/ramht.c, engine/dma/usergf119.c,
+// subdev/fb/gp102.c. native CPU staging, no Linux runtime dependencies
 #include "kernel/nouveau_memory.h"
 
 bool nouveau_framebuffer_bar_offset(const struct pci_bar_resource *bar,
@@ -71,8 +69,8 @@ bool nouveau_ramht_lookup(const uint32_t *image,unsigned channel,uint32_t handle
 		uint32_t context=image[slot*2+1];
 		if((context&1) && (context>>27)==channel && image[slot*2]==handle) {
 			uint32_t addr=(context&0x07fffffe)>>9;
-			/* Firmware may place objects in our staging notifier area. Only
-			 * insertion reserves that area; lookup spans the whole instance. */
+			// firmware may place objects in our staging notifier area. only
+			// insertion reserves that area; lookup spans the whole instance
 			if((addr&15) || addr<0x1000 || addr>NOUVEAU_INSTANCE_SIZE-24) return false;
 			*offset=addr;return true;
 		}
@@ -116,7 +114,7 @@ bool nouveau_instance_prepare(uint32_t *image,size_t size,uint64_t vram,unsigned
 bool nouveau_instance_relocate(uint32_t *image,size_t size,uint64_t vram,
 	uint64_t base,size_t owned_size,uint32_t *reg)
 {
-	/* GP102 RAM allocator reserves VGA head 256KiB and VBIOS tail 1MiB. */
+	// GP102 RAM allocator reserves VGA head 256KiB and VBIOS tail 1MiB
 	if(!image || !reg || size!=NOUVEAU_INSTANCE_SIZE || owned_size<size ||
 	    vram<0x150000 || vram>(UINT64_C(1)<<40) || (base&0xffff) ||
 	    base<0x40000 || base>vram-0x100000 || owned_size>vram-0x100000-base) return false;

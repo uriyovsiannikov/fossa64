@@ -1,29 +1,27 @@
-/*
- * Copyright 2012 Red Hat Inc.
- *
- * Permission is hereby granted, free of charge, to any person obtaining a
- * copy of this software and associated documentation files (the "Software"),
- * to deal in the Software without restriction, including without limitation
- * the rights to use, copy, modify, merge, publish, distribute, sublicense,
- * and/or sell copies of the Software, and to permit persons to whom the
- * Software is furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in
- * all copies or substantial busions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
- * THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
- * OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
- * ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
- * OTHER DEALINGS IN THE SOFTWARE.
- *
- * Authors: Ben Skeggs
- */
-/* NVKM GF119 I2C and GM200 AUX adapted for a bounded boot-time EDID probe.
- * Copyright 2012, 2014, 2015 Red Hat Inc. SPDX-License-Identifier: MIT
- * See upstream/i2c/ and README.md for the original sources and license. */
+// Copyright 2012 Red Hat Inc.
+//
+// Permission is hereby granted, free of charge, to any person obtaining a
+// copy of this software and associated documentation files (the "Software"),
+// to deal in the Software without restriction, including without limitation
+// the rights to use, copy, modify, merge, publish, distribute, sublicense,
+// and/or sell copies of the Software, and to permit persons to whom the
+// Software is furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial busions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+// THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
+// OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+// ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+// OTHER DEALINGS IN THE SOFTWARE.
+//
+// Authors: Ben Skeggs
+// NVKM GF119 I2C and GM200 AUX adapted for a bounded boot time EDID probe.
+// Copyright 2012, 2014, 2015 Red Hat Inc. SPDX-License-Identifier: MIT
+// see upstream/i2c/ and README.md for the original sources and license
 #include "kernel/nouveau_edid.h"
 
 struct saved_reg { uint32_t address, mask, value; };
@@ -140,7 +138,7 @@ static bool bit_block(struct ddc *d, unsigned block, uint8_t *data)
 	if (ok) ok = start(d) && write_byte(d,0xa0) && write_byte(d,(uint8_t)((block & 1) * 128)) &&
 	    start(d) && write_byte(d,0xa1);
 	for (unsigned i = 0; ok && i < 128; i++) ok = read_byte(d,&data[i],i == 127);
-	/* Even a timeout gets a small independent cleanup budget for STOP. */
+	// even a timeout gets a small independent cleanup budget for STOP
 	unsigned budget = d->budget;
 	d->budget = 3000;
 	if (!stop(d)) ok = false;
@@ -148,13 +146,13 @@ static bool bit_block(struct ddc *d, unsigned block, uint8_t *data)
 	return ok;
 }
 
-/* GM200 offsets differ from the G94 AUX block. Request ownership for the
- * session; no DPCD/link-training writes are issued. */
+// GM200 offsets differ from the G94 AUX block. request ownership for the
+// session; no DPCD/link training writes are issued
 static bool aux_begin(struct ddc *d)
 {
 	uint32_t ctrl = d->aux + 0x24;
 	if (!wait_bits(d,ctrl,0x07710000,0,1000)) { d->r->status = NOUVEAU_DDC_BUSY; return false; }
-	/* Restore autodpcd after the transaction registers, before releasing PAD. */
+	// restore autodpcd after the transaction registers, before releasing PAD
 	save(d,d->aux + 0x38,0x10000);
 	save(d,ctrl,0x0000f1ff);
 	save(d,d->aux + 0x20,UINT32_MAX);
@@ -192,11 +190,11 @@ static bool aux_packet(struct ddc *d, uint8_t command, uint8_t address,
 		if (!wait_bits(d,ctrl_reg,0x10000,0,2000)) return false;
 		uint32_t stat = rd(d,d->aux + 0x28);
 		d->r->last_status = stat;
-		wr(d,d->aux + 0x28,stat); /* W1C acknowledgement, as NVKM's mask(0,0). */
+		wr(d,d->aux + 0x28,stat); // W1C acknowledgement, as NVKM's mask(0,0)
 		if (stat & 0x100) { d->r->status = NOUVEAU_DDC_TIMEOUT; return false; }
 		if (stat & 0xe00) { d->r->status = NOUVEAU_DDC_IO; return false; }
 		unsigned reply = (stat >> 16) & 15;
-		if (reply == 2 || reply == 8) continue; /* native/I2C DEFER */
+		if (reply == 2 || reply == 8) continue; // native/I2C DEFER
 		if (reply) { d->r->status = NOUVEAU_DDC_NACK; return false; }
 		if (command & 1) {
 			unsigned count = stat & 31;
@@ -263,7 +261,7 @@ void nouveau_ddc_read(const struct nouveau_ddc_io *io,
 		bool ok = aux ? aux_block(&d,0,r->data) : bit_block(&d,0,r->data);
 		if (ok) {
 			r->bytes = 128;
-			/* Never trust the extension count before base EDID validation. */
+			// never trust the extension count before base EDID validation
 			struct nouveau_edid base;
 			if (!nouveau_edid_parse(r->data,128,&base)) r->status = NOUVEAU_DDC_EDID_INVALID;
 			else {
@@ -274,10 +272,10 @@ void nouveau_ddc_read(const struct nouveau_ddc_io *io,
 					if (!ok) { r->extensions_unread = true; break; }
 					r->bytes += 128;
 				}
-				r->status = NOUVEAU_DDC_OK; /* base remains usable on extension failure */
+				r->status = NOUVEAU_DDC_OK; // base remains usable on extension failure
 			}
 		}
-		/* E-DDC segment pointer is stateful. Reset it after accessing blocks 2+. */
+		// E-DDC segment pointer is stateful. reset it after accessing blocks 2+
 		if (r->bytes > 256 || (r->bytes == 256 && r->extensions_unread)) {
 			enum nouveau_ddc_status status = r->status;
 			d.budget = 5000;
@@ -289,8 +287,8 @@ void nouveau_ddc_read(const struct nouveau_ddc_io *io,
 		}
 	}
 	if (d.aux_owned) {
-		/* End an outstanding MOT transaction even on NACK/timeout. Reset and
-		 * drop ownership before restoring payload/configuration registers. */
+		// end an outstanding MOT transaction even on NACK/timeout. reset and
+		// drop ownership before restoring payload/configuration registers
 		enum nouveau_ddc_status status = r->status;
 		uint32_t last_control = r->last_control, last_status = r->last_status;
 		d.budget = 5000;

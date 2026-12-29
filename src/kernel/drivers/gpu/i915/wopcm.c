@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Single-owner, boot-only MTL primary GT probe. IFWI owns partitioning
- * on devices with a separate media GT. Never program the lock registers. */
+// single owner, boot only MTL primary GT probe. IFWI owns partitioning
+// on devices with a separate media GT. never program the lock registers
 #include "kernel/log.h"
 #include "kernel/timer.h"
 #include "kernel/vmm.h"
@@ -22,8 +22,8 @@
 #define SZ_2M (2U << 20)
 #define SZ_8M (8U << 20)
 
-/* MTL primary GT has RCS0, BCS0 and CCS0. VDBOX, VEBOX and GSC
- * belong to the separate media GT and are outside this lease. */
+// MTL primary GT has RCS0, BCS0 and CCS0. VDBOX, VEBOX and GSC
+// belong to the separate media GT and are outside this lease
 struct primary_wake {
 	volatile u32 *gt, *render;
 	const volatile u32 *gt_ack, *render_ack;
@@ -55,8 +55,8 @@ struct intel_uncore {
 	bool invalid, reset_seen;
 };
 
-/* Observers can skip the settle delay only if no reset was seen.
- * After issuing our own reset the first read may already show completion. */
+// observers can skip the settle delay only if no reset was seen.
+// after issuing our own reset the first read may already show completion
 #define RESET_DOMAINS (GEN6_GRDOM_FULL | GEN11_GRDOM_GUC)
 static const char *
 wait_reset(const volatile u32 *reset, const struct primary_wake *w, bool issued)
@@ -74,7 +74,7 @@ wait_reset(const volatile u32 *reset, const struct primary_wake *w, bool issued)
 		if (issued && (value & ~GEN11_GRDOM_GUC))
 			return "concurrent GT reset";
 		uint64_t now = timer_monotonic_ns();
-		/* gen6_hw_domain_reset: 2 ms acknowledgement, 50 us settling. */
+		// gen6_hw_domain_reset: 2 ms acknowledgement, 50 us settling
 		if (!cleared) {
 			if (now - start >= 2000000ULL)
 				return "GT reset timeout";
@@ -115,7 +115,7 @@ intel_uncore_read(struct intel_uncore *uc, i915_reg_t reg)
 #include "upstream/drivers/gpu/drm/i915/gt/uc/abi/guc_errors_abi.h"
 #include "upstream/drivers/gpu/drm/i915/gt/uc/intel_guc_fw.c.inc"
 
-/* Only wait for boot after our own DMA has finished. */
+// only wait for boot after our own DMA has finished
 static const char *
 observe_load(struct intel_uncore *uc, const struct primary_wake *w, struct i915_guc_info *g, bool boot)
 {
@@ -185,8 +185,8 @@ check_layout(struct intel_uncore *uc, const struct primary_wake *w, struct i915_
 		return "invalid GT read";
 	if (!locked)
 		return "missing firmware lock";
-	/* As in intel_wopcm_init(), use the larger bound only for a
-	 * pre-locked partition outside the driver's control. */
+	// as in intel_wopcm_init(), use the larger bound only for a
+	// pre locked partition outside the driver's control
 	u32 limit = (shim & GUC_IS_PRIVILEGED ? GEN11_WOPCM_SIZE : MAX_WOPCM_SIZE)
 	    - ICL_WOPCM_HW_CTX_RESERVED;
 	if (!base || !size || base > limit || size > limit - base)
@@ -214,9 +214,9 @@ wait_ack(const struct primary_wake *w, bool asserted)
 	return false;
 }
 
-/* intel_reset_guc() and __intel_uc_reset_hw() for MTL. Only the
- * explicit reset trial has a writable GDRST lease. No retries on MTL.
- * The probe must never take down a controller already owned by firmware. */
+// intel_reset_guc() and __intel_uc_reset_hw() for MTL. only the
+// explicit reset trial has a writable GDRST lease. no retries on MTL.
+// the probe must never take down a controller already owned by firmware
 static const char *
 reset_idle_guc(struct intel_uncore *uc, struct i915_guc_info *g)
 {
@@ -267,7 +267,7 @@ ct_sample(struct intel_uncore *uc, struct i915_frame_probe *p)
 {
 	bool success = false;
 	p->polls++;
-	p->dma = p->status = UINT32_MAX; /* Not sampled after an earlier failure. */
+	p->dma = p->status = UINT32_MAX; // not sampled after an earlier failure
 	p->reset = *uc->reset;
 	if (p->reset)
 		return CT_RESET;
@@ -296,9 +296,9 @@ ct_ready(struct intel_uncore *uc)
 	return ct_sample(uc, &p) == CT_READY;
 }
 
-/* Forcewake acknowledgement alone does not establish GuC readiness.
- * Only wait before submission, while authenticated and with DMA idle.
- * Never retry a command or attempt a reset with live scanout mappings. */
+// forcewake acknowledgement alone does not establish GuC readiness.
+// only wait before submission, while authenticated and with DMA idle.
+// never retry a command or attempt a reset with live scanout mappings
 static const char *
 frame_ready(struct intel_uncore *uc, struct i915_frame_probe *p)
 {
@@ -319,9 +319,9 @@ frame_ready(struct intel_uncore *uc, struct i915_frame_probe *p)
 	return "GuC ready timeout before frame";
 }
 
-/* Boot has a single mailbox owner and holds both forcewake domains.
- * Match intel_guc_send_mmio's posting read and BUSY extension. Bound
- * RETRY too, and never replay an unanswered request. */
+// boot has a single mailbox owner and holds both forcewake domains.
+// match intel_guc_send_mmio's posting read and BUSY extension. bound
+// RETRY too, and never replay an unanswered request
 static const char *
 ct_request(struct intel_uncore *uc, struct i915_guc_info *g,
     volatile u32 *notify, const u32 *msg, unsigned len, u32 expected)
@@ -376,20 +376,20 @@ ct_request(struct intel_uncore *uc, struct i915_guc_info *g,
 	return "retry limit";
 }
 
-/* One synchronous exchange on freshly enabled CTBs. No IRQ consumer or
- * scheduler can race us. Leave unsolicited messages for a future consumer. */
+// one synchronous exchange on freshly enabled CTBs. no IRQ consumer or
+// scheduler can race us. leave unsolicited messages for a future consumer
 static void
 ct_sync(const volatile void *line)
 {
-	/* The staging flush already checked CLFLUSH and 64-byte cache lines.
-	 * Publish CPU writes or discard stale reads of GuC-owned fields. */
+	// the staging flush already checked CLFLUSH and 64 byte cache lines.
+	// publish CPU writes or discard stale reads of GuC owned fields
 	__asm__ volatile ("clflush (%0); mfence" : : "r"(line) : "memory");
 }
 
 #include "upstream/drivers/gpu/drm/i915/gt/uc/intel_guc_fwif.h.inc"
 
-/* The resident test has its own pages immediately before the CT blob.
- * Never dereference a GPU-supplied address or assume physical adjacency. */
+// the resident test has its own pages immediately before the CT blob.
+// never dereference a GPU supplied address or assume physical adjacency
 static volatile u32 *
 bcs_page(const struct i915_buffer *pool, unsigned index)
 {
@@ -424,7 +424,7 @@ bcs_data_matches(const struct i915_buffer *pool, unsigned completed)
 static u32
 bcs_seqno(const struct i915_buffer *pool)
 {
-	/* MI_FLUSH_DW_USE_GTT in the encoded address is a flag, not an offset. */
+	// MI_FLUSH_DW_USE_GTT in the encoded address is a flag, not an offset
 	volatile u32 *status = bcs_page(pool, I915_BCS_DATA_PAGES + I915_LRC_STATUS);
 	ct_sync(status);
 	return status[0];
@@ -457,8 +457,8 @@ bcs_wait_copy(struct intel_uncore *uc, struct i915_guc_info *g)
 	return "copy timeout";
 }
 
-/* As in guc_set_lrc_tail, publish the next tail only after the previous
- * breadcrumb and all pixels have been checked. The ring never wraps here. */
+// as in guc_set_lrc_tail, publish the next tail only after the previous
+// breadcrumb and all pixels have been checked. the ring never wraps here
 static bool
 bcs_advance(struct intel_uncore *uc, unsigned slot)
 {
@@ -481,8 +481,8 @@ bcs_advance(struct intel_uncore *uc, unsigned slot)
 	return true;
 }
 
-/* G2H is contiguous in GGTT only. A single event can cross both a
- * physical page boundary and the end of the circular buffer. */
+// G2H is contiguous in GGTT only. a single event can cross both a
+// physical page boundary and the end of the circular buffer
 enum { G2H_PAGE_WORDS = SZ_4K / sizeof(u32), G2H_WORDS = 4 * G2H_PAGE_WORDS };
 
 static volatile u32 *
@@ -494,8 +494,8 @@ g2h_word(const struct i915_buffer *pool, u32 cursor)
 	return words + cursor % G2H_PAGE_WORDS;
 }
 
-/* intel_workarounds.c bcs_engine_wa_init. Pair the per-context
- * fast-color BLT with round-robin arbitration while GT wake is held. */
+// intel_workarounds.c bcs_engine_wa_init. pair the per context
+// fast color BLT with round robin arbitration while GT wake is held
 static bool
 bcs_arbitration(struct intel_uncore *uc)
 {
@@ -519,10 +519,10 @@ bcs_arbitration(struct intel_uncore *uc)
 	return pci_mmio_release(&lease) && ok;
 }
 
-/* A tail snapshot can contain multiple messages. Validate the entire
- * snapshot before publishing a new head. Only log flush notifications
- * are unsolicited here (logging and relay disabled). Never treat one
- * as a scheduling acknowledgement or consume an unknown event. */
+// a tail snapshot can contain multiple messages. validate the entire
+// snapshot before publishing a new head. only log flush notifications
+// are unsolicited here (logging and relay disabled). never treat one
+// as a scheduling acknowledgement or consume an unknown event
 static const char *
 context_events(struct intel_uncore *uc, struct i915_frame_probe *probe,
     const char *phase, u32 read, u32 tail, u32 expected, bool *done, u32 *notices)
@@ -580,8 +580,8 @@ context_events(struct intel_uncore *uc, struct i915_frame_probe *probe,
 	return NULL;
 }
 
-/* Write only the next pair of cache lines. The previous request may
- * still be executing its interrupt and arbitration epilogue. */
+// write only the next pair of cache lines. the previous request may
+// still be executing its interrupt and arbitration epilogue
 static bool
 advance_frame(struct intel_uncore *uc)
 {
@@ -613,7 +613,7 @@ struct context_request {
 	uint64_t start;
 };
 
-/* Single BSP owner. These descriptors belong to the retained CT pool. */
+// single BSP owner. these descriptors belong to the retained CT pool
 static struct context_request live_request;
 
 static const char *
@@ -668,9 +668,9 @@ wait_context(struct intel_uncore *uc, struct i915_frame_probe *probe,
 	return NULL;
 }
 
-/* One outstanding fast request. Registration has no reply. For a single
- * LRC with a populated ring, MODE_SET(ENABLE) also submits the batch.
- * Requests and events span at most two lines each, including ring wrap. */
+// one outstanding fast request. registration has no reply. for a single
+// LRC with a populated ring, MODE_SET(ENABLE) also submits the batch.
+// requests and events span at most two lines each, including ring wrap
 static const char *
 bcs_exchange(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *notify,
     volatile struct guc_ct_buffer_desc *tx, volatile struct guc_ct_buffer_desc *rx,
@@ -765,8 +765,8 @@ bcs_exchange(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *not
 		*notify = GUC_SEND_TRIGGER;
 		uint64_t start = timer_monotonic_ns();
 		struct context_request request = {tx, rx, previous, cursor, read, phase, start};
-		/* Hand off only the final live submission. Registration, boot
-		 * trials and teardown still consume their replies inline. */
+		// hand off only the final live submission. registration, boot
+		// trials and teardown still consume their replies inline
 		if ((op == OPEN_FRAME || op == NEXT_FRAME) && phase == last_phase) {
 			live_request = request;
 			uc->fence = fence;
@@ -777,7 +777,7 @@ bcs_exchange(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *not
 			return error;
 		read = request.read;
 		previous = cursor;
-		/* Boot continues through teardown. Live errors stop further submissions. */
+		// boot continues through teardown. live errors stop further submissions
 		if (phase == ENABLE || update)
 			g->copy_status = bcs_wait_copy(uc, g);
 	}
@@ -788,9 +788,9 @@ bcs_exchange(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *not
 	return frame ? NULL : "deregistration confirmed, execution off";
 }
 
-/* A valid reply proves that the GuC read the request. The H2G head
- * and the G2H reply are published on different cache lines. Wait for
- * retirement without reissuing the request or consuming another event. */
+// a valid reply proves that the GuC read the request. the H2G head
+// and the G2H reply are published on different cache lines. wait for
+// retirement without reissuing the request or consuming another event
 static const char *
 ct_log_retired(struct intel_uncore *uc, struct i915_guc_info *g,
     volatile struct guc_ct_buffer_desc *tx, volatile struct guc_ct_buffer_desc *rx,
@@ -815,7 +815,7 @@ ct_log_retired(struct intel_uncore *uc, struct i915_guc_info *g,
 		    (g->ct_boot.tx_head && g->ct_boot.tx_head != cursor))
 			return "pinned, invalid CT descriptor after log control";
 		if (g->ct_boot.rx_tail != 2) {
-			/* Only inspect the next header, never advance past it. */
+			// only inspect the next header, never advance past it
 			volatile u32 *next = g2h_word(uc->pool, 2);
 			ct_sync(next);
 			g->ct_boot.header = next[0];
@@ -839,8 +839,8 @@ ct_exchange(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *noti
 	    !pci_arl_p_display_current(uc->owner) || !ct_ready(uc))
 		return "transport unavailable";
 
-	/* GGTT adjacency does not imply physical adjacency. The trial uses
-	 * two cache lines of H2G and one of G2H. */
+	// GGTT adjacency does not imply physical adjacency. the trial uses
+	// two cache lines of H2G and one of G2H
 	size_t first = pool->pinned - I915_GUC_CT_PAGES;
 	uintptr_t base = vmm_hhdm_offset();
 	volatile u8 *desc = (void *)(base + pool->object->pages[first]);
@@ -853,8 +853,8 @@ ct_exchange(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *noti
 	if (tx->status || rx->status || tx->head || tx->tail || rx->head || rx->tail)
 		return "queues not empty";
 
-	/* drm-kmod guc_action_control_log(false, false, 0). Preserve the
-	 * disabled log level. Fence 1 is unique for this boot-only request. */
+	// drm-kmod guc_action_control_log(false, false, 0). preserve the
+	// disabled log level. fence 1 is unique for this boot only request
 	const u32 action[] = { INTEL_GUC_ACTION_UK_LOG_ENABLE_LOGGING, 0 };
 	u32 cursor = 0;
 	if (!i915_ct_write(send, 0, &cursor, 1, action, 2, false))
@@ -901,8 +901,8 @@ ct_exchange(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *noti
 			if (reply & GUC_HXG_MSG_0_AUX)
 				return "unexpected response data";
 			if (g->bcs_lrc) {
-				/* The 13-word request fits in the remainder of cache line
-				 * zero. Keep the shared tail at 3 while scheduling is off. */
+				// the 13 word request fits in the remainder of cache line
+				// zero. keep the shared tail at 3 while scheduling is off
 				const char *error = ct_log_retired(uc, g, tx, rx, cursor);
 				if (error) {
 					g->bcs_status = error;
@@ -928,8 +928,8 @@ ct_exchange(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *noti
 static const char *
 ct_enable(struct intel_uncore *uc, struct i915_guc_info *g)
 {
-	/* intel_guc_ct_enable registers receive first. Two 2 KiB descriptors
-	 * share page zero, followed by one send and four receive pages. */
+	// intel_guc_ct_enable registers receive first. two 2 KiB descriptors
+	// share page zero, followed by one send and four receive pages
 	_Static_assert(I915_GUC_CT_PAGES == 1 + 1 + 4, "CT blob layout");
 	_Static_assert(HOST2GUC_SELF_CFG_REQUEST_MSG_LEN == GEN11_SOFT_SCRATCH_COUNT,
 	    "primary mailbox size");
@@ -975,8 +975,8 @@ upload_idle(struct intel_uncore *uc)
 	    !intel_uncore_read(uc, DMA_CTRL);
 }
 
-/* intel_guc_write_params, guc_prepare_xfer and uc_fw_xfer. Only use
- * fixed MMIO destinations, independent of the staged firmware bytes. */
+// intel_guc_write_params, guc_prepare_xfer and uc_fw_xfer. only use
+// fixed MMIO destinations, independent of the staged firmware bytes
 static const char *
 upload_guc(struct intel_uncore *uc, struct i915_guc_info *g)
 {
@@ -988,8 +988,8 @@ upload_guc(struct intel_uncore *uc, struct i915_guc_info *g)
 		return "skipped, GT changed";
 
 	volatile u32 *base = uc->write_regs;
-	/* guc_ggtt_invalidate(): the firmware and ADS PTEs were installed
-	 * after reset, before CT exists. Use the Gen12 MMIO path once. */
+	// guc_ggtt_invalidate(): the firmware and ADS PTEs were installed
+	// after reset, before CT exists. use the Gen12 MMIO path once
 	base[(GEN12_GUC_TLB_INV_CR.reg - GUC_STATUS.reg) / 4] = GEN12_GUC_TLB_INV_CR_INVALIDATE;
 	for (unsigned i = 0; i <= GUC_CTL_MAX_DWORDS; i++)
 		base[(SOFT_SCRATCH(i).reg - GUC_STATUS.reg) / 4] = prep->writes[i].value;
@@ -1021,7 +1021,7 @@ upload_guc(struct intel_uncore *uc, struct i915_guc_info *g)
 			break;
 		__asm__ volatile ("pause");
 	}
-	/* Mask off only UOS_MOVE, even on timeout. Never retry or unpin. */
+	// mask off only UOS_MOVE, even on timeout. never retry or unpin
 	if (*uc->reset || !wake_matches(uc->wake, true))
 		return "GT changed during DMA";
 	*ctrl = __MASKED_FIELD(UOS_MOVE, 0);
@@ -1038,7 +1038,7 @@ upload_guc(struct intel_uncore *uc, struct i915_guc_info *g)
 static const char *
 sample(struct intel_uncore *uc, struct i915_guc_info *g)
 {
-	/* A pre-existing kernel request isn't ours to drop. Only change bit 0. */
+	// a pre existing kernel request isn't ours to drop. only change bit 0
 	const struct primary_wake *w = uc->wake;
 	if (!wake_matches(w, false))
 		return "forcewake busy";
@@ -1064,7 +1064,7 @@ sample(struct intel_uncore *uc, struct i915_guc_info *g)
 					    intel_uncore_read(uc, GUC_STATUS) == GS_MIA_IN_RESET &&
 					    i915_guc_bind(uc->pool, uc->windows);
 					g->pin_status = bound ? "GGTT pinned, DMA off" : "GGTT bind failed";
-					/* Never free pages after losing proof of controller quiescence. */
+					// never free pages after losing proof of controller quiescence
 					if (bound && (intel_uncore_read(uc, DMA_CTRL) ||
 					    intel_uncore_read(uc, GUC_STATUS) != GS_MIA_IN_RESET))
 						g->pin_status = "GT changed, pins retained";
@@ -1084,15 +1084,15 @@ sample(struct intel_uncore *uc, struct i915_guc_info *g)
 			result = "forcewake lost";
 		}
 	}
-	/* Clear both requests even when just one domain acknowledged. */
+	// clear both requests even when just one domain acknowledged
 	*w->render = __MASKED_FIELD(FORCEWAKE_KERNEL, 0);
 	*w->gt = __MASKED_FIELD(FORCEWAKE_KERNEL, 0);
 	return wait_ack(w, false) ? result : "forcewake release timeout";
 }
 
-/* One BSP presentation owner. Retain the successful boot mappings, but
- * hold forcewake from submission through completion. Both the PCI
- * lease and wake descriptor passed to the boot probe were stack values. */
+// one BSP presentation owner. retain the successful boot mappings, but
+// hold forcewake from submission through completion. both the PCI
+// lease and wake descriptor passed to the boot probe were stack values
 static struct {
 	struct intel_uncore uc;
 	struct primary_wake wake;
@@ -1148,8 +1148,8 @@ frame_exchange(u64 root, struct i915_flip_stats *stats, enum context_op op)
 	struct i915_frame_probe *probe = &stats->guc;
 	if (!presenter.active)
 		return "GuC channel inactive";
-	/* Any uncertain completion poisons this channel. Never rebuild a live
-	 * context, switch its PPGTT, or recycle its pinned memory on error. */
+	// any uncertain completion poisons this channel. never rebuild a live
+	// context, switch its PPGTT, or recycle its pinned memory on error
 	presenter.active = false;
 	if (!pci_arl_p_display_current(uc->owner) || !wake_matches(uc->wake, false) ||
 	    (op != CLOSE_FRAMES && uc->frame_seqno == UINT32_MAX) ||
@@ -1190,7 +1190,7 @@ frame_exchange(u64 root, struct i915_flip_stats *stats, enum context_op op)
 			error = "GuC unavailable after frame";
 	}
 	if (!error && op != CLOSE_FRAMES)
-		return NULL; /* Keep forcewake and the sole ring slot until finish. */
+		return NULL; // keep forcewake and the sole ring slot until finish
 	return finish_exchange(stats, op, error);
 }
 

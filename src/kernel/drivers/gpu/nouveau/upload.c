@@ -1,5 +1,5 @@
-/* SPDX-License-Identifier: BSD-2-Clause
- * Reversible instance upload, independent of the MMIO transport. */
+// SPDX-License-Identifier: BSD-2-Clause
+// reversible instance upload, independent of the MMIO transport
 #include "kernel/nouveau_upload.h"
 static bool owned(struct nouveau_upload *u)
 {
@@ -32,8 +32,8 @@ enum nouveau_upload_status nouveau_upload_restore(struct nouveau_upload *u)
 	    u->state!=NOUVEAU_UPLOAD_QUARANTINED)) return NOUVEAU_UPLOAD_INVALID;
 	u->state=NOUVEAU_UPLOAD_QUARANTINED;
 	if(!owned(u)) return NOUVEAU_UPLOAD_NOT_OWNED;
-	/* Continue past a failed write so every original DWORD gets a restore
-	 * attempt; read-back is mandatory even when callbacks report success. */
+	// continue past a failed write so every original DWORD gets a restore
+	// attempt; read back is mandatory even when callbacks report success
 	bool ok=true;
 	for(size_t i=0;i<u->length/4;i++)
 		if(!u->io->write32(u->io->context,u->address+i*4,u->backup[i])) ok=false;
@@ -49,7 +49,7 @@ enum nouveau_upload_status nouveau_upload_image(struct nouveau_upload *u,const u
 	if(!u || u->state!=NOUVEAU_UPLOAD_SAVED || !image || ((uintptr_t)image&3))
 		return NOUVEAU_UPLOAD_INVALID;
 	if(!owned(u)) return NOUVEAU_UPLOAD_NOT_OWNED;
-	/* Aliasing the backup could destroy rollback data while uploading. */
+	// aliasing the backup could destroy rollback data while uploading
 	uintptr_t a=(uintptr_t)image,b=(uintptr_t)u->backup;
 	if(a>UINTPTR_MAX-u->length || b>UINTPTR_MAX-u->length ||
 	    (a<b+u->length && b<a+u->length)) return NOUVEAU_UPLOAD_INVALID;

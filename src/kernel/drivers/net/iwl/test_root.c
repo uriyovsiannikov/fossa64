@@ -1,4 +1,4 @@
-/* Use the image builder's host implementations of the kernel services. */
+// use the image builder's host implementations of the kernel services
 #define main populate_root_main
 #include "../../../../tools/populate_root.c"
 #undef main

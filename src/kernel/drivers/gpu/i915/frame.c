@@ -15,8 +15,8 @@
 #define SAMPLE_NS 90000000ULL
 #define PERIODS 3U
 
-/* Measure whole frames. A missed edge, timer stall or variable cadence
- * invalidates the sample. Unsigned subtraction handles counter rollover. */
+// measure whole frames. a missed edge, timer stall or variable cadence
+// invalidates the sample. unsigned subtraction handles counter rollover
 static uint32_t
 measure(const volatile uint32_t *counter)
 {
@@ -95,8 +95,8 @@ i915_frame_sample(const struct pci_device_lease *claim,
 	return "verified against EDID timing";
 }
 
-/* The integrated display cannot hot-unplug. Install once before userspace
- * starts and keep the read-only mapping and PCI claim for the boot. */
+// the integrated display cannot hot unplug. install once before userspace
+// starts and keep the read only mapping and PCI claim for the boot
 #define TRANS_A_CONF 0x70008U
 #define TRANS_A_MASK ((3U << 30) | (7U << 21))
 #define TRANS_A_ACTIVE (3U << 30)
@@ -106,8 +106,8 @@ static const volatile uint32_t *pipe_a;
 static struct i915_flip flips;
 static struct i915_flip_stats stats;
 
-/* Snapshot on the same BSP path as presentation. No register reads,
- * physical addresses, client cookies or per-client pointers. */
+// snapshot on the same BSP path as presentation. no register reads,
+// physical addresses, client cookies or per client pointers
 bool
 i915_flip_stats(struct i915_flip_stats *out)
 {
@@ -179,8 +179,8 @@ i915_vblank_attach(void)
 	return flips.pipe && !flips.failed && i915_irq_start(&owner, &display_bar);
 }
 
-/* Keep the boot staging path available for incompatible sources. A
- * direct stream owns a separate immutable PPGTT until GuC retires it. */
+// keep the boot staging path available for incompatible sources. a
+// direct stream owns a separate immutable PPGTT until GuC retires it
 static struct i915_buffer staging, tables, imported, direct_tables;
 static bool direct;
 
@@ -201,7 +201,7 @@ close_stream(void)
 	}
 	return true;
 }
-/* Borrowed only for the synchronous BSP presentation below. */
+// borrowed only for the synchronous BSP presentation below
 static const struct os_drm_compose *composition;
 static uint64_t stage_start, submit_start, issued, wait_start, submit_end;
 
@@ -212,8 +212,8 @@ copy_frame(unsigned target, const struct shm_object *source,
 	stage_start = timer_monotonic_ns();
 	static struct i915_blt_batch batch;
 	const struct i915_snapshot *s = i915_boot_snapshot();
-	/* Switching objects mid-session falls back to staging until leave.
-	 * flip_show resets the damage history on an object or pitch change. */
+	// switching objects mid session falls back to staging until leave.
+	// flip_show resets the damage history on an object or pitch change
 	if (direct && (source != imported.object || update->pitch != imported.pitch) &&
 	    !close_stream())
 		return false;
@@ -253,7 +253,7 @@ finish_frame(void)
 	submit_end = timer_monotonic_ns();
 	if (stats.copy_error)
 		return false;
-	/* Completion and the subsequent display latch are independent. */
+	// completion and the subsequent display latch are independent
 	stats.bcs_completed++;
 	return true;
 }
@@ -264,8 +264,8 @@ i915_bcs_present_active(void)
 	return flips.pipe && flips.copy && !flips.failed;
 }
 
-/* Acquired once, before the read-only counter attaches. Keep the claim,
- * both guarded GSM leases and every pinned page until shutdown. */
+// acquired once, before the read only counter attaches. keep the claim,
+// both guarded GSM leases and every pinned page until shutdown
 bool
 i915_flip_attach(const struct pci_device_info *device, const struct boot_info *boot)
 {
@@ -290,7 +290,7 @@ i915_flip_attach(const struct pci_device_info *device, const struct boot_info *b
 	    i915_check_pipe_a(&owner, &bar, &s->link))
 		goto fail;
 	for (unsigned i = 0; i < 2; i++) {
-		/* Align the lease, but leave all PTEs preceding the guard untouched. */
+		// align the lease, but leave all PTEs preceding the guard untouched
 		uint32_t guard = start[i] - 1, prefix = guard % 512;
 		size_t length = count + prefix;
 		bool tail = bcs && s->memory.uninitialized_windows && guard_page >= guard + count &&
@@ -348,7 +348,7 @@ fail:
 		(void)i915_buffer_release(&tables);
 		(void)i915_buffer_release(&staging);
 	}
-	/* Nothing has been armed. Do not free pages on an uncertain rollback. */
+	// nothing has been armed. do not free pages on an uncertain rollback
 	if (!i915_unbind_pair(flips.buffers, flips.windows))
 		return false;
 	for (unsigned i = 0; i < 2; i++)
@@ -360,8 +360,8 @@ fail:
 	return false;
 }
 
-/* These calls run on the console's BSP syscall path. No page is
- * released or rebound while the hardware might still reference it. */
+// these calls run on the console's BSP syscall path. no page is
+// released or rebound while the hardware might still reference it
 int
 i915_compose(const struct shm_object *source, const struct os_framebuffer_present *update,
     const struct os_drm_compose *plan)
@@ -392,10 +392,10 @@ i915_flip_present(const struct shm_object *source, const struct os_framebuffer_p
 	uint64_t enter = flips.copy ? timer_monotonic_ns() : 0;
 	if (i915_flip_show(&flips, (uintptr_t)source, source, update)) {
 		if (!first) {
-			/* Frame counter wraps modulo 2^32. Long gaps may be idle. */
+			// frame counter wraps modulo 2^32. long gaps may be idle
 			uint32_t gap = flips.sequence - stats.last_sequence;
-			/* Exclude session starts and long pauses. Account for
-			 * both GGTT checks separately from the copy engine. */
+			// exclude session starts and long pauses. account for
+			// both GGTT checks separately from the copy engine
 			if (flips.copy && gap && gap <= 3 && last <= enter &&
 			    enter <= stage_start && stage_start <= submit_start &&
 			    submit_start <= issued && issued <= wait_start &&
@@ -440,8 +440,8 @@ i915_flip_present(const struct shm_object *source, const struct os_framebuffer_p
 		klog("\n");
 	} else
 		klog("i915: flips disabled after surface or timing mismatch\n");
-	/* The firmware buffer missed earlier damage. Request a full repaint
-	 * only when its address is confirmed live again. */
+	// the firmware buffer missed earlier damage. request a full repaint
+	// only when its address is confirmed live again
 	if (!i915_flip_at_boot(&flips)) {
 		klog("i915: firmware surface unconfirmed, repaint blocked\n");
 		return -EIO;
@@ -450,8 +450,8 @@ i915_flip_present(const struct shm_object *source, const struct os_framebuffer_p
 	return -EAGAIN;
 }
 
-/* PAGE_FLIP has no damage list. The event describes the latch observed
- * by arm(), even if another frame starts before userspace reads it. */
+// PAGE_FLIP has no damage list. the event describes the latch observed
+// by arm(), even if another frame starts before userspace reads it
 int
 i915_page_flip(const struct shm_object *source, uint32_t pitch, uint32_t *sequence,
     uint64_t *timestamp_ns)
@@ -477,8 +477,8 @@ i915_flip_leave(const struct shm_object *source)
 	if (!flips.armed || (source && flips.stream != (uintptr_t)source))
 		return true;
 	i915_cursor_hide();
-	/* A poisoned channel can report inactive without retirement.
-	 * Quarantine both source and tables on any uncertain completion. */
+	// a poisoned channel can report inactive without retirement.
+	// quarantine both source and tables on any uncertain completion
 	if (flips.copy && !flips.failed && !close_stream()) {
 		stats.failures++;
 		flips.failed = true;

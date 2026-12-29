@@ -3,7 +3,7 @@
 #include "kernel/log.h"
 #include "kernel/timer.h"
 
-/* Intel CNP I219-V (7), as identified by FreeBSD's e1000_hw.h. */
+// Intel CNP I219-V (7), as identified by FreeBSD's e1000_hw.h
 #define I219_VENDOR 0x8086U
 #define I219_DEVICE 0x15bcU
 #define I219_STATUS 0x0008U
@@ -77,8 +77,8 @@ report(const volatile uint32_t *registers)
 	}
 }
 
-/* The CNP PHY exposes its basic Clause 22 registers at address 2.
- * Follow the ICH8/PCH software ownership protocol before using MDIC. */
+// the CNP PHY exposes its basic Clause 22 registers at address 2.
+// follow the ICH8/PCH software ownership protocol before using MDIC
 static bool
 wait_bits(const volatile uint32_t *reg, uint32_t mask, uint32_t expected,
     uint32_t *value)
@@ -126,7 +126,7 @@ report_phy(volatile uint32_t *registers)
 		return;
 	}
 
-	/* BMSR link status is latch-low: use the second read. */
+	// BMSR link status is latch low: use the second read
 	bool ok = phy_read(registers, 2, &id_high) &&
 	    phy_read(registers, 3, &id_low) &&
 	    phy_read(registers, 1, &basic_status) &&

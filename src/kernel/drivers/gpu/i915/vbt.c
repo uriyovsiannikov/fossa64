@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Intel graphics OpRegion and Video BIOS Table. See README.md. */
+// Intel graphics OpRegion and Video BIOS Table. see README.md
 #include <string.h>
 #include "kernel/i915.h"
 #include "kernel/heap.h"
@@ -54,9 +54,9 @@ parse(const uint8_t *p, size_t length, struct i915_vbt *out)
 	uint8_t sum = 0;
 	for (size_t i = 0; i < size; i++)
 		sum += p[i];
-	/* Some 7d51 OpRegion images contain an OEM-modified BDB 261.
-	 * Retain only the known single-panel route as an advisory hint.
-	 * A bad checksum must never authorize an AUX transaction. */
+	// some 7d51 OpRegion images contain an OEM modified BDB 261.
+	// retain only the known single panel route as an advisory hint.
+	// a bad checksum must never authorize an AUX transaction
 	bool advisory = sum && word(p + offset + 16) == 261 &&
 	    !memcmp(p, "$VBT METEORLAKE", 15);
 	if (sum && !advisory)
@@ -72,7 +72,7 @@ parse(const uint8_t *p, size_t length, struct i915_vbt *out)
 		size_t bytes = word(bdb + pos + 1);
 		pos += 3;
 		if (id == 53 && pos < end && bdb[pos] >= 3) {
-			/* MIPI sequence v3 uses an extended block length. */
+			// MIPI sequence v3 uses an extended block length
 			if (end - pos < 5)
 				return false;
 			bytes = dword(bdb + pos + 1);

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
+// SPDX-License-Identifier: BSD-2-Clause
 #include "kernel/nouveau_edid.h"
 #include "kernel/log.h"
 #include "kernel/timer.h"
@@ -78,7 +78,7 @@ void nouveau_ddc_probe_log(const struct pci_device_lease *claim,
 	struct native_io native = {.regs = address};
 	struct nouveau_ddc_io io = {&native,read_reg,write_reg,delay_us};
 	uint16_t connected = 0;
-	/* Try DP before the alternate TMDS entry sharing its connector. */
+	// try DP before the alternate TMDS entry sharing its connector
 	for (unsigned pass=0; pass<2; pass++) {
 		for (unsigned i=0; i<bios->output_count; i++) {
 			const struct nouveau_dcb_output *o=&bios->outputs[i];

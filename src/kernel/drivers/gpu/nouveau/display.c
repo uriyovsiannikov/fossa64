@@ -1,30 +1,28 @@
-/*
- * Copyright 2016 Red Hat Inc.
- *
- * Permission is hereby granted, free of charge, to any person obtaining a
- * copy of this software and associated documentation files (the "Software"),
- * to deal in the Software without restriction, including without limitation
- * the rights to use, copy, modify, merge, publish, distribute, sublicense,
- * and/or sell copies of the Software, and to permit persons to whom the
- * Software is furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in
- * all copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
- * THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
- * OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
- * ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
- * OTHER DEALINGS IN THE SOFTWARE.
- *
- * Authors: Ben Skeggs <bskeggs@redhat.com>
- */
-/* NVKM GF119/GM200 display state and NV907D head methods used by GP102.
- * Copyright 2012, 2014, 2016, 2018 Red Hat Inc. SPDX-License-Identifier: MIT
- * Adapted from Linux v6.12; see upstream/display/ and README.md.
- * This module reads state and builds CPU-side timing packets only. */
+// Copyright 2016 Red Hat Inc.
+//
+// Permission is hereby granted, free of charge, to any person obtaining a
+// copy of this software and associated documentation files (the "Software"),
+// to deal in the Software without restriction, including without limitation
+// the rights to use, copy, modify, merge, publish, distribute, sublicense,
+// and/or sell copies of the Software, and to permit persons to whom the
+// Software is furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+// THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
+// OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+// ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+// OTHER DEALINGS IN THE SOFTWARE.
+//
+// Authors: Ben Skeggs <bskeggs@redhat.com>
+// NVKM GF119/GM200 display state and NV907D head methods used by GP102.
+// Copyright 2012, 2014, 2016, 2018 Red Hat Inc. SPDX-License-Identifier: MIT
+// adapted from Linux v6.12; see upstream/display/ and README.md.
+// this module reads state and builds CPU side timing packets only
 #include "kernel/nouveau_display.h"
 
 #define READ(reg, target) do { if (!read(context,(reg),&(target))) return false; } while (0)
@@ -68,7 +66,7 @@ bool nouveau_display_snapshot(nouveau_display_reader read, void *context,
 	s->head_mask=s->capabilities&15; s->sor_mask=(s->capabilities>>8)&255;
 	if(!s->head_mask || (s->head_mask&~((1U<<s->head_count)-1))) return false;
 	READ(0x610010,s->instance); READ(0x610490,s->core_control);
-	/* Pascal moved these descriptors from 0x61049x to 0x61149x. */
+	// pascal moved these descriptors from 0x61049x to 0x61149x
 	READ(0x611494,s->core_push); READ(0x611498,s->core_limit); READ(0x61149c,s->core_target);
 	READ(0x640000,s->user_put); READ(0x610088,s->interrupt);
 	READ(0x6100ac,s->supervisor); READ(0x6100b0,s->supervisor_enable);
@@ -85,7 +83,7 @@ bool nouveau_display_snapshot(nouveau_display_reader read, void *context,
 		if(!bank(read,context,0x640000+i*0x300,&s->heads[i].arm) ||
 		    !bank(read,context,0x660000+i*0x300,&s->heads[i].asy)) return false;
 		uint32_t x,y;
-		/* VLINE read latches HLINE, as nv50_head_rgpos requires. */
+		// VLINE read latches HLINE, as nv50_head_rgpos requires
 		READ(0x616340+i*0x800,y); READ(0x616344+i*0x800,x);
 		s->heads[i].scan_x=x&65535; s->heads[i].scan_y=y&65535;
 		READ(0x6101d4+i*0x800,s->heads[i].supervisor_mask);
@@ -115,7 +113,7 @@ static unsigned first_bit(uint32_t value)
 static uint32_t xy(unsigned x,unsigned y) { return x|(y<<16); }
 static void header(struct nouveau_display_plan *p,unsigned method,unsigned count)
 {
-	/* NV507C packet: METHOD_COUNT[27:18], byte METHOD_OFFSET[11:2]. */
+	// NV507C packet: METHOD_COUNT[27:18], byte METHOD_OFFSET[11:2]
 	p->words[p->count++]=(count<<18)|method;
 }
 static void data(struct nouveau_display_plan *p,uint32_t value) { p->words[p->count++]=value; }
@@ -202,7 +200,7 @@ bool nouveau_display_surface_plan(unsigned head,uint64_t address,uint64_t vram,
 	    fb->height>(vram-address)/fb->pitch || fb->size<fb->pitch*fb->height) return false;
 	unsigned base=head*0x300;
 	uint32_t format=fb->red_mask_shift==16?0xcf:0xd5;
-	/* head907d_core_set: offset, four consecutive surface methods, viewport. */
+	// head907d_core_set: offset, four consecutive surface methods, viewport
 	uint32_t words[]={ (1U<<18)|(0x460+base),(uint32_t)(address>>8),
 	    (4U<<18)|(0x468+base),(uint32_t)(fb->width|(fb->height<<16)),
 	    0x1000000|(uint32_t)fb->pitch,format<<8,handle,

@@ -4,7 +4,7 @@
 #define UX_HOST_STANDALONE
 #define UX_HOST_SIDE_ONLY
 #define UX_MAX_HCD 4
-/* Root-port connection mask in USBX is a 32-bit ULONG. */
+// root port connection mask in USBX is a 32 bit ULONG
 #define UX_MAX_ROOTHUB_PORT 31
 #define UX_MAX_DEVICES 32
 #define UX_MAX_CLASS_DRIVER 3

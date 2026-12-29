@@ -40,7 +40,7 @@ static void motion(unsigned bits, unsigned offset, int x, int y)
 
 int main(void)
 {
-	/* GM08 has four bytes before its two 16-bit axes. */
+	// GM08 has four bytes before its two 16 bit axes
 	for (int x = -32767; x <= 32767; x++)
 		motion(16, 32, x, -x);
 	for (int x = -127; x <= 127; x++)

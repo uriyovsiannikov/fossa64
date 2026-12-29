@@ -262,8 +262,8 @@ enable_pci_bus_master(void)
 	    device.pci.device, device.pci.function, PCI_COMMAND_OFFSET, 16,
 	    (uint16_t)(command | PCI_COMMAND_BUS_MASTER)))
 		return false;
-	/* Once written, regard Bus Mastering as possibly enabled until readback
-	 * proves the transition succeeded. */
+	// once written, regard Bus Mastering as possibly enabled until readback
+	// proves the transition succeeded
 	device.bus_master_enabled = true;
 	if (!pci_config_read(device.pci.segment, device.pci.bus, device.pci.device,
 	    device.pci.function, PCI_COMMAND_OFFSET, 16, &verified) ||
@@ -366,8 +366,8 @@ allocate_rings(void)
 	return true;
 }
 
-/* The experimental CNP path keeps the firmware-configured PHY alive.
- * Block new transactions and drain the MAC before replacing ring pointers. */
+// the experimental CNP path keeps the firmware configured PHY alive.
+// block new transactions and drain the MAC before replacing ring pointers
 static bool
 i219_quiesce(void)
 {
@@ -392,16 +392,16 @@ static bool
 i219_legacy_receive(void)
 {
 	uint32_t filter, descriptor_control;
-	/* RX is polled. Disable firmware receive interrupt delays so completed
-	 * descriptors can be written back without waiting for a delayed flush. */
+	// RX is polled. disable firmware receive interrupt delays so completed
+	// descriptors can be written back without waiting for a delayed flush
 	return e1000_read(E1000_REG_RFCTL, &filter) && filter != UINT32_MAX &&
 	    e1000_read(E1000_REG_RXDCTL, &descriptor_control) &&
 	    descriptor_control != UINT32_MAX &&
 	    e1000_write(E1000_REG_RFCTL, filter & ~E1000_RFCTL_EXTENDED) &&
 	    e1000_write(E1000_REG_RXCSUM, 0) &&
 	    e1000_write(E1000_REG_RDTR, 0) && e1000_write(E1000_REG_RADV, 0) &&
-	    /* One completed descriptor must be visible even when no interrupt
-	     * or subsequent packet arrives to flush a firmware-sized batch. */
+	    // one completed descriptor must be visible even when no interrupt
+	    // or subsequent packet arrives to flush a firmware sized batch
 	    e1000_write(E1000_REG_RXDCTL,
 		(descriptor_control & ~E1000_RXDCTL_THRESHOLDS) |
 		E1000_RXDCTL_DESCRIPTOR_GRANULARITY |
@@ -414,7 +414,7 @@ program_rings(void)
 	uint64_t tx = device.tx_ring_memory.device_address;
 	uint64_t rx = device.rx_ring_memory.device_address;
 
-	/* Engines are reset/disabled and PCI Bus Mastering is still clear here. */
+	// engines are reset/disabled and PCI Bus Mastering is still clear here
 	return e1000_write(E1000_REG_IMC, UINT32_MAX) &&
 	    e1000_read(E1000_REG_ICR, &(uint32_t){0}) &&
 	    e1000_write(E1000_REG_RCTL, 0) &&
@@ -612,8 +612,8 @@ stop_hardware(void)
 	    !e1000_write(E1000_REG_TCTL, 0))
 		return false;
 	device.engines_enabled = false;
-	/* The reset completion and PCI command readback together establish the
-	 * stop condition. A timeout alone never authorizes freeing DMA memory. */
+	// the reset completion and PCI command readback together establish the
+	// stop condition. a timeout alone never authorizes freeing DMA memory
 	if (!e1000_reset_and_validate(&operations, E1000_STOP_POLL_LIMIT,
 	    &timed_out)) {
 		device.failure = timed_out ? E1000_FAILURE_RESET_TIMEOUT :
@@ -724,8 +724,8 @@ e1000_initialize(void)
 		return false;
 	}
 	device.state = E1000_STATE_INITIALIZED;
-	/* PCI Bus Mastering is the final gate: allocations are pinned, every RX
-	 * descriptor is published, and all ring registers are programmed first. */
+	// PCI Bus Mastering is the final gate: allocations are pinned, every RX
+	// descriptor is published, and all ring registers are programmed first
 	if (!enable_pci_bus_master() || !enable_engines()) {
 		device.failure = E1000_FAILURE_PCI_CONFIG;
 		if (device.bus_master_enabled && stop_hardware())
@@ -824,7 +824,7 @@ e1000_transmit_callback(struct net_device *network_device,
 	slot->in_flight = true;
 	device.tx_tail = next_tail;
 	if (!e1000_write(E1000_REG_TDT, next_tail)) {
-		/* The invalid register write means the device was not doorbelled. */
+		// the invalid register write means the device was not doorbelled
 		(void)dma_device_complete(slot->buffer);
 		slot->dma_owned = false;
 		(void)dma_ring_reclaim(&device.tx_ring, index, true);
@@ -881,7 +881,7 @@ rearm_rx_descriptor(uint32_t index)
 		device.rx[index].dma_owned = false;
 		return false;
 	}
-	/* e1000 RDT returns this completed descriptor to the hardware ring. */
+	// e1000 RDT returns this completed descriptor to the hardware ring
 	return e1000_write(E1000_REG_RDT, index);
 }
 

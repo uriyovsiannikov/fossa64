@@ -1,5 +1,5 @@
-/* SPDX-License-Identifier: BSD-2-Clause
- * Empty GP102 core queue: PUT stays zero, no methods are submitted. */
+// SPDX-License-Identifier: BSD-2-Clause
+// empty GP102 core queue: PUT stays zero, no methods are submitted
 #include "kernel/nouveau_channel.h"
 #include "kernel/nouveau_engine.h"
 #include "kernel/dma.h"
@@ -63,7 +63,7 @@ static bool write_reg(void *ctx,uint32_t reg,uint32_t value)
 	if(reg>=0x611494 && reg<=0x61149c && !(reg&3)) {
 		p->descriptor[(reg-0x611494)/4]=value;return true;
 	}
-	/* This adapter cannot expose a nonzero PUT/doorbell, even by mistake. */
+	// this adapter cannot expose a nonzero PUT/doorbell, even by mistake
 	if(reg==0x640000 && !value) {*p->put=0;return true;}
 	if(reg!=0x610490)return false;
 	return p->engine->io->write32(p->engine->io->context,reg,value);
@@ -98,8 +98,8 @@ static bool release(void *ctx)
 	struct core_probe *p=ctx;uint32_t control;
 	if(!p->held || !engine_bound(p) ||
 	    !read_reg(p,0x610490,&control) || (control&0x801e0003))return false;
-	/* Restore device pointers before giving push storage back to the CPU.
-	 * Status bits are hardware state, not writable configuration snapshots. */
+	// restore device pointers before giving push storage back to the CPU.
+	// status bits are hardware state, not writable configuration snapshots
 	for(unsigned i=0;i<3;i++)p->descriptor[i]=p->saved_descriptor[i];
 	*p->put=p->saved_put;
 	const uint32_t requests=0x01000013;
@@ -158,8 +158,8 @@ void nouveau_core_channel_probe_log(const struct pci_device_lease *claim,
 	bool control_read=read_reg(&p,0x610490,&control);
 	for(unsigned i=0;i<3;i++)descriptor[i]=p.descriptor[i];
 	uint32_t expected_push=(uint32_t)(p.device_address>>8)|3;
-	/* Keep the rejecting readback, rather than reading changing fields again
-	 * while printing a supposedly coherent diagnostic. */
+	// keep the rejecting readback, rather than reading changing fields again
+	// while printing a supposedly coherent diagnostic
 	uint32_t rejected=(put?1U:0)|(!control_read||control==UINT32_MAX?2U:0)|
 	    ((control&0x80000000)?4U:0)|(descriptor[0]!=expected_push?8U:0)|
 	    (descriptor[1]!=0x10000?16U:0)|(descriptor[2]!=1?32U:0);

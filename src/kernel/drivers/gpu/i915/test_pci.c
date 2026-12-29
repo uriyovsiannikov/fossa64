@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Exercise real PCI enumeration, config checks, MMIO leases and the probe
- * with synthetic ECAM and register pages on the build host. */
+// exercise real PCI enumeration, config checks, MMIO leases and the probe
+// with synthetic ECAM and register pages on the build host
 #include <assert.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -97,7 +97,7 @@ bool shm_object_create(size_t count, struct shm_object **out)
 	o->page_count = count;
 	for (size_t i = 0; i < count; i++)
 		o->pages[i] = 0x100000000ULL + ((allocations == 5 ? 6 : allocations) * FRAME_PAGES + i) * PAGE;
-	/* Scatter G2H pages 1 and 3. The boot response stays on page 0. */
+	// scatter G2H pages 1 and 3. the boot response stays on page 0
 	if (presenting && pinning_guc && mode == I915_BCS_PRESENT) {
 		uint64_t last = o->pages[count - 1];
 		o->pages[count - 1] = o->pages[count - 3];
@@ -354,7 +354,7 @@ static void emulate_upload(void)
 	if (*dma_ctrl == 0x110011) {
 		assert(!starts++ && !*gdrst && *guc_status == 1 && pm && *pm == 1);
 		assert((*render_ack & *wake_ack & 1) && *wake_req == 0x10001);
-		assert(guc_status[0xee8 / 4] == 1); /* Gen12 pre-CT GGTT invalidation */
+		assert(guc_status[0xee8 / 4] == 1); // Gen12 pre CT GGTT invalidation
 		assert(guc_status[0x64 / 4] == 0x8602);
 		assert(guc_status[0x180 / 4 + 3] == (registration_mode() ? 0U : 0x4000U));
 		assert(guc_status[0x180 / 4 + 5] == ((0x12000000 + ads_shift * PAGE) >> 11));
@@ -559,7 +559,7 @@ static void test_firmware(void)
 	make_vbt(nvs + 0x400);
 	i915_vbt_boot(&boot, &vbt);
 	assert(vbt.version == 244 && vbt.edp_count == 1);
-	/* Reject an oversized child even with a correct VBT checksum. */
+	// reject an oversized child even with a correct VBT checksum
 	nvs[0x400 + 77]++;
 	nvs[0x400 + 26]--;
 	i915_vbt_boot(&boot, &vbt);
@@ -739,13 +739,13 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 			if (fragmented && index >= 65536 && !(index % 4096))
 				pte = 2;
 			if (opaque_local && !writable && index == 65536)
-				pte = 3; /* foreign local mapping below DSM */
+				pte = 3; // foreign local mapping below DSM
 			if (index == 8191)
-				pte = 0x800003; /* alias */
+				pte = 0x800003; // alias
 			if (index == 8192)
-				pte = 1; /* system memory */
+				pte = 1; // system memory
 			if (index == 8193)
-				pte = 2; /* invalid but nonzero */
+				pte = 2; // invalid but nonzero
 			if (index == (1U << 20) - 1)
 				pte = invalid_local ? UINT64_MAX : 0x800003 + 10000 * PAGE;
 			window[n * PAGE / 8 + i] = pte;
@@ -825,7 +825,7 @@ bool framebuffer_device_info(struct os_framebuffer_info *fb)
 
 bool framebuffer_device_boot_physical(uint64_t *base, uint64_t *size)
 {
-	/* Actual GOP address observed on the 7d51 notebook. */
+	// actual GOP address observed on the 7d51 notebook
 	*base = presenting ? 0x70800000ULL : 0x4000800000ULL;
 	*size = FRAME_PITCH * 2080;
 	return true;
@@ -1024,8 +1024,8 @@ static uint64_t guc_entry(unsigned index)
 	abort();
 }
 
-/* Follow only addresses encoded by the driver. This host-side decoder
- * runs after probing and never advances the shared CT or engine tails. */
+// follow only addresses encoded by the driver. this host side decoder
+// runs after probing and never advances the shared CT or engine tails
 static void *model_page(uint64_t pa)
 {
 	assert(!(pa & (PAGE - 1)) && pa >= 0x100000000ULL);
@@ -1055,8 +1055,8 @@ static uint32_t *model_ppgtt(uint64_t root, uint32_t address, bool writable)
 	return model_page(root);
 }
 
-/* Decode the live LRC tail and XY_SRC_COPY_BLT through the modeled page
- * tables. Apply only the rectangle expressed by the hardware packet. */
+// decode the live LRC tail and XY_SRC_COPY_BLT through the modeled page
+// tables. apply only the rectangle expressed by the hardware packet
 static void model_update(unsigned slot)
 {
 	const uint32_t *regs = model_ggtt(ct_base - 5 * PAGE);
@@ -1152,8 +1152,8 @@ static void model_frame(void)
 			break;
 		}
 		if (frame_jobs == 3 && !n) {
-			/* Move x=2 from the live first plane to x=3 in the second.
-			 * The following ordinary copy replays the prior damage. */
+			// move x=2 from the live first plane to x=3 in the second.
+			// the following ordinary copy replays the prior damage
 			assert(cmd[0] == 0x50800008 && cmd[1] == (0x3000000 | FRAME_PITCH));
 			assert(cmd[2] == 3 && cmd[3] == 0x10004 && cmd[6] == 2);
 			assert(cmd[4] == 0xc000000 && cmd[8] == 0x8000000 && cmd[7] == FRAME_PITCH);
@@ -1204,8 +1204,8 @@ static void model_frame(void)
 	assert(*done == (session_jobs ? frame_jobs : 0));
 	session_jobs++;
 	if (session_jobs == 33) {
-		/* First reuse of slot zero. GuC retires the request before
-		 * the GPU publishes its breadcrumb. */
+		// first reuse of slot zero. GuC retires the request before
+		// the GPU publishes its breadcrumb
 		pending_completion = done;
 		pending_value = ring[19];
 		completion_delay = 3;
@@ -1257,8 +1257,8 @@ static void model_present_ct(void)
 		}
 		if (phase == 3 && close_timeout)
 			return;
-		/* Queue a log notification and the enable reply together.
-		 * The final frame still tests the original breadcrumb timeout. */
+		// queue a log notification and the enable reply together.
+		// the final frame still tests the original breadcrumb timeout
 		if (phase == 1 && frame_jobs == RESTART_AT + 1) {
 			*model_g2h(event) = 1;
 			*model_g2h(event + 1) = 0x90008003;
@@ -1349,8 +1349,8 @@ static void test_present_frames(void)
 		free(src);
 		return;
 	}
-	/* Cross both CT rings and the engine ring, then restart Weston. The final job writes the inactive buffer but
-	 * withholds its breadcrumb, forcing a full firmware repaint. */
+	// cross both CT rings and the engine ring, then restart Weston. the final job writes the inactive buffer but
+	// withholds its breadcrumb, forcing a full firmware repaint
 	for (unsigned i = 0; i <= LAST_JOB; i++) {
 		if (i == RESTART_AT) {
 			assert(i915_flip_leave(src));
@@ -1393,7 +1393,7 @@ static void test_present_frames(void)
 			assert(stats.sampled == 100 && stats.outside_ns && stats.guard_ns);
 			assert(stats.stage_ns && stats.submit_ns && stats.latch_ns);
 			assert(stats.overlap_ns && stats.wait_ns);
-			assert(i915_bcs_finish_frame(&stats)); /* No second retirement. */
+			assert(i915_bcs_finish_frame(&stats)); // no second retirement
 		}
 		assert(stats.direct_fills == 1 && stats.fill_rects == 1 && stats.fill_pixels == 3120 * 2080);
 		uint64_t full = (uint64_t)FRAME_PITCH * 2080;
@@ -1458,8 +1458,8 @@ static void test_guc_resident(unsigned fw)
 	guc_initial = dma_initial = reset_commands = 0;
 	reset_reply = RESET_ACK;
 	if (presenting) {
-		/* Match the notebook's modified BDB and verify that the
-		 * route cannot be used for AUX or with a different DDI. */
+		// match the notebook's modified BDB and verify that the
+		// route cannot be used for AUX or with a different DDI
 		memcpy(nvs + 8192, "$VBT METEORLAKE", 15);
 		nvs[8192 + 64] = 5;
 		nvs[8192 + 65] = 1;
@@ -1506,8 +1506,8 @@ static void test_guc_resident(unsigned fw)
 		assert(!i915_boot_snapshot()->memory.uninitialized_windows);
 		assert(!reset_commands && !write_maps);
 		ram->base = low;
-		/* One PTE short after each foreign mapping, then an exact fit
-		 * starting one entry into a GSM page. */
+		// one PTE short after each foreign mapping, then an exact fit
+		// starting one entry into a GSM page
 		spacing = FRAME_PAGES + 2;
 		probe(true);
 		assert(i915_boot_snapshot()->memory.guarded_runs == 1);
@@ -1521,15 +1521,15 @@ static void test_guc_resident(unsigned fw)
 		assert(i915_boot_snapshot()->memory.candidate[1] == ARL_GUC_END_PAGE + 2);
 		assert(!reset_commands && !g->retained && !write_maps && !strcmp(g->status, "no guarded GuC data range"));
 		firmware_mapping = false;
-		/* Consecutive cleared entries still block the nonzero fallback. */
+		// consecutive cleared entries still block the nonzero fallback
 		zero_run = 2;
 		probe(true);
 		assert(i915_boot_snapshot()->memory.largest_zero_run == 2);
 		assert(g->status && strstr(g->status, "missing GGTT scanout pair"));
 		assert(!i915_boot_snapshot()->memory.uninitialized_windows);
 		assert(!reset_commands && !write_maps);
-		/* Isolated zeros in the plane, both GuC ranges and unrelated
-		 * space must survive the entire registration and flip trial. */
+		// isolated zeros in the plane, both GuC ranges and unrelated
+		// space must survive the entire registration and flip trial
 		zero_run = 1;
 		firmware_mapping = true;
 		probe(true);
@@ -1547,9 +1547,9 @@ static void test_guc_resident(unsigned fw)
 	assert(!reset_commands && !g->retained && !strcmp(g->pin_status, "GGTT data changed or occupied"));
 	guc_occupied = false;
 	if (presenting) {
-		/* Block the leading firmware guard and the original ADS page.
-		 * The first aligned replacement for each must survive rollback,
-		 * upload, context registration and the live presentation test. */
+		// block the leading firmware guard and the original ADS page.
+		// the first aligned replacement for each must survive rollback,
+		// upload, context registration and the live presentation test
 		block_fw = true;
 		probe(true);
 		assert(!reset_commands && !write_maps && !g->retained &&
@@ -1561,8 +1561,8 @@ static void test_guc_resident(unsigned fw)
 		probe(true);
 		assert(!reset_commands && !g->retained && g->fw_base == fw_page * PAGE &&
 		    g->ads_base == (0x12000 + ads_shift) * PAGE);
-		/* Reproduce the notebook's exhausted primary range. Protect
-		 * the first alternate guards too, then run through live flips. */
+		// reproduce the notebook's exhausted primary range. protect
+		// the first alternate guards too, then run through live flips
 		relocate = true;
 		fw_page = ARL_GUC_ALT_FW + 1 + ARL_GUC_STRIDE;
 		ads_shift = ARL_GUC_ALT_RSA + 277 + ARL_GUC_STRIDE - 0x12000;

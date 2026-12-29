@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Fixed-mode plane 1A. Use the drm-kmod register definitions. Only
- * PLANE_SURF is writable here, and only driver-owned addresses are used. */
+// fixed mode plane 1A. use the drm-kmod register definitions. only
+// PLANE_SURF is writable here, and only driver owned addresses are used
 #include "scanout.h"
 #include "display.h"
 #include "display/skl_universal_plane_regs.h"
@@ -87,9 +87,9 @@ i915_flip_prepare(struct i915_flip *f)
 	return matches(f, f->boot);
 }
 
-/* The BSP can take vblank while arm() is waiting for SURFLIVE, or
- * immediately after the latch but before front changes. Accept only the
- * transition we published. This does not confirm the flip to userspace. */
+// the BSP can take vblank while arm() is waiting for SURFLIVE, or
+// immediately after the latch but before front changes. accept only the
+// transition we published. this does not confirm the flip to userspace
 bool
 i915_flip_irq_sequence(const struct i915_flip *f, uint32_t *sequence)
 {
@@ -105,8 +105,8 @@ i915_flip_irq_sequence(const struct i915_flip *f, uint32_t *sequence)
 	return true;
 }
 
-/* Posting read plus a bounded wait. A frame edge alone does not prove
- * that this particular surface latched. Counter equality handles wrap. */
+// posting read plus a bounded wait. a frame edge alone does not prove
+// that this particular surface latched. counter equality handles wrap
 static bool
 arm(struct i915_flip *f, uint32_t address)
 {
@@ -149,8 +149,8 @@ i915_flip_restore(struct i915_flip *f)
 {
 	if (!f->armed)
 		return true;
-	/* A timed-out flip may still be pending. Override it only if both
-	 * addresses belong to us and the pipe configuration is unchanged. */
+	// a timed out flip may still be pending. override it only if both
+	// addresses belong to us and the pipe configuration is unchanged
 	if (!active(f) || !owned(f, f->pipe[SURF]) || !owned(f, f->pipe[LIVE]) ||
 	    !arm(f, f->boot)) {
 		f->failed = true;
@@ -178,8 +178,8 @@ i915_flip_show(struct i915_flip *f, uint64_t stream,
 	if (f->copy) {
 		if (!f->finish || !intact(f, next) || !f->copy(next, source, update, history))
 			goto fail;
-		/* The engine writes pixels, never GGTT. Check the target mapping
-		 * while BCS runs, then drain even if the mapping changed. */
+		// the engine writes pixels, never GGTT. check the target mapping
+		// while BCS runs, then drain even if the mapping changed
 		bool valid = intact(f, next);
 		if (!f->finish() || !valid)
 			goto fail;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Firmware-owned PPS0, transcoder A and DDI A on Arrow Lake-P. */
+// firmware owned PPS0, transcoder A and DDI A on Arrow Lake-P
 #include "kernel/i915.h"
 #include "arch/x86_64/pci_resource.h"
 #include "display.h"
@@ -36,8 +36,8 @@ sample(const struct pci_device_lease *claim, const struct pci_bar_resource *bar,
 	return pci_mmio_release(&map) && ok && *value != UINT32_MAX;
 }
 
-/* Only publish fixed scanout timing for a 1:1 firmware configuration.
- * Leave link discovery and AUX diagnostics available on scaled outputs. */
+// only publish fixed scanout timing for a 1:1 firmware configuration.
+// leave link discovery and AUX diagnostics available on scaled outputs
 const char *
 i915_check_pipe_a(const struct pci_device_lease *claim,
 	const struct pci_bar_resource *bar, const struct i915_link *link)
@@ -112,13 +112,13 @@ i915_link_read(const struct pci_device_lease *claim, const struct pci_bar_resour
 	uint32_t power, conf, check;
 	struct i915_link result = {0};
 	*link = result;
-	/* With no OpRegion the fixed panel profile permits readback only.
-	 * Do not fabricate a VBT route or grant AUX access. */
+	// with no OpRegion the fixed panel profile permits readback only.
+	// do not fabricate a VBT route or grant AUX access
 	if (!live_only && (vbt->edp_count != 1 || vbt->port != 10 || vbt->aux != 0x40))
 		return "no unique eDP route on DDI A / AUX A";
 	if (!sample(claim, bar, PP_STATUS, &power))
 		return "PPS0 unavailable";
-	/* PP_ON, no sequencing, ON_IDLE. */
+	// PP_ON, no sequencing, ON_IDLE
 	if ((power & 0xb000000fU) != 0x80000008U)
 		return "PPS0 off or transitioning";
 	if (!sample(claim, bar, TRANS_CONF, &conf) ||

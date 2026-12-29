@@ -23,8 +23,8 @@ struct dumb_buffer {
 	uint32_t handle;
 };
 
-/* dup and fork share this open description. Each live handle owns one
- * reference, independent of any mappings installed in process VM spaces. */
+// dup and fork share this open description. each live handle owns one
+// reference, independent of any mappings installed in process VM spaces
 struct drm_file {
 	struct fd_metadata stat;
 	struct spinlock lock;
@@ -46,7 +46,7 @@ drm_card_available(void)
 	    s->verified_pages * SHM_PAGE_SIZE >= (uint64_t)s->height * s->pitch;
 }
 
-/* The drm-kmod core dispatches through these two driver callbacks. */
+// the drm-kmod core dispatches through these two driver callbacks
 struct drm_device;
 struct drm_driver {
 	int (*dumb_create)(struct drm_file *, struct drm_device *,
@@ -71,7 +71,7 @@ i915_gem_dumb_create(struct drm_file *file, struct drm_device *dev,
 	if (size > MAX_BUFFER)
 		return -EINVAL;
 
-	/* Reserve space before allocating pages outside the spinlock. */
+	// reserve space before allocating pages outside the spinlock
 	uint64_t flags = spinlock_lock_irqsave(&file->lock);
 	struct dumb_buffer *slot = NULL;
 	for (unsigned i = 0; i < MAX_HANDLES; i++)
@@ -118,7 +118,7 @@ handle_op(struct drm_file *file, uint32_t handle, uint64_t *offset)
 		if (b->handle != handle)
 			continue;
 		if (offset) {
-			/* File-local mmap cookies never identify physical pages. */
+			// file local mmap cookies never identify physical pages
 			b->offset = handle * MAX_BUFFER;
 			*offset = b->offset;
 		} else {
@@ -158,8 +158,8 @@ static struct drm_device card = { .driver = &i915_driver };
 #include "upstream/drivers/gpu/drm/drm_dumb_buffers.c.inc"
 #undef PAGE_ALIGN
 
-/* One linear shadow framebuffer per open description. Registration owns a
- * reference separate from both the GEM handle and userspace mappings. */
+// one linear shadow framebuffer per open description. registration owns a
+// reference separate from both the GEM handle and userspace mappings
 static int
 add_framebuffer(struct drm_file *file, struct drm_mode_fb_cmd2 *cmd)
 {
@@ -310,9 +310,9 @@ drm_compose(struct fd_object *fd, const struct os_drm_compose *plan)
 _Static_assert(sizeof(struct drm_mode_crtc_page_flip) == 24, "PAGE_FLIP ABI");
 _Static_assert(sizeof(struct drm_event_vblank) == 32, "DRM event ABI");
 
-/* One outstanding next-vblank subscription for the single console.
- * Always acquire the subscription lock before the file lock. Final
- * close detaches the pointer under the same lock as IRQ delivery. */
+// one outstanding next vblank subscription for the single console.
+// always acquire the subscription lock before the file lock. final
+// close detaches the pointer under the same lock as IRQ delivery
 static struct spinlock subscription_lock;
 static struct drm_file *subscriber;
 static uint64_t cookie;
@@ -382,8 +382,8 @@ page_flip(struct drm_file *file, const struct drm_mode_crtc_page_flip *cmd)
 	if (!tty_console_graphics_owned(process_current_pid()))
 		return -EACCES;
 
-	/* Reserve event space before changing the display. Never hold the
-	 * file lock over cache flushes or a wait for the display latch. */
+	// reserve event space before changing the display. never hold the
+	// file lock over cache flushes or a wait for the display latch
 	bool notify = cmd->flags & DRM_MODE_PAGE_FLIP_EVENT;
 	uint64_t flags = spinlock_lock_irqsave(&file->lock);
 	struct shm_object *object = file->fb;
@@ -492,7 +492,7 @@ card_ioctl(void *context, uint64_t request, void *arg)
 	case DRM_IOCTL_MODE_DESTROY_DUMB:
 		return drm_mode_destroy_dumb_ioctl(&card, arg, context);
 	case DRM_IOCTL_GEM_CLOSE:
-	case 0x40086409U: /* Linux _IOW */
+	case 0x40086409U: // Linux _IOW
 		return drm_gem_handle_delete(context, ((struct drm_gem_close *)arg)->handle);
 	default:
 		return -ENOTTY;
@@ -566,7 +566,7 @@ drm_card_open(struct vnode *node, uint32_t flags, struct fd_object **out)
 	if (!file)
 		return -ENOMEM;
 	memset(file, 0, sizeof(*file));
-	file->fb_serial = 16; /* lower IDs reserved for display objects */
+	file->fb_serial = 16; // lower IDs reserved for display objects
 	file->stat = (struct fd_metadata){
 		.inode = node->inode, .mode = node->mode, .type = node->type,
 		.uid = node->uid, .gid = node->gid

@@ -3,7 +3,7 @@
 #define I915_AUX_H
 #include "kernel/i915.h"
 
-/* Register numbers relative to DPA_AUX_CH_CTL in DWORDs. */
+// register numbers relative to DPA_AUX_CH_CTL in DWORDs
 struct i915_aux_io {
 	void *ctx;
 	uint32_t (*read)(void *ctx, unsigned reg);

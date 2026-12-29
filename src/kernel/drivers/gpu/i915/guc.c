@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* MTL GuC 70.x CSS container. Authentication belongs to the GuC boot ROM. */
+// MTL GuC 70.x CSS container. authentication belongs to the GuC boot ROM
 #include <string.h>
 #include <linux/bitfield.h>
 #include "guc.h"
@@ -14,8 +14,8 @@ i915_guc_parse(const void *data, size_t bytes, struct i915_guc_info *out)
 	if (!data || bytes < sizeof(css) || bytes > (2U << 20))
 		return false;
 	memcpy(&css, data, sizeof(css));
-	/* Fixed MTL signature format. Check counts before subtracting and
-	 * widen the total before multiplication, including on malformed input. */
+	// fixed MTL signature format. check counts before subtracting and
+	// widen the total before multiplication, including on malformed input
 	if (css.module_type != 6 || css.module_vendor != 0x8086 ||
 	    css.header_version != 0x10000 || css.key_size_dw != 96 ||
 	    css.modulus_size_dw != 96 || css.exponent_size_dw != 1 ||
@@ -28,8 +28,8 @@ i915_guc_parse(const void *data, size_t bytes, struct i915_guc_info *out)
 		return false;
 	uc_unpack_css_version(&out->fw, css.sw_version);
 	uc_unpack_css_version(&out->api, css.vf_version);
-	/* This port only stages the MTL baseline from drm-kmod or newer
-	 * minor releases in the same firmware and submission ABI families. */
+	// this port only stages the MTL baseline from drm-kmod or newer
+	// minor releases in the same firmware and submission ABI families
 	if (out->fw.major != 70 || out->fw.minor < 12 ||
 	    (out->fw.minor == 12 && !out->fw.patch) || out->api.major != 1) {
 		out->status = "unsupported firmware or submission ABI";

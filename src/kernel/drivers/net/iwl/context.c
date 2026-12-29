@@ -1,7 +1,7 @@
 #include "context.h"
 
-/* Intel iwl-context-info-v2.h. All fields are little endian on x86.
- * Command and completion ring addresses are only dword aligned. */
+// Intel iwl-context-info-v2.h. all fields are little endian on x86.
+// command and completion ring addresses are only dword aligned
 struct context_v2 {
 	uint16_t version, size;
 	uint32_t config;
@@ -69,11 +69,11 @@ iwl_context_init(struct iwl_context *ctx, uint16_t mac_id,
 	c->command_size = __builtin_ctz(IWL_CMD_COUNT) - 3;
 	c->completion_size = __builtin_ctz(IWL_RX_COUNT);
 	c->scratch = ctx->address + offsetof(struct boot_pages, scratch);
-	/* Without extended FSEQ, advertise only the common map to IPC. */
+	// without extended FSEQ, advertise only the common map to IPC
 	c->scratch_bytes = offsetof(struct scratch_v2, fseq);
 	s->mac_id = mac_id;
 	s->dwords = sizeof(*s) / 4;
-	/* 4 KiB receive buffers, message transfer ring, 256-byte commands. */
+	// 4 KiB receive buffers, message transfer ring, 256 byte commands
 	s->flags = (1U << 16) | (1U << 17) | (3U << 18);
 	s->free_rx = queues->base + offsetof(struct iwl_queue_memory, free_rx);
 	for (unsigned int i = 0; i < 64; i++) {
@@ -115,8 +115,8 @@ iwl_context_pnvm(struct iwl_context *ctx, const struct iwl_pnvm *image)
 	return true;
 }
 
-/* The firmware waits for the PNVM doorbell after ALIVE. Only the PNVM
- * mailbox is host-writable at this point. */
+// the firmware waits for the PNVM doorbell after ALIVE. only the PNVM
+// mailbox is host writable at this point
 bool
 iwl_publish_pnvm(const struct iwl_context *ctx, const uint32_t sku[3])
 {
@@ -132,8 +132,8 @@ iwl_publish_pnvm(const struct iwl_context *ctx, const uint32_t sku[3])
 	return true;
 }
 
-/* CSR_HW_REV omits the MAC stepping on BZ. Intel BZ-U reports A in
- * CNVI_AUX_MISC_CHIP but uses the B-step firmware and scratch ID. */
+// CSR_HW_REV omits the MAC stepping on BZ. Intel BZ-U reports A in
+// CNVI_AUX_MISC_CHIP but uses the B-step firmware and scratch ID
 uint16_t
 iwl_context_bz_revision(const struct iwl_context *ctx, uint32_t cnvi)
 {
@@ -153,8 +153,8 @@ iwl_context_bz_revision(const struct iwl_context *ctx, uint32_t cnvi)
 	return pages->scratch.mac_id;
 }
 
-/* The first two peripheral-info dwords are firmware-owned progress mirrors.
- * Read only while the original allocation is still pinned. */
+// the first two peripheral info dwords are firmware owned progress mirrors.
+// read only while the original allocation is still pinned
 void
 iwl_context_progress(const struct iwl_context *ctx, uint32_t *stage, uint32_t *ipc)
 {

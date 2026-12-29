@@ -5,7 +5,7 @@
 #include "kernel/pmm.h"
 #include "kernel/vmm.h"
 
-/* Real kernel DMA allocator over a small, deterministic physical arena. */
+// real kernel DMA allocator over a small, deterministic physical arena
 static _Alignas(4096) uint8_t memory[4 * 1024 * 1024];
 static size_t next = 4096;
 static unsigned int live, fail_at;

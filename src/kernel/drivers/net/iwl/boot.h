@@ -18,31 +18,31 @@ struct iwl_boot {
 	bool command_sent;
 };
 
-/* Activate an idle BZ MAC under exclusive BAR0 access. Prepare legacy polling
- * with interrupts masked. This does not publish any DMA addresses. */
+// activate an idle BZ MAC under exclusive BAR0 access. prepare legacy polling
+// with interrupts masked. this does not publish any DMA addresses
 enum iwl_setup { IWL_READY, IWL_INVALID_CSR, IWL_BUSY, IWL_NO_OWNER,
     IWL_RESET_FAILED, IWL_RECLAIM_FAILED, IWL_MAC_TIMEOUT };
 enum iwl_setup iwl_boot_prepare(volatile uint32_t *bar, size_t bytes);
 
 bool iwl_boot_wait_master(volatile uint32_t *bar, size_t bytes);
 
-/* Requires an idle, initialized controller with PCI INTx delivery disabled,
- * and a writable BAR0. Keep the boot object and allocations until DMA stops. */
+// requires an idle, initialized controller with PCI INTx delivery disabled,
+// and a writable BAR0. keep the boot object and allocations until DMA stops
 bool iwl_boot_kick(struct iwl_boot *boot, volatile uint32_t *bar, size_t bytes,
     const struct iwl_stage *stage, const struct iwl_queues *queues,
     const struct iwl_context *ctx);
 
-/* Poll BZ legacy causes after kick. Requires fresh causes and disabled PCI INTx.
- * The controller retains ownership of DMA buffers on every return path. */
+// poll BZ legacy causes after kick. requires fresh causes and disabled PCI INTx.
+// the controller retains ownership of DMA buffers on every return path
 enum iwl_rx_result iwl_boot_wait_alive(struct iwl_boot *boot,
     volatile uint32_t *bar, size_t bytes, uint8_t version,
     struct iwl_alive *alive);
-/* Submit the prebuilt first ECHO_CMD once after a successful ALIVE. */
+// submit the prebuilt first ECHO_CMD once after a successful ALIVE
 enum iwl_rx_result iwl_boot_echo(struct iwl_boot *boot, volatile uint32_t *bar,
     size_t bytes);
 
-/* BZ transport only. Requires exclusive access to a writable BAR0.
- * On failure retain the boot object and its remaining device-owned buffers. */
+// BZ transport only. requires exclusive access to a writable BAR0.
+// on failure retain the boot object and its remaining device owned buffers
 bool iwl_boot_stop(struct iwl_boot *boot, volatile uint32_t *bar, size_t bytes);
 
 #endif

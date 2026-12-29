@@ -78,7 +78,7 @@ i915_dpcd_read(const struct i915_aux_io *io, unsigned lanes, struct i915_sink *s
 		rate = drm_dp_bw_code_to_link_rate(config[0]) * 10U;
 		break;
 	case 0: {
-		/* eDP 1.4 rate table entries are in units of 200 kbit/s. */
+		// eDP 1.4 rate table entries are in units of 200 kbit/s
 		uint8_t index, entry[2];
 		err = i915_aux_read(io, DP_LINK_RATE_SET, &index, 1);
 		if (err != AUX_OK)
@@ -95,10 +95,10 @@ i915_dpcd_read(const struct i915_aux_io *io, unsigned lanes, struct i915_sink *s
 	}
 	*sink = (struct i915_sink){
 		.revision = caps[0], .max_lanes = max_lanes, .lane_kbps = rate,
-		/* 8b/10b upper bound before FEC and secondary packets. */
+		// 8b/10b upper bound before FEC and secondary packets
 		.payload_kbps = rate * lanes * 8U / 10U,
 	};
-	/* The DRM helpers expect a validated 1/2/4-lane count. */
+	// the DRM helpers expect a validated 1/2/4 lane count
 	uint8_t status[DP_LINK_STATUS_SIZE];
 	err = i915_aux_read(io, DP_LANE0_1_STATUS, status, sizeof(status));
 	if (err != AUX_OK)
@@ -106,7 +106,7 @@ i915_dpcd_read(const struct i915_aux_io *io, unsigned lanes, struct i915_sink *s
 	sink->status_valid = true;
 	sink->clock_recovered = drm_dp_clock_recovery_ok(status, lanes);
 	sink->channel_eq = drm_dp_channel_eq_ok(status, lanes);
-	/* Optional DSC reads must not discard a valid link configuration. */
+	// optional DSC reads must not discard a valid link configuration
 	if (caps[0] >= DP_DPCD_REV_14) {
 		uint8_t value;
 		err = i915_aux_read(io, DP_DSC_SUPPORT, &value, 1);
@@ -124,8 +124,8 @@ i915_dpcd_read(const struct i915_aux_io *io, unsigned lanes, struct i915_sink *s
 	return "receiver configuration read";
 }
 
-/* For 8b/10b SST, LINK_M/N relates pixel clock to the per-lane
- * symbol clock. These are nominal programmed timings, not vblank samples. */
+// for 8b/10b SST, LINK_M/N relates pixel clock to the per lane
+// symbol clock. these are nominal programmed timings, not vblank samples
 static void
 link_clock(struct i915_snapshot *snapshot)
 {
@@ -155,8 +155,8 @@ i915_aux_probe(const struct pci_device_lease *claim, const struct pci_bar_resour
 		return "skipped, VBT checksum invalid";
 	if (!snapshot->link.lanes)
 		return "skipped, no verified active DDI A";
-	/* Firmware PSR can issue asynchronous transactions on this same
-	 * channel. Do not disturb it or attempt AUX ownership in that case. */
+	// firmware PSR can issue asynchronous transactions on this same
+	// channel. do not disturb it or attempt AUX ownership in that case
 	if (snapshot->link.psr || snapshot->link.psr2)
 		return "skipped, panel self-refresh owns AUX A";
 	if (!timer_tsc_frequency())

@@ -3,7 +3,7 @@
 #include "kernel/sysinfo.h"
 #include "scan.h"
 
-/* Intel iwlwifi/iwl-csr.h. These CSRs are accessible without waking the MAC. */
+// Intel iwlwifi/iwl-csr.h. these CSRs are accessible without waking the MAC
 #define CSR_GP_CNTRL 0x024U
 #define CSR_HW_REV   0x028U
 #define CSR_HW_RF_ID 0x09cU
@@ -102,8 +102,8 @@ log_echo(enum iwl_rx_result result)
 
 static void log_register(uint32_t value);
 
-/* Read the BZ MSI-X causes separately. Legacy CSR_INT bit 5 does
- * not have a documented legacy SW_ERR meaning. No MSI-X routing changes. */
+// read the BZ MSI-X causes separately. legacy CSR_INT bit 5 does
+// not have a documented legacy SW_ERR meaning. no MSI-X routing changes
 
 static uint32_t
 read_peripheral(volatile uint32_t *bar, uint32_t address)
@@ -120,8 +120,8 @@ log_firmware_error(volatile uint32_t *bar, const struct iwl_firmware *fw)
 	uint32_t gp = bar[CSR_GP_CNTRL / 4];
 	if (gp == UINT32_MAX || (gp & 0x00300000U) != 0x00300000U)
 		return;
-	/* UMAC status addresses include the BZ peripheral offset. FSEQ
-	 * addresses are absolute. Snapshot before stopping the MAC. */
+	// UMAC status addresses include the BZ peripheral offset. FSEQ
+	// addresses are absolute. snapshot before stopping the MAC
 	uint32_t state = read_peripheral(bar, 0xd038c4);
 	klog("iwlprobe: ROM_STATE=");
 	log_register(state);
@@ -143,7 +143,7 @@ log_firmware_error(volatile uint32_t *bar, const struct iwl_firmware *fw)
 	for (unsigned int i = 0; i < IWL_CORES; i++) {
 		if (!fw->error_table[i])
 			continue;
-		/* The HBUS memory data port auto-increments by one dword. */
+		// the HBUS memory data port auto increments by one dword
 		bar[0x40c / 4] = fw->error_table[i];
 		uint32_t valid = bar[0x41c / 4];
 		if (!valid)
@@ -212,9 +212,9 @@ log_boot_state(volatile uint32_t *bar, const struct iwl_context *ctx)
 	klog("\n");
 }
 
-/* Read the unshifted CNVi ID directly. Taking WFPM AUX ownership here
- * leaves a host write to 0xd03030 between reset and ROM start, the
- * address reported by the BZ-HR UMAC PREG assertion. */
+// read the unshifted CNVi ID directly. taking WFPM AUX ownership here
+// leaves a host write to 0xd03030 between reset and ROM start, the
+// address reported by the BZ-HR UMAC PREG assertion
 static bool
 configure_bz_revision(volatile uint32_t *bar, const struct iwl_context *ctx)
 {

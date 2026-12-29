@@ -26,7 +26,7 @@ static unsigned int be16(const uint8_t *p)
 	return ((unsigned int)p[0] << 8) | p[1];
 }
 
-/* Keys are always a 32-byte PMK or 16-byte KCK. */
+// keys are always a 32 byte PMK or 16 byte KCK
 static bool hmac(const uint8_t *key, size_t size, const uint8_t *data,
     size_t length, uint8_t digest[20])
 {
@@ -76,8 +76,8 @@ static bool derive(struct wpa_keys *k, const uint8_t *pmk, const uint8_t *mac,
 	return ok;
 }
 
-/* RFC 3394 section 2.2.2. The bounded EAPOL buffer keeps t below 256
- * for small messages, use both low octets for the longest ones. */
+// RFC 3394 section 2.2.2. the bounded EAPOL buffer keeps t below 256
+// for small messages, use both low octets for the longest ones
 static bool unwrap(const uint8_t *kek, uint8_t *p, size_t length)
 {
 	if (length < 24 || length % 8) return false;
@@ -123,7 +123,7 @@ static bool key_data(struct wpa_keys *k, const struct iwl_network *ap,
 		i += 2+len;
 	}
 	if ((!group && !rsn) || !gtk) return false;
-	/* A repeated GTK must never reset the replay window. */
+	// a repeated GTK must never reset the replay window
 	if (!k->have_gtk || mbedtls_ct_memcmp(gtk+2,k->gtk,16)) {
 		memcpy(k->gtk,gtk+2,16);
 		k->gtk_id = gtk[0] & 3;
@@ -189,7 +189,7 @@ done:
 	return result;
 }
 
-/* IEEE 802.11 CCMP-128, three-address frames without A-MSDU. */
+// IEEE 802.11 CCMP-128, three address frames without A-MSDU
 static bool ccmp(const uint8_t *key, const uint8_t *h, uint64_t pn,
     const uint8_t *src, size_t len, uint8_t *out, bool encrypt)
 {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Single-owner, polled native AUX reads on Arrow Lake-P. */
+// single owner, polled native AUX reads on Arrow Lake-P
 #include "aux.h"
 
 #include <drm/display/drm_dp.h>
@@ -41,7 +41,7 @@ transfer(const struct i915_aux_io *io, uint32_t address, uint8_t *data, size_t c
 	if ((ctl & (REQUEST | POWERED)) != (REQUEST | POWERED))
 		return AUX_POWER;
 
-	/* Four-byte native read header, big-endian in DATA1. No sink writes. */
+	// four byte native read header, big endian in DATA1. no sink writes
 	uint8_t header[] = {(DP_AUX_NATIVE_READ << 4) | (address >> 16),
 	    address >> 8, address, count - 1};
 	io->write(ctx, 1, intel_dp_aux_pack(header, sizeof(header)));
@@ -97,7 +97,7 @@ i915_aux_read(const struct i915_aux_io *io, uint32_t address,
 	enum i915_aux_result result = AUX_CLOCK;
 	if (!(saved & REQUEST))
 		io->write(ctx, 0, saved | REQUEST);
-	/* XELPDP requires a fixed settling interval even if status is set. */
+	// XELPDP requires a fixed settling interval even if status is set
 	(void)io->read(ctx, 0);
 	if (delay(io, 600000)) {
 		for (unsigned attempt = 0; attempt < 5; attempt++) {
@@ -110,7 +110,7 @@ i915_aux_read(const struct i915_aux_io *io, uint32_t address,
 			}
 		}
 	}
-	/* Never replay SEND or cut power under an in-flight transaction. */
+	// never replay SEND or cut power under an in flight transaction
 	if (io->read(ctx, 0) & SEND)
 		return AUX_STUCK;
 	io->write(ctx, 0, saved);

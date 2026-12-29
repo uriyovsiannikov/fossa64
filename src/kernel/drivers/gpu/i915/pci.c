@@ -21,7 +21,7 @@ i915_boot_snapshot(void)
 bool
 i915_matches(const struct pci_device_info *d)
 {
-	/* Keep the board allowlist narrower than the upstream family. */
+	// keep the board allowlist narrower than the upstream family
 #define ARL_ID(id) id
 	static const uint16_t arl_h[] = { INTEL_ARL_H_IDS(ARL_ID) };
 #undef ARL_ID
@@ -135,8 +135,8 @@ log_probe(void)
 	}
 }
 
-/* The notebook-specific GSM filter excludes every system address
- * below 64 GiB. Never apply it to a machine with RAM above that bound. */
+// the notebook specific GSM filter excludes every system address
+// below 64 GiB. never apply it to a machine with RAM above that bound
 static bool
 low_ram_profile(const struct boot_info *boot)
 {
@@ -240,7 +240,7 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 	if (snapshot.link.lanes && complete &&
 	    plane.width == snapshot.link.h.active && plane.height == snapshot.link.v.active)
 		snapshot.frame_status = i915_frame_sample(claim, &mmio, &snapshot);
-	/* GGTT traversal and sampling may span several vblanks. */
+	// GGTT traversal and sampling may span several vblanks
 	if (complete) {
 		struct i915_plane current;
 		error = read_plane(claim, &mmio, &current);
@@ -278,9 +278,9 @@ probe_display(const struct boot_info *boot, const struct pci_device_lease *claim
 		klog(" scanout slots=");
 		klog_u64(!!snapshot.memory.candidate[0] + !!snapshot.memory.candidate[1]);
 		klog("\n");
-		/* Do not reset a controller for a display we cannot drive.
-		 * The live path allocates its own pair and runs a real copy
-		 * test, so skip the separate 50 MiB offline buffer exercise. */
+		// do not reset a controller for a display we cannot drive.
+		// the live path allocates its own pair and runs a real copy
+		// test, so skip the separate 50 MiB offline buffer exercise
 		const char *skip = NULL;
 		if (!snapshot.refresh_millihz)
 			skip = "skipped before reset, panel cadence unverified";

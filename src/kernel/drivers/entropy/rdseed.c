@@ -58,8 +58,8 @@ rdseed_instruction(uint64_t *value, bool *carry)
 #ifdef FOSSA64_KERNEL
 	uint64_t result;
 	unsigned char success;
-	/* Keep the instruction and CF capture adjacent. Never inspect result when
-	 * CF is clear. The early-clobber prevents register overlap with inputs. */
+	// keep the instruction and CF capture adjacent. never inspect result when
+	// CF is clear. the early clobber prevents register overlap with inputs
 	__asm__ volatile ("rdseed %0; setc %1" : "=&r" (result), "=qm" (success)
 	    : : "cc");
 	if (success == 0)
@@ -94,8 +94,8 @@ initialize_locked(void)
 		return false;
 	}
 	feature_supported = true;
-	/* CPUID establishes only that an attempt is legal, not that the hardware
-	 * will produce a word now. AVAILABLE is set only after CF=1. */
+	// CPUID establishes only that an attempt is legal, not that the hardware
+	// will produce a word now. AVAILABLE is set only after CF=1
 	provider_status = KERNEL_RDSEED_SUPPORTED;
 	return true;
 }
@@ -132,7 +132,7 @@ word_locked(uint64_t *output)
 			provider_status = KERNEL_RDSEED_AVAILABLE;
 			return KERNEL_RDSEED_OK;
 		}
-		/* A failed instruction's destination is architecturally invalid. */
+		// a failed instruction's destination is architecturally invalid
 		zeroize(&value, sizeof(value));
 		__asm__ volatile ("pause" : : : "memory");
 	}

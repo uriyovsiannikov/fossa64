@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Private staging buffer for the FreeBSD drm-kmod intel_migrate emitters.
- * There is no hardware tail update or user command parser here. */
+// private staging buffer for the FreeBSD drm-kmod intel_migrate emitters.
+// there is no hardware tail update or user command parser here
 #include "blt.h"
 #include "kernel/errno.h"
 #include <linux/bitfield.h>
@@ -86,8 +86,8 @@ emit(struct i915_blt_batch *b, const struct os_framebuffer_damage *r, uint32_t c
 	struct intel_gt gt = { .mocs.uc_index = b->gt.uc_index };
 	struct intel_engine_cs engine = { .gt = &gt, .instance = 0 };
 	struct i915_request rq = { .i915 = &dev, .engine = &engine, .batch = b };
-	/* The upstream clear operates on the whole private allocation,
-	 * including pitch and page padding. MTL uncached MOCS, system RAM. */
+	// the upstream clear operates on the whole private allocation,
+	// including pitch and page padding. MTL uncached MOCS, system RAM
 	if (!r)
 		return !emit_clear(&rq, b->dst.address, b->dst.pages * PAGE_SIZE, color, false);
 	if (!r->width || !r->height || r->x >= b->dst.width || r->y >= b->dst.height ||
@@ -97,8 +97,8 @@ emit(struct i915_blt_batch *b, const struct os_framebuffer_damage *r, uint32_t c
 	if (fill) {
 		if (emit_clear(&rq, b->dst.address, r->height * PAGE_SIZE, color, false))
 			return false;
-		/* Linear FAST_COLOR encodes byte pitch minus one. Retain the
-		 * emitter's MOCS, memory type and aligned destination base. */
+		// linear FAST_COLOR encodes byte pitch minus one. retain the
+		// emitter's MOCS, memory type and aligned destination base
 		u32 *cmd = &b->words[start];
 		cmd[1] = (cmd[1] & XY_FAST_COLOR_BLT_MOCS_MASK) | (b->dst.pitch - 1);
 		cmd[2] = (r->y << 16) | r->x;
@@ -107,8 +107,8 @@ emit(struct i915_blt_batch *b, const struct os_framebuffer_damage *r, uint32_t c
 	}
 	if (emit_copy(&rq, b->dst.address, b->src.address, r->height * PAGE_SIZE))
 		return false;
-	/* Replace migration's 4K rows with linear XRGB8888 screen coordinates.
-	 * Both packet addresses remain at the aligned object bases. */
+	// replace migration's 4K rows with linear XRGB8888 screen coordinates.
+	// both packet addresses remain at the aligned object bases
 	u32 *cmd = &b->words[start];
 	cmd[1] = BLT_DEPTH_32 | b->dst.pitch;
 	cmd[2] = (r->y << 16) | r->x;
@@ -136,8 +136,8 @@ i915_blt_copy(struct i915_blt_batch *b, struct os_framebuffer_damage rect)
 	return emit(b, &rect, 0, false);
 }
 
-/* The opposite target is the last latched surface. The two private
- * objects have identical geometry and never overlap, even on a short drag. */
+// the opposite target is the last latched surface. the two private
+// objects have identical geometry and never overlap, even on a short drag
 bool
 i915_blt_move(struct i915_blt_batch *b, struct os_framebuffer_damage r, int16_t dx, int16_t dy)
 {

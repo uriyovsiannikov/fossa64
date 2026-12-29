@@ -35,8 +35,8 @@ module_init(void)
 	    !netbuf_pool_init() || !e1000_discover(&result.device))
 		return -1;
 	device = e1000_network_device();
-	/* Once hardware initialization starts, keep this module resident even on
-	 * failure: a failed hardware stop cannot permit freeing DMA callbacks. */
+	// once hardware initialization starts, keep this module resident even on
+	// failure: a failed hardware stop cannot permit freeing DMA callbacks
 	if (net_device_start(device) != NET_DEVICE_OK) {
 		klog(E1000_MODULE_NAME ": initialization failed, stage ");
 		klog_u64(e1000_last_failure());
@@ -51,7 +51,7 @@ module_init(void)
 int
 module_prepare_unload(void)
 {
-	/* Network services retain callbacks; detach support is required before
-	 * these mappings can be removed, even for a failed hardware start. */
+	// network services retain callbacks; detach support is required before
+	// these mappings can be removed, even for a failed hardware start
 	return -1;
 }

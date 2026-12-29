@@ -1,28 +1,26 @@
-/*
- * Copyright 2012 Red Hat Inc.
- *
- * Permission is hereby granted, free of charge, to any person obtaining a
- * copy of this software and associated documentation files (the "Software"),
- * to deal in the Software without restriction, including without limitation
- * the rights to use, copy, modify, merge, publish, distribute, sublicense,
- * and/or sell copies of the Software, and to permit persons to whom the
- * Software is furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in
- * all copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
- * THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
- * OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
- * ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
- * OTHER DEALINGS IN THE SOFTWARE.
- *
- * Authors: Ben Skeggs
- */
-/* Native bounded read transport adapted from Linux v6.12
- * nvkm/subdev/instmem/nv50.c nv50_instobj_rd32_slow. */
+// Copyright 2012 Red Hat Inc.
+//
+// Permission is hereby granted, free of charge, to any person obtaining a
+// copy of this software and associated documentation files (the "Software"),
+// to deal in the Software without restriction, including without limitation
+// the rights to use, copy, modify, merge, publish, distribute, sublicense,
+// and/or sell copies of the Software, and to permit persons to whom the
+// Software is furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+// THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
+// OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+// ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+// OTHER DEALINGS IN THE SOFTWARE.
+//
+// Authors: Ben Skeggs
+// native bounded read transport adapted from Linux v6.12
+// nvkm/subdev/instmem/nv50.c nv50_instobj_rd32_slow
 #include "kernel/nouveau_vram.h"
 
 static enum nouveau_vram_status transfer(const struct nouveau_pramin_io *io,
@@ -42,7 +40,7 @@ static enum nouveau_vram_status transfer(const struct nouveau_pramin_io *io,
 		uint64_t physical=address+i*4;
 		uint32_t window=(physical&~UINT64_C(0xfffff))>>16;
 		if(current!=window) {
-			/* Treat a failed write callback as potentially having written. */
+			// treat a failed write callback as potentially having written
 			changed=true;
 			if(!io->write32(io->context,0x1700,window) ||
 			    !io->read32(io->context,0x1700,&check) || check!=window) goto out;
@@ -56,7 +54,7 @@ static enum nouveau_vram_status transfer(const struct nouveau_pramin_io *io,
 	status=NOUVEAU_VRAM_OK;
 out:
 	if(changed) {
-		/* Attempt read-back even if the write callback reports failure. */
+		// attempt read back even if the write callback reports failure
 		bool written=io->write32(io->context,0x1700,saved);
 		bool read=io->read32(io->context,0x1700,&check);
 		if(!written || !read || check!=saved) return NOUVEAU_VRAM_RESTORE_FAILED;

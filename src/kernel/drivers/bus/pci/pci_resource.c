@@ -225,8 +225,8 @@ pci_mmio_map_with_flags(const struct pci_device_lease *device,
 	    map_device_range(device, resource, range, length, lease, map_flags);
 }
 
-/* Firmware may expose device tables outside BAR space. The driver
- * validates the hardware assignment. Never grant writes or map RAM. */
+// firmware may expose device tables outside BAR space. the driver
+// validates the hardware assignment. never grant writes or map RAM
 bool
 pci_firmware_map_readonly(const struct pci_device_lease *device,
 	const struct pci_bar_resource *resource, uint64_t address, size_t length,
@@ -245,9 +245,9 @@ pci_firmware_map_readonly(const struct pci_device_lease *device,
 	    map_device_range(device, resource, range, length, lease, 0);
 }
 
-/* Only the fixed display profile may request a writable GSM lease.
- * Require explicit firmware reservation even when the ordinary MMIO
- * policy would accept a hole in the boot memory map. */
+// only the fixed display profile may request a writable GSM lease.
+// require explicit firmware reservation even when the ordinary MMIO
+// policy would accept a hole in the boot memory map
 static bool
 arl_gsm_map(const struct pci_device_lease *device,
 	const struct pci_bar_resource *bar, const struct boot_info *boot,
@@ -302,15 +302,15 @@ pci_arl_p_gsm_window(const struct pci_device_lease *device,
 	    arl_gsm_map(device, bar, boot, gsm, first, count, lease);
 }
 
-/* Only the two GuC slots with one guard entry at either end. The
- * primary firmware slot spans at most 2 MiB below the firmware plane.
- * The lower slot contains signature, log and bounded ADS storage. */
+// only the two GuC slots with one guard entry at either end. the
+// primary firmware slot spans at most 2 MiB below the firmware plane.
+// the lower slot contains signature, log and bounded ADS storage
 bool
 pci_arl_p_guc_window(const struct pci_device_lease *device,
 	const struct pci_bar_resource *bar, const struct boot_info *boot,
 	uint64_t gsm, uint32_t first, size_t count, struct pci_mmio_lease *lease)
 {
-	/* Allow aligned subranges only, with both guards inside the reservation. */
+	// allow aligned subranges only, with both guards inside the reservation
 	bool data = count >= 276 + 9 + 2 && count <= 276 + 9 + 4096 + 2 &&
 	    (arl_guc_range(first, count, ARL_GUC_RSA_GUARD, ARL_GUC_END_PAGE) ||
 	    arl_guc_range(first, count, ARL_GUC_ALT_RSA, ARL_GUC_ALT_SPLIT));

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Private four-level PPGTT for the offline BCS0 migration trial. All
- * mappings are in the first GiB and use 4 KiB system memory pages. */
+// private four level PPGTT for the offline BCS0 migration trial. all
+// mappings are in the first GiB and use 4 KiB system memory pages
 #include <string.h>
 #include "blt.h"
 #include "scanout.h"
@@ -47,8 +47,8 @@ map_data(struct i915_buffer *pool, unsigned first, uint32_t base,
 	return true;
 }
 
-/* gen8_init_rsvd: dedicate a GPU-only page to the BCS0 workaround.
- * Use the final PTE of the batch PT, well clear of executable commands. */
+// gen8_init_rsvd: dedicate a GPU only page to the BCS0 workaround.
+// use the final PTE of the batch PT, well clear of executable commands
 static void
 map_wa(const struct i915_buffer *pool, unsigned first, unsigned page)
 {
@@ -57,7 +57,7 @@ map_wa(const struct i915_buffer *pool, unsigned first, unsigned page)
 	    gen12_pte_encode(pool->object->pages[page], MTL_PAT_UC, 0);
 }
 
-/* Only the offline layout uses this synthetic GGTT base. */
+// only the offline layout uses this synthetic GGTT base
 #define TRIAL_BASE 0x02000000U
 static bool
 stage_context(const struct i915_buffer *pool, unsigned first, unsigned root_page,
@@ -74,7 +74,7 @@ stage_context(const struct i915_buffer *pool, unsigned first, unsigned root_page
 	uint64_t root = pool->object->pages[root_page];
 	if (!i915_lrc_build(gt, root, base, image, 1))
 		return false;
-	/* The boot trial owns this staging page until verification finishes. */
+	// the boot trial owns this staging page until verification finishes
 	static uint32_t h2g[4096 / sizeof(uint32_t)];
 	uint32_t tail = 0;
 	if (!i915_bcs_registration(h2g, 0, &tail, 2, 1, base) ||
@@ -95,8 +95,8 @@ const struct os_framebuffer_damage i915_bcs_damage[I915_BCS_STEPS] = {
 	{0, 0, 64, 16}, {7, 2, 31, 9}, {25, 6, 39, 10}
 };
 
-/* The small resident copy test owns all dependencies in the same pinned
- * object as the GuC. Its PPGTT exposes the batch, two data pages and WA scratch. */
+// the small resident copy test owns all dependencies in the same pinned
+// object as the GuC. its PPGTT exposes the batch, two data pages and WA scratch
 bool
 i915_bcs_stage(const struct i915_buffer *pool, unsigned first, uint32_t lrc_base,
     const struct i915_gt_info *gt)
@@ -141,8 +141,8 @@ i915_bcs_stage(const struct i915_buffer *pool, unsigned first, uint32_t lrc_base
 	return true;
 }
 
-/* Source and destination remain pinned by the caller until pool release.
- * This staging path never installs the root into a hardware context. */
+// source and destination remain pinned by the caller until pool release.
+// this staging path never installs the root into a hardware context
 bool
 i915_blt_stage(struct i915_buffer *pool, const struct i915_buffer *pair,
     const struct i915_blt_batch *batch)
@@ -179,8 +179,8 @@ i915_blt_stage(struct i915_buffer *pool, const struct i915_buffer *pair,
 	return true;
 }
 
-/* The boot-time RAM trial owns the pair exclusively. Check the directory
- * links before looking at leaf pages, always through known pool indices. */
+// the boot time RAM trial owns the pair exclusively. check the directory
+// links before looking at leaf pages, always through known pool indices
 static bool
 verify_data(const struct i915_buffer *pool, const struct i915_buffer *data,
     unsigned first, uint32_t base, bool writable)
@@ -203,8 +203,8 @@ verify_data(const struct i915_buffer *pool, const struct i915_buffer *data,
 	return !table(pool, DIRECTORY)[dir + (data->pinned + ENTRIES - 1) / ENTRIES];
 }
 
-/* One immutable address space per context. Both scanout targets have distinct
- * addresses, so alternating planes never requires changing a live PTE. */
+// one immutable address space per context. both scanout targets have distinct
+// addresses, so alternating planes never requires changing a live PTE
 bool
 i915_present_map(struct i915_buffer *pool, const struct i915_buffer *src,
     const struct i915_buffer *dst)

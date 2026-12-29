@@ -52,7 +52,7 @@ queue_mouse_event(struct os_mouse_event event)
 		}
 	}
 	if (mouse_event_count == MOUSE_EVENT_QUEUE_CAPACITY) {
-		/* Preserve recent button transitions instead of growing stale input. */
+		// preserve recent button transitions instead of growing stale input
 		mouse_event_head = (mouse_event_head + 1) %
 		    MOUSE_EVENT_QUEUE_CAPACITY;
 		mouse_event_count--;
@@ -233,8 +233,8 @@ ps2_mouse_decode_byte(uint8_t byte)
 		return;
 	mouse_packet_count = 0;
 	first = mouse_packet[0];
-	/* Movement is signed 9-bit data: the sign is in the first byte,
-	 * not bit 7 of the movement byte. Values beyond +/-127 are valid. */
+	// movement is signed 9 bit data: the sign is in the first byte,
+	// not bit 7 of the movement byte. values beyond +/-127 are valid
 	dx = (int)mouse_packet[1] - ((first & 0x10U) ? 256 : 0);
 	dy = -((int)mouse_packet[2] - ((first & 0x20U) ? 256 : 0));
 	if ((first & 0x40U) != 0)
@@ -316,8 +316,8 @@ poll_keyboard_event(struct terminal_key_event *event)
 bool
 ps2_keyboard_poll(struct terminal_key_event *event)
 {
-	/* Returning to terminal input ends raw event capture. Otherwise shell
-	 * keystrokes survive in the graphics queue until the next X server. */
+	// returning to terminal input ends raw event capture. otherwise shell
+	// keystrokes survive in the graphics queue until the next X server
 	event_capture_enabled = false;
 	event_queue_head = 0;
 	event_queue_count = 0;

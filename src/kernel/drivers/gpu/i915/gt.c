@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Read only always-on registers in the MTL 0xc00..0xfff range. */
+// read only always on registers in the MTL 0xc00..0xfff range
 #include "kernel/i915.h"
 #include "arch/x86_64/pci_resource.h"
 #include "display.h"
@@ -26,17 +26,17 @@ i915_gt_probe(const struct pci_device_lease *owner, const struct pci_bar_resourc
 	gt->release = REG_FIELD_GET(GMD_ID_RELEASE_MASK, value);
 	gt->step = REG_FIELD_GET(GMD_ID_STEP, value);
 	if (!gt->major) {
-		/* Wa_22012778468: the MTL family may report a zero major.
-		 * Expose the estimate, but don't enable command generation. */
+		// Wa_22012778468: the MTL family may report a zero major.
+		// expose the estimate, but don't enable command generation
 		gt->major = 12;
 		gt->release = 70;
 		gt->estimated = true;
 	}
-	/* Same MTL MOCS selection as get_mocs_settings() in intel_mocs.c. */
+	// same MTL MOCS selection as get_mocs_settings() in intel_mocs.c
 	if (gt->estimated || gt->major != 12 || gt->release < 70 || gt->release > 74)
 		return;
 	gt->uc_index = 9;
-	/* intel_guc_ads.c encodes this capability as count minus one. */
+	// intel_guc_ads.c encodes this capability as count minus one
 	value = UINT32_MAX;
 	if (!pci_mmio_map_readonly(owner, bar, GEN12_DIST_DBS_POPULATED.reg, 4, &map))
 		return;

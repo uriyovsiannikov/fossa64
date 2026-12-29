@@ -97,7 +97,7 @@ struct xhci_erst_entry {
 	uint32_t reserved;
 };
 
-/* All controller structures are in a single coherent, page-aligned buffer. */
+// all controller structures are in a single coherent, page aligned buffer
 struct xhci_dma_layout {
 	_Alignas(64) uint64_t dcbaa[256];
 	_Alignas(64) struct xhci_trb commands[XHCI_RING_COUNT];
@@ -113,7 +113,7 @@ _Static_assert(offsetof(struct xhci_dma_layout, events) +
     sizeof(((struct xhci_dma_layout *)0)->events) <= XHCI_PAGE,
     "xHCI event segment fits within one page");
 
-/* Each active root port has a separate DMA workspace. */
+// each active root port has a separate DMA workspace
 struct xhci_device_dma {
 	_Alignas(XHCI_PAGE) uint32_t input[33 * 16];
 	_Alignas(XHCI_PAGE) uint32_t output[32 * 16];
@@ -143,7 +143,7 @@ struct xhci_endpoint {
 
 struct xhci_port {
 	unsigned int slot;
-	/* DCI 2 through 31 cover all non-control endpoint addresses. */
+	// DCI 2 through 31 cover all non control endpoint addresses
 	struct xhci_endpoint endpoints[30];
 	unsigned int packet_size;
 	unsigned int control_index;
@@ -180,7 +180,7 @@ struct xhci {
 	unsigned int event_cycle;
 };
 
-/* BSP ownership extends from PCI attachment through host task execution. */
+// BSP ownership extends from PCI attachment through host task execution
 static struct xhci controllers[UX_MAX_HCD];
 
 static bool
@@ -228,7 +228,7 @@ static bool
 take_ownership(const struct xhci *xhci, uint32_t hcc)
 {
 	size_t offset = (size_t)(hcc >> 16) * 4;
-	/* Next pointers are relative forward offsets in dwords. */
+	// next pointers are relative forward offsets in dwords
 	while (offset != 0 && range_fits(xhci, offset, 4)) {
 		uint32_t cap = read32(xhci, offset);
 		if (cap == UINT32_MAX) {
@@ -245,8 +245,8 @@ take_ownership(const struct xhci *xhci, uint32_t hcc)
 					klog("xHCI: legacy capability became unreadable\n");
 					return false;
 				}
-				/* Some firmware leaves BIOS-owned set after ExitBootServices.
-				 * Reclaim it after the bounded cooperative handoff. */
+				// some firmware leaves BIOS owned set after ExitBootServices.
+				// reclaim it after the bounded cooperative handoff
 				klog("xHCI: bios ownership timeout; reclaiming controller\n");
 				write32(xhci, offset, (cap | XHCI_LEGACY_OS) & ~XHCI_LEGACY_BIOS);
 			}
@@ -282,7 +282,7 @@ reset_controller(const struct xhci *xhci, bool intel)
 		return false;
 	write32(xhci, xhci->op + XHCI_USBCMD, XHCI_RESET);
 	if (intel) {
-		/* Intel xHCI may hang if MMIO is accessed within 1 ms of HCRST. */
+		// Intel xHCI may hang if MMIO is accessed within 1 ms of HCRST
 		uint64_t start = timer_monotonic_ns();
 		while (timer_monotonic_ns() - start < UINT64_C(1000000))
 			__asm__ volatile ("pause");
@@ -491,7 +491,7 @@ address_device(struct xhci *xhci, unsigned int index)
 	port->packet_size = speed == 3 ? 64 : 8;
 	port->control_index = 0;
 	port->control_cycle = 1;
-	device->input[1] = 3; /* Add slot and endpoint zero contexts. */
+	device->input[1] = 3; // add slot and endpoint zero contexts
 	device->input[stride] = (1U << 27) | (speed << 20);
 	device->input[stride + 1] = (index + 1) << 16;
 	endpoint[1] = (port->packet_size << 16) | (4U << 3) | (3U << 1);
@@ -512,7 +512,7 @@ update_packet_size(struct xhci *xhci, unsigned int index, unsigned int packet)
 		return false;
 
 	struct xhci_device_dma *device = &xhci->devices[index];
-	/* Evaluate only EP0, using its current hardware context. */
+	// evaluate only EP0, using its current hardware context
 	for (unsigned int i = 0; i < 33 * xhci->context_words; i++)
 		device->input[i] = 0;
 	device->input[1] = 2;
@@ -533,7 +533,7 @@ descriptor_word(const uint8_t *data)
 	return data[0] | ((unsigned int)data[1] << 8);
 }
 
-/* USBX uses lengths from the configuration header to walk the descriptors. */
+// USBX uses lengths from the configuration header to walk the descriptors
 static bool
 valid_configuration(const uint8_t *data, unsigned int length)
 {
@@ -550,10 +550,10 @@ valid_configuration(const uint8_t *data, unsigned int length)
 			return false;
 		unsigned int minimum = 3;
 		switch (data[offset + 1]) {
-		case 4: minimum = 9; break; /* Interface */
-		case 5: minimum = 7; break; /* Endpoint */
-		case 11: minimum = 8; break; /* Interface association */
-		case 0x21: minimum = 9; break; /* HID descriptor fields used by USBX */
+		case 4: minimum = 9; break; // interface
+		case 5: minimum = 7; break; // endpoint
+		case 11: minimum = 8; break; // interface association
+		case 0x21: minimum = 9; break; // HID descriptor fields used by USBX
 		}
 		if (data[offset] < minimum)
 			return false;
@@ -711,7 +711,7 @@ port_reset(struct xhci *xhci, unsigned int index)
 		port->reset_recovering = true;
 		port->reset_started = now;
 	}
-	/* USB 2 devices require at least 10 ms recovery after reset ends. */
+	// USB 2 devices require at least 10 ms recovery after reset ends
 	if (now - port->reset_started < UINT64_C(10000000))
 		return UX_STATE_WAIT;
 	port->reset_pending = false;
@@ -806,8 +806,8 @@ create_interrupt_endpoint(struct xhci *xhci, unsigned int index, UX_ENDPOINT *en
 	context[4] = (packet << 16) | packet;
 	if (!submit_command(xhci, XHCI_CONFIGURE_ENDPOINT | (port->slot << 24),
 	    port_dma(xhci, index), NULL)) {
-		/* A timed-out command may still have installed this context.
-		 * Keep DMA pinned until Disable Slot proves it can be released. */
+		// a timed out command may still have installed this context.
+		// keep DMA pinned until Disable Slot proves it can be released
 		ring->stopped = true;
 		return UX_ERROR;
 	}
@@ -932,7 +932,7 @@ xhci_entry(UX_HCD *hcd, UINT operation, VOID *parameter)
 
 	switch (operation) {
 	case UX_HCD_TASKS_RUN: {
-		/* Drain events before dispatching callbacks, which may queue more I/O. */
+		// drain events before dispatching callbacks, which may queue more I/O
 		struct xhci_trb event;
 		for (unsigned int i = 0; i < XHCI_RING_COUNT && take_event(xhci, &event); i++)
 			record_transfer_event(xhci, &event);
@@ -952,7 +952,7 @@ xhci_entry(UX_HCD *hcd, UINT operation, VOID *parameter)
 				port->reset_pending = false;
 				hcd->ux_hcd_root_hub_signal[i] = 1;
 			} else if (changed && connected) {
-				/* A disconnect/reconnect can occur between polls. */
+				// a disconnect/reconnect can occur between polls
 				port->reset_pending = false;
 				hcd->ux_hcd_root_hub_signal[i] = 2;
 			}
@@ -1200,12 +1200,12 @@ xhci_attach(const struct pci_device_info *device, unsigned int controller)
 	stage = "PCI bus mastering";
 	if (!pci_command(device, memory_command | PCI_BUS_MASTER))
 		goto done;
-	/* ERSTBA can cause the controller to fetch the segment table immediately. */
+	// ERSTBA can cause the controller to fetch the segment table immediately
 	write64(&xhci, xhci.op + XHCI_DCBAAP, xhci.dma_address);
 	write64(&xhci, xhci.op + XHCI_CRCR,
 	    (xhci.dma_address + offsetof(struct xhci_dma_layout, commands)) | 1U);
 	write32(&xhci, xhci.op + XHCI_CONFIG, slots);
-	write32(&xhci, xhci.runtime + XHCI_IMAN, 1U); /* Clear pending, keep IRQ disabled. */
+	write32(&xhci, xhci.runtime + XHCI_IMAN, 1U); // clear pending, keep IRQ disabled
 	write32(&xhci, xhci.runtime + XHCI_ERSTSZ, 1U);
 	write64(&xhci, xhci.runtime + XHCI_ERDP, xhci.memory->erst.address);
 	write64(&xhci, xhci.runtime + XHCI_ERSTBA,
@@ -1217,7 +1217,7 @@ xhci_attach(const struct pci_device_info *device, unsigned int controller)
 	if (!wait_register(&xhci, xhci.op + XHCI_USBSTS, XHCI_HALTED, 0))
 		goto done;
 	stage = "No Op and ring wrap";
-	/* Exercise the command Link TRB and the event consumer cycle. */
+	// exercise the command Link TRB and the event consumer cycle
 	for (unsigned int i = 0; i < XHCI_RING_COUNT + 1; i++)
 		if (!submit_command(&xhci, XHCI_NOOP, 0, NULL))
 			goto done;
@@ -1244,7 +1244,7 @@ done:
 	klog(".");
 	klog_u64(device->function);
 	klog(")\n");
-	/* Keep the claim, mapping and buffer if hardware cannot be quiesced. */
+	// keep the claim, mapping and buffer if hardware cannot be quiesced
 	if (programmed) {
 		bool stopped = reset_controller(&xhci, intel);
 		bool master_off = pci_command(device, memory_command);

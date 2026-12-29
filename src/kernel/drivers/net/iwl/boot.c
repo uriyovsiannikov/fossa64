@@ -1,7 +1,7 @@
 #include "boot.h"
 #include "kernel/timer.h"
 
-/* Intel v2 self-load registers, offsets from BAR0. */
+// Intel v2 self load registers, offsets from BAR0
 #define BOOT_CTRL 0x000U
 #define INT_CAUSE 0x008U
 #define INT_MASK 0x00cU
@@ -47,8 +47,8 @@
 #define MAC_TIMEOUT_NS 25000000ULL
 #define MAC_MAX_POLLS 2000000U
 
-/* A PCI ownership request need not be acknowledged by the first read.
- * Poll only while the device is idle. Never start DMA during a reset. */
+// a PCI ownership request need not be acknowledged by the first read.
+// poll only while the device is idle. never start DMA during a reset
 static bool
 take_ownership(volatile uint32_t *bar, uint32_t config)
 {
@@ -71,10 +71,10 @@ take_ownership(volatile uint32_t *bar, uint32_t config)
 	return false;
 }
 
-/* PCI bus mastering stays disabled throughout reset and MAC preparation.
- * BZ may report DMA_STOPPED (status) for that entire interval. Only an
- * outstanding stop request or reset conflicts with this phase. The kick
- * still requires DMA_STOPPED to clear before publishing any addresses. */
+// PCI bus mastering stays disabled throughout reset and MAC preparation.
+// BZ may report DMA_STOPPED (status) for that entire interval. only an
+// outstanding stop request or reset conflicts with this phase. the kick
+// still requires DMA_STOPPED to clear before publishing any addresses
 static bool
 reset_bz(volatile uint32_t *bar)
 {
@@ -82,7 +82,7 @@ reset_bz(volatile uint32_t *bar)
 	if (gp & (SOFTWARE_RESET | DMA_STOP_REQUEST))
 		return false;
 	bar[GP_CNTRL / 4] = gp | SOFTWARE_RESET;
-	(void)bar[GP_CNTRL / 4]; /* flush posted reset before timing the delay */
+	(void)bar[GP_CNTRL / 4]; // flush posted reset before timing the delay
 	uint64_t start = timer_monotonic_ns();
 	for (unsigned int i = 0; i < MAC_MAX_POLLS; i++) {
 		uint64_t elapsed = timer_monotonic_ns() - start;
@@ -117,7 +117,7 @@ iwl_boot_prepare(volatile uint32_t *bar, size_t bytes)
 		return IWL_RESET_FAILED;
 	if (!take_ownership(bar, bar[BOOT_CTRL / 4]))
 		return IWL_RECLAIM_FAILED;
-	/* Gen2 APM setup before requesting the MAC clock. */
+	// Gen2 APM setup before requesting the MAC clock
 	bar[GIO_CHICKEN / 4] |= NO_L0S_RX;
 	bar[DBG_HPET / 4] |= 0xffff0000U;
 	bar[BOOT_CTRL / 4] |= HAP_WAKE;
@@ -145,7 +145,7 @@ iwl_boot_prepare(volatile uint32_t *bar, size_t bytes)
 	return IWL_MAC_TIMEOUT;
 }
 
-/* PCI command readback can precede the corresponding BZ status change. */
+// PCI command readback can precede the corresponding BZ status change
 bool
 iwl_boot_wait_master(volatile uint32_t *bar, size_t bytes)
 {
@@ -204,7 +204,7 @@ iwl_boot_stop(struct iwl_boot *boot, volatile uint32_t *bar, size_t bytes)
 		uint64_t now = timer_monotonic_ns();
 		if (now - start >= DMA_STOP_TIMEOUT_NS)
 			return false;
-		/* BZ needs a drain interval after acknowledging the stop. */
+		// BZ needs a drain interval after acknowledging the stop
 		if (!(control & DMA_STOPPED)) {
 			stopped = false;
 		} else if (!stopped) {
@@ -250,7 +250,7 @@ iwl_boot_kick(struct iwl_boot *boot, volatile uint32_t *bar, size_t bytes,
 	    (gp & (SOFTWARE_RESET | DMA_STOP_REQUEST | DMA_STOPPED | ROM_START)))
 		return false;
 
-	/* No MMIO writes until every address belongs to the device. */
+	// no MMIO writes until every address belongs to the device
 	if (!acquire(boot, stage->buffers[IWL_LMAC], stage->map.lmac[0]) ||
 	    !acquire(boot, stage->buffers[IWL_UMAC], stage->map.umac[0]) ||
 	    !acquire(boot, stage->buffers[IWL_PAGING], stage->map.paging[0]) ||
@@ -260,28 +260,28 @@ iwl_boot_kick(struct iwl_boot *boot, volatile uint32_t *bar, size_t bytes,
 		reclaim_buffers(boot);
 		return false;
 	}
-	/* Drop stale host handshake flags, leaving the physical RF switch
-	 * untouched. BZ requires shadow registers before ROM takes over. */
+	// drop stale host handshake flags, leaving the physical RF switch
+	// untouched. BZ requires shadow registers before ROM takes over
 	bar[UCODE_GP1_CLEAR / 4] = SW_RFKILL;
 	bar[UCODE_GP1_CLEAR / 4] = COMMAND_BLOCKED;
 	bar[INT_CAUSE / 4] = UINT32_MAX;
-	/* Clear just the stale BZ software-error latch before this attempt. */
+	// clear just the stale BZ software error latch before this attempt
 	if (bytes >= BZ_DIAG_BYTES)
 		bar[BZ_MSIX_HW_CAUSE / 4] = BZ_SW_ERROR;
 	bar[MAC_SHADOW_CTRL / 4] |= GEN2_SHADOW_ENABLE;
-	/* Intel context-v2 boot enables ALIVE and RX causes. PCI INTx
-	 * delivery remains disabled by the caller while we poll. */
+	// Intel context v2 boot enables ALIVE and RX causes. PCI INTx
+	// delivery remains disabled by the caller while we poll
 	bar[INT_MASK / 4] = INT_ALIVE | INT_FH_RX;
 	write_address(bar, CONTEXT_ADDR, ctx->address);
 	write_address(bar, IML_ADDR, stage->iml_address);
 	bar[IML_SIZE / 4] = stage->iml_size;
 	bar[BOOT_CTRL / 4] = control | AUTO_BOOT;
-	/* AUTO_BOOT arms the context. BZ still needs a separate ROM start. */
+	// AUTO_BOOT arms the context. BZ still needs a separate ROM start
 	bar[FUNC_SCRATCH / 4] = 0x01010101U;
 	gp = bar[GP_CNTRL / 4];
 	if (!(gp & MAC_STATUS) ||
 	    (gp & (SOFTWARE_RESET | DMA_STOP_REQUEST | DMA_STOPPED | ROM_START)))
-		return false; /* caller must stop DMA before reclaiming the buffers */
+		return false; // caller must stop DMA before reclaiming the buffers
 	bar[GP_CNTRL / 4] = gp | ROM_START;
 	boot->rx = queues->cpu;
 	boot->base = queues->base;
@@ -300,11 +300,11 @@ iwl_boot_wait_alive(struct iwl_boot *boot, volatile uint32_t *bar,
 		uint32_t cause = bar[INT_CAUSE / 4];
 		if (cause == UINT32_MAX || (cause & (INT_SW_ERROR | INT_HW_ERROR)))
 			return IWL_RX_ERROR;
-		/* MSI-X cause bits are latched even during legacy polling.
-		 * Leave the error pending for the pre-shutdown snapshot. */
+		// MSI-X cause bits are latched even during legacy polling.
+		// leave the error pending for the pre shutdown snapshot
 		if (bytes >= BZ_DIAG_BYTES && (bar[BZ_MSIX_HW_CAUSE / 4] & BZ_SW_ERROR))
 			return IWL_RX_ERROR;
-		/* The ALIVE cause signals RFH setup. The RX payload carries status. */
+		// the ALIVE cause signals RFH setup. the RX payload carries status
 		if (!boot->rx_published && (cause & INT_ALIVE)) {
 			bar[INT_MASK / 4] = 0;
 			bar[INT_CAUSE / 4] = INT_ALIVE;

@@ -1,5 +1,5 @@
-/* Minimal access point and DHCP peer for the polled BZ controller fixture.
- * The actual CycloneTCP client, network port and iwl net_device run unchanged. */
+// minimal access point and DHCP peer for the polled BZ controller fixture.
+// the actual CycloneTCP client, network port and iwl net_device run unchanged
 #include "kernel/cyclone_net.h"
 #include "kernel/heap.h"
 
@@ -18,7 +18,7 @@ static void dhcp_reply(struct iwl_queue_memory *q, const uint8_t *frame, size_t 
 		frame = decoded;
 		size -= 16;
 	}
-	if (size < 32 || frame[31] != 0) return; /* Skip ARP probes. */
+	if (size < 32 || frame[31] != 0) return; // skip ARP probes
 	const uint8_t *ip = frame + 32;
 	assert(size >= 32 + 28 + 243 && ip[0] == 0x45 && ip[9] == 17);
 	assert(ip[21] == 68 && ip[23] == 67);
@@ -31,7 +31,7 @@ static void dhcp_reply(struct iwl_queue_memory *q, const uint8_t *frame, size_t 
 		assert(request[242] == 3 && offers);
 		acks++;
 	}
-	/* Deliver BOOTREPLY as a FromDS broadcast, no UDP checksum on IPv4. */
+	// deliver BOOTREPLY as a FromDS broadcast, no UDP checksum on IPv4
 	uint8_t *desc = reply(q, 0xc1, 0x8000, 64 + 360 + (secure ? 16 : 0));
 	desc[0] = (secure ? 376 : 360) & 255;
 	desc[1] = 360 >> 8;

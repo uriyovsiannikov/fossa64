@@ -1,28 +1,26 @@
-/*
- * Copyright 2012 Red Hat Inc.
- *
- * Permission is hereby granted, free of charge, to any person obtaining a
- * copy of this software and associated documentation files (the "Software"),
- * to deal in the Software without restriction, including without limitation
- * the rights to use, copy, modify, merge, publish, distribute, sublicense,
- * and/or sell copies of the Software, and to permit persons to whom the
- * Software is furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in
- * all copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
- * THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
- * OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
- * ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
- * OTHER DEALINGS IN THE SOFTWARE.
- *
- * Authors: Ben Skeggs
- */
-/* Native GF119 supervisor dispatcher adapted from Linux v6.12 NVKM.
- * Stage callbacks are required; unsupported BIOS/PLL operations must fail. */
+// Copyright 2012 Red Hat Inc.
+//
+// Permission is hereby granted, free of charge, to any person obtaining a
+// copy of this software and associated documentation files (the "Software"),
+// to deal in the Software without restriction, including without limitation
+// the rights to use, copy, modify, merge, publish, distribute, sublicense,
+// and/or sell copies of the Software, and to permit persons to whom the
+// Software is furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+// THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
+// OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+// ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+// OTHER DEALINGS IN THE SOFTWARE.
+//
+// Authors: Ben Skeggs
+// native GF119 supervisor dispatcher adapted from Linux v6.12 NVKM.
+// stage callbacks are required; unsupported BIOS/PLL operations must fail
 #include "kernel/nouveau_supervisor.h"
 static bool run(const struct nouveau_supervisor_io *io,enum nouveau_supervisor_action action,
 	const struct nouveau_supervisor *s,uint32_t mask)
@@ -48,8 +46,8 @@ enum nouveau_supervisor_status nouveau_supervisor_step(struct nouveau_supervisor
 	for(unsigned i=0;i<4;i++) if(s->head_mask&(1U<<i))
 		if(!io->read32(io->context,0x6101d4+i*0x800,&s->head_masks[i]) ||
 		    s->head_masks[i]==UINT32_MAX) goto io_failed;
-	/* Mark acknowledgement ambiguous BEFORE a possibly side-effecting
-	 * failed write; no automatic retry can safely repeat BIOS scripts. */
+	// mark acknowledgement ambiguous BEFORE a possibly side effecting
+	// failed write; no automatic retry can safely repeat BIOS scripts
 	if(!io->write32(io->context,0x6100ac,s->pending)) goto io_failed;
 	s->acknowledged=true;
 	bool ok;

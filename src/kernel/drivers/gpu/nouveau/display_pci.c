@@ -1,5 +1,5 @@
-/* SPDX-License-Identifier: BSD-2-Clause
- * Read-only GP107 display-state capture and timing-block preparation. */
+// SPDX-License-Identifier: BSD-2-Clause
+// read only GP107 display state capture and timing block preparation
 #include "kernel/nouveau_display.h"
 #include "kernel/nouveau_memory.h"
 #include "kernel/nouveau_vram.h"
@@ -74,8 +74,8 @@ static void boot_framebuffer_log(const struct pci_device_lease *claim,
 	klog("nouveau: BOOTFB CPU physical=0x");hex(physical,16);
 	klog(" bytes=");klog_u64(size);klog(" pitch=");klog_u64(fb->pitch);
 	klog(" bpp=");klog_u64(fb->bits_per_pixel);klog("\n");
-	/* GF100/GM107 BAR code uses PCI index 3 for the second GPU aperture
-	 * (called BAR2 by NVKM). Indices 2 and 4 are high halves of 64-bit BARs. */
+	// GF100/GM107 BAR code uses PCI index 3 for the second GPU aperture
+	// (called BAR2 by NVKM). indices 2 and 4 are high halves of 64 bit BARs
 	const unsigned indices[]={1,3};
 	bool matched=false;
 	for(unsigned i=0;i<2;i++) {
@@ -106,8 +106,8 @@ static bool pll_plan_log(struct mapped_display *map,
 	}
 	const struct nouveau_bios_vpll *entry=&bios->vpll[p->head];
 	uint32_t control;
-	/* The VBIOS-selected bank must supply both the plan and its preserved
-	 * control bits. A snapshot of the legacy +0x100 bank is not sufficient. */
+	// the VBIOS selected bank must supply both the plan and its preserved
+	// control bits. a snapshot of the legacy +0x100 bank is not sufficient
 	if(!nouveau_pll_register_valid(p->head,entry->reg) ||
 	    !read_register(map,entry->reg+12,&control)) {
 		klog("nouveau: PLLPLAN VBIOS control register unavailable\n");return false;
@@ -144,7 +144,7 @@ void nouveau_display_probe_bios_log(const struct pci_device_lease *claim,
 			klog("nouveau: DISP mapping failed offset=0x");hex(regions[i].offset,6);klog("\n");
 			goto out;
 		}
-		/* Use only the registry-validated virtual address. */
+		// use only the registry validated virtual address
 		map.addresses[i]=address;
 	}
 	if(!nouveau_display_snapshot(read_register,&map,&s)) {
@@ -241,8 +241,8 @@ void nouveau_display_probe_bios_log(const struct pci_device_lease *claim,
 	}
 	if(status==NOUVEAU_PLAN_OK && vram) {
 		struct nouveau_display_staging staging={0};
-		/* Conservative planning exclusions. They do not establish that the
-		 * remaining VRAM is free of firmware state. No upload follows. */
+		// conservative planning exclusions. they do not establish that the
+		// remaining VRAM is free of firmware state. no upload follows
 		struct nouveau_vram_pool pool={0};
 		struct nouveau_vram_range exclusions[2]={{0,0x4000000},{0,0x1000000}};
 		bool pool_ready=false;
@@ -283,7 +283,7 @@ out:
 	for(size_t i=REGION_COUNT;i>0;i--) if(map.leases[i-1].generation && !pci_mmio_release(&map.leases[i-1])) {
 		klog("nouveau: DISP MMIO cleanup failed\n");kernel_halt();
 	}
-	/* End read-only capture before taking writable handoff leases. */
+	// end read only capture before taking writable handoff leases
 	if(handoff_ready) {
 		struct nouveau_upload_probe_layout layout={.snapshot=&s,.vram=vram,
 		    .scanout_sample=sample_candidate,.scanout_size=fb.size,.head=p.head};

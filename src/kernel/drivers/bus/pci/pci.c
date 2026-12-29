@@ -342,10 +342,10 @@ pci_config_read_unlocked(uint16_t segment, uint8_t bus, uint8_t device,
 		return false;
 	if (region != NULL && reader_for_device_unlocked(NULL, segment, bus, device,
 	    function, aligned, &dword)) {
-		/* ECAM is preferred when a validated MCFG region is available. */
+		// ECAM is preferred when a validated MCFG region is available
 	} else {
-		/* Segment zero may also be addressed through PCI Configuration
-		 * Mechanism #1. Keep it as a fallback if an ECAM remap/read fails. */
+		// segment zero may also be addressed through PCI Configuration
+		// Mechanism #1. keep it as a fallback if an ECAM remap/read fails
 		if (segment != 0 || offset >= 256)
 			return false;
 		dword = port_config_read(bus, device, function, aligned);
@@ -385,9 +385,9 @@ pci_config_write_unlocked(uint16_t segment, uint8_t bus, uint8_t device,
 	    offset <= 0x24 && (offset & 3U) == 0;
 	uint32_t identity;
 
-	/* Public BAR writes remain forbidden. Only the private sizing helper may
-	 * temporarily write a BAR after validating the target and taking the PCI
-	 * configuration lock. */
+	// public BAR writes remain forbidden. only the private sizing helper may
+	// temporarily write a BAR after validating the target and taking the PCI
+	// configuration lock
 	if (rng_bar_write && !allow_bar) {
 		if (!pci_config_read_unlocked(segment, bus, device, function, 0, 32,
 		    &identity) || (identity & 0xffffU) != 0x1af4U ||
@@ -397,9 +397,9 @@ pci_config_write_unlocked(uint16_t segment, uint8_t bus, uint8_t device,
 	if ((!command_write && !rng_bar_write && !bar_write) ||
 	    !config_valid(device, function, offset, width))
 		return false;
-	/* Match the read path: firmware may advertise an MCFG window that
-	 * cannot be mapped under the current boot memory contract. Segment
-	 * zero's conventional registers remain accessible through CF8/CFC. */
+	// match the read path: firmware may advertise an MCFG window that
+	// cannot be mapped under the current boot memory contract. segment
+	// zero's conventional registers remain accessible through CF8/CFC
 	if (region != NULL && !map_ecam_bus(region, bus)) {
 		if (segment != 0 || offset >= 256)
 			return false;
@@ -547,8 +547,8 @@ restore:
 			success = false;
 	}
 	if (command_changed) {
-		/* Firmware may have left bus mastering enabled. The OS claims this
-		 * device and keeps bus mastering off until its queue is ready. */
+		// firmware may have left bus mastering enabled. the OS claims this
+		// device and keeps bus mastering off until its queue is ready
 		restore_command = (uint16_t)(command & ~0x0004U);
 		(void)pci_config_write_unlocked(device->segment, device->bus,
 		    device->device, device->function, 4, 16, restore_command, false);
@@ -639,9 +639,9 @@ pci_bar_decode(const struct pci_device_info *device, unsigned int index,
 	}
 }
 
-/* A firmware console may still write through BAR2. Never disable memory
- * decoding for sizing on this board. Only register the fixed GTTMMADR
- * resource. BAR2 is checked for overlap but is never granted for mapping. */
+// a firmware console may still write through BAR2. never disable memory
+// decoding for sizing on this board. only register the fixed GTTMMADR
+// resource. BAR2 is checked for overlap but is never granted for mapping
 bool
 pci_arl_p_display_bar(const struct pci_device_lease *lease,
 	struct pci_bar_resource *mmio)
@@ -697,9 +697,9 @@ pci_arl_p_display_current(const struct pci_device_lease *lease)
 	return ok;
 }
 
-/* Only the verified 00:02.0 display owner can change MSI. Keep the
- * public configuration write allowlist unchanged. All ECAM accesses,
- * including the capability walk, are under pci_config_lock. */
+// only the verified 00:02.0 display owner can change MSI. keep the
+// public configuration write allowlist unchanged. all ECAM accesses,
+// including the capability walk, are under pci_config_lock
 static volatile uint8_t *
 display_msi_cap(struct pci_claim_record *claim)
 {
@@ -718,7 +718,7 @@ display_msi_cap(struct pci_claim_record *claim)
 		if (p < 0x40 || (p & 3) || (seen & (1ULL << (p / 4))))
 			return NULL;
 		seen |= 1ULL << (p / 4);
-		if (cfg[p] == 0x11) /* MSI-X devices need a different owner. */
+		if (cfg[p] == 0x11) // MSI-X devices need a different owner
 			return NULL;
 		if (cfg[p] == 5) {
 			if (msi)
@@ -730,7 +730,7 @@ display_msi_cap(struct pci_claim_record *claim)
 		return NULL;
 	uint16_t control = *(volatile uint16_t *)(cfg + msi + 2);
 	unsigned words = (control & 0x80) ? 4 : 3;
-	/* Single message, no per-vector masking or extended data. */
+	// single message, no per vector masking or extended data
 	if ((control & ~0x8fU) || msi + words * 4 > 256 ||
 	    ((seen >> (msi / 4)) & ((1U << words) - 1)) != 1)
 		return NULL;

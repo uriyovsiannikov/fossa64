@@ -1,5 +1,5 @@
-/* SPDX-License-Identifier: BSD-2-Clause
- * Reversible GP107 instance upload/bind. Does not start channels. */
+// SPDX-License-Identifier: BSD-2-Clause
+// reversible GP107 instance upload/bind. does not start channels
 #include "kernel/nouveau_engine.h"
 #include "kernel/nouveau_channel.h"
 #include "kernel/nouveau_memory.h"
@@ -60,9 +60,9 @@ void nouveau_instance_upload_probe_log(const struct pci_device_lease *claim,
 	const struct pci_bar_resource *bar,struct nouveau_engine *engine,
 	const struct nouveau_upload_probe_layout *layout)
 {
-	/* Narrow initial hardware profile: no previous display instance or BAR
-	 * VM objects, one firmware head, sampled scanout at VRAM zero. Sampling
-	 * is not an MMU translation; protect the entire first 64MiB regardless. */
+	// narrow initial hardware profile: no previous display instance or BAR
+	// VM objects, one firmware head, sampled scanout at VRAM zero. sampling
+	// is not an MMU translation; protect the entire first 64MiB regardless
 	if(!layout || !layout->snapshot || !engine || engine->saved_instance!=1 ||
 	    layout->head || layout->scanout_sample || !layout->scanout_size ||
 	    layout->scanout_size>0x1000000 || layout->vram<=0x5000000 ||
@@ -109,7 +109,7 @@ void nouveau_instance_upload_probe_log(const struct pci_device_lease *claim,
 	if(status!=NOUVEAU_UPLOAD_OK) {
 		klog("nouveau: UPLOAD backup unavailable; no VRAM writes\n");goto out;
 	}
-	/* Upload owns the allocation from here; finish frees it exactly once. */
+	// upload owns the allocation from here; finish frees it exactly once
 	allocation=(struct nouveau_vram_allocation){0};
 	status=nouveau_upload_image(&upload,image);
 	if(status==NOUVEAU_UPLOAD_OK) {
@@ -123,7 +123,7 @@ void nouveau_instance_upload_probe_log(const struct pci_device_lease *claim,
 			klog("nouveau: BIND rejected/failed; restoring original instance\n");
 		}
 		if(engine->instance) {
-			/* May have reached hardware even if bind reported failure. */
+			// may have reached hardware even if bind reported failure
 			if(nouveau_engine_unbind(engine)!=NOUVEAU_ENGINE_OK)
 				fatal("nouveau: BIND unbind/VRAM restore failed; firmware held\n");
 			klog("nouveau: BIND original instance restored and verified\n");
@@ -138,7 +138,7 @@ void nouveau_instance_upload_probe_log(const struct pci_device_lease *claim,
 	}
 	if(!nouveau_upload_finish(&upload)) fatal("nouveau: UPLOAD allocation cleanup failed\n");
 out:
-	/* Restore PRAMIN before handing engine control back to firmware. */
+	// restore PRAMIN before handing engine control back to firmware
 	if(window_saved) {
 		*m.window=m.saved_window;
 		if(*m.window!=m.saved_window) fatal("nouveau: UPLOAD PRAMIN restore failed\n");

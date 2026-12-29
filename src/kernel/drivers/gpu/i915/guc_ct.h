@@ -8,9 +8,9 @@
 
 enum { I915_H2G_WORDS = 4096 / sizeof(u32) };
 
-/* Single producer, one page as in drm-kmod ct_write. Keep one slot empty.
- * Only advance the private cursor. The owner must flush the payload before
- * publishing the tail to the shared descriptor and notifying the GuC. */
+// single producer, one page as in drm-kmod ct_write. keep one slot empty.
+// only advance the private cursor. the owner must flush the payload before
+// publishing the tail to the shared descriptor and notifying the GuC
 static inline bool
 i915_ct_write(volatile u32 *ring, u32 head, u32 *cursor, u16 fence,
     const u32 *action, unsigned len, bool fast)

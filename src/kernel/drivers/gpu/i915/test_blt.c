@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Independent BCS0 packet decoder for the host. No driver bitfield macros. */
+// independent BCS0 packet decoder for the host. no driver bitfield macros
 #include <assert.h>
 #include <string.h>
 #include "blt.h"

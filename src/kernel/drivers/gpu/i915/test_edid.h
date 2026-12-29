@@ -12,7 +12,7 @@ static void fix_sum(uint8_t *p, size_t last)
 		p[last] -= p[i];
 }
 
-/* Synthetic 3120x2080 DisplayID timings at 120 and 60 Hz. */
+// synthetic 3120x2080 DisplayID timings at 120 and 60 Hz
 static void test_edid(uint8_t data[256])
 {
 	static const uint8_t bytes[256] = {0,255,255,255,255,255,255,0,[18]=1,[126]=1,

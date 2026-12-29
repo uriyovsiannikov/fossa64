@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Single fresh BCS0 image. The caller owns the GGTT mapping. */
+// single fresh BCS0 image. the caller owns the GGTT mapping
 #include <string.h>
 #include "blt.h"
 #include "kernel/errno.h"
@@ -28,7 +28,7 @@ struct intel_context { u32 wa_bb_page, state; const struct intel_engine_cs *engi
 static int lrc_ring_gpr0(const struct intel_engine_cs *engine)
 {
 	(void)engine;
-	return 0x84; /* graphics IP >= 12.55 */
+	return 0x84; // graphics IP >= 12.55
 }
 struct i915_request {
 	struct intel_context *context;
@@ -48,7 +48,7 @@ static u32 lrc_indirect_bb(const struct intel_context *ce)
 
 static u32 *intel_ring_begin(struct i915_request *rq, unsigned count)
 {
-	/* Reserve space for two flushes, interrupt, arbitration and WA tail. */
+	// reserve space for two flushes, interrupt, arbitration and WA tail
 	return count <= PAGE_SIZE / sizeof(u32) - 12 ? rq->start : NULL;
 }
 
@@ -61,8 +61,8 @@ static u32 *intel_ring_begin(struct i915_request *rq, unsigned count)
 #include "upstream/drivers/gpu/drm/i915/gt/gen8_engine_cs.c.inc"
 #pragma GCC diagnostic pop
 
-/* intel_lrc.c setup_indirect_ctx_bb and setup_per_ctx_bb specialized
- * for primary BCS0. MTL has no flat CCS and its GSI offset is zero. */
+// intel_lrc.c setup_indirect_ctx_bb and setup_per_ctx_bb specialized
+// for primary BCS0. MTL has no flat CCS and its GSI offset is zero
 static void
 setup_bcs_workarounds(const struct intel_context *ce, u32 *const pages[])
 {
@@ -86,7 +86,7 @@ setup_bcs_workarounds(const struct intel_context *ce, u32 *const pages[])
 
 	cs = pages[I915_LRC_PER_CTX];
 	if (ce->engine->i915->release <= 71) {
-		/* Wa_16018031267 and Wa_16018063123. Remaining words are zero. */
+		// Wa_16018031267 and Wa_16018063123. remaining words are zero
 		cs[0] = XY_FAST_COLOR_BLT_CMD | (16 - 2);
 		cs[1] = REG_FIELD_PREP(XY_FAST_COLOR_BLT_MOCS_MASK, ce->engine->i915->uc_index << 1) | 0x3f;
 		cs[3] = 4 << 16 | 1;
@@ -125,7 +125,7 @@ i915_lrc_build(const struct i915_gt_info *gt, u64 root, u32 base,
 	set_offsets(regs, dg2_xcs_offsets, &engine, true);
 	const u32 control = CTX_CTRL_INHIBIT_SYN_CTX_SWITCH | CTX_CTRL_ENGINE_CTX_RESTORE_INHIBIT;
 	regs[CTX_CONTEXT_CONTROL] = __MASKED_FIELD(control, control);
-	regs[0x70 + 1] = STOP_RING << 16; /* lrc_ring_mi_mode for XeHP */
+	regs[0x70 + 1] = STOP_RING << 16; // lrc_ring_mi_mode for XeHP
 	regs[CTX_PDP0_UDW] = upper_32_bits(root);
 	regs[CTX_PDP0_LDW] = lower_32_bits(root);
 	regs[CTX_RING_START] = base + I915_LRC_RING * PAGE_SIZE;
@@ -136,7 +136,7 @@ i915_lrc_build(const struct i915_gt_info *gt, u64 root, u32 base,
 	return i915_lrc_copy_slot(pages[I915_LRC_RING], base, 0, seqno);
 }
 
-/* Prebuild distinct slots. Only the LRC tail is advanced at submission. */
+// prebuild distinct slots. only the LRC tail is advanced at submission
 static bool
 emit_copy(u32 *ring, u32 base, unsigned offset, u32 batch, u32 seqno)
 {
@@ -152,7 +152,7 @@ emit_copy(u32 *ring, u32 base, unsigned offset, u32 batch, u32 seqno)
 	};
 	if (xehp_emit_bb_start(&rq, batch, I915_BCS_BATCH_STRIDE, 0))
 		return false;
-	/* gen12_emit_fini_breadcrumb_xcs, without scheduler-specific waits. */
+	// gen12_emit_fini_breadcrumb_xcs, without scheduler specific waits
 	u32 *cs = emit_xcs_breadcrumb(&rq, __gen8_emit_flush_dw(rq.next, 0, 0, 0));
 	*cs++ = MI_USER_INTERRUPT;
 	*cs++ = MI_ARB_ON_OFF | MI_ARB_ENABLE;
@@ -171,8 +171,8 @@ i915_lrc_copy_slot(u32 *ring, u32 base, unsigned slot, u32 seqno)
 bool
 i915_lrc_frame_slot(u32 *ring, u32 base, unsigned slot, u32 seqno)
 {
-	/* A fresh LRC is zeroed, so every gap after the WA tail remains
-	 * MI_NOOP, including the final padding before wrapping to slot 0. */
+	// a fresh LRC is zeroed, so every gap after the WA tail remains
+	// MI_NOOP, including the final padding before wrapping to slot 0
 	_Static_assert(I915_FRAME_SLOTS * I915_FRAME_STRIDE == PAGE_SIZE &&
 	    (unsigned)I915_FRAME_STRIDE >= I915_BCS_RING_STRIDE, "whole cache-aligned slots");
 	return slot < I915_FRAME_SLOTS &&
@@ -183,8 +183,8 @@ i915_lrc_frame_slot(u32 *ring, u32 base, unsigned slot, u32 seqno)
 #include "upstream/drivers/gpu/drm/i915/gt/uc/intel_guc.h.inc"
 #include "upstream/drivers/gpu/drm/i915/gt/uc/intel_guc_fwif.h.inc"
 
-/* Adapt the drm-kmod nonblocking send to an unpublished H2G slot. No hardware
- * tail publication, doorbell, or ownership transfer occurs in this trial. */
+// adapt the drm-kmod nonblocking send to an unpublished H2G slot. no hardware
+// tail publication, doorbell, or ownership transfer occurs in this trial
 struct intel_guc {
 	volatile u32 *ring;
 	u32 *tail, head;
@@ -213,8 +213,8 @@ i915_bcs_registration(volatile u32 *ring, u32 head, u32 *tail, u16 fence, u16 id
 	    base > GUC_GGTT_TOP - I915_LRC_PAGES * PAGE_SIZE)
 		return false;
 
-	/* lrc_descriptor + lrc_update_regs for a fresh four-level PPGTT.
-	 * BCS0 has no EU priority bits. A single LRC has no parallel WQ. */
+	// lrc_descriptor + lrc_update_regs for a fresh four level PPGTT.
+	// BCS0 has no EU priority bits. a single LRC has no parallel WQ
 	struct guc_ctxt_registration_info info = {
 		.flags = CONTEXT_REGISTRATION_FLAG_KMD,
 		.context_idx = id,

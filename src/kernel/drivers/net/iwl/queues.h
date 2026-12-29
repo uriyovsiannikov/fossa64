@@ -4,7 +4,7 @@
 #include "kernel/dma.h"
 
 #define IWL_RX_COUNT 256U
-/* BZ publishes in groups of eight. Leave space so the first batch cannot wrap. */
+// BZ publishes in groups of eight. leave space so the first batch cannot wrap
 #define IWL_RX_INITIAL ((IWL_RX_COUNT - 1U) & ~7U)
 #define IWL_CMD_COUNT 128U
 #define IWL_CMD_QUEUE 0U
@@ -14,7 +14,7 @@
 #define IWL_ECHO_CMD 3U
 #define IWL_ECHO_VALUE 0x12345678U
 
-/* Intel BZ transfer and completion formats, little endian on x86. */
+// Intel BZ transfer and completion formats, little endian on x86
 struct iwl_rx_desc {
 	uint16_t id;
 	uint16_t reserved[3];
@@ -44,7 +44,7 @@ struct iwl_cmd_header {
 	uint8_t reserved, version;
 };
 
-/* Each ring and index area begins on a separate page. */
+// each ring and index area begins on a separate page
 struct iwl_queue_memory {
 	struct iwl_rx_desc free_rx[IWL_RX_COUNT];
 	_Alignas(4096) struct iwl_rx_done used_rx[IWL_RX_COUNT];
@@ -53,7 +53,7 @@ struct iwl_queue_memory {
 	_Alignas(4096) uint8_t data[IWL_RX_COUNT][IWL_RX_BYTES];
 	_Alignas(64) uint8_t first_command[64];
 	_Alignas(4096) uint8_t radio_commands[IWL_CMD_COUNT][2048];
-	/* One outstanding MPDU at a time, separate management and data queues. */
+	// one outstanding MPDU at a time, separate management and data queues
 	struct iwl_tx_ring {
 		_Alignas(4096) struct iwl_cmd_desc tfd[256];
 		_Alignas(4096) uint16_t bytes[2048];
@@ -70,8 +70,8 @@ struct iwl_queues {
 bool iwl_queues_init(struct iwl_queues *q);
 bool iwl_queues_release(struct iwl_queues *q);
 
-/* Prepare the first command in CPU-owned DMA memory. One transfer buffer
- * holds the wide header and up to 12 data bytes. */
+// prepare the first command in CPU owned DMA memory. one transfer buffer
+// holds the wide header and up to 12 data bytes
 bool iwl_prepare_first_command(struct iwl_queues *q, uint8_t group,
     uint8_t opcode, uint8_t version, const void *payload, size_t length);
 
@@ -85,11 +85,11 @@ struct iwl_alive {
 	bool rfkill;
 };
 
-/* Inspect completed descriptors before the first RX ring wrap. */
+// inspect completed descriptors before the first RX ring wrap
 enum iwl_rx_result iwl_find_alive(const struct iwl_queues *q,
     uint8_t version, struct iwl_alive *alive);
 
-/* For a live queue with only the initial batch published and no recycling. */
+// for a live queue with only the initial batch published and no recycling
 enum iwl_rx_result iwl_poll_alive(const struct iwl_queue_memory *q,
     uint8_t version, struct iwl_alive *alive);
 enum iwl_rx_result iwl_poll_echo(const struct iwl_queue_memory *q,

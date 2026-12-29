@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* System memory only. See README.md for the MTL GGTT layout. */
+// system memory only. see README.md for the MTL GGTT layout
 #include "scanout.h"
 #include "abi/drm.h"
 #include "blt.h"
@@ -44,11 +44,11 @@ pin_buffer(struct i915_buffer *buffer, uint32_t pitch, uint32_t height,
 	    !dma_identity_addressing_available())
 		return false;
 
-	/* System pages need not be physically adjacent. The GGTT supplies
-	 * contiguity to the display engine, including a partial last page. */
+	// system pages need not be physically adjacent. the GGTT supplies
+	// contiguity to the display engine, including a partial last page
 	size_t count = (bytes + SHM_PAGE_SIZE - 1) / SHM_PAGE_SIZE;
 	if (source) {
-		/* The caller owns a reference. Only the refcount is mutable here. */
+		// the caller owns a reference. only the refcount is mutable here
 		if (source->file || !source->writable || source->page_count != count ||
 		    !shm_object_retain((struct shm_object *)source))
 			return false;
@@ -60,7 +60,7 @@ pin_buffer(struct i915_buffer *buffer, uint32_t pitch, uint32_t height,
 		uint64_t page = buffer->object->pages[buffer->pinned];
 		if (page >= DMA_LIMIT || (page & (SHM_PAGE_SIZE - 1)) ||
 		    !pmm_dma_pin_contiguous(page, 1)) {
-			/* If unpin ever fails, keep the remaining pages owned. */
+			// if unpin ever fails, keep the remaining pages owned
 			(void)i915_buffer_release(buffer);
 			return false;
 		}
@@ -90,7 +90,7 @@ i915_buffer_pte(const struct i915_buffer *buffer, size_t index, uint64_t *pte)
 	if (!buffer || !buffer->object || !pte || buffer->imported || !buffer->pitch ||
 	    index >= buffer->pinned || buffer->pinned != buffer->object->page_count)
 		return false;
-	/* The LM bit stays clear. The CPU must flush WB stores before scanout. */
+	// the LM bit stays clear. the CPU must flush WB stores before scanout
 	*pte = buffer->object->pages[index] | PAT_UC | PRESENT;
 	return true;
 }
@@ -105,8 +105,8 @@ cache_flush_available(void)
 	return (d & (1U << 19)) && ((b >> 8) & 255U) * 8 == CACHE_LINE;
 }
 
-/* The caller still fences the entire upload before BCS submission.
- * Keep ordinary CLFLUSH on CPUs without the pipelined instruction. */
+// the caller still fences the entire upload before BCS submission.
+// keep ordinary CLFLUSH on CPUs without the pipelined instruction
 static bool
 flushopt_available(void)
 {
@@ -147,7 +147,7 @@ upload_rect(struct i915_buffer *buffer, const struct shm_object *source,
 	uint64_t base, size_t pitch, const struct os_framebuffer_damage *rect, bool opt)
 {
 	size_t span = (size_t)rect->width * 4, rows = rect->height;
-	/* Packed rows form one span, still split at both objects' page boundaries. */
+	// packed rows form one span, still split at both objects' page boundaries
 	if (!rect->x && span == pitch && pitch == buffer->pitch) {
 		span *= rows;
 		rows = 1;
@@ -166,7 +166,7 @@ upload_rect(struct i915_buffer *buffer, const struct shm_object *source,
 			uintptr_t to = page_address(buffer->object, base, dst);
 			if (!buffer->imported)
 				x86_copy_ram((void *)to, (const void *)page_address(source, base, src), bytes);
-			/* The display can bypass the CPU's write-back cache. */
+			// the display can bypass the CPU's write back cache
 			for (uintptr_t line = to & ~(uintptr_t)(CACHE_LINE - 1);
 			    line < to + bytes; line += CACHE_LINE) {
 				if (opt)
@@ -181,8 +181,8 @@ upload_rect(struct i915_buffer *buffer, const struct shm_object *source,
 	}
 }
 
-/* Only merge validated rectangles whose union is itself a rectangle.
- * Reading across a gap could pick up unreported changes in shared memory. */
+// only merge validated rectangles whose union is itself a rectangle.
+// reading across a gap could pick up unreported changes in shared memory
 static bool
 merge_damage(struct os_framebuffer_damage *a, const struct os_framebuffer_damage *b)
 {
@@ -207,7 +207,7 @@ merge_damage(struct os_framebuffer_damage *a, const struct os_framebuffer_damage
 	return false;
 }
 
-/* At most two validated lists. A merge can bridge earlier disjoint spans. */
+// at most two validated lists. a merge can bridge earlier disjoint spans
 static unsigned
 append_damage(struct os_framebuffer_damage *out, unsigned count,
     const struct os_framebuffer_present *update)
@@ -226,9 +226,9 @@ append_damage(struct os_framebuffer_damage *out, unsigned count,
 	return count;
 }
 
-/* Translate validated screen coordinates only. The caller owns the PPGTT
- * mappings and the present request's userspace base never enters a packet.
- * As with i915_buffer_upload, a back buffer can be two frames old. */
+// translate validated screen coordinates only. the caller owns the PPGTT
+// mappings and the present request's userspace base never enters a packet.
+// as with i915_buffer_upload, a back buffer can be two frames old
 bool
 i915_blt_present(struct i915_blt_batch *batch, const struct os_framebuffer_present *update,
     const struct os_framebuffer_present *previous)
@@ -239,8 +239,8 @@ i915_blt_present(struct i915_blt_batch *batch, const struct os_framebuffer_prese
 	    (previous && !framebuffer_damage_valid(batch->src.width, batch->src.height, previous)))
 		return false;
 
-	/* Reserve the terminator. If two valid lists exceed the one-page
-	 * command budget, emit one full copy instead of truncating damage. */
+	// reserve the terminator. if two valid lists exceed the one page
+	// command budget, emit one full copy instead of truncating damage
 	struct os_framebuffer_damage rects[2 * OS_FB_MAX_DAMAGE];
 	unsigned start = batch->used, count = 0;
 	if (previous) {
@@ -322,8 +322,8 @@ i915_stage_upload(struct i915_buffer *buffer, uint32_t width,
 	return upload(buffer, width, source, update, NULL, full);
 }
 
-/* The first two latches and a command-budget fallback need a complete
- * frame. Non-overlap plus exact area proves coverage without a bitmap. */
+// the first two latches and a command budget fallback need a complete
+// frame. non overlap plus exact area proves coverage without a bitmap
 bool
 i915_partition_valid(const struct os_drm_compose *p, uint32_t width, uint32_t height)
 {
@@ -349,8 +349,8 @@ i915_partition_valid(const struct os_drm_compose *p, uint32_t width, uint32_t he
 	return area == (uint64_t)width * height;
 }
 
-/* Count only actual intersections. A small cursor can cross a highly
- * fragmented desktop without forcing all windows to be uploaded again. */
+// count only actual intersections. a small cursor can cross a highly
+// fragmented desktop without forcing all windows to be uploaded again
 static bool
 partition_fits(const struct os_drm_compose *plan,
     const struct os_framebuffer_damage *damage, unsigned count)
@@ -371,7 +371,7 @@ partition_fits(const struct os_drm_compose *plan,
 	return true;
 }
 
-/* Called with a validated, immutable kernel copy of the partition. */
+// called with a validated, immutable kernel copy of the partition
 bool
 i915_stage_partition(struct i915_blt_batch *batch, struct i915_buffer *buffer,
     const struct shm_object *source, const struct os_framebuffer_present *update,
@@ -387,7 +387,7 @@ i915_stage_partition(struct i915_blt_batch *batch, struct i915_buffer *buffer,
 		count = append_damage(damage, 0, previous);
 		count = append_damage(damage, count, update);
 	}
-	/* Bound the worst case to a single batch even for fragmented clips. */
+	// bound the worst case to a single batch even for fragmented clips
 	_Static_assert(OS_DRM_BOXES * 16 + 2 <= 1024, "full partition fits");
 	if (!count || (count * plan->count > OS_DRM_BOXES &&
 	    !partition_fits(plan, damage, count))) {
@@ -418,8 +418,8 @@ i915_stage_partition(struct i915_blt_batch *batch, struct i915_buffer *buffer,
 				stats->fill_rects++;
 				stats->fill_pixels += pixels;
 			} else if (previous && buffer->imported && i - plan->fills < plan->moves) {
-				/* History exists only after two latches from this stream.
-				 * Otherwise the complete dumb FB is authoritative. */
+				// history exists only after two latches from this stream.
+				// otherwise the complete dumb FB is authoritative
 				if (!i915_blt_move(batch, r, plan->dx, plan->dy))
 					return false;
 				stats->move_pixels += pixels;
@@ -439,8 +439,8 @@ i915_stage_partition(struct i915_blt_batch *batch, struct i915_buffer *buffer,
 	return true;
 }
 
-/* Verify every pixel, including across discontiguous SHM pages. Small
- * spans are cheaper to leave on the existing ten-dword copy path. */
+// verify every pixel, including across discontiguous SHM pages. small
+// spans are cheaper to leave on the existing ten dword copy path
 static bool
 solid_color(const struct shm_object *source, size_t pitch,
     const struct os_framebuffer_damage *r, uint32_t *color)
@@ -494,7 +494,7 @@ i915_stage_frame(struct i915_blt_batch *batch, struct i915_buffer *buffer,
 	uint64_t pixels = 0, bytes = 0;
 	for (unsigned i = 0; i < count; i++) {
 		uint32_t color;
-		/* Reserve space for a copy for every remaining rectangle. */
+		// reserve space for a copy for every remaining rectangle
 		fill[i] = room - batch->used >= 16 + 10 * (count - i - 1) &&
 		    solid_color(source, update->pitch, &rects[i], &color);
 		if (fill[i]) {
@@ -506,11 +506,11 @@ i915_stage_frame(struct i915_blt_batch *batch, struct i915_buffer *buffer,
 			return false;
 	}
 
-	/* A fill bypasses staging. Refresh every copy span alongside it and
-	 * on the following frame, when that damage is replayed to the other
-	 * target. Older stale pixels are outside both damage lists. A budget
-	 * fallback can read those pixels, so always reseed for a full fallback. */
-	/* For direct reads flush every actual BLT span, including history. */
+	// a fill bypasses staging. refresh every copy span alongside it and
+	// on the following frame, when that damage is replayed to the other
+	// target. older stale pixels are outside both damage lists. a budget
+	// fallback can read those pixels, so always reseed for a full fallback
+	// for direct reads flush every actual BLT span, including history
 	if (buffer->imported || fills || stats->last_fill) {
 		bool opt = flushopt_available();
 		uint64_t base = vmm_hhdm_offset();
@@ -540,12 +540,12 @@ i915_stage_frame(struct i915_blt_batch *batch, struct i915_buffer *buffer,
 	return true;
 }
 
-/* Boot-time trial only. No display or command submission references these ranges. */
+// boot time trial only. no display or command submission references these ranges
 const char *
 i915_buffer_test(uint32_t pitch, uint32_t height, struct i915_binding windows[2],
 	bool live, struct i915_snapshot *trial)
 {
-	/* Keep ownership records even on failed hardware rollback. */
+	// keep ownership records even on failed hardware rollback
 	static struct i915_buffer pair[2];
 	if (pair[0].object || pair[1].object)
 		return "previous GGTT trial still owns buffers";

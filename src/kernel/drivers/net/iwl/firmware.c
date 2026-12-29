@@ -1,6 +1,6 @@
 #include "firmware.h"
 
-/* Intel iwlwifi fw/file.h and fw/img.h, unified runtime TLV format. */
+// Intel iwlwifi fw/file.h and fw/img.h, unified runtime TLV format
 #define IWL_MAGIC 0x0a4c5749U
 #define IWL_HEADER_SIZE 88U
 #define TLV_SEC_RT 19U
@@ -20,8 +20,8 @@ le32(const uint8_t *p)
 	    (uint32_t)p[3] << 24;
 }
 
-/* API 100 special device memory regions. Only permit known error
- * table locations, never arbitrary peripheral addresses from the file. */
+// API 100 special device memory regions. only permit known error
+// table locations, never arbitrary peripheral addresses from the file
 static void
 error_region(struct iwl_firmware *fw, const uint8_t *p, size_t length)
 {
@@ -97,7 +97,7 @@ iwl_parse_firmware(const uint8_t *image, size_t size, struct iwl_firmware *fw)
 		if (type == TLV_CMD_VERSIONS) {
 			if (len % 4)
 				return false;
-			/* Each entry is opcode, group, command version, notification version. */
+			// each entry is opcode, group, command version, notification version
 			for (size_t j = 0; j < len; j += 4) {
 				unsigned int id = p[j] | p[j + 1] << 8;
 				switch (id) {
@@ -145,8 +145,8 @@ iwl_parse_firmware(const uint8_t *image, size_t size, struct iwl_firmware *fw)
 	return version && fw->iml && region == IWL_PAGING && fw->count[IWL_PAGING] != 0;
 }
 
-/* The BZ-HR file contains a single SKU, hardware aliases and two
- * SEC_RT payloads. Refuse ambiguous files instead of mixing SKUs. */
+// the BZ-HR file contains a single SKU, hardware aliases and two
+// SEC_RT payloads. refuse ambiguous files instead of mixing SKUs
 bool
 iwl_parse_pnvm(const uint8_t *image, size_t size, uint16_t mac,
     uint16_t rf, struct iwl_pnvm *out)

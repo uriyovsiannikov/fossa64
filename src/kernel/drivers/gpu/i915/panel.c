@@ -18,7 +18,7 @@ le16(const uint8_t *p)
 	return p[0] | ((uint32_t)p[1] << 8);
 }
 
-/* DisplayID 2.0 Type VII, revision 0. All dimensions are stored minus one. */
+// DisplayID 2.0 Type VII, revision 0. all dimensions are stored minus one
 static bool
 axis(const uint8_t *p, struct i915_axis *a)
 {
@@ -34,7 +34,7 @@ static void
 timing(const uint8_t *p, struct i915_panel *panel)
 {
 	struct i915_mode m = {0};
-	/* Only the target panel's progressive RGB timings. */
+	// only the target panel's progressive RGB timings
 	if ((p[3] & 0x7f) || !axis(p + 4, &m.h) || !axis(p + 12, &m.v) ||
 	    panel->count == I915_MAX_MODES)
 		return;
@@ -70,7 +70,7 @@ i915_panel_parse(const uint8_t *edid, size_t bytes, struct i915_panel *out)
 		if (end > 126 || !checksum(b + 1, end))
 			return false;
 		for (size_t pos = 5; pos < end;) {
-			/* Some panels include zero padding in the payload length. */
+			// some panels include zero padding in the payload length
 			if (b[pos] == 0) {
 				while (pos < end && !b[pos])
 					pos++;

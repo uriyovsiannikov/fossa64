@@ -1,5 +1,5 @@
-/* SPDX-License-Identifier: BSD-2-Clause
- * Bounded EDID 1.x and CTA-861 mode extraction; no mode programming. */
+// SPDX-License-Identifier: BSD-2-Clause
+// bounded EDID 1.x and CTA 861 mode extraction; no mode programming
 #include "kernel/nouveau_edid.h"
 
 static bool checksum(const uint8_t *p)
@@ -40,8 +40,8 @@ static void detailed(struct nouveau_edid *e, const uint8_t *p, bool preferred)
 	if (w == 0 || h == 0 || hb == 0 || vb == 0) return;
 	bool interlaced = (p[17] & 0x80) != 0;
 	uint32_t vt = h + vb;
-	/* Some CEA DTDs encode field height; other interlaced DTDs already
-	 * encode frame height. Do not double every interlaced resolution. */
+	// some CEA DTDs encode field height; other interlaced DTDs already
+	// encode frame height. do not double every interlaced resolution
 	if (interlaced && ((w == 1920 && h == 540) ||
 	    ((w == 720 || w == 1440 || w == 2880) && (h == 240 || h == 288)))) {
 		h *= 2; vt = vt * 2 + 1;
@@ -49,8 +49,8 @@ static void detailed(struct nouveau_edid *e, const uint8_t *p, bool preferred)
 	uint64_t rate = (uint64_t)clock * 1000000 * (interlaced ? 2 : 1) / ((w + hb) * vt);
 	if (rate > 1000000) return;
 	struct nouveau_edid_mode *m = mode(e,w,h,(uint32_t)rate,clock,interlaced,preferred);
-	/* Sync positions are needed for modesetting, not just width/height/Hz.
-	 * Composite/stereo/interlaced timings remain enumeration-only for now. */
+	// sync positions are needed for modesetting, not just width/height/Hz.
+	// composite/stereo/interlaced timings remain enumeration only for now
 	unsigned hf = p[8] | (p[11] & 0xc0) << 2, hs = p[9] | (p[11] & 0x30) << 4;
 	unsigned vf = (p[10] >> 4) | (p[11] & 12) << 2, vs = (p[10] & 15) | (p[11] & 3) << 4;
 	if (m && (!m->detailed || !m->preferred || preferred) && !interlaced &&
@@ -84,7 +84,7 @@ static bool cta(struct nouveau_edid *e, const uint8_t *p)
 	unsigned end = p[2];
 	if (end == 0) return true;
 	if (end < 4 || end > 127) return false;
-	/* Validate the data collection first, so malformed lengths add no modes. */
+	// validate the data collection first, so malformed lengths add no modes
 	for (unsigned pos = 4; pos < end;) {
 		unsigned length = p[pos] & 31;
 		if (length > end - pos - 1) return false;
@@ -95,7 +95,7 @@ static bool cta(struct nouveau_edid *e, const uint8_t *p)
 		if ((p[pos] >> 5) == 2) {
 			for (unsigned j = 1; j <= length; j++) {
 				uint8_t svd = p[pos + j];
-				if (svd >= 193) continue; /* extended VIC, not a native flag */
+				if (svd >= 193) continue; // extended VIC, not a native flag
 				uint8_t vic = svd & 127;
 				for (size_t k = 0; k < sizeof(vics)/sizeof(vics[0]); k++) {
 					const struct vic_mode *v = &vics[k];

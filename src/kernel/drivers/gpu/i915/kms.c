@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Read-only KMS view of the firmware route verified during the boot probe. */
+// read only KMS view of the firmware route verified during the boot probe
 #include "abi/drm.h"
 #include "kernel/drm.h"
 #include "kernel/errno.h"
@@ -45,8 +45,8 @@ mode_info(const struct i915_mode *m)
 	return mode;
 }
 
-/* First call returns counts. On a subsequent call write at most one
- * element per array, regardless of the capacity supplied by the caller. */
+// first call returns counts. on a subsequent call write at most one
+// element per array, regardless of the capacity supplied by the caller
 static bool
 put_id(drm_copyout_fn copy, uint32_t capacity, uint64_t address, uint32_t id)
 {
@@ -99,9 +99,9 @@ drm_mode_query(struct fd_object *fd, uint64_t request, void *arg, drm_copyout_fn
 		c->encoder_id = DDI_A;
 		c->connector_type = DRM_MODE_CONNECTOR_eDP;
 		c->connector_type_id = 1;
-		c->connection = 1; /* connected */
+		c->connection = 1; // connected
 		c->mm_width = c->mm_height = 0;
-		c->subpixel = 1; /* unknown */
+		c->subpixel = 1; // unknown
 		return 0;
 	}
 	case DRM_IOCTL_MODE_GETENCODER: {
@@ -118,7 +118,7 @@ drm_mode_query(struct fd_object *fd, uint64_t request, void *arg, drm_copyout_fn
 		struct drm_mode_crtc *c = arg;
 		if (c->crtc_id != PIPE_A)
 			return -ENOENT;
-		/* The firmware surface has no userspace framebuffer ID. */
+		// the firmware surface has no userspace framebuffer ID
 		*c = (struct drm_mode_crtc){
 			.crtc_id = PIPE_A, .mode_valid = 1, .mode = mode_info(active)
 		};

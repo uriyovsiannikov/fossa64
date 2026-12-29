@@ -1,6 +1,6 @@
 #include "radio.h"
 
-/* Intel fw/api/nvm-reg.h, scan.h and rx.h. API 100, little endian. */
+// Intel fw/api/nvm-reg.h, scan.h and rx.h. API 100, little endian
 static uint32_t
 word(const uint8_t *p)
 {
@@ -19,7 +19,7 @@ bool
 iwl_decode_nvm(const struct iwl_radio_config *cfg, const uint8_t *p,
     size_t length, struct iwl_nvm *n)
 {
-	/* First 51 entries of the extended channel table. No 6 GHz on HR. */
+	// first 51 entries of the extended channel table. no 6 GHz on HR
 	static const uint8_t channels[IWL_SCAN_CHANNELS] = {
 		1,2,3,4,5,6,7,8,9,10,11,12,13,14,
 		36,40,44,48,52,56,60,64,68,72,76,80,84,88,92,96,
@@ -54,10 +54,10 @@ iwl_passive_request(const struct iwl_nvm *n, uint8_t *out, size_t size)
 	for (size_t i = 0; i < size; i++)
 		out[i] = 0;
 	out[0] = IWL_SCAN_UID;
-	out[4] = 6; /* out-of-channel priority */
+	out[4] = 6; // out of channel priority
 	uint8_t *general = out + 8;
-	general[0] = 2; /* pass all */
-	general[1] = 8; /* force passive, including channels marked active */
+	general[0] = 2; // pass all
+	general[1] = 8; // force passive, including channels marked active
 	general[4] = general[5] = 10;
 	general[28] = 6;
 	general[32] = general[33] = 110;
@@ -65,16 +65,16 @@ iwl_passive_request(const struct iwl_nvm *n, uint8_t *out, size_t size)
 	channels[1] = n->count;
 	for (unsigned int i = 0; i < n->count; i++) {
 		uint8_t *c = channels + 4 + 8*i;
-		c[3] = n->channels[i] <= 14 ? 0x40 : 0; /* band in bits 31:30 */
+		c[3] = n->channels[i] <= 14 ? 0x40 : 0; // band in bits 31:30
 		c[4] = n->channels[i];
-		c[5] = 127; /* no PSD information */
+		c[5] = 127; // no PSD information
 		c[6] = 1;
 	}
-	channels[4 + 67*8 + 2] = 1; /* one schedule iteration */
+	channels[4 + 67*8 + 2] = 1; // one schedule iteration
 	return true;
 }
 
-/* Only infrastructure WPA2-Personal with CCMP-128 and optional PMF. */
+// only infrastructure WPA2-Personal with CCMP-128 and optional PMF
 static bool supports_psk(const uint8_t *p, size_t n)
 {
 	if (n < 18 || p[0] != 1 || p[1] || word(p+2) != 0x04ac0f00)
@@ -98,8 +98,8 @@ void
 iwl_collect_mpdu(struct iwl_scan *s, const struct iwl_nvm *n,
     const uint8_t *p, size_t len)
 {
-	/* MPDU v5 has a 64-byte descriptor. Management frames have a
-	 * 24-byte header followed by timestamp, interval and capabilities. */
+	// MPDU v5 has a 64 byte descriptor. management frames have a
+	// 24 byte header followed by timestamp, interval and capabilities
 	if (!s || !n || !p || len < 64 || (word(p + 12) & 3) != 3 ||
 	    (p[3] & 0x20) || n->count > IWL_SCAN_CHANNELS)
 		return;
@@ -130,8 +130,8 @@ iwl_collect_mpdu(struct iwl_scan *s, const struct iwl_nvm *n,
 			ssid = frame + pos + 2;
 			size = frame[pos + 1];
 		}
-		/* Adjacent 2.4 GHz channels overlap. RX metadata describes the
-		 * tuned channel, DS Parameter Set and HT Operation identify the AP. */
+		// adjacent 2.4 GHz channels overlap. RX metadata describes the
+		// tuned channel, DS Parameter Set and HT Operation identify the AP
 		if (frame[pos] == 3 || frame[pos] == 61) {
 			if (frame[pos+1] != (frame[pos] == 3 ? 1 : 22))
 				return;

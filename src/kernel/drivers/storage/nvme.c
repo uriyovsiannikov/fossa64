@@ -9,7 +9,7 @@
 #include "kernel/spinlock.h"
 #include "kernel/timer.h"
 
-/* NVM Express PCIe transport, one outstanding command per controller. */
+// NVM Express PCIe transport, one outstanding command per controller
 #define MAX_CONTROLLERS 4U
 #define PAGE 4096U
 #define DEPTH 16U
@@ -64,7 +64,7 @@ static bool
 ready(struct controller *c, bool enabled, uint64_t timeout)
 {
 	uint64_t start = timer_monotonic_ns();
-	/* Early boot may lack a running tick source. Always bound the loop. */
+	// early boot may lack a running tick source. always bound the loop
 	for (unsigned int i = 0; i < 100000000U; i++) {
 		uint32_t status = c->regs[CSTS / 4];
 		if (status == UINT32_MAX || (enabled && (status & 2)))
@@ -120,7 +120,7 @@ submit(struct controller *c, unsigned int id, struct command cmd, bool data)
 			break;
 		__asm__ volatile ("pause");
 	}
-	/* A late DMA completion could still target the bounce page. */
+	// a late DMA completion could still target the bounce page
 	c->failed = true;
 	klog("nvme: completion timeout or invalid queue state, controller offline\n");
 	return -ETIMEDOUT;
@@ -146,7 +146,7 @@ identify(struct controller *c)
 	identify_text(disk->model, c->page + 24, 40);
 	if (submit(c, 0, (struct command){ .op = 6, .nsid = NSID }, true))
 		return false;
-	/* Accept plain NVM namespaces without separate metadata or protection. */
+	// accept plain NVM namespaces without separate metadata or protection
 	uint8_t format = c->page[26] & 15;
 	if ((c->page[26] & 0x60) || format > c->page[25] || (c->page[29] & 7))
 		return false;
@@ -181,7 +181,7 @@ start(struct controller *c, struct dma_buffer_info *rings, uint32_t stride,
 	c->regs[CC / 4] = (4U << 20) | (6U << 16) | 1;
 	if (!ready(c, true, timeout) || !identify(c))
 		return false;
-	/* Set Features: request one SQ/CQ pair, then create CQ before SQ. */
+	// set Features: request one SQ/CQ pair, then create CQ before SQ
 	uint32_t size_id = ((DEPTH - 1) << 16) | 1;
 	return !submit(c, 0, (struct command){ .op = 9, .cdw10 = 7 }, false) &&
 	    !submit(c, 0, (struct command){ .op = 5, .prp1 = addr + 3 * PAGE,

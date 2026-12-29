@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Record drm-kmod uc_fw_xfer writes in RAM. No BAR or MMIO callbacks. */
+// record drm-kmod uc_fw_xfer writes in RAM. no BAR or MMIO callbacks
 #include "guc.h"
 #include "arch/x86_64/pci_resource.h"
 #include "i915_reg_defs.h"
@@ -33,8 +33,8 @@ i915_guc_dma_build(struct i915_guc_dma *uncore, const struct i915_guc_info *g,
     u32 fw_addr, u32 rsa_addr)
 {
 	*uncore = (struct i915_guc_dma){0};
-	/* Model the root GT slot in a 4 GiB GGTT. Reserve the low 8 MiB
-	 * even on platforms with a smaller firmware partition. */
+	// model the root GT slot in a 4 GiB GGTT. reserve the low 8 MiB
+	// even on platforms with a smaller firmware partition
 	if ((fw_addr | rsa_addr) & 4095U || fw_addr < (8U << 20) ||
 	    rsa_addr < (8U << 20) || rsa_addr > fw_addr - 4096U ||
 	    g->signature_bytes != 384 || g->dma_bytes <= sizeof(struct uc_css_header) ||
@@ -66,9 +66,9 @@ _Static_assert(I915_GUC_LOG_PAGES * 4096 == 4096 + GUC_LOG_DEFAULT_CRASH_BUFFER_
     GUC_LOG_DEFAULT_DEBUG_BUFFER_SIZE + GUC_LOG_DEFAULT_CAPTURE_BUFFER_SIZE,
     "GuC log state page and three release sections");
 
-/* guc_init_params() and guc_prepare_xfer() for 8086:7d51 revision 3.
- * This RAM-only trace reserves an ADS address. Its contents still need
- * the runtime engine topology, register lists and golden contexts. */
+// guc_init_params() and guc_prepare_xfer() for 8086:7d51 revision 3.
+// this RAM only trace reserves an ADS address. its contents still need
+// the runtime engine topology, register lists and golden contexts
 bool
 i915_guc_prepare(struct i915_guc_prepare *out, const struct i915_gt_info *gt,
     u32 log, u32 ads, bool scheduler)
@@ -80,8 +80,8 @@ i915_guc_prepare(struct i915_guc_prepare *out, const struct i915_gt_info *gt,
 	    ads < log + I915_GUC_LOG_PAGES * 4096U || ads >= GUC_GGTT_TOP)
 		return false;
 	u32 params[GUC_CTL_MAX_DWORDS] = {0};
-	/* Crash and debug sizes are in pages, capture is one MiB.
-	 * The firmware encodes each count minus one. */
+	// crash and debug sizes are in pages, capture is one MiB.
+	// the firmware encodes each count minus one
 	params[GUC_CTL_LOG_PARAMS] = log | GUC_LOG_VALID | GUC_LOG_NOTIFY_ON_HALF_FULL |
 	    GUC_LOG_CAPTURE_ALLOC_UNITS |
 	    ((GUC_LOG_DEFAULT_CRASH_BUFFER_SIZE / 4096 - 1) << GUC_LOG_CRASH_SHIFT) |

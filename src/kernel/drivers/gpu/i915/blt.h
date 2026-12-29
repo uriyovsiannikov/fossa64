@@ -5,8 +5,8 @@
 #include "kernel/i915.h"
 #include "abi/framebuffer.h"
 
-/* Addresses are offsets in a private BCS0 GPU address space. A batch
- * never accepts physical page addresses or user-supplied command words. */
+// addresses are offsets in a private BCS0 GPU address space. a batch
+// never accepts physical page addresses or user supplied command words
 struct i915_blt_surface {
 	uint32_t address, pages, pitch, width, height;
 };
@@ -25,8 +25,8 @@ struct i915_blt_batch {
 #define I915_BLT_DST   0x08000000U
 #define I915_BLT_DST2  0x0c000000U
 
-/* Two context pages followed by indirect and per-context workaround
- * pages, a one-page ring and a separate completion page. */
+// two context pages followed by indirect and per context workaround
+// pages, a one page ring and a separate completion page
 enum {
 	I915_LRC_HWSP, I915_LRC_REGS, I915_LRC_INDIRECT, I915_LRC_PER_CTX,
 	I915_LRC_RING, I915_LRC_STATUS, I915_LRC_PAGES
@@ -34,11 +34,11 @@ enum {
 bool i915_lrc_build(const struct i915_gt_info *, uint64_t root, uint32_t base,
     uint32_t *const pages[], uint32_t seqno);
 
-/* Encode a v70 BCS0 fast request in a private one-page H2G ring. */
+// encode a v70 BCS0 fast request in a private one page H2G ring
 bool i915_bcs_registration(volatile uint32_t *ring, uint32_t head, uint32_t *tail,
     uint16_t fence, uint16_t id, uint32_t base);
 
-/* One full frame and two overlapping updates in the private 64x16 test. */
+// one full frame and two overlapping updates in the private 64x16 test
 enum { I915_BCS_STEPS = 3, I915_BCS_BATCH_STRIDE = 64, I915_BCS_RING_STRIDE = 96, I915_BCS_FIRST_TAIL = 88 };
 enum { I915_FRAME_STRIDE = 128, I915_FRAME_SLOTS = 4096 / I915_FRAME_STRIDE };
 bool i915_lrc_frame_slot(uint32_t *ring, uint32_t base, unsigned slot, uint32_t seqno);

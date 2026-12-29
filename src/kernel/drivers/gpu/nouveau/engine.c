@@ -1,29 +1,27 @@
-/*
- * Copyright 2012 Red Hat Inc.
- *
- * Permission is hereby granted, free of charge, to any person obtaining a
- * copy of this software and associated documentation files (the "Software"),
- * to deal in the Software without restriction, including without limitation
- * the rights to use, copy, modify, merge, publish, distribute, sublicense,
- * and/or sell copies of the Software, and to permit persons to whom the
- * Software is furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in
- * all copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
- * THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
- * OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
- * ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
- * OTHER DEALINGS IN THE SOFTWARE.
- *
- * Authors: Ben Skeggs
- */
-/* GF119 firmware handoff and instance binding from NVKM v6.12, adapted
- * with snapshots, explicit rollback and pinned upload lifetime. Native
- * probe exercises only take/capabilities/restore, never instance binding. */
+// Copyright 2012 Red Hat Inc.
+//
+// Permission is hereby granted, free of charge, to any person obtaining a
+// copy of this software and associated documentation files (the "Software"),
+// to deal in the Software without restriction, including without limitation
+// the rights to use, copy, modify, merge, publish, distribute, sublicense,
+// and/or sell copies of the Software, and to permit persons to whom the
+// Software is furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+// THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
+// OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+// ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+// OTHER DEALINGS IN THE SOFTWARE.
+//
+// Authors: Ben Skeggs
+// GF119 firmware handoff and instance binding from NVKM v6.12, adapted
+// with snapshots, explicit rollback and pinned upload lifetime. native
+// probe exercises only take/capabilities/restore, never instance binding
 #include "kernel/nouveau_engine.h"
 static const uint32_t masks[]={0x610090,0x6100a0,0x6100b0};
 static bool read32(const struct nouveau_engine_io *io,uint32_t reg,uint32_t *value)
@@ -71,8 +69,8 @@ enum nouveau_engine_status nouveau_engine_drain_disabled_core(const struct nouve
 		if(value&0x801e0003) return NOUVEAU_ENGINE_BUSY;
 	}
 	if(!(core&0x001e0000)) return NOUVEAU_ENGINE_OK;
-	/* Recheck immediately before the GF119 core fini requests. Only write
-	 * fields that were already disabled: no active firmware queue is stolen. */
+	// recheck immediately before the GF119 core fini requests. only write
+	// fields that were already disabled: no active firmware queue is stolen
 	for(unsigned step=0;step<2;step++) {
 		if(!read32(io,0x610490,&value)) return NOUVEAU_ENGINE_IO_FAILED;
 		if(value&0x80000013) return NOUVEAU_ENGINE_BUSY;
@@ -105,9 +103,9 @@ enum nouveau_engine_status nouveau_engine_take(struct nouveau_engine *e,const st
 	    e->blocked_reg==0x610490 && !(e->blocked_value&0x80000013);
 	if(status!=NOUVEAU_ENGINE_OK && !deferred_core) return status;
 	if(deferred_core) {
-		/* Firmware may hold activity until request/ack completes. Still reject
-		 * every other live channel before touching handoff, and never steal
-		 * an allocated/connected/PUT-enabled core. */
+		// firmware may hold activity until request/ack completes. still reject
+		// every other live channel before touching handoff, and never steal
+		// an allocated/connected/PUT enabled core
 		for(unsigned i=1;i<17;i++) {
 			uint32_t value;
 			if(!read32(io,0x610490+i*16,&value)) return NOUVEAU_ENGINE_IO_FAILED;
@@ -121,18 +119,18 @@ enum nouveau_engine_status nouveau_engine_take(struct nouveau_engine *e,const st
 	    .saved_instance=instance,.saved_firmware=firmware,.saved_supervisor=supervisor,.snapshot_valid=true};
 	for(unsigned i=0;i<3;i++) e->saved_interrupts[i]=interrupts[i];
 	if(supervisor&0x100) {
-		/* Write-one-to-clear is an acknowledgement, not restorable state. */
+		// write one to clear is an acknowledgement, not restorable state
 		if(!io->write32(io->context,0x6100ac,0x100)) return NOUVEAU_ENGINE_IO_FAILED;
 		e->firmware_touched=true;
 		if(!io->write32(io->context,0x6194e8,firmware&~1U)) return NOUVEAU_ENGINE_IO_FAILED;
 		status=wait_firmware(io);
 		if(status!=NOUVEAU_ENGINE_OK) return status;
 	} else if(firmware&3) {
-		/* Avoid assuming ownership from inconsistent request/ack state. */
+		// avoid assuming ownership from inconsistent request/ack state
 		e->blocked_reg=0x6194e8;e->blocked_value=firmware;e->blocked_mask=3;
 		return NOUVEAU_ENGINE_BUSY;
 	}
-	/* Ack alone is insufficient if firmware ignored the request-bit write. */
+	// ack alone is insufficient if firmware ignored the request bit write
 	uint32_t released;
 	if(!read32(io,0x6194e8,&released)) return NOUVEAU_ENGINE_IO_FAILED;
 	if(released&3) {
@@ -172,7 +170,7 @@ enum nouveau_engine_status nouveau_engine_capabilities(struct nouveau_engine *e)
 			    !read32(e->io,0x616104+i*0x800+j*4,&c->value)) return NOUVEAU_ENGINE_IO_FAILED;
 		}
 	}
-	/* gf119_disp_init copies the fixed SOR register bank (nr=8). */
+	// gf119_disp_init copies the fixed SOR register bank (nr=8)
 	for(unsigned i=0;i<8;i++) {
 		struct nouveau_engine_cap *c=&caps[used++];c->reg=0x6301c4+i*0x800;
 		if(!read32(e->io,c->reg,&c->saved) ||
@@ -226,21 +224,21 @@ enum nouveau_engine_status nouveau_engine_restore(struct nouveau_engine *e)
 	if(!e || e->state==NOUVEAU_ENGINE_EMPTY || !e->snapshot_valid || !e->io)
 		return NOUVEAU_ENGINE_INVALID;
 	e->state=NOUVEAU_ENGINE_QUARANTINED;
-	/* Failed handoff/drain never bound any driver resources or changed
-	 * capability/IRQ state. Return only the firmware request bit even when
-	 * firmware activity could not drain. Full teardown still requires idle. */
+	// failed handoff/drain never bound any driver resources or changed
+	// capability/IRQ state. return only the firmware request bit even when
+	// firmware activity could not drain. full teardown still requires idle
 	if(e->instance || e->instance_touched || e->caps_touched || e->interrupts_touched) {
 		enum nouveau_engine_status status=idle(e,e->io);
 		if(status!=NOUVEAU_ENGINE_OK) return status;
 	}
-	/* Restore VRAM while driver ownership still holds, BEFORE handing the
-	 * firmware request bit back. A rollback failure remains retryable. */
+	// restore VRAM while driver ownership still holds, BEFORE handing the
+	// firmware request bit back. a rollback failure remains retryable
 	if(e->instance) {
 		enum nouveau_engine_status status=nouveau_engine_unbind(e);
 		if(status!=NOUVEAU_ENGINE_OK) return status;
 	}
-	/* Unbind alone returns QUIESCENT; the larger restore remains ambiguous
-	 * until every capability/IRQ/firmware write has been verified. */
+	// unbind alone returns QUIESCENT; the larger restore remains ambiguous
+	// until every capability/IRQ/firmware write has been verified
 	e->state=NOUVEAU_ENGINE_QUARANTINED;
 	uint32_t value;
 	if(e->caps_touched) {

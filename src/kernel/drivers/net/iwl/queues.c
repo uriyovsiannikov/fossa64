@@ -23,8 +23,8 @@ iwl_queues_init(struct iwl_queues *q)
 	q->base = info.device_address;
 	q->cpu = info.cpu_virtual_address;
 	uint64_t data = q->base + offsetof(struct iwl_queue_memory, data);
-	/* DMA memory starts zeroed. ID zero is invalid. No write index is
-	 * published until the controller is ready to consume descriptors. */
+	// DMA memory starts zeroed. ID zero is invalid. no write index is
+	// published until the controller is ready to consume descriptors
 	for (unsigned int i = 0; i < IWL_RX_COUNT; i++) {
 		q->cpu->free_rx[i].id = i + 1;
 		q->cpu->free_rx[i].address = data + i * IWL_RX_BYTES;
@@ -87,7 +87,7 @@ find_packet(const volatile struct iwl_queue_memory *m, unsigned int last,
 	unsigned int head = m->rx_head;
 	if (head < first || head > last || head >= IWL_RX_COUNT)
 		return IWL_RX_INVALID;
-	/* PCI DMA is coherent on x86. Read completion data only after the head. */
+	// PCI DMA is coherent on x86. read completion data only after the head
 	__atomic_thread_fence(__ATOMIC_ACQUIRE);
 	uint64_t seen[IWL_RX_COUNT / 64] = {0};
 	for (unsigned int i = 0; i < head; i++) {
@@ -101,7 +101,7 @@ find_packet(const volatile struct iwl_queue_memory *m, unsigned int last,
 			return IWL_RX_INVALID;
 		seen[index / 64] |= bit;
 		const volatile uint8_t *p = m->data[index];
-		/* RX length excludes the length word, includes the command header. */
+		// RX length excludes the length word, includes the command header
 		uint32_t length = read32(p) & 0x3fffU;
 		if (length < 4 || length > IWL_RX_BYTES - 4)
 			return IWL_RX_INVALID;
@@ -128,7 +128,7 @@ find_alive(const volatile struct iwl_queue_memory *m, unsigned int last,
 	    &payload, &length);
 	if (result != IWL_RX_OK)
 		return result;
-	/* fw/api/alive.h: versions 6 and 7 share a 144-byte prefix. */
+	// fw/api/alive.h: versions 6 and 7 share a 144 byte prefix
 	if (length < (version == 8 ? 152U : 144U))
 		return IWL_RX_INVALID;
 	uint32_t status = read32(payload);

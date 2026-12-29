@@ -4,7 +4,7 @@
 #include "kernel/dma.h"
 #include "firmware.h"
 
-/* Hardware order in the common DRAM map differs from the TLV order. */
+// hardware order in the common DRAM map differs from the TLV order
 struct iwl_dram_map {
 	uint64_t umac[64];
 	uint64_t lmac[64];
@@ -19,8 +19,8 @@ struct iwl_stage {
 	unsigned int allocated;
 };
 
-/* Start with a zeroed stage. DMA ownership stays with the CPU.
- * Call release after every attempt, including partial allocation failures. */
+// start with a zeroed stage. DMA ownership stays with the CPU.
+// call release after every attempt, including partial allocation failures
 bool iwl_stage_prepare(struct iwl_stage *stage, const struct iwl_firmware *fw);
 bool iwl_stage_release(struct iwl_stage *stage);
 

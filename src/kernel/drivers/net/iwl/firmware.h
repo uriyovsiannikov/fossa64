@@ -17,7 +17,7 @@ struct iwl_section {
 	uint32_t destination;
 };
 
-/* Section views borrow the caller's image and are valid only on success. */
+// section views borrow the caller's image and are valid only on success
 struct iwl_radio_config {
 	uint32_t phy, flow, event;
 	uint8_t nvm, phy_cmd, scan_cfg, scan_req, mpdu, complete;

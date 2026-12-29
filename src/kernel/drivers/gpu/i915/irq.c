@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Single-tile, pipe A subset of drm-kmod dg1_irq_handler and
- * gen11_display_irq_handler. This driver does not own GT or hotplug. */
+// single tile, pipe A subset of drm-kmod dg1_irq_handler and
+// gen11_display_irq_handler. this driver does not own GT or hotplug
 #include "kernel/i915.h"
 #include "kernel/drm.h"
 #include "kernel/timer.h"
@@ -40,7 +40,7 @@ raw_reg_write(void *ctx, i915_reg_t r, uint32_t value)
 {
 	volatile uint32_t *p = reg_ptr(ctx, r);
 #ifdef I915_TEST_MMIO
-	/* Emulate W1C indications and the separate master enable bit. */
+	// emulate W1C indications and the separate master enable bit
 	if (r.reg == DG1_MSTR_TILE_INTR.reg || r.reg == GEN11_DISPLAY_INT_CTL.reg) {
 		*p = (*p & ~ENABLE & ~value) | (value & ENABLE);
 		return;
@@ -61,8 +61,8 @@ raw_reg_write(void *ctx, i915_reg_t r, uint32_t value)
 #undef unlikely
 #undef __iomem
 
-/* The master and display gates were off and pipe IER was zero on entry.
- * Keep the vector registered for late messages even after a failure. */
+// the master and display gates were off and pipe IER was zero on entry.
+// keep the vector registered for late messages even after a failure
 static void
 quiesce(const char *reason)
 {
@@ -81,7 +81,7 @@ display_interrupt(struct interrupt_frame *frame)
 {
 	if (!__atomic_load_n(&irq.running, __ATOMIC_ACQUIRE))
 		goto done;
-	/* Reject foreign indications before the imported helper acks tile 0. */
+	// reject foreign indications before the imported helper acks tile 0
 	if (raw_reg_read(&irq, DG1_MSTR_TILE_INTR) != (DG1_MSTR_IRQ | DG1_MSTR_TILE(0)) ||
 	    dg1_master_intr_disable(&irq) != DG1_MSTR_TILE(0) ||
 	    raw_reg_read(&irq, GEN11_GFX_MSTR_IRQ) != GEN11_DISPLAY_IRQ)
@@ -95,7 +95,7 @@ display_interrupt(struct interrupt_frame *frame)
 	raw_reg_write(&irq, GEN8_DE_PIPE_IIR(0), GEN8_PIPE_VBLANK);
 	uint32_t seq;
 	uint64_t now = timer_monotonic_ns();
-	/* A stuck source must not starve the timer or the console. */
+	// a stuck source must not starve the timer or the console
 	if (!i915_vblank_sequence(&seq)) {
 		quiesce("plane changed");
 		goto done;
@@ -119,7 +119,7 @@ done:
 	return frame;
 }
 
-/* The BSP timer also catches a silent loss of MSI delivery after boot. */
+// the BSP timer also catches a silent loss of MSI delivery after boot
 void
 i915_vblank_watchdog(void)
 {
@@ -142,8 +142,8 @@ i915_vblank_count(bool *enabled)
 	return __atomic_load_n(&irq.count, __ATOMIC_ACQUIRE);
 }
 
-/* Called once on the BSP after STI. The display owner holds the PCI
- * claim for the rest of the boot. Require a quiescent interrupt tree. */
+// called once on the BSP after STI. the display owner holds the PCI
+// claim for the rest of the boot. require a quiescent interrupt tree
 bool
 i915_irq_start(const struct pci_device_lease *owner, const struct pci_bar_resource *bar)
 {

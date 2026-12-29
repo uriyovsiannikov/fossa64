@@ -1,5 +1,5 @@
-/* Fossa64 PCI transport for the initial NVKM identification port.
- * SPDX-License-Identifier: BSD-2-Clause */
+// Fossa64 PCI transport for the initial NVKM identification port.
+// SPDX-License-Identifier: BSD-2-Clause
 #include "kernel/nouveau.h"
 #include "arch/x86_64/pci_resource.h"
 #include "kernel/log.h"
@@ -32,7 +32,7 @@ probe_internal(const struct pci_device_info *device,
 	*result = (struct nouveau_probe_result){0};
 	if (!nouveau_matches_device(device))
 		return status;
-	/* Powered-down/unassigned devices need a later power-management port. */
+	// powered down/unassigned devices need a later power management port
 	if ((device->command & 2U) == 0)
 		return NOUVEAU_PROBE_MEMORY_DISABLED;
 	if (!pci_device_claim(device, &claim))
@@ -50,7 +50,7 @@ probe_internal(const struct pci_device_info *device,
 		goto out;
 	volatile uint32_t *boot = address;
 	result->boot1 = boot[NV_PMC_BOOT_1 / sizeof(uint32_t)];
-	/* Unlike Linux's constructor, this stage never writes the endian switch. */
+	// unlike Linux's constructor, this stage never writes the endian switch
 	status = NOUVEAU_PROBE_ENDIAN_UNSUPPORTED;
 	if (result->boot1 == 0x01000001)
 		goto out;
@@ -77,7 +77,7 @@ probe_internal(const struct pci_device_info *device,
 	}
 	status = NOUVEAU_PROBE_OK;
 out:
-	/* Do not discard ownership if the resource manager cannot unmap a lease. */
+	// do not discard ownership if the resource manager cannot unmap a lease
 	if ((strap_mapping.generation != 0 && !pci_mmio_release(&strap_mapping)) ||
 	    (boot_mapping.generation != 0 && !pci_mmio_release(&boot_mapping)) ||
 	    !pci_device_release(&claim)) {

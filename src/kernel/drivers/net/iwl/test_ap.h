@@ -35,7 +35,7 @@ static void check_key(struct iwl_queue_memory *q, const uint8_t *h, size_t size)
 	if (key_step == 1) {
 		assert(size == 153 && msg[5] == 1 && msg[6] == 10);
 		uint8_t seed[100] = "Pairwise key expansion";
-		seed[23] = 2; /* AP sorts before the station. */
+		seed[23] = 2; // AP sorts before the station
 		memcpy(seed + 29, wlan->mac_address, 6);
 		memset(seed + 35, 'A', 32);
 		memcpy(seed + 67, msg + 17, 32);
@@ -53,7 +53,7 @@ static void check_key(struct iwl_queue_memory *q, const uint8_t *h, size_t size)
 	}
 }
 
-/* Independent, non-QoS CCMP peer. AP broadcasts use GTK index 1. */
+// independent, non QoS CCMP peer. AP broadcasts use GTK index 1
 static void peer_ccmp(uint8_t *dst, const uint8_t *src, size_t len, bool send)
 {
 	uint8_t nonce[13] = {0}, aad[22] = {8}, gtk[16];

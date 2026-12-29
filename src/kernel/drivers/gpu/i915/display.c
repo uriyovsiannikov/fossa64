@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: MIT
-/*
- * Copyright © 2020, 2024 Intel Corporation
- * Linear plane subset of Linux v6.12 i915 skl_get_initial_plane_config()
- * and skl_universal_plane_regs.h. See LICENSE.MIT.
- */
+// Copyright © 2020, 2024 Intel Corporation
+// linear plane subset of Linux v6.12 i915 skl_get_initial_plane_config()
+// and skl_universal_plane_regs.h. see LICENSE.MIT
 #include "display.h"
 #include "display/skl_universal_plane_regs.h"
 
-/* DWORD indices relative to PLANE_CTL_1_A. */
+// DWORD indices relative to PLANE_CTL_1_A
 #define INDEX(name) ((_PLANE_##name##_1_A - I915_PLANE_A_BASE) / 4)
 enum {
 	CTL = INDEX(CTL), STRIDE = INDEX(STRIDE), POS = INDEX(POS),
@@ -34,8 +32,8 @@ i915_read_plane_a(const volatile uint32_t *regs, struct i915_plane *plane)
 		return false;
 
 	uint32_t surface = regs[SURF];
-	/* SURF may already describe a queued flip. Require the active
-	 * surface to agree on both sides of the geometry reads. */
+	// SURF may already describe a queued flip. require the active
+	// surface to agree on both sides of the geometry reads
 	if (regs[SURFLIVE] != surface)
 		return false;
 	uint32_t size = regs[SIZE];
@@ -48,7 +46,7 @@ i915_read_plane_a(const volatile uint32_t *regs, struct i915_plane *plane)
 		.flip_compatible = !(ctl & (PLANE_CTL_ORDER_RGBX | PLANE_CTL_ASYNC_FLIP |
 		    PLANE_CTL_KEY_ENABLE_MASK))
 	};
-	/* Reject surface flags (including decryption), cropping and flips. */
+	// reject surface flags (including decryption), cropping and flips
 	if ((surface & 0xfffU) || regs[OFFSET] || regs[POS] ||
 	    (regs[COLOR_CTL] & PLANE_COLOR_ALPHA_MASK) || result.pitch < result.width * 4U ||
 	    regs[SIZE] != size || (regs[STRIDE] & PLANE_STRIDE__MASK) * 64U != result.pitch ||

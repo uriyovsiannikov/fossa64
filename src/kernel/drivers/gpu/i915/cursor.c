@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Pipe A, linear 64x64 ARGB. Register layout: Intel i915 intel_cursor_regs.h.
- * Keep firmware's DDB and watermarks. Never take over an enabled plane. */
+// pipe A, linear 64x64 ARGB. register layout: Intel i915 intel_cursor_regs.h.
+// keep firmware's DDB and watermarks. never take over an enabled plane
 #include "abi/drm.h"
 #include "kernel/i915.h"
 #include "kernel/errno.h"
@@ -95,8 +95,8 @@ intact(unsigned i)
 	return true;
 }
 
-/* Image changes wait for the live base before reusing the other image.
- * Pure motion arms the same base and needs no busy wait. */
+// image changes wait for the live base before reusing the other image.
+// pure motion arms the same base and needs no busy wait
 static bool
 latched(uint32_t address)
 {
@@ -172,7 +172,7 @@ i915_cursor_update(const struct shm_object *source, const struct os_drm_cursor *
 		for (unsigned j = 0; j < 4; j++)
 			memcpy((void *)(vmm_hhdm_offset() + image->object->pages[j]),
 			    pixels + 1024*j, 4096);
-		/* The binding stays installed, but this image is not live. */
+		// the binding stays installed, but this image is not live
 		for (unsigned j = 0; j < 4; j++)
 			for (unsigned k = 0; k < 4096; k += 64)
 				__asm__ volatile ("clflush (%0)" :: "r"(vmm_hhdm_offset() +

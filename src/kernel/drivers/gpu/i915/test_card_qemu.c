@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Linked only by weston-drm-check. QEMU has a firmware framebuffer and
- * no Arrow Lake display engine. Exercise devfs, GEM and shadow updates
- * without pretending to have verified a hardware route or a frame clock. */
+// linked only by weston-drm-check. QEMU has a firmware framebuffer and
+// no Arrow Lake display engine. exercise devfs, GEM and shadow updates
+// without pretending to have verified a hardware route or a frame clock
 #include "kernel/drm.h"
 
 bool __wrap_drm_card_available(void)
@@ -14,9 +14,9 @@ bool __wrap_drm_card_available(void)
 #include "kernel/framebuffer_device.h"
 #include "kernel/timer.h"
 
-/* Test only. Supply a synthetic route for the QEMU 1024x768 boot mode.
- * Replace the plane latch with a real copy to the emulated framebuffer.
- * The ioctl, access check, event queue, poll and read are production code. */
+// test only. supply a synthetic route for the QEMU 1024x768 boot mode.
+// replace the plane latch with a real copy to the emulated framebuffer.
+// the ioctl, access check, event queue, poll and read are production code
 const struct i915_snapshot *__wrap_i915_boot_snapshot(void)
 {
 	static const struct i915_snapshot display = {
@@ -46,7 +46,7 @@ int __wrap_i915_page_flip(const struct shm_object *src, uint32_t pitch,
 	}
 	return error;
 }
-/* Only this QEMU binary substitutes a BSP timer edge for display MSI. */
+// only this QEMU binary substitutes a BSP timer edge for display MSI
 static uint32_t test_sequence;
 uint64_t __wrap_i915_vblank_count(bool *enabled)
 {
@@ -68,8 +68,8 @@ void __wrap_i915_vblank_watchdog(void)
 #include "kernel/vmm.h"
 #include "blt.h"
 
-/* Test-only CPU reference for the 1024x768 QEMU output. Keep the
- * compositor's deferred pixels untouched, as the real BCS path does. */
+// test only CPU reference for the 1024x768 QEMU output. keep the
+// compositor's deferred pixels untouched, as the real BCS path does
 int __wrap_i915_compose(const struct shm_object *src, const struct os_framebuffer_present *update,
     const struct os_drm_compose *plan)
 {

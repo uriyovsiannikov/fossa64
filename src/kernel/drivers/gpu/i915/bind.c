@@ -18,8 +18,8 @@ i915_window_unchanged(const struct i915_binding *w)
 	return true;
 }
 
-/* Leave both guards non-present for the entire binding lifetime. Only
- * undo a guard if it still contains the value we installed. */
+// leave both guards non present for the entire binding lifetime. only
+// undo a guard if it still contains the value we installed
 static bool
 guards(struct i915_binding *w, bool install)
 {
@@ -39,9 +39,9 @@ guards(struct i915_binding *w, bool install)
 	return true;
 }
 
-/* Boot-time single owner. Only restore entries we installed ourselves.
- * On a conflict keep the affected object pinned until the caller can
- * establish that no translation to its pages remains. */
+// boot time single owner. only restore entries we installed ourselves.
+// on a conflict keep the affected object pinned until the caller can
+// establish that no translation to its pages remains
 bool
 i915_unbind_pair(struct i915_buffer pair[2], struct i915_binding windows[2])
 {
@@ -83,7 +83,7 @@ i915_bind_pair(struct i915_buffer pair[2], struct i915_binding windows[2])
 	if (windows[lower].count > distance / sizeof(uint64_t) ||
 	    pair[0].object == pair[1].object)
 		return false;
-	/* Preflight both windows before touching either. */
+	// preflight both windows before touching either
 	for (unsigned i = 0; i < 2; i++) {
 		const struct i915_binding *w = &windows[i];
 		const struct i915_buffer *b = &pair[i];
@@ -119,9 +119,9 @@ rollback:
 	return false;
 }
 
-/* The GuC pool is a single pin lifetime split across two GPU ranges.
- * Firmware comes first in the object, followed by signature, log and ADS.
- * This rollback is only valid before the first hardware DMA submission. */
+// the GuC pool is a single pin lifetime split across two GPU ranges.
+// firmware comes first in the object, followed by signature, log and ADS.
+// this rollback is only valid before the first hardware DMA submission
 static bool
 pool_layout(const struct i915_buffer *pool, const struct i915_binding w[2])
 {

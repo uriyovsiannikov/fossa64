@@ -5,8 +5,8 @@
 #include "kernel/shm.h"
 #include "abi/framebuffer.h"
 
-/* Only an imported, read-only BLT source may alias a process mapping.
- * Display targets, commands and page tables remain kernel-private. */
+// only an imported, read only BLT source may alias a process mapping.
+// display targets, commands and page tables remain kernel private
 struct i915_buffer {
 	struct shm_object *object;
 	size_t pinned;
@@ -14,7 +14,7 @@ struct i915_buffer {
 	bool bound, imported;
 };
 
-/* Each window includes a leading and trailing guard PTE. */
+// each window includes a leading and trailing guard PTE
 struct i915_binding {
 	volatile uint64_t *entries;
 	size_t count;
@@ -37,31 +37,31 @@ bool i915_buffer_create(struct i915_buffer *buffer, uint32_t pitch, uint32_t hei
 bool i915_buffer_release(struct i915_buffer *buffer);
 bool i915_buffer_pte(const struct i915_buffer *buffer, size_t index, uint64_t *pte);
 
-/* Source is a retained, complete frame. Pass NULL history the first
- * time each target is filled, then alternate the two targets. */
+// source is a retained, complete frame. pass NULL history the first
+// time each target is filled, then alternate the two targets
 bool i915_buffer_upload(struct i915_buffer *buffer, uint32_t width,
 	const struct shm_object *source, const struct os_framebuffer_present *update,
 	const struct os_framebuffer_present *previous);
 
-/* Single retained source. Returns CPU bytes copied, zero on failure. */
+// single retained source. returns CPU bytes copied, zero on failure
 uint64_t i915_stage_upload(struct i915_buffer *, uint32_t width,
 	const struct shm_object *, const struct os_framebuffer_present *, bool full);
 
-/* The display owner serializes presentation and console handoff. A
- * surface remains pinned even if completion or recovery times out. */
+// the display owner serializes presentation and console handoff. a
+// surface remains pinned even if completion or recovery times out
 struct i915_flip {
-	/* On an uncertain DMA completion, retire both surfaces. Never retry
-	 * a CPU upload into a buffer the engine may still be writing. */
+	// on an uncertain DMA completion, retire both surfaces. never retry
+	// a CPU upload into a buffer the engine may still be writing
 	bool (*copy)(unsigned target, const struct shm_object *,
 	    const struct os_framebuffer_present *, const struct os_framebuffer_present *);
-	/* After successful submission this must run even on a guard error. */
+	// after successful submission this must run even on a guard error
 	bool (*finish)(void);
 	struct i915_buffer buffers[2];
 	struct i915_binding windows[2];
-	volatile uint32_t *pipe; /* TRANS_A_CONF through PLANE_COLOR_CTL */
+	volatile uint32_t *pipe; // TRANS_A_CONF through PLANE_COLOR_CTL
 	uint32_t width, boot, surface[2], control, stride, size, color;
-	uint64_t irq_surfaces; /* low: current, high: pending, BSP IRQ snapshot */
-	unsigned front, initialized; /* front == 2 denotes the firmware plane */
+	uint64_t irq_surfaces; // low: current, high: pending, BSP IRQ snapshot
+	unsigned front, initialized; // front == 2 denotes the firmware plane
 	bool failed, armed;
 	uint32_t sequence;
 	uint64_t timestamp_ns, arm_ns;

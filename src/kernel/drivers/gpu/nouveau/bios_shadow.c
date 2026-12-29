@@ -1,29 +1,27 @@
-/*
- * Copyright 2012, 2015 Red Hat Inc.
- *
- * Permission is hereby granted, free of charge, to any person obtaining a
- * copy of this software and associated documentation files (the "Software"),
- * to deal in the Software without restriction, including without limitation
- * the rights to use, copy, modify, merge, publish, distribute, sublicense,
- * and/or sell copies of the Software, and to permit persons to whom the
- * Software is furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in
- * all copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
- * THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
- * OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
- * ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
- * OTHER DEALINGS IN THE SOFTWARE.
- *
- * Authors: Ben Skeggs
- */
-/* PRAMIN/PROM acquisition adapted from nvkm/subdev/bios/shadow{ramin,rom}.c,
- * nvkm/subdev/pci/{base,nv40,gp100}.c, Linux v6.12.
- * Copyright 2012 Red Hat Inc. SPDX-License-Identifier: MIT */
+// Copyright 2012, 2015 Red Hat Inc.
+//
+// Permission is hereby granted, free of charge, to any person obtaining a
+// copy of this software and associated documentation files (the "Software"),
+// to deal in the Software without restriction, including without limitation
+// the rights to use, copy, modify, merge, publish, distribute, sublicense,
+// and/or sell copies of the Software, and to permit persons to whom the
+// Software is furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+// THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
+// OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+// ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+// OTHER DEALINGS IN THE SOFTWARE.
+//
+// Authors: Ben Skeggs
+// PRAMIN/PROM acquisition adapted from nvkm/subdev/bios/shadow{ramin,rom}.c,
+// nvkm/subdev/pci/{base,nv40,gp100}.c, Linux v6.12.
+// Copyright 2012 Red Hat Inc. SPDX-License-Identifier: MIT
 #include "kernel/nouveau_bios.h"
 #include "kernel/heap.h"
 #include "kernel/log.h"
@@ -114,9 +112,9 @@ nouveau_bios_pramin_probe(const struct pci_device_lease *claim,
 	if (target > UINT32_MAX)
 		goto out;
 	target_window = (uint32_t)target;
-	/* The only GPU register written in this stage. Restore on every exit,
-	 * including failed read-back and malformed ROM. Read-back flushes the PCI
-	 * posted write before touching the PRAMIN aperture. */
+	// the only GPU register written in this stage. restore on every exit,
+	// including failed read back and malformed ROM. read back flushes the PCI
+	// posted write before touching the PRAMIN aperture
 	changed = true;
 	*control = target_window;
 	if (*control != target)
@@ -125,7 +123,7 @@ nouveau_bios_pramin_probe(const struct pci_device_lease *claim,
 	status = NOUVEAU_BIOS_ROM_INVALID;
 	bool captured = nouveau_bios_capture_ex(read_mmio_rom, &reader, data,
 	    NOUVEAU_BIOS_LIMIT, &size, &capture);
-	/* Parsing does not need the window. Minimize time with a changed register. */
+	// parsing does not need the window. minimize time with a changed register
 	*control = saved_window;
 	if (*control != saved_window) {
 		klog("nouveau: PRAMIN window restoration failed\n");
@@ -179,8 +177,8 @@ nouveau_bios_prom_probe(const struct pci_device_lease *claim,
 	*report = (struct nouveau_bios_report){0};
 	if (claim == NULL || bar == NULL || bar->aperture_size < 0x400000)
 		return status;
-	/* gp100_pci uses nv40_pci_rd32/wr32: register 0x50 is at BAR0+0x88050.
-	 * Do not enable the PCI expansion-ROM BAR or touch flash-programming regs. */
+	// gp100_pci uses nv40_pci_rd32/wr32: register 0x50 is at BAR0+0x88050.
+	// do not enable the PCI expansion ROM BAR or touch flash programming regs
 	if (!map(claim, bar, 0x088050, 4, true, &control_lease, &control) ||
 	    !map(claim, bar, 0x300000, NOUVEAU_BIOS_LIMIT, false, &rom_lease,
 	    &reader.window))
@@ -202,8 +200,8 @@ nouveau_bios_prom_probe(const struct pci_device_lease *claim,
 	status = NOUVEAU_BIOS_ROM_INVALID;
 	bool captured = nouveau_bios_capture_ex(read_mmio_rom, &reader, data,
 	    NOUVEAU_BIOS_LIMIT, &size, &capture);
-	/* Restore the exact original value. Upstream forces bit 0 on at fini;
-	 * preserving firmware's initial state is appropriate for this boot probe. */
+	// restore the exact original value. upstream forces bit 0 on at fini;
+	// preserving firmware's initial state is appropriate for this boot probe
 	*control = saved;
 	if (*control != saved) {
 		klog("nouveau: PROM shadow-control restoration failed\n");

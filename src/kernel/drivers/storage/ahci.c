@@ -12,7 +12,7 @@
 #define PAGE_SIZE 4096ULL
 #define AHCI_TIMEOUT 10000000U
 #define AHCI_CONTROLLER_MAX 8U
-/* Keep one block registry slot available for the Live RAM disk. */
+// keep one block registry slot available for the Live RAM disk
 #define AHCI_DISK_MAX 7U
 #define AHCI_CAP 0x00U
 #define AHCI_GHC 0x04U
@@ -178,7 +178,7 @@ ahci_transfer(struct ahci_state *state, uint64_t lba, uint32_t count, void *buff
 		int error = issue_command(state, write ? AHCI_CMD_WRITE_DMA_EXT :
 		    AHCI_CMD_READ_DMA_EXT, lba, (uint16_t)sectors, write, data_bytes);
 		if (error != 0) {
-			/* Leave the command table and buffer alone after failure. */
+			// leave the command table and buffer alone after failure
 			state->failed = true;
 			spinlock_unlock_irqrestore(&ahci_command_lock, flags);
 			return error;
@@ -371,7 +371,7 @@ ahci_discover(const struct pci_device_info *controller)
 		mapped_pages++;
 	}
 	volatile uint32_t *registers = (volatile uint32_t *)(uintptr_t)(virtual_base + bar_offset);
-	/* The PCI command register is changed only for this AHCI function. */
+	// the PCI command register is changed only for this AHCI function
 	if (!pci_config_write(controller->segment, controller->bus,
 	    controller->device, controller->function, 0x04, 16,
 	    (uint16_t)(controller->command | 0x0006U))) {
@@ -461,8 +461,8 @@ ahci_discover(const struct pci_device_info *controller)
 		    ((uint64_t)identify[100] | (uint64_t)identify[101] << 16 |
 		    (uint64_t)identify[102] << 32 | (uint64_t)identify[103] << 48) :
 		    ((uint32_t)identify[60] | (uint32_t)identify[61] << 16);
-		/* READ/WRITE DMA EXT carries a 48-bit LBA; do not publish a
-		 * capacity that block I/O could address only after truncation. */
+		// READ/WRITE DMA EXT carries a 48 bit LBA; do not publish a
+		// capacity that block I/O could address only after truncation
 		if (state->sector_count == 0 ||
 		    state->sector_count > (UINT64_C(1) << 48) || !state->lba48) {
 			if (!release_command_dma(state, port, dma_physical))

@@ -163,7 +163,7 @@ respond(struct iwl_queue_memory *q)
 			assert(add!=protected_session);
 			protected_session=add;
 			if (add) assert((c[20]+256*c[21])==878);
-			/* Exercise both orders of ACK and asynchronous notification. */
+			// exercise both orders of ACK and asynchronous notification
 			if (secure) reply(q,op,submitted,0);
 			if (!add || auth_failure!=WLAN_MGMT_SESSION_TIMEOUT) {
 				uint8_t *n=reply(q,0x3fb,0x8000,16);
@@ -199,7 +199,7 @@ respond(struct iwl_queue_memory *q)
 		assert(p[0] == 4);
 	if (slot == 1) {
 		assert(p[2] == 0x33);
-		reply(q, 4, 0x8000, 0); /* INIT_COMPLETE before PHY response */
+		reply(q, 4, 0x8000, 0); // INIT_COMPLETE before PHY response
 	}
 	if (slot == 2) {
 		uint8_t *n = reply(q, id, slot, IWL_NVM_BYTES);
@@ -267,9 +267,9 @@ uint64_t timer_monotonic_ns(void)
 			assert(csr[0x024 / 4] & (1U << 7));
 			assert(csr[0x02c / 4] == 0x01010101);
 			assert(csr[0x118 / 4] && csr[0x120 / 4] && csr[0x128 / 4]);
-			csr[0x2808 / 4] = 0; /* emulate W1C */
+			csr[0x2808 / 4] = 0; // emulate W1C
 			if (mode == NO_ALIVE || mode == FW_ASSERT) {
-				/* BZ software error after IML, before ALIVE. */
+				// BZ software error after IML, before ALIVE
 				csr[0x008 / 4] = 0x22;
 				csr[0x12c / 4] = 1;
 				csr[0x2808 / 4] = 0x22;
@@ -365,7 +365,7 @@ bool pci_config_write(uint16_t segment, uint8_t bus, uint8_t device,
 	assert(offset == 4 && width == 16 && releases < claims);
 	command_writes++;
 	command = value;
-	/* On the laptop GP_CNTRL bit 28 follows PCI bus master disable. */
+	// on the laptop GP_CNTRL bit 28 follows PCI bus master disable
 	if (command & 4)
 		master_delay = 3;
 	else
@@ -533,7 +533,7 @@ int main(int argc, char **argv)
 			assert(!!strstr(log_text, "timeout") == (mode == NO_DONE));
 		}
 	}
-	/* A failed direct read must never fall back to taking WFPM ownership. */
+	// a failed direct read must never fall back to taking WFPM ownership
 	const uint32_t invalid[] = {0, UINT32_MAX, 0xa5a5a5a1U, 0x00df10ffU};
 	for (unsigned int i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
 		csr[0] = csr[0x024/4] = csr[0x444/4] = csr[0x44c/4] = 0;
@@ -613,7 +613,7 @@ int main(int argc, char **argv)
 	req.action=WLAN_SCAN;
 	control(&req,&out);
 	assert(!out.result && !out.count);
-	/* Only the open profile includes the preliminary netbuf loopback. */
+	// only the open profile includes the preliminary netbuf loopback
 	assert(out.rx == offers + acks + (secure ? 0U : 1U));
 	assert(out.tx >= out.rx);
 	free(image);

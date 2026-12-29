@@ -11,8 +11,8 @@ enum command {
 	RX_MPDU = 0x00c1, FW_ERROR = 0x0002
 };
 
-/* The module claims exactly one PCI function. Keep DMA snapshots and
- * the result set off the kernel stack. */
+// the module claims exactly one PCI function. keep DMA snapshots and
+// the result set off the kernel stack
 static struct iwl_transport io;
 static struct iwl_scan results;
 static struct iwl_nvm nvm;
@@ -123,7 +123,7 @@ bool iwl_scan_once(struct iwl_boot *boot, volatile uint32_t *bar,
 			klog("iwlprobe: missing or incompatible PNVM for ALIVE SKU\n");
 			return false;
 		}
-		/* BZ UMAC peripheral write, UREG_DOORBELL_TO_ISR6_PNVM. */
+		// BZ UMAC peripheral write, UREG_DOORBELL_TO_ISR6_PNVM
 		bar[0x444/4] = 0x03d05c04U;
 		bar[0x44c/4] = 1U << 20;
 		if (!exchange(cfg, PNVM_DONE, NULL, 0)) {

@@ -19,7 +19,7 @@ iwl_transport_open(struct iwl_transport *t, struct iwl_boot *boot,
 	if (!t || !boot || !boot->rx || !boot->command_ready ||
 	    boot->command_sent || !bar || !running(bar))
 		return false;
-	boot->command_sent = true; /* exclusive with the one-shot ECHO path */
+	boot->command_sent = true; // exclusive with the one shot ECHO path
 	t->boot = boot;
 	t->bar = bar;
 	t->outstanding = false;
@@ -50,7 +50,7 @@ iwl_send(struct iwl_transport *t, uint8_t group, uint8_t opcode,
 	for (size_t i = 0; i < length; i++)
 		out[sizeof(header) + i] = ((const uint8_t *)payload)[i];
 
-	/* Only fill unpublished slots. BZ requires the first 20 bytes in TB0. */
+	// only fill unpublished slots. BZ requires the first 20 bytes in TB0
 	uint64_t addr = t->boot->base + offsetof(struct iwl_queue_memory, radio_commands)
 	    + slot * stride;
 	struct iwl_cmd_desc *d = &q->commands[slot];
@@ -67,7 +67,7 @@ iwl_send(struct iwl_transport *t, uint8_t group, uint8_t opcode,
 	return true;
 }
 
-/* The firmware may send notifications before returning its command buffer. */
+// the firmware may send notifications before returning its command buffer
 bool
 iwl_ack(struct iwl_transport *t, unsigned int id, unsigned int seq)
 {
@@ -99,7 +99,7 @@ iwl_receive(struct iwl_transport *t)
 	    (q->used_rx[t->read].flags & 1))
 		return IWL_RX_INVALID;
 
-	/* BZ uses one packet per completion. Copy before returning its page. */
+	// BZ uses one packet per completion. copy before returning its page
 	const volatile uint8_t *data = q->data[id - 1];
 	unsigned int len = (data[0] | data[1] << 8) & 0x3fffU;
 	if (len < 4 || len > IWL_RX_BYTES - 4)

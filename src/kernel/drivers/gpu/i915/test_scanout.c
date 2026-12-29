@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Use the kernel's shm_object implementation with non-contiguous test RAM. */
+// use the kernel's shm_object implementation with non contiguous test RAM
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -167,7 +167,7 @@ static void test_damage(void)
 				    (x < WIDTH ? *pixel(src, req.pitch, x, y) : 0));
 		prev = req;
 	}
-	/* Bridge, overlap and containment, with an untouched gap at x=7. */
+	// bridge, overlap and containment, with an untouched gap at x=7
 	struct os_framebuffer_present partial = {.pitch = WIDTH * 4, .count = 6,
 	    .damage = {{0, 0, 2, 1}, {4, 0, 2, 1}, {2, 0, 2, 1},
 	    {5, 0, 2, 1}, {1, 0, 1, 1}, {8, 0, 1, 1}}};
@@ -179,8 +179,8 @@ static void test_damage(void)
 		assert(*pixel(buffers->object, PITCH, x, 0) == (x == 7 ? gap : 0xabcd));
 	partial.damage[5].width = UINT32_MAX;
 	assert(!i915_stage_upload(buffers, WIDTH, src, &partial, false));
-	/* A solid block crosses SHM pages. Replay it with a changed last
-	 * pixel to a second target after skipping the initial CPU upload. */
+	// a solid block crosses SHM pages. replay it with a changed last
+	// pixel to a second target after skipping the initial CPU upload
 	struct i915_gt_info gt = {.major = 12, .release = 74, .uc_index = 9};
 	struct i915_blt_surface from = {I915_BLT_SRC, 13, PITCH, WIDTH, HEIGHT}, to = from;
 	to.address = I915_BLT_DST;
@@ -204,8 +204,8 @@ static void test_damage(void)
 	assert(batch.used == 10 && batch.words[0] == 0x50800008 && stats.upload_bytes == 394 * 4);
 	assert(*pixel(buffers->object, PITCH, 900, 0) == 0x11223344);
 	assert(*pixel(buffers->object, PITCH, WIDTH - 1, 2) == 0xdeadbeef);
-	/* The solid strip deliberately disagrees with SHM. Only the rest
-	 * may be uploaded, even when both spans share a source page. */
+	// the solid strip deliberately disagrees with SHM. only the rest
+	// may be uploaded, even when both spans share a source page
 	struct os_drm_compose plan = {.fills = 1, .count = 2, .color = 0xff012345,
 	    .boxes = {{900, 0, WIDTH, HEIGHT}, {0, 0, 900, HEIGHT}}};
 	assert(i915_partition_valid(&plan, WIDTH, HEIGHT));
@@ -224,8 +224,8 @@ static void test_damage(void)
 	assert(i915_stage_partition(&batch, buffers, src, &dot, &block, &plan, &stats));
 	assert(batch.used == 16 && batch.words[3] == (3U << 16 | WIDTH));
 	assert(stats.direct_fills == 2 && stats.upload_bytes == 900 * HEIGHT * 4);
-	/* An imported source may feed copy rectangles, never the fill strip.
-	 * The source pitch must match the immutable read-only mapping. */
+	// an imported source may feed copy rectangles, never the fill strip.
+	// the source pitch must match the immutable read only mapping
 	struct i915_buffer input = {0};
 	struct i915_flip_stats direct = {0};
 	assert(i915_source_pin(&input, src, PITCH, HEIGHT));
@@ -258,7 +258,7 @@ static void test_damage(void)
 	assert(batch.words[18] == I915_BLT_SRC);
 	assert(!i915_blt_move(&batch, aligned.damage[0], 0, 3) && batch.used == 20);
 	assert(i915_buffer_release(&input));
-	/* 64 little disjoint spans, each crossing only the copy box. */
+	// 64 little disjoint spans, each crossing only the copy box
 	struct os_framebuffer_present sparse = {.pitch = WIDTH * 4, .count = OS_FB_MAX_DAMAGE};
 	for (unsigned i = 0; i < sparse.count; i++)
 		sparse.damage[i] = (struct os_framebuffer_damage){2 * i, 0, 1, 1};
@@ -284,7 +284,7 @@ static void test_damage(void)
 	assert(!allocs && !pins && !objects);
 }
 
-/* Plane shadow register and live register latch independently. */
+// plane shadow register and live register latch independently
 static uint32_t regs[1024];
 static bool stalled, missed;
 uint64_t timer_tsc_frequency(void) { return 1000000000; }
@@ -347,11 +347,11 @@ static void test_flip(void)
 	regs[0x188 / 4] = PITCH / 64;
 	regs[0x190 / 4] = ((H - 1) << 16) | (W - 1);
 	regs[0x19c / 4] = regs[0x1ac / 4] = f.boot;
-	assert(!i915_flip_prepare(&f)); /* async */
+	assert(!i915_flip_prepare(&f)); // async
 	regs[0x180 / 4] = 0x84000000;
 	assert(i915_flip_prepare(&f));
-	/* Between programming SURF and observing SURFLIVE the IRQ may
-	 * see either end of this flip, but never a third address. */
+	// between programming SURF and observing SURFLIVE the IRQ may
+	// see either end of this flip, but never a third address
 	uint32_t seq;
 	assert(i915_flip_irq_sequence(&f, &seq) && seq == UINT32_MAX);
 	regs[0x19c / 4] = f.surface[0];
@@ -386,8 +386,8 @@ static void test_flip(void)
 	assert(f.failed && i915_flip_at_boot(&f) && regs[0x1ac / 4] == f.boot);
 	assert(*pixel(f.buffers[1].object, PITCH, 101, 2) == 123);
 	assert(!finishes);
-	/* A transient mismatch must be caught between submit and finish.
-	 * Drain once, even though the target can no longer be armed. */
+	// a transient mismatch must be caught between submit and finish.
+	// drain once, even though the target can no longer be armed
 	f.failed = false;
 	assert(i915_flip_prepare(&f));
 	pending_pte = &entries[0][1];
@@ -426,8 +426,8 @@ static void test_flip(void)
 	assert(shm_object_release(src) && !allocs && !pins && !objects);
 }
 
-/* Independent four-level walker. Reject any pointer outside the pinned
- * test RAM before translating it to a host pointer. */
+// independent four level walker. reject any pointer outside the pinned
+// test RAM before translating it to a host pointer
 static uint64_t walk(const struct i915_buffer *pool, uint32_t address)
 {
 	uint64_t page = pool->object->pages[0];
@@ -496,7 +496,7 @@ static void test_ppgtt(void)
 	assert(i915_blt_present(&batch, &now, &old) && batch.used == 10);
 	assert(batch.words[2] == (1U << 16) && batch.words[3] == (3U << 16 | OS_FB_MAX_DAMAGE));
 	assert(i915_blt_end(&batch));
-	/* Separate spans still exceed the batch budget. */
+	// separate spans still exceed the batch budget
 	for (unsigned i = 0; i < now.count; i++) {
 		now.damage[i].x = old.damage[i].x = 2 * i;
 		old.damage[i].y = 3;
@@ -607,7 +607,7 @@ static void test_binding(void)
 	windows[1].entries = entries[0] + 1;
 	assert(!i915_bind_pair(pair, windows));
 	windows[1].entries = entries[1];
-	/* Force failure after the first buffer has been installed. */
+	// force failure after the first buffer has been installed
 	pair[1].pitch = 0;
 	assert(!i915_bind_pair(pair, windows));
 	assert(!pair[0].bound && !pair[1].bound && !windows[0].installed);

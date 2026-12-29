@@ -4,7 +4,7 @@
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
 
-/* Use OpenSSL as an independent authenticator in host tests only. */
+// use OpenSSL as an independent authenticator in host tests only
 static void mic(uint8_t *p, size_t n, const uint8_t *ptk, bool verify)
 {
 	uint8_t saved[16], digest[20];

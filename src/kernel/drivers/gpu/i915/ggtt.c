@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Arrow Lake-P. Register and PTE layout references in README.md. */
+// arrow Lake-P. register and PTE layout references in README.md
 #include "display.h"
 #include "guc.h"
 #include "scanout.h"
@@ -20,7 +20,7 @@
 #define PTE_PAT (3ULL << 52)
 #define PTE_ADDR ((1ULL << 46) - PAGE_BYTES)
 
-/* Wa_22018444074. Never fall back to the BAR0 GGTT aperture. */
+// Wa_22018444074. never fall back to the BAR0 GGTT aperture
 static bool
 direct_allowed(const struct pci_device_lease *claim, const struct pci_bar_resource *bar)
 {
@@ -51,9 +51,9 @@ stolen_bytes(uint16_t ggc)
 	return 0;
 }
 
-/* The firmware linear plane uses a GGTT virtual address. Only accept
- * local PTEs pointing at consecutive GSM-relative offsets.
- * Never follow addresses from individual PTEs. */
+// the firmware linear plane uses a GGTT virtual address. only accept
+// local PTEs pointing at consecutive GSM relative offsets.
+// never follow addresses from individual PTEs
 const char *
 i915_check_ggtt(const struct pci_device_lease *claim,
 	const struct pci_bar_resource *mmio, const struct i915_plane *plane,
@@ -82,8 +82,8 @@ i915_check_ggtt(const struct pci_device_lease *claim,
 		*gsm = bases[(GSMBASE - GGC) / 8] & BASE_MASK;
 		dsm = bases[(DSMBASE - GGC) / 8] & BASE_MASK;
 		*dsm_bytes = stolen_bytes(*(volatile const uint16_t *)ptr);
-		/* Size encoding in bits 8:7. This is a minimum exclusion
-		 * at the top of DSM, not an inventory of firmware users. */
+		// size encoding in bits 8:7. this is a minimum exclusion
+		// at the top of DSM, not an inventory of firmware users
 		uint32_t value = regs[(STOLEN_RESERVED - GGC) / 4];
 		if (value != UINT32_MAX)
 			*reserved = 1ULL << (20 + ((value >> 7) & 3U));
@@ -95,9 +95,9 @@ i915_check_ggtt(const struct pci_device_lease *claim,
 	    (*gsm < mmio->base + mmio->aperture_size && dsm > mmio->base) ||
 	    !vmm_physical_range_mmio_safe(*gsm, DSM_BASE))
 		return "invalid direct GGTT region";
-	/* The GOP may expose DSM directly instead of its BAR2 alias.
-	 * Derive the local PTE address only from the verified GSM/DSM
-	 * pair. Never use a CPU physical address as a GGTT offset. */
+	// the GOP may expose DSM directly instead of its BAR2 alias.
+	// derive the local PTE address only from the verified GSM/DSM
+	// pair. never use a CPU physical address as a GGTT offset
 	if (direct) {
 		if (offset < dsm)
 			return "physical framebuffer below DSM";
@@ -156,14 +156,14 @@ count_run(bool empty, uint32_t *run, uint32_t *largest)
 		*largest = *run;
 }
 
-/* The boot firmware may populate only the active plane in GSM. Do not
- * classify a nonzero PTE by its present bit alone. Require reserved bits,
- * and exclude even malformed present entries pointing into the notebook's
- * DSM or low 64 GiB system address space. Never dereference these values. */
+// the boot firmware may populate only the active plane in GSM. do not
+// classify a nonzero PTE by its present bit alone. require reserved bits,
+// and exclude even malformed present entries pointing into the notebook's
+// DSM or low 64 GiB system address space. never dereference these values
 static bool
 malformed(uint64_t pte)
 {
-	/* Low attribute bits alone are insufficient evidence. */
+	// low attribute bits alone are insufficient evidence
 	if (pte == UINT64_MAX || !(pte & ~(PTE_ADDR | PTE_PAT | 0xfffULL)))
 		return false;
 	if (!(pte & PTE_PRESENT))
@@ -201,8 +201,8 @@ i915_window_snapshot(unsigned first, size_t count)
 	return NULL;
 }
 
-/* Single-threaded boot only. A missing GGTT reference is not proof of
- * ownership. Never use these counts to allocate or access firmware data. */
+// single threaded boot only. a missing GGTT reference is not proof of
+// ownership. never use these counts to allocate or access firmware data
 static const char *
 scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource *bar,
 	uint64_t gsm, uint64_t offset, const struct i915_snapshot *s, struct i915_memory *result, bool presentation)
@@ -240,9 +240,9 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 			bool invalid = malformed(pte);
 			result->malformed_pages += invalid;
 			if (profile) {
-				/* Keep the original values for compare-before-write and
-				 * rollback. Zero is already an empty slot. Preserve it
-				 * exactly, rejecting all other non-malformed entries. */
+				// keep the original values for compare before write and
+				// rollback. zero is already an empty slot. preserve it
+				// exactly, rejecting all other non malformed entries
 				bool eligible = !pte || invalid;
 				uint64_t original = eligible ? pte : UINT64_MAX;
 				if (index >= ARL_GUC_ALT_FIRST && index < ARL_GUC_ALT_END)
@@ -251,8 +251,8 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 					fw_saved[index - FW_GUARD] = original;
 				if (index >= RSA_GUARD && index < ARL_GUC_END_PAGE)
 					rsa_saved[index - RSA_GUARD] = original;
-				/* Use only spare PTEs in the last GSM page already leased
-				 * for a primary surface. Never displace a scanout candidate. */
+				// use only spare PTEs in the last GSM page already leased
+				// for a primary surface. never displace a scanout candidate
 				if (saved && !cursor_guard && index < next_plane) {
 					if (!eligible)
 						tail_run = 0;
@@ -269,8 +269,8 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 					if (streak > result->longest_eligible)
 						result->longest_eligible = streak;
 					if (streak == s->verified_pages + 2) {
-						/* Guards may start mid-page. Never share a GSM
-						 * page between independent writable leases. */
+						// guards may start mid page. never share a GSM
+						// page between independent writable leases
 						next_plane = (index + 512U) & ~511U;
 						result->guarded_runs = saved + 1;
 						plane_guard[saved++] = index + 1 - streak;
@@ -280,16 +280,16 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 					streak = 0;
 				}
 			}
-			/* Exclude the null page and nonzero invalid entries. */
+			// exclude the null page and nonzero invalid entries
 			count_run(index && !pte, &run, &result->largest_zero_run);
-			/* Restrict candidates to 256 MiB..2 GiB and leave a
-			 * zero guard entry on each side. Never claim these here. */
-			/* The GuC binds later. Its apparently empty PTEs are
-			 * already reserved, including both GSM guard pages. */
+			// restrict candidates to 256 MiB..2 GiB and leave a
+			// zero guard entry on each side. never claim these here
+			// the GuC binds later. its apparently empty PTEs are
+			// already reserved, including both GSM guard pages
 			if (found < 2 && index >= 65536 && index < 524288 && !pte &&
 			    (index < ARL_GUC_FIRST_PAGE || index >= ARL_GUC_END_PAGE)) {
-				/* Start the guard at a GSM page boundary, so two
-				 * independently leased windows never alias a page. */
+				// start the guard at a GSM page boundary, so two
+				// independently leased windows never alias a page
 				if ((candidate_run || !(index % 512)) &&
 				    ++candidate_run == s->verified_pages + 2) {
 					result->candidate[found++] = index - s->verified_pages;
@@ -311,9 +311,9 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 			uint64_t addr = pte & PTE_ADDR;
 			if ((pte & ~(PTE_ADDR | PTE_PAT | 3ULL)) || addr < DSM_BASE ||
 			    addr - DSM_BASE >= s->stolen_bytes) {
-				/* The boot surface was checked above. A foreign PTE
-				 * occupies its slot regardless of its backing. Never
-				 * follow it or infer free DSM from a partial inventory. */
+				// the boot surface was checked above. a foreign PTE
+				// occupies its slot regardless of its backing. never
+				// follow it or infer free DSM from a partial inventory
 				if (pte == UINT64_MAX) {
 					error = "unknown local GGTT mapping (all ones)";
 					break;
@@ -333,8 +333,8 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 		if (error)
 			return error;
 	}
-	/* Isolated zeros occur even in otherwise uninitialized GSM on
-	 * 7d51. A contiguous cleared range still requires zero-only binding. */
+	// isolated zeros occur even in otherwise uninitialized GSM on
+	// 7d51. a contiguous cleared range still requires zero only binding
 	if (profile && result->largest_zero_run <= 1 && saved == 2 &&
 	    result->malformed_pages > GGTT_ENTRIES * 95 / 100 &&
 	    result->mapped_pages > 480000 && result->mapped_pages < 570000 &&
@@ -363,8 +363,8 @@ i915_memory_scan(const struct pci_device_lease *claim, const struct pci_bar_reso
 	s->memory = error ? (struct i915_memory){.error = error} : result;
 }
 
-/* Only the two private copies are writable. No physical mapping survives
- * the call to the buffer trial. The boot probe is single-threaded. */
+// only the two private copies are writable. no physical mapping survives
+// the call to the buffer trial. the boot probe is single threaded
 const char *
 i915_memory_trial(const struct pci_device_lease *claim,
 	const struct pci_bar_resource *bar, uint64_t gsm, struct i915_snapshot *s)
@@ -405,8 +405,8 @@ i915_memory_trial(const struct pci_device_lease *claim,
 	return i915_buffer_test(s->pitch, s->height, windows, false, s);
 }
 
-/* Explicit boot-only exercise. Never arm a plane or submit GPU work.
- * The PCI claim stays exclusive until both leases have been dropped. */
+// explicit boot only exercise. never arm a plane or submit GPU work.
+// the PCI claim stays exclusive until both leases have been dropped
 const char *
 i915_live_trial(const struct pci_device_lease *claim,
 	const struct pci_bar_resource *bar, const struct boot_info *boot,

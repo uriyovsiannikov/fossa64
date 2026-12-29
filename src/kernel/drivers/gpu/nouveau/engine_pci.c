@@ -1,14 +1,14 @@
-/* SPDX-License-Identifier: BSD-2-Clause
- * Native reversible GF119 handoff and optional unbound instance upload. */
+// SPDX-License-Identifier: BSD-2-Clause
+// native reversible GF119 handoff and optional unbound instance upload
 #include "kernel/nouveau_engine.h"
 #include "arch/x86_64/pci_resource.h"
 #include "kernel/log.h"
 #include "kernel/timer.h"
 
 struct region { uint32_t base,size; bool writable; };
-/* Only core control permits reasserting an already disabled stop request;
- * instance permits only guarded pinned bind/unbind writes. No descriptors,
- * PUT/PLL/PRAMIN mappings are writable here (upload owns separate PRAMIN). */
+// only core control permits reasserting an already disabled stop request;
+// instance permits only guarded pinned bind/unbind writes. no descriptors,
+// PUT/PLL/PRAMIN mappings are writable here (upload owns separate PRAMIN)
 static const struct region regions[]={
 	{0x22448,4,false},{0x612004,4,false},{0x610010,4,true},
 	{0x1704,0x14,false},
@@ -16,8 +16,8 @@ static const struct region regions[]={
 	{0x610090,0x24,true},
 	{0x6194e8,4,true},
 	{0x6101b4,12,true},{0x6109b4,12,true},{0x6111b4,12,true},{0x6119b4,12,true},
-	/* One strided SOR mirror bank instead of eight separate leases.
-	 * write32 still permits only the eight exact capability registers. */
+	// one strided SOR mirror bank instead of eight separate leases.
+	// write32 still permits only the eight exact capability registers
 	{0x6301c4,0x3804,true}
 };
 #define REGIONS (sizeof(regions)/sizeof(regions[0]))
@@ -52,8 +52,8 @@ static bool write32(void *ctx,uint32_t reg,uint32_t value)
 	struct native_engine *m=ctx;
 	if(reg==0x610010) {
 		struct nouveau_engine *e=m->engine;
-		/* Bind/unbind only: immutable verified upload is pinned before both
-		 * instance writes, including rollback after a failed readback. */
+		// bind/unbind only: immutable verified upload is pinned before both
+		// instance writes, including rollback after a failed readback
 		if(!e || !e->snapshot_valid || e->state!=NOUVEAU_ENGINE_QUARANTINED ||
 		    !e->instance || e->instance->state!=NOUVEAU_UPLOAD_PINNED ||
 		    (value!=e->saved_instance && value!=((uint32_t)(e->instance->address>>8)|9))) return false;
@@ -61,7 +61,7 @@ static bool write32(void *ctx,uint32_t reg,uint32_t value)
 		if(!p)return false;
 		*p=value;return true;
 	}
-	/* Restrict writes even inside larger leases used by strided mirrors. */
+	// restrict writes even inside larger leases used by strided mirrors
 	if(reg!=0x610490 && reg!=0x610090 && reg!=0x6100a0 && reg!=0x6100ac && reg!=0x6100b0 &&
 	    reg!=0x6194e8 && !capability_register(reg)) return false;
 	volatile uint32_t *p=locate(ctx,reg,true);
@@ -110,7 +110,7 @@ static void blocker_log(const struct nouveau_engine *engine)
 	klog("\n");
 	if(engine->blocked_reg>=0x610490 && engine->blocked_reg<=0x610590) {
 		klog("nouveau: HANDOFF blocked channel=0x");
-		/* Fixed-width hexadecimal keeps the transport independent of formatting. */
+		// fixed width hexadecimal keeps the transport independent of formatting
 		hex32((engine->blocked_reg-0x610490)/16);klog(" (control index)\n");
 	}
 }
@@ -120,7 +120,7 @@ void nouveau_engine_probe_upload_log(const struct pci_device_lease *claim,const 
 	struct native_engine m={0};struct nouveau_engine engine={0};
 	m.engine=&engine;
 	struct nouveau_engine_io io={&m,read32,write32,time_us,delay_us};
-	/* Verify the clock advances before touching any hardware state. */
+	// verify the clock advances before touching any hardware state
 	if(!delay_us(&m,1)) {klog("nouveau: HANDOFF clock unavailable\n");return;}
 	for(unsigned i=0;i<REGIONS;i++) {
 		volatile void *address;
@@ -162,7 +162,7 @@ void nouveau_engine_probe_upload_log(const struct pci_device_lease *claim,const 
 		nouveau_instance_upload_probe_log(claim,bar,&engine,layout);
 	if(engine.snapshot_valid) {
 		if(nouveau_engine_restore(&engine)!=NOUVEAU_ENGINE_OK) {
-			/* Keep every mapping and the transaction alive until reset. */
+			// keep every mapping and the transaction alive until reset
 			klog("nouveau: HANDOFF rollback failed; GPU quarantined\n");kernel_halt();
 		}
 		klog("nouveau: HANDOFF restored; no channel start\n");

@@ -56,7 +56,7 @@ test_prepare(void)
 	bar[0] = 0x100;
 	bar[0x024 / 4] = UINT32_MAX;
 	assert(iwl_boot_prepare(bar, sizeof(bar)) == IWL_INVALID_CSR && bar[0] == 0x100);
-	bar[0x024 / 4] = 0x39000000; /* stop request still pending */
+	bar[0x024 / 4] = 0x39000000; // stop request still pending
 	assert(iwl_boot_prepare(bar, sizeof(bar)) == IWL_BUSY && bar[0] == 0x100);
 	bar[0x024 / 4] = 0x19000000;
 	assert(iwl_boot_prepare(bar, sizeof(bar) - 4) == IWL_INVALID_CSR);
@@ -133,7 +133,7 @@ test_context(const struct iwl_stage *stage)
 	assert(iwl_boot_kick(&boot, bar, sizeof(bar), stage, &queues, &ctx));
 	assert(bar[0x05c/4] == 4 && bar[0x0a8/4] == 0x801fffff);
 	assert(bar[0x008/4] == UINT32_MAX && bar[0x00c/4] == 0x80000001U);
-	bar[0x008/4] = 0; /* W1C */
+	bar[0x008/4] = 0; // W1C
 	assert(boot.owned == 6 && bar[0] == 0x102);
 	assert(bar[0x02c / 4] == 0x01010101 && bar[0x024 / 4] == 0x093000c0);
 	assert(bar[0x118 / 4] == ctx.address && !bar[0x11c / 4]);

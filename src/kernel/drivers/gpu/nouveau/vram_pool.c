@@ -1,5 +1,5 @@
-/* SPDX-License-Identifier: BSD-2-Clause
- * Native bounded range allocator. No MMIO or GPU memory access. */
+// SPDX-License-Identifier: BSD-2-Clause
+// native bounded range allocator. no MMIO or GPU memory access
 #include "kernel/nouveau_vram_pool.h"
 #define VRAM_MAX (UINT64_C(1)<<40)
 static bool range_valid(uint64_t capacity,uint64_t start,uint64_t size)
@@ -19,7 +19,7 @@ static int empty_slot(const struct nouveau_vram_pool *p)
 bool nouveau_vram_pool_reserve(struct nouveau_vram_pool *p,uint64_t start,uint64_t size)
 {
 	if(!p || !p->initialized || !range_valid(p->size,start,size)) return false;
-	/* Reservations can overlap, but may never cover a live allocation. */
+	// reservations can overlap, but may never cover a live allocation
 	for(unsigned i=0;i<NOUVEAU_VRAM_RANGES;i++)
 		if(p->slots[i].generation && overlap(start,size,&p->slots[i].range)) return false;
 	int slot=empty_slot(p);
@@ -35,7 +35,7 @@ bool nouveau_vram_pool_init(struct nouveau_vram_pool *p,uint64_t size,
 	for(size_t i=0;i<count;i++)
 		if(!range_valid(size,excluded[i].start,excluded[i].size)) return false;
 	struct nouveau_vram_pool fresh={.size=size,.next_generation=1,.initialized=true};
-	/* Init is atomic on failure: do not expose a partially reserved pool. */
+	// init is atomic on failure: do not expose a partially reserved pool
 	if(!nouveau_vram_pool_reserve(&fresh,0,0x40000) ||
 	    !nouveau_vram_pool_reserve(&fresh,size-0x100000,0x100000)) return false;
 	for(size_t i=0;i<count;i++)
@@ -51,7 +51,7 @@ bool nouveau_vram_pool_alloc(struct nouveau_vram_pool *p,uint64_t size,
 	int slot=empty_slot(p);
 	if(slot<0) return false;
 	uint64_t start=0;
-	/* At most one jump past each occupied range, regardless of VRAM size. */
+	// at most one jump past each occupied range, regardless of VRAM size
 	for(unsigned pass=0;pass<=NOUVEAU_VRAM_RANGES;pass++) {
 		if(start>UINT64_MAX-(alignment-1)) return false;
 		start=(start+alignment-1)&~(alignment-1);

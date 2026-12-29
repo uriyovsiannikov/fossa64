@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-/* Single-owner firmware staging. Only the pin and load modes keep GGTT mappings. */
+// single owner firmware staging. only the pin and load modes keep GGTT mappings
 #include <string.h>
 #include "kernel/boot.h"
 #include "arch/x86_64/pci_resource.h"
@@ -8,10 +8,10 @@
 #include "blt.h"
 #include "scanout.h"
 
-/* Separate guarded DMA and RSA windows. Both must pass preflight before
- * reset, even when firmware chose a different plane placement. */
-/* Search only the saved 7d51 profile. Skip past each protected entry,
- * including either guard. A later change still aborts the whole trial. */
+// separate guarded DMA and RSA windows. both must pass preflight before
+// reset, even when firmware chose a different plane placement
+// search only the saved 7d51 profile. skip past each protected entry,
+// including either guard. a later change still aborts the whole trial
 static unsigned
 find_guard(unsigned first, unsigned end, unsigned count)
 {
@@ -60,8 +60,8 @@ stage_image(const struct i915_buffer *pool, const struct i915_guc_info *g,
 			return false;
 		uint8_t *dst = (void *)(uintptr_t)(vmm_hhdm_offset() + pool->object->pages[i]);
 		if (i > pages) {
-			/* Clear log, golden context, null capture and GuC private pages.
-			 * The fixed ADS crosses multiple non-contiguous system pages. */
+			// clear log, golden context, null capture and GuC private pages.
+			// the fixed ADS crosses multiple non contiguous system pages
 			memset(dst, 0, SHM_PAGE_SIZE);
 			if (i >= first_ads && i < end && length) {
 				size_t n = length < SHM_PAGE_SIZE ? length : SHM_PAGE_SIZE;
@@ -169,8 +169,8 @@ i915_guc_trial(const struct boot_info *boot, struct i915_snapshot *s)
 	stage(boot, s, I915_MEMORY);
 }
 
-/* Retain the PCI claim with the two live leases for the lifetime of the
- * boot. Do not expose a hot-unbind path without a GuC shutdown protocol. */
+// retain the PCI claim with the two live leases for the lifetime of the
+// boot. do not expose a hot unbind path without a GuC shutdown protocol
 static struct {
 	struct pci_device_lease owner;
 	struct pci_mmio_lease maps[2];
@@ -206,7 +206,7 @@ i915_guc_pin_trial(const struct pci_device_lease *owner, const struct pci_bar_re
 		    !pci_mmio_lease_address(&resident.maps[i], &ptr))
 			goto out;
 		w->entries = ptr;
-		/* Avoid even resetting the GuC on a pre-existing mapping. */
+		// avoid even resetting the GuC on a pre existing mapping
 		w->original = s->memory.uninitialized_windows ?
 		    i915_window_snapshot(first[i], w->count) : NULL;
 		if ((s->memory.uninitialized_windows && !w->original) ||

@@ -1,6 +1,5 @@
-/* SPDX-License-Identifier: MIT
- * HDA diagnostics and one-shot PCM output test for confirmed analog routes.
- */
+// SPDX-License-Identifier: MIT
+// HDA diagnostics and one shot PCM output test for confirmed analog routes
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -65,7 +64,7 @@ static uint32_t verb(struct probe *p, unsigned cad, unsigned nid, unsigned opera
 {
     if (p->errors >= 4 || timer_monotonic_ns() >= p->deadline) return UINT32_MAX;
     if (!wait_bits(p, 0x68, 1, 0)) { ++p->errors; return UINT32_MAX; }
-    w16(p, 0x68, 2); /* Clear the old immediate-response-valid bit (W1C). */
+    w16(p, 0x68, 2); // clear the old immediate response valid bit (W1C)
     w32(p, 0x60, (cad << 28) | (nid << 20) | (operation << 8) | param);
     w16(p, 0x68, 1);
     if (!wait_bits(p, 0x68, 3, 2)) { ++p->errors; return UINT32_MAX; }
@@ -178,7 +177,7 @@ static bool configure_route(struct probe *p,unsigned cad,const struct tone_route
     uint32_t amp=parameter(p,cad,r->dac,0x12);
     if (amp==UINT32_MAX) return false;
     unsigned gain=amp&127, steps=(amp>>8)&127;
-    unsigned attenuation=24/(((amp>>16)&127)+1); /* Approximately -6 dB. */
+    unsigned attenuation=24/(((amp>>16)&127)+1); // approximately -6 dB
     if (gain>steps) gain=steps;
     gain=gain>attenuation?gain-attenuation:0;
     if (!set_verb(p,cad,r->dac,0x300,0xb000|gain)) return false;
@@ -201,7 +200,7 @@ static bool configure_route(struct probe *p,unsigned cad,const struct tone_route
     return p->errors==0;
 }
 
-/* Return false only when hardware could not be stopped and leases must stay pinned. */
+// return false only when hardware could not be stopped and leases must stay pinned
 static bool play_tone(struct probe *p,const struct pci_device_info *d,unsigned cad,uint32_t vendor)
 {
     struct tone_route route;
@@ -247,7 +246,7 @@ static bool play_tone(struct probe *p,const struct pci_device_info *d,unsigned c
     uint64_t dma_address;
     if(!dma_device_acquire(buffer,&dma_address)) goto finish;
     owned=true;
-    w32(p,0x70,0);w32(p,0x74,0); /* No DMA position buffer. */
+    w32(p,0x70,0);w32(p,0x74,0); // no DMA position buffer
     w32(p,stream+0x18,(uint32_t)dma_address);w32(p,stream+0x1c,(uint32_t)(dma_address>>32));
     w32(p,stream+8,pcm_bytes);w16(p,stream+0xc,1);w16(p,stream+0x12,0x11);
     *(volatile uint8_t *)(p->mmio+stream+3)=0x1c;
@@ -340,8 +339,8 @@ void hda_audio_tick(void)
     uint64_t now=timer_monotonic_ns();
     unsigned status=*(volatile uint8_t *)(p->mmio+audio.stream+3);
     uint32_t pos=r32(p,audio.stream+4);
-    /* If a whole ring elapsed without service, ownership can no longer be
-     * inferred from LPIB alone. Stop rather than overwrite live DMA memory. */
+    // if a whole ring elapsed without service, ownership can no longer be
+    // inferred from LPIB alone. stop rather than overwrite live DMA memory
     if(audio.closing || (status&0x18) || pos>=AUDIO_RING ||
         now-audio.last_tick>=UINT64_C(170000000) ||
         !(r32(p,audio.stream)&2)) {
@@ -545,7 +544,7 @@ bool hda_audio_is_object(const struct fd_object *object)
 
 static bool probe_device(const struct pci_device_info *d, void *unused)
 {
-    /* The requested target is the motherboard analog output, not GPU HDMI. */
+    // the requested target is the motherboard analog output, not GPU HDMI
     if (d->vendor_id != 0x8086 || d->class_code != 4 || d->subclass != 3) return true;
     struct request *request=unused;
     if((request->tone||request->stream) && request->attempted) return true;
@@ -568,7 +567,7 @@ static bool probe_device(const struct pci_device_info *d, void *unused)
     p.mmio=address;
     stage="PCI memory decode";
     changed = true;
-    /* No diagnostic-owned DMA buffers: bus mastering stays disabled. */
+    // no diagnostic owned DMA buffers: bus mastering stays disabled
     if (!pci_config_write(d->segment,d->bus,d->device,d->function,4,16,(d->command|2)&~4U)) goto done;
     uint32_t command;
     if (!pci_config_read(d->segment,d->bus,d->device,d->function,4,16,&command) ||

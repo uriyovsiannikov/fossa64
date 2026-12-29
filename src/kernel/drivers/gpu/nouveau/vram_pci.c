@@ -1,5 +1,5 @@
-/* SPDX-License-Identifier: BSD-2-Clause
- * Inspect firmware instance memory without binding objects or writing VRAM. */
+// SPDX-License-Identifier: BSD-2-Clause
+// inspect firmware instance memory without binding objects or writing VRAM
 #include "kernel/nouveau_vram.h"
 #include "kernel/heap.h"
 #include "kernel/framebuffer_device.h"
@@ -34,7 +34,7 @@ static void context_log(const uint32_t *image,unsigned channel,uint32_t handle,u
 	}
 	const uint32_t *obj=image+offset/4;
 	klog(" object=0x");hex(offset,4);klog(" flags=0x");hex(obj[0],8);
-	/* Only known pitch VRAM objects. Other formats are diagnostic data. */
+	// only known pitch VRAM objects. other formats are diagnostic data
 	if((obj[0]==9 || obj[0]==0x49) && !obj[3] && !obj[4] && !obj[5] && obj[1]<=obj[2] &&
 	    (((uint64_t)obj[2]<<8)|255)<size) {
 		klog(" VRAM start=0x");hex((uint64_t)obj[1]<<8,10);
@@ -43,7 +43,7 @@ static void context_log(const uint32_t *image,unsigned channel,uint32_t handle,u
 	klog("\n");
 }
 
-/* Map/read/restore/unmap before allowing the caller to parse firmware data. */
+// map/read/restore/unmap before allowing the caller to parse firmware data
 static uint32_t *firmware_read(const struct pci_device_lease *claim,
 	const struct pci_bar_resource *bar,uint64_t size,uint64_t base,size_t length)
 {
@@ -84,7 +84,7 @@ void nouveau_firmware_instance_log(const struct pci_device_lease *claim,
 	const struct pci_bar_resource *bar,const struct nouveau_display_snapshot *s,uint64_t size)
 {
 	uint64_t base=(uint64_t)(s->instance&0xffffff00U)<<8;
-	/* Display instance register format programmed by gf119_disp_init. */
+	// display instance register format programmed by gf119_disp_init
 	if((s->instance&255)!=9 || !size || base>=size || NOUVEAU_INSTANCE_SIZE>size-base) {
 		klog("nouveau: FWINST unknown/absent VRAM instance register=0x");hex(s->instance,8);klog("\n");return;
 	}
@@ -105,8 +105,8 @@ void nouveau_firmware_bar_log(const struct pci_device_lease *claim,
 {
 	if(pci_index!=1 && pci_index!=3) return;
 	klog("nouveau: BARVM PCI=");klog_u64(pci_index);klog(" context=0x");hex(reg,8);
-	/* gf100_bar_bar1_init/bar2_init: enable bit 31, optional BAR2 halve
-	 * bit 30, 40-bit VRAM instance address >>12. Do not guess reserved bits. */
+	// gf100_bar_bar1_init/bar2_init: enable bit 31, optional BAR2 halve
+	// bit 30, 40 bit VRAM instance address >>12. do not guess reserved bits
 	if(!(reg&0x80000000U)) {
 		if(!(reg&0x3fffffffU)) klog(" physical mode (no VM instance)\n");
 		else klog(" physical mode; unsupported target/pointer fields\n");
@@ -121,9 +121,9 @@ void nouveau_firmware_bar_log(const struct pci_device_lease *claim,
 	}
 	uint32_t *image=firmware_read(claim,bar,size,base,4096);
 	if(!image) {klog(" capture unavailable\n");return;}
-	/* gf100_vmm_join_: instance +200 is the PDB descriptor, +208 is
-	 * inclusive virtual address limit. gp100 adds VER2 and page flags.
-	 * Report raw descriptors; do not assume the firmware selected VER2. */
+	// gf100_vmm_join_: instance +200 is the PDB descriptor, +208 is
+	// inclusive virtual address limit. gp100 adds VER2 and page flags.
+	// report raw descriptors; do not assume the firmware selected VER2
 	uint64_t pdb=(uint64_t)image[0x200/4]|((uint64_t)image[0x204/4]<<32);
 	uint64_t limit=(uint64_t)image[0x208/4]|((uint64_t)image[0x20c/4]<<32);
 	klog(" instance=0x");hex(base,10);klog(" pdb_raw=0x");hex(pdb,16);
@@ -162,8 +162,8 @@ void nouveau_scanout_probe_log(const struct pci_device_lease *claim,
 	const struct pci_bar_resource *bar,uint32_t context,uint64_t vram,uint64_t offset,uint64_t span,uint64_t *sample_candidate)
 {
 	if(sample_candidate) *sample_candidate=UINT64_MAX;
-	/* Only the observed physical-mode GP107 32MiB aperture, upper half.
-	 * Candidates are hypotheses, not translations derived from BAR offset. */
+	// only the observed physical mode GP107 32MiB aperture, upper half.
+	// candidates are hypotheses, not translations derived from BAR offset
 	if(context!=0x40000000 || vram<0x2000000 || vram>(UINT64_C(1)<<40) ||
 	    offset<0x1000000 || offset>=0x2000000 || !span || span>0x2000000-offset) {
 		klog("nouveau: FBMATCH physical BAR3 layout unsupported\n");return;
