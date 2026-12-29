@@ -108,8 +108,9 @@ static struct pkg_tls *tls_open(int fd, const char *hostname,
 	int flags = fcntl(fd, F_GETFL);
 	if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0)
 		goto failed;
+	static const unsigned char personalization[] = "Fossa64 pkg";
 	int result = mbedtls_ctr_drbg_seed(&tls->random, mbedtls_entropy_func,
-	    &tls->entropy, (const unsigned char *)"OpenSillicon pkg", 16);
+	    &tls->entropy, personalization, sizeof(personalization) - 1);
 	if (result != 0)
 		goto tls_failed;
 	result = mbedtls_ssl_config_defaults(&tls->config,
