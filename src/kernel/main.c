@@ -532,7 +532,8 @@ _start(void)
 	}
 	kernel_info_set_bootargs(boot_cmdline());
 	bool native_pcc = boot_has_option("pcc=native");
-	if (!native_pcc && (info.pcc_filter || boot_has_option("pcc=required"))) {
+	bool seal_modules = boot_has_option("pcc_seal");
+	if (!native_pcc && (info.pcc_filter || boot_has_option("pcc=required") || seal_modules)) {
 		if (!info.pcc_filter || !pcc_install(info.pcc_filter->address,
 		    info.pcc_filter->size)) {
 			klog("pcc: missing or invalid RX proof, halting\n");
@@ -836,6 +837,13 @@ virtio_rng_probe_done:
 			klog_u64(result);
 			klog("; boot continues without network\n");
 		}
+	}
+	if (seal_modules) {
+		if (!kernel_module_seal()) {
+			klog("pcc: cannot seal kernel modules, halting\n");
+			kernel_halt();
+		}
+		klog("pcc: module loading sealed before userspace\n");
 	}
 	if (info.live_root == NULL && block_flush(disk_root_device) != 0) {
 		klog("root block flush failed\n");

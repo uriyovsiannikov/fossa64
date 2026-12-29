@@ -684,6 +684,7 @@ $(BUILD_DIR)/opensillicon-pcc.iso: private PCC_MODE := required
 $(BUILD_DIR)/opensillicon-pcc.iso: pcc-filter $(LIVE_ROOT_IMAGE)
 $(BUILD_DIR)/opensillicon-pcc-native.iso: private PCC_FILE := rx.pcc.ko
 $(BUILD_DIR)/opensillicon-pcc-native.iso: private PCC_MODE := native
+$(BUILD_DIR)/opensillicon-pcc-native.iso: private PCC_OPTIONS := pcc_seal
 $(BUILD_DIR)/opensillicon-pcc-native.iso: pcc-native-filter $(LIVE_ROOT_IMAGE)
 $(BUILD_DIR)/opensillicon-live.iso: $(LIVE_ROOT_IMAGE)
 $(BUILD_DIR)/opensillicon.iso $(BUILD_DIR)/opensillicon-live.iso $(PCC_IMAGES): \
@@ -707,7 +708,7 @@ $(BUILD_DIR)/opensillicon.iso $(BUILD_DIR)/opensillicon-live.iso $(PCC_IMAGES): 
 	if [ -n '$(filter $(PCC_IMAGES),$@)' ]; then \
 		cp '$(LIVE_ROOT_IMAGE)' "$$tree/boot/root.img"; \
 		cp '$(BUILD_DIR)/$(PCC_FILE)' "$$tree/boot/$(PCC_FILE)"; \
-		{ printf 'timeout: 0\n'; entry 'OpenSillicon Live (PCC $(PCC_MODE))' 'pcc=$(PCC_MODE)'; \
+		{ printf 'timeout: 0\n'; entry 'OpenSillicon Live (PCC $(PCC_MODE))' '$(strip pcc=$(PCC_MODE) $(PCC_OPTIONS))'; \
 		  printf '    module_path: boot():/boot/$(PCC_FILE)\n    module_string: net/pcc\n'; } > "$$tree/limine.conf"; \
 	elif [ '$(@F)' = opensillicon-live.iso ]; then \
 		cp '$(LIVE_ROOT_IMAGE)' "$$tree/boot/root.img"; \
