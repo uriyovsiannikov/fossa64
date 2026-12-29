@@ -764,6 +764,25 @@ static void *pcc_worker(void *arg)
  return arg;
 }
 
+static int pcc_exec_case(int inherited, int expected_error)
+{
+ pid_t child=fork(); CHECK(child>=0);
+ if(!child) {
+  if(getuid()==0 && (setgid(1000) || setuid(1000))) _exit(110);
+  char *args[]={"pcc-probe",inherited ? "inherited" : "plain",NULL};
+  execv("/bin/libc-test",args);
+  if(!expected_error || errno!=expected_error) _exit(111);
+  /* The rejected image must not change the live credentials or policy. */
+  if(geteuid()!=1000 || getegid()!=1000 ||
+     __os_raw(SYSCALL_ICMP_ECHO,0,0,0,0,0,0)!=-EINVAL) _exit(112);
+  _exit(0);
+ }
+ int status;
+ CHECK(waitpid(child,&status,0)==child && WIFEXITED(status));
+ CHECK(WEXITSTATUS(status)==(expected_error ? 0 : 42));
+ return 0;
+}
+
 static int pcc_child_check(void)
 {
  unsigned char code[]={
@@ -779,6 +798,7 @@ static int pcc_child_check(void)
  CHECK(os_pcc_restrict(code,sizeof code)==-1 && errno==EINVAL);
  code[13]=SYSCALL_GET_ABI_VERSION;
  CHECK(os_pcc_restrict(code,sizeof code)==0);
+ CHECK(pcc_exec_case(1,0)==0);
  code[13]=SYSCALL_MKDIR;
  CHECK(__os_raw(SYSCALL_GET_ABI_VERSION,0,0,0,0,0,0)==-EPERM);
  CHECK(__os_raw(SYSCALL_MKDIR,0,0,0,0,0,0)==-EFAULT);
@@ -808,6 +828,7 @@ static int pcc_child_check(void)
 
 static int pcc_check(void)
 {
+ CHECK(pcc_exec_case(0,0)==0);
  pid_t child=fork(); CHECK(child>=0);
  if(!child) _exit(pcc_child_check());
  int status;
@@ -815,6 +836,16 @@ static int pcc_check(void)
  CHECK(__os_raw(SYSCALL_GET_ABI_VERSION,0,0,0,0,0,0)==SYSCALL_ABI_VERSION);
  CHECK(__os_raw(SYSCALL_MKDIR,0,0,0,0,0,0)==-EFAULT);
  puts("PSC_PASS: unprivileged restrictions, fork, exec and pthread inheritance");
+ const char *path="/bin/libc-test";
+ CHECK(chmod(path,04755)==0 && pcc_exec_case(0,EPERM)==0);
+ CHECK(chmod(path,02755)==0 && pcc_exec_case(0,EPERM)==0);
+ CHECK(chmod(path,0755)==0);
+ int fd=open(path,O_WRONLY);
+ CHECK(fd>=0 && lseek(fd,MUSL_PCC_OFFSET+9,SEEK_SET)==MUSL_PCC_OFFSET+9);
+ /* The first instruction's termination rank cannot be zero. */
+ CHECK(write(fd,"\0",1)==1 && close(fd)==0);
+ CHECK(pcc_exec_case(0,ENOEXEC)==0);
+ puts("PSC_ELF_PASS: early policy, intersection, set-ID and malformed proof");
  return 0;
 }
 
