@@ -13,7 +13,7 @@ host_cc=${CC:-gcc}
 build_triplet=$(sh "$root/src/tools/pkg/repo/_src/twm/deps/libX11/config.guess")
 gcc_include=$($host_cc -print-file-name=include)
 common_c='-D_POSIX_C_SOURCE=200809L -D_BSD_SOURCE -std=c11 -O2 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -m64 -mno-red-zone'
-common_cpp="-DFOSSA64 -DOPEN_SILLICON -nostdinc -I$gcc_include -I$root/src/build/musl/sysroot/include -I$prefix/include -I$root/src/tools/pkg/repo/_src/twm/deps/libX11/include -I$root/src/build/x11/libX11/include -I$root/src/tools/pkg/repo/_src/twm/deps/libxtrans -idirafter /usr/include"
+common_cpp="-DFOSSA64 -nostdinc -I$gcc_include -I$root/src/build/musl/sysroot/include -I$prefix/include -I$root/src/tools/pkg/repo/_src/twm/deps/libX11/include -I$root/src/build/x11/libX11/include -I$root/src/tools/pkg/repo/_src/twm/deps/libxtrans -idirafter /usr/include"
 pkg_path="$prefix/lib/pkgconfig:$prefix/share/pkgconfig:/usr/share/pkgconfig:/usr/lib64/pkgconfig"
 export PKG_CONFIG_PATH=$pkg_path PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig:$prefix/share/pkgconfig:/usr/share/pkgconfig:/usr/lib64/pkgconfig"
 
@@ -67,7 +67,7 @@ install -D -m 644 \
 	"$prefix/lib/pkgconfig/pthread-stubs.pc"
 mkdir -p "$root/src/build/x11/libxcb"
 cd "$root/src/build/x11/libxcb"
-xcb_cpp="-DFOSSA64 -DOPEN_SILLICON -nostdinc -I$root/src/build/musl/sysroot/include -I$root/src/tools/pkg/repo/_src/twm/deps/libxcb/include -I$root/src/tools/pkg/repo/_src/twm/deps/libxcb/src -I$root/src/tools/pkg/repo/_src/twm/deps/libXau/include -I$prefix/include -isystem $gcc_include -idirafter /usr/include"
+xcb_cpp="-DFOSSA64 -nostdinc -I$root/src/build/musl/sysroot/include -I$root/src/tools/pkg/repo/_src/twm/deps/libxcb/include -I$root/src/tools/pkg/repo/_src/twm/deps/libxcb/src -I$root/src/tools/pkg/repo/_src/twm/deps/libXau/include -I$prefix/include -isystem $gcc_include -idirafter /usr/include"
 CPPFLAGS="$xcb_cpp" CFLAGS="$common_c" \
 	build_component "LIB libxcb configure" "$root/src/tools/pkg/repo/_src/twm/deps/libxcb/configure" --build="$build_triplet" --host=x86_64-elf --prefix="$prefix" \
 	--disable-shared --enable-static --disable-devel-docs
@@ -131,7 +131,7 @@ build_component "PKG twm" meson compile -C "$root/src/build/x11/twm"
 # utmp declarations and stubs, but the OS has no utmp or lastlog service.
 mkdir -p "$root/src/build/x11/xterm"
 cd "$root/src/build/x11/xterm"
-xterm_cpp="-DFOSSA64 -DOPEN_SILLICON -D_POSIX_C_SOURCE=200809L -DUSE_TERMIOS -DUSE_POSIX_TERMIOS -DUSE_POSIX_WAIT -DDISABLE_SETUID -nostdinc -I$root/src/build/musl/sysroot/include -isystem $gcc_include -I$root/src/build/nano/ncurses/include -I$root/src/tools/pkg/repo/_src/twm/xterm -I$prefix/include -I$root/src/tools/pkg/repo/_src/twm/deps/libX11/include -I$root/src/build/x11/libX11/include -I$root/src/tools/pkg/repo/_src/twm/deps/libxtrans -idirafter /usr/include"
+xterm_cpp="-DFOSSA64 -D_POSIX_C_SOURCE=200809L -DUSE_TERMIOS -DUSE_POSIX_TERMIOS -DUSE_POSIX_WAIT -DDISABLE_SETUID -nostdinc -I$root/src/build/musl/sysroot/include -isystem $gcc_include -I$root/src/build/nano/ncurses/include -I$root/src/tools/pkg/repo/_src/twm/xterm -I$prefix/include -I$root/src/tools/pkg/repo/_src/twm/deps/libX11/include -I$root/src/build/x11/libX11/include -I$root/src/tools/pkg/repo/_src/twm/deps/libxtrans -idirafter /usr/include"
 xterm_ld="$(cat "$root/src/mk/dynamic.flags") -no-pie -L$prefix/lib -Wl,--build-id=none -Wl,-z,noexecstack $root/src/build/musl/sysroot/lib/Scrt1.o $root/src/build/musl/sysroot/lib/libc.so.1 $prefix/lib/libi18n.a"
 CPPFLAGS="$xterm_cpp" CFLAGS="$common_c" LDFLAGS="$xterm_ld" \
 	LIBS="-Wl,--start-group -lXaw -lXmu -lXt -lSM -lICE -lXext -lX11 -lxcb -lXau -lXpm $root/src/build/nano/ncurses/lib/libncurses.a $root/src/build/musl/sysroot/lib/libc.so.1 -Wl,--end-group -lgcc" \
