@@ -1,4 +1,6 @@
 #include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -14,12 +16,12 @@ static const uint8_t root_type[16] = {0x46, 0x4c, 0x49, 0x53, 0, 0x53, 0,
 /* Reject existing boot records (including the backup FAT32 boot sector)
  * and common filesystem signatures. Zeroes here do not prove a disk empty. */
 static int
-check_header(struct storage_io *io)
+check_header(struct storage_io *io, uint64_t base)
 {
 	static const uint8_t zero[4096];
 	uint8_t block[4096];
 	for (unsigned i = 0; i <= 16; i++) {
-		int error = io->read(io->context, i * sizeof(block), block, sizeof(block));
+		int error = io->read(io->context, base + i * sizeof(block), block, sizeof(block));
 		if (error)
 			return error;
 		if (memcmp(block, zero, sizeof(block)))
@@ -75,7 +77,7 @@ inspect(struct storage_device *part, const char *parent, unsigned number,
 	if (!(info.flags & OS_DISK_GPT_INSTALLABLE) ||
 	    (info.flags & OS_DISK_MOUNTED) || !(info.flags & OS_DISK_RAW_WRITE_ALLOWED))
 		return 0;
-	int error = check_header(&part->io);
+	int error = check_header(&part->io, 0);
 	if (error == -EEXIST)
 		return 0;
 	if (error)
@@ -126,4 +128,54 @@ dual_check_esp(const char *path, const struct os_disk_partinfo *expected)
 	if (!error && memcmp(&current.esp, expected, sizeof(*expected)))
 		error = -EAGAIN;
 	return error;
+}
+
+int
+dual_space_check(struct storage_io *io, const struct gpt_space *space)
+{
+	const struct gpt_layout *l = &space->layout;
+	int error = check_header(io, l->esp_first * io->sector);
+	if (!error)
+		error = check_header(io, l->root_first * io->sector);
+	return error;
+}
+
+int
+dual_space_create(struct storage_device *disk, const char *path,
+    const struct gpt_space *space, struct dual_targets *targets)
+{
+	uint8_t ids[32];
+	int fd = open("/dev/urandom", O_RDONLY);
+	if (fd < 0)
+		return -errno;
+	ssize_t n = read(fd, ids, sizeof(ids));
+	close(fd);
+	if (n != sizeof(ids))
+		return -EAGAIN;
+	for (unsigned i = 0; i < sizeof(ids); i += 16) {
+		ids[i + 7] = (ids[i + 7] & 15) | 0x40;
+		ids[i + 8] = (ids[i + 8] & 63) | 0x80;
+	}
+	int error = dual_space_check(&disk->io, space);
+	if (!error)
+		error = gpt_space_apply(&disk->io, space, ids);
+	if (error)
+		return error;
+	if (ioctl(disk->fd, DIOCREREADGPT))
+		return -errno;
+	struct dual_targets found;
+	error = dual_find(path, &found);
+	if (error)
+		return error;
+	const struct gpt_layout *l = &space->layout;
+	if (found.esp.partition_number != space->esp_number ||
+	    found.root.partition_number != space->root_number ||
+	    found.esp.first_sector != l->esp_first || found.root.first_sector != l->root_first ||
+	    found.esp.media_bytes != l->esp_sectors * space->sector ||
+	    found.root.media_bytes != l->root_sectors * space->sector ||
+	    memcmp(found.esp.uuid, ids, 16) || memcmp(found.root.uuid, ids + 16, 16) ||
+	    memcmp(&found.menu, &targets->menu, sizeof(found.menu)))
+		return -EAGAIN;
+	*targets = found;
+	return 0;
 }

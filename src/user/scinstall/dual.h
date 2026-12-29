@@ -20,6 +20,9 @@ struct dual_targets {
 
 /* Find exactly one unused EFI/SilliconFS pair on an existing GPT disk. */
 int dual_find(const char *disk, struct dual_targets *targets);
+int dual_space_check(struct storage_io *, const struct gpt_space *);
+int dual_space_create(struct storage_device *, const char *, const struct gpt_space *,
+    struct dual_targets *);
 int dual_check_esp(const char *path, const struct os_disk_partinfo *expected);
 
 #endif
