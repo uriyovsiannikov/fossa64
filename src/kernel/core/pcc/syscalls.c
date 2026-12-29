@@ -2,7 +2,7 @@
 #include "kernel/pcc_program.h"
 #include "kernel/pcc_syscall.h"
 
-#define OS_SYSCALL(name, number) _Static_assert((number) < 256, "PSC v1 syscall range");
+#define OS_SYSCALL(name, number) _Static_assert((number) < 256, "PSC syscall range");
 #include "abi/syscall_list.h"
 #undef OS_SYSCALL
 
@@ -91,6 +91,42 @@ pcc_syscall_intersect(struct pcc_syscalls *out, const struct pcc_syscalls *a,
 	return true;
 }
 
+/* For a fixed number all ordinary branches are known. Every argument
+ * predicate's failure edge ends immediately in drop, so the remaining
+ * conditions on the only possible accepting path form a conjunction. */
+static bool
+specialize(struct pcc_syscalls *next, const struct pcc_program *program, unsigned int id)
+{
+	struct constraints c = {0};
+	size_t pc = 0;
+	for (size_t fuel = program->code[0].rank; fuel && pc < program->count; fuel--) {
+		const struct pcc_instruction *i = &program->code[pc];
+		switch (i->op) {
+		case PCC_DROP:
+			return true;
+		case PCC_ACCEPT:
+			return append(next, id, &c);
+		case PCC_SHORT:
+			pc = OS_PCC_INPUT_SIZE < i->argument ? i->target : pc + 1;
+			break;
+		case PCC_EQUAL:
+			pc = id == i->value ? i->target : pc + 1;
+			break;
+		case PCC_CLEAR:
+		case PCC_SET: {
+			unsigned int byte = i->argument - 1U;
+			uint64_t *bits = i->op == PCC_CLEAR ? c.clear : c.set;
+			bits[byte / 8] |= (uint64_t)i->value << ((byte % 8) * 8);
+			pc++;
+			break;
+		}
+		default:
+			return false;
+		}
+	}
+	return false;
+}
+
 bool
 pcc_syscall_restrict(struct pcc_syscalls *policy, const void *image, size_t size)
 {
@@ -99,16 +135,19 @@ pcc_syscall_restrict(struct pcc_syscalls *policy, const void *image, size_t size
 	if (!policy || !pcc_verify_syscalls(&program, image, size))
 		return false;
 
-	/* Exhaust the entire input domain once. Dispatch then needs a single
-	 * bit test and never reads the proof or executes user-provided code. */
+	/* Exhaust the number domain once. Dispatch never executes bytecode. */
 	for (unsigned int nr = 0; nr < 256; nr++) {
 		uint8_t id = (uint8_t)nr;
-		if (pcc_evaluate(&program, &id, 1))
+		if (program.arguments) {
+			if (!specialize(&next, &program, nr))
+				return false;
+		} else if (pcc_evaluate(&program, &id, 1))
 			next.allowed[nr / 64] |= 1ULL << (nr % 64);
 	}
-	if (!pcc_syscall_allowed(&next, SYSCALL_EXIT) ||
-	    !pcc_syscall_allowed(&next, SYSCALL_EXIT_GROUP) ||
-	    !pcc_syscall_allowed(&next, SYSCALL_SIGRETURN))
+	/* A mandatory route must be available for every argument tuple. */
+	if (!pcc_syscall_permits(&next, SYSCALL_EXIT, NULL) ||
+	    !pcc_syscall_permits(&next, SYSCALL_EXIT_GROUP, NULL) ||
+	    !pcc_syscall_permits(&next, SYSCALL_SIGRETURN, NULL))
 		return false;
 	return pcc_syscall_intersect(policy, policy, &next);
 }
