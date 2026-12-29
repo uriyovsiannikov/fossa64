@@ -4,7 +4,7 @@
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/opensillicon.h>
+#include <sys/fossa64.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
 

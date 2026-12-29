@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Boot the standalone musl probe as init on OpenSillicon.
+# Boot the standalone musl probe as init on Fossa64.
 # Requires built kernel, initramfs, populate_root, shell and OVMF.
 from pathlib import Path
 import os,shutil,subprocess,time,socket,threading

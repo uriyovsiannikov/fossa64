@@ -20,7 +20,7 @@
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/uio.h>
-#include <sys/opensillicon.h>
+#include <sys/fossa64.h>
 #include <limits.h>
 #include <fcntl.h>
 #include <dirent.h>
@@ -2216,8 +2216,8 @@ static int sysctl_check(void)
  CHECK(sysctl(process_mib,2,NULL,&process_bytes,"x",1)==-1 && errno==EPERM);
  struct utsname identity;
  CHECK(uname(&identity)==0);
- CHECK(!strcmp(identity.sysname,"OpenSillicon") && !strcmp(identity.machine,"amd64"));
- CHECK(!strcmp(identity.nodename,"opensillicon") && !strcmp(identity.release,"development"));
+ CHECK(!strcmp(identity.sysname,"Fossa64") && !strcmp(identity.machine,"amd64"));
+ CHECK(!strcmp(identity.nodename,"fossa64") && !strcmp(identity.release,"development"));
  CHECK(strstr(identity.version,identity.sysname)!=NULL);
  CHECK(uname(NULL)==-1 && errno==EFAULT);
  static const struct { const char *name; int mib[2]; int kind; } nodes[]={
@@ -2241,16 +2241,16 @@ static int sysctl_check(void)
   }
  }
  size_t length=0;
- CHECK(sysctlbyname("kern.ostype",NULL,&length,NULL,0)==0 && length==sizeof("OpenSillicon"));
+ CHECK(sysctlbyname("kern.ostype",NULL,&length,NULL,0)==0 && length==sizeof("Fossa64"));
  struct { char text[32]; uint64_t guard; } output={.guard=0xabcdef1234567890ULL};
  memset(output.text,0xa5,sizeof output.text);
  length=4;
  CHECK(sysctlbyname("kern.ostype",output.text,&length,NULL,0)==-1 && errno==ENOMEM);
- CHECK(length==4 && !memcmp(output.text,"Open",4) && (unsigned char)output.text[4]==0xa5);
+ CHECK(length==4 && !memcmp(output.text,"Foss",4) && (unsigned char)output.text[4]==0xa5);
  CHECK(output.guard==0xabcdef1234567890ULL);
  length=sizeof output.text;
- CHECK(sysctlbyname("kern.ostype",output.text,&length,NULL,0)==0 && !strcmp(output.text,"OpenSillicon"));
- CHECK(length==sizeof("OpenSillicon"));
+ CHECK(sysctlbyname("kern.ostype",output.text,&length,NULL,0)==0 && !strcmp(output.text,"Fossa64"));
+ CHECK(length==sizeof("Fossa64"));
  int mib[2]={777,888}; size_t count=1;
  CHECK(sysctlnametomib("hw.pagesize",mib,&count)==-1 && errno==ENOMEM);
  CHECK(count==2 && mib[0]==777 && mib[1]==888);
