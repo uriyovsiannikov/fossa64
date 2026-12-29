@@ -16,8 +16,9 @@ def check(qemu, cpu, firmware, probe, root):
     policy = root / "worker.psc"
     # Denying setuid/setgid proves that init dropped credentials before install.
     policy.write_bytes(assemble_syscalls(
-        "short 1 deny\nsyscall setuid deny\nsyscall setgid deny\n"
-        "syscall socketpair deny\naccept\ndeny: drop"))
+        "short 49 deny\nsyscall setuid deny\nsyscall setgid deny\n"
+        "syscall socketpair deny\nsyscall openat flags\naccept\n"
+        "flags: require 2 0x643 0 deny\naccept\ndeny: drop"))
     iso = prepare(root, BUILD / "init.elf", files=[
         ("--libc", probe), ("--svctl", BUILD / "coreutils/svctl.elf"),
         ("--service", controller), ("--service", worker), ("--pcc-policy", policy)])
@@ -26,7 +27,7 @@ def check(qemu, cpu, firmware, probe, root):
     log = root / "serial.log"
     with guest(qemu, cpu, firmware, image, log) as (vm, _):
         wait_for(vm, log, b"PCC_SERVICES_PASS")
-    print("PCC services: UID/GID drop, isolation, restarts and reload rollback passed")
+    print("PCC services: UID/GID drop, argument guards, restarts and reload rollback passed")
 
 
 if __name__ == "__main__":

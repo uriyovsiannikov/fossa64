@@ -35,12 +35,18 @@ static void
 worker(void)
 {
 	CHECK(getuid() == 1000 && getgid() == 1000 && status().active);
+	int input = open("/dev/null", O_RDONLY);
+	CHECK(input >= 0 && !close(input));
 	int pair[2];
 	if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0) {
 		CHECK(!close(pair[0]) && !close(pair[1]));
+		int output = open("/dev/null", O_WRONLY);
+		CHECK(output >= 0 && !close(output) && !status().guard_count);
 		puts("allowed");
 	} else {
-		CHECK(errno == EPERM && status().denied_calls > 0);
+		CHECK(errno == EPERM && status().guard_count == 1);
+		CHECK(open("/dev/null", O_WRONLY) == -1 && errno == EPERM);
+		CHECK(status().denied_calls == 2);
 		puts("blocked");
 	}
 }
