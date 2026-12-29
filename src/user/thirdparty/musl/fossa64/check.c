@@ -985,6 +985,20 @@ static int pcc_contract_status(unsigned active, uint64_t rejected, uint64_t mask
 static int pcc_contract_child(void)
 {
  CHECK(!setgid(1000) && !setuid(1000));
+ const unsigned char no_exec[]={
+  'P','S','C',1,
+  OS_PCC_SHORT,0,1,0,3,3,0,0,
+  OS_PCC_EQUAL,SYSCALL_EXECVE,0,0,3,2,1,0,
+  OS_PCC_ACCEPT,0,0,0,0,1,1,0,
+  OS_PCC_DROP,0,0,0,0,1,0,0
+ };
+ CHECK(pcc_try_launch(no_exec,sizeof no_exec)==-1 && errno==EPERM);
+ CHECK(pcc_try_launch(NULL,sizeof pcc_allow_all)==-1 && errno==EFAULT);
+ CHECK(pcc_try_launch(pcc_allow_all,5)==-1 && errno==EINVAL);
+ CHECK(pcc_try_launch(pcc_allow_all,OS_PCC_SYSCALL_MAX+1)==-1 && errno==EINVAL);
+ CHECK(os_pcc_check_launch(NULL,pcc_allow_all,sizeof pcc_allow_all)==-1 && errno==EFAULT);
+ CHECK(!os_pcc_check_launch("/sbin/init",pcc_allow_all,sizeof pcc_allow_all));
+ CHECK(!pcc_status_check(0,0));
  CHECK(os_pcc_require_exec(NULL,sizeof pcc_allow_all)==-1 && errno==EFAULT);
  CHECK(os_pcc_require_exec(pcc_allow_all,5)==-1 && errno==EINVAL);
  CHECK(os_pcc_check_exec("/bin/libc-test")==-1 && errno==EINVAL);
@@ -994,6 +1008,9 @@ static int pcc_contract_child(void)
  CHECK(os_pcc_check_exec(NULL)==-1 && errno==EFAULT);
  CHECK(os_pcc_check_exec("/missing-pcc-target")==-1 && errno==ENOENT);
  CHECK(os_pcc_check_exec("/sbin/init")==-1 && errno==EPERM);
+ CHECK(os_pcc_check_launch("/sbin/init",pcc_allow_all,sizeof pcc_allow_all)==-1 &&
+       errno==EPERM);
+ CHECK(!pcc_try_launch(pcc_allow_all,sizeof pcc_allow_all));
  CHECK(os_pcc_check_exec("/bin/libc-test")==0);
  CHECK(!pcc_contract_status(1,0,0));
  CHECK(execv("/sbin/init",args)==-1 && errno==EPERM);
