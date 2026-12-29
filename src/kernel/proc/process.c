@@ -1161,13 +1161,23 @@ process_current_ppid(void)
 }
 
 bool
-process_syscall_allowed(uint64_t number)
+process_syscall_allowed(const struct interrupt_frame *frame)
 {
 	struct process *caller = current_process;
 	if (!caller)
 		return false;
-	if (pcc_syscall_allowed(&caller->group->syscalls, number))
+	const struct pcc_syscalls *policy = &caller->group->syscalls;
+	if (!policy->active)
 		return true;
+	if (pcc_syscall_allowed(policy, frame->rax)) {
+		if (!pcc_syscall_guarded(policy, frame->rax))
+			return true;
+		const uint64_t args[OS_PCC_ARGUMENTS] = {
+			frame->rdi, frame->rsi, frame->rdx, frame->r10, frame->r8, frame->r9
+		};
+		if (pcc_syscall_permits(policy, frame->rax, args))
+			return true;
+	}
 	__atomic_fetch_add(&caller->group->denied_calls, 1, __ATOMIC_RELAXED);
 	return false;
 }

@@ -165,7 +165,7 @@ syscall_dispatch(struct interrupt_frame *frame)
 	/* Defer calls that need BSP-owned services until the AP releases the process. */
 	if (cpu != NULL && !cpu->bsp) {
 		if ((frame->cs & 3U) == 3U && cpu->current_process != NULL) {
-			if (route && !process_syscall_allowed(number)) {
+			if (route && !process_syscall_allowed(frame)) {
 				syscall_error(frame, EPERM);
 				return frame;
 			}
@@ -203,7 +203,7 @@ syscall_dispatch(struct interrupt_frame *frame)
 				hda_audio_poll();
 	process_syscall_retry_begin();
 	frame->rflags &= ~1ULL;
-	if (route && !process_syscall_allowed(number)) {
+	if (route && !process_syscall_allowed(frame)) {
 		syscall_error(frame, EPERM);
 		return frame;
 	}
