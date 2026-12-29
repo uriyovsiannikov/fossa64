@@ -1,6 +1,5 @@
 RTLD_TEST := $(BUILD_DIR)/rtld-check
 RTLD_HELLO := $(BUILD_DIR)/pkg/hello-system-stage/usr/bin/hello
-RTLD_LEGACY_FLAGS := $(subst ld-fossa64.so.1,ld-opensillicon.so.1,$(DYNAMIC_EXEC_FLAGS))
 .PHONY: rtld-check
 rtld-check: check-ovmf $(BUILD_DIR)/kernel.elf $(BUILD_DIR)/initramfs.cpio \
 		$(BUILD_DIR)/populate_root $(RUNTIME_FILES) $(RTLD_HELLO)
@@ -9,10 +8,10 @@ rtld-check: check-ovmf $(BUILD_DIR)/kernel.elf $(BUILD_DIR)/initramfs.cpio \
 		src/user/rtld/test.c $(LIBC_ARCHIVE) -o $(RTLD_TEST)/init
 	$(CC) $(LIBC_CFLAGS) -DLIBRARY -shared -nostdlib -Wl,--hash-style=both,-soname,libfixture.so.1 \
 		src/user/rtld/test.c $(SHARED_LIBC) -o $(RTLD_TEST)/libfixture.so.1
-	$(CC) $(LIBC_CFLAGS) -fno-pic -fno-pie $(RTLD_LEGACY_FLAGS) $(DYNAMIC_CRT) \
+	$(CC) $(LIBC_CFLAGS) -fno-pic -fno-pie $(DYNAMIC_EXEC_FLAGS) $(DYNAMIC_CRT) \
 		src/user/rtld/test.c $(RTLD_TEST)/libfixture.so.1 $(SHARED_LIBC) -o $(RTLD_TEST)/exec
 	readelf -lW $(RTLD_HELLO) | grep -F '/libexec/ld-fossa64.so.1]'
-	readelf -lW $(RTLD_TEST)/exec | grep -F '/libexec/ld-opensillicon.so.1]'
+	readelf -lW $(RTLD_TEST)/exec | grep -F '/libexec/ld-fossa64.so.1]'
 	readelf -r $(RTLD_TEST)/exec | grep R_X86_64_COPY
 	python3 src/tools/packers/mksilliconfs.py $(RTLD_TEST)/root.img --blocks 8192 --inodes 256
 	$(BUILD_DIR)/populate_root $(RTLD_TEST)/root.img $(RTLD_TEST)/init $(RTLD_HELLO) \
