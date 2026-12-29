@@ -119,6 +119,8 @@ net_device_receive(struct net_device *device, size_t budget,
 			return NET_DEVICE_BAD_DRIVER_CONTRACT;
 		}
 	}
+	if (!pcc_active())
+		return NET_DEVICE_OK;
 	/* Validate the whole driver batch before transferring or releasing refs. */
 	size_t kept = 0;
 	for (size_t i = 0; i < *count; i++) {

@@ -8,6 +8,7 @@
 /* Boot CPU only, before any packet processing. Failure must abort boot.
  * The verified copy is private and cannot be replaced after installation. */
 bool pcc_install(const void *image, size_t size);
+bool pcc_active(void);
 bool pcc_accept(const uint8_t *frame, size_t length);
 
 #endif

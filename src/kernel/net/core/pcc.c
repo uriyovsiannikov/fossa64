@@ -85,6 +85,12 @@ pcc_install(const void *image, size_t size)
 }
 
 bool
+pcc_active(void)
+{
+	return count != 0;
+}
+
+bool
 pcc_accept(const uint8_t *frame, size_t length)
 {
 	if (!count)
