@@ -8,8 +8,8 @@
  * Baseline 17, shifted down for tall accents. U+00AD uses hyphen.
  * Slots 0..127 ASCII, 128..223 Latin-1 U+00A0..00FF, 224 U+FFFD.
  */
-#ifndef OPENSILLICON_MAPLE_MONO_12X22_H
-#define OPENSILLICON_MAPLE_MONO_12X22_H
+#ifndef FOSSA64_MAPLE_MONO_12X22_H
+#define FOSSA64_MAPLE_MONO_12X22_H
 #include <stdint.h>
 
 static const uint64_t maple_mono12x22[225][22] = {
