@@ -2,8 +2,23 @@
 #include <string.h>
 #include "radio.h"
 
+static void test_channel_policy(void)
+{
+	struct iwl_nvm n = {
+		.count = 5, .channels = {9, 14, 36, 52, 149},
+		.flags = {9, 9, 1, 25, 5}
+	};
+	assert(iwl_channel_policy(&n, 9, NULL) == WLAN_CH_OK);
+	assert(iwl_channel_policy(&n, 13, NULL) == WLAN_CH_DISABLED);
+	assert(iwl_channel_policy(&n, 14, NULL) == WLAN_CH_UNSUPPORTED);
+	assert(iwl_channel_policy(&n, 36, NULL) == WLAN_CH_PASSIVE);
+	assert(iwl_channel_policy(&n, 52, NULL) == WLAN_CH_RADAR);
+	assert(iwl_channel_policy(&n, 149, NULL) == WLAN_CH_PASSIVE);
+}
+
 int main(void)
 {
+	test_channel_policy();
 	struct iwl_radio_config cfg = {
 		.phy = 0x330018, .calibrated = true, .nvm = 4, .phy_cmd = 3,
 		.scan_req = 17, .scan_cfg = 5, .mpdu = 5, .complete = 1
@@ -17,6 +32,7 @@ int main(void)
 	data[24] = 51;
 	assert(iwl_decode_nvm(&cfg,data,sizeof(data),&n));
 	assert(n.tx == 1 && n.rx == 3 && n.version == 7 && n.lar && n.count == 3);
+	assert(n.index[0] == 0 && n.index[1] == 5 && n.index[2] == 14);
 	uint8_t request[IWL_SCAN_BYTES];
 	assert(iwl_passive_request(&n,request,sizeof(request)));
 	assert(request[9] == 8 && request[45] == 3 && request[51] == 64);

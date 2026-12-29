@@ -15,6 +15,38 @@ iwl_radio_supported(const struct iwl_radio_config *c)
 	    c->complete == 1 && (c->phy & 0x30000U) && (c->phy & 0x300000U);
 }
 
+// the active flag controls probes and initiating radiation. a 20 MHz link
+// may also have an explicit exception in the firmware regulatory profile
+enum {
+	CHANNEL_VALID = 1U << 0, CHANNEL_ALLOW_20 = 1U << 2,
+	CHANNEL_ACTIVE = 1U << 3, CHANNEL_RADAR = 1U << 4
+};
+
+enum wlan_channel_reason
+iwl_channel_policy(const struct iwl_nvm *n, uint8_t channel, uint8_t *flags)
+{
+	uint8_t f = 0;
+	for (unsigned int i = 0; i < n->count; i++) {
+		if (n->channels[i] == channel) {
+			f = n->flags[i];
+			break;
+		}
+	}
+	if (flags)
+		*flags = f;
+	if (!(f & CHANNEL_VALID))
+		return WLAN_CH_DISABLED;
+	if (channel == 14)
+		return WLAN_CH_UNSUPPORTED;
+	if (f & CHANNEL_RADAR)
+		return WLAN_CH_RADAR;
+	if (f & CHANNEL_ACTIVE)
+		return WLAN_CH_OK;
+	if (n->lar && n->country[0] && (f & CHANNEL_ALLOW_20))
+		return WLAN_CH_OK;
+	return WLAN_CH_PASSIVE;
+}
+
 bool
 iwl_decode_nvm(const struct iwl_radio_config *cfg, const uint8_t *p,
     size_t length, struct iwl_nvm *n)
@@ -29,16 +61,18 @@ iwl_decode_nvm(const struct iwl_radio_config *cfg, const uint8_t *p,
 	if (!iwl_radio_supported(cfg) || !p || !n || length != IWL_NVM_BYTES ||
 	    (word(p) & 1U) || !word(p + 24) || word(p + 24) > 110)
 		return false;
+	*n = (struct iwl_nvm){0};
 	n->version = p[4] | p[5] << 8;
 	n->tx = word(p + 12) & (cfg->phy >> 16) & 3U;
 	n->rx = word(p + 16) & (cfg->phy >> 20) & 3U;
 	n->lar = word(p + 20) != 0;
-	n->count = 0;
 	for (unsigned int i = 0; i < word(p + 24) && i < IWL_SCAN_CHANNELS; i++) {
 		uint32_t band = i < 14 ? 1 : 2;
-		if ((word(p + 8) & band) && (word(p + 28 + 4*i) & 1U)) {
-			uint32_t flags = word(p + 28 + 4*i);
-			n->transmit[n->count] = (flags & 0x18U) == 8 && channels[i] != 14;
+		uint32_t flags = word(p + 28 + 4*i);
+		if ((word(p + 8) & band) && (flags & CHANNEL_VALID)) {
+			// the firmware channel table is dense, the scan list is filtered
+			n->index[n->count] = i;
+			n->flags[n->count] = (uint8_t)flags;
 			n->channels[n->count++] = channels[i];
 		}
 	}

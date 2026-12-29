@@ -419,9 +419,10 @@ static unsigned int join(const struct wlan_request *r)
 		if (!a->length || a->length!=r->length || a->security!=r->security ||
 		    memcmp(a->ssid,r->ssid,r->length) || (a->capabilities&3)!=1 || !a->interval)
 			continue;
-		unsigned int j=0;
-		while (j<nvm->count && nvm->channels[j]!=a->channel) j++;
-		if (j==nvm->count || !nvm->transmit[j]) { restricted=true; continue; }
+		if (iwl_channel_policy(nvm, a->channel, NULL) != WLAN_CH_OK) {
+			restricted = true;
+			continue;
+		}
 		if (!best || (a->energy && (!best->energy || a->energy<best->energy))) best=a;
 	}
 	if (!best) return restricted ? WLAN_RESTRICTED : WLAN_NOT_FOUND;
