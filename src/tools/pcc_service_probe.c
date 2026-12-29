@@ -115,7 +115,9 @@ controller(void)
 	expect_log("blocked\nblocked\nallowed\n");
 
 	const char *bad[] = {
-		"pcc=missing", "pcc=../worker", "pcc=worker\npcc=worker", "pcc="
+		"pcc=missing", "pcc=../worker", "pcc=worker\npcc=worker", "pcc=",
+		"pcc_exec=missing", "pcc_exec=../worker", "pcc_exec=worker\npcc_exec=worker",
+		"pcc_exec=", "pcc=worker\npcc_exec=missing"
 	};
 	for (size_t i = 0; i < sizeof(bad) / sizeof(*bad); i++) {
 		char line[192];
