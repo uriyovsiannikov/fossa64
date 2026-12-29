@@ -4,8 +4,49 @@
 
 #include "kernel/netdev.h"
 #include "kernel/pcc.h"
+#include "kernel/pcc_native.h"
 
 static struct netbuf_ref batch[4];
+
+static unsigned int
+allow_all(const uint8_t *frame, size_t length)
+{
+	(void)frame;
+	(void)length;
+	return 1;
+}
+
+static unsigned int
+allow_ipv4(const uint8_t *frame, size_t length)
+{
+	assert(length >= 14 && frame[12] == 8);
+	return frame[13] == 0;
+}
+
+static void
+test_restrictions(void)
+{
+	struct pcc_program program = {.count = 1, .code = {{.rank = 1}}};
+	uint8_t frame[14] = {0};
+	assert(!pcc_publish_native(&program, allow_all, false));
+	assert(!pcc_publish_native(&program, NULL, true));
+	assert(pcc_publish_native(&program, allow_all, true));
+	assert(!pcc_accept(frame, sizeof(frame)));
+	frame[12] = 8;
+	frame[13] = 6;
+	assert(pcc_accept(frame, sizeof(frame)));
+	assert(pcc_publish_native(&program, allow_ipv4, true));
+	assert(!pcc_accept(frame, sizeof(frame)));
+	assert(!pcc_accept(frame, 13));
+	for (unsigned i = 2; i < PCC_EXTRA_LIMIT; i++)
+		assert(pcc_publish_native(&program, allow_all, true));
+	assert(!pcc_publish_native(&program, allow_all, true));
+	assert(!pcc_accept(frame, sizeof(frame)));
+	frame[13] = 0;
+	assert(pcc_accept(frame, sizeof(frame)));
+	struct pcc_stats s = pcc_snapshot();
+	assert(s.additional == PCC_EXTRA_LIMIT && s.max_steps == 5 + PCC_EXTRA_LIMIT);
+}
 
 static int
 receive(struct net_device *dev, size_t budget, struct netbuf_ref *out,
@@ -92,6 +133,7 @@ main(int argc, char **argv)
 	assert(stats.instructions == 7 && stats.max_steps == 5);
 	assert(stats.accepted == 2 + 2 * NETBUF_POOL_CAPACITY);
 	assert(stats.dropped == 65534 + sizeof(frame) + 2 * NETBUF_POOL_CAPACITY);
-	puts("PCC: proof rejection, all EtherTypes and RX ownership passed");
+	test_restrictions();
+	puts("PCC: proof rejection, all EtherTypes, RX ownership and restrictions passed");
 	return 0;
 }
