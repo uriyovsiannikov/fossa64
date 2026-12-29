@@ -40,7 +40,8 @@ def check_contract(qemu, cpu, firmware, root, name, executable, required, valid)
     # for exec contracts, including those from an untrusted executable.
     launcher = root / "launcher.psc"
     launcher.write_bytes(assemble_syscalls(
-        "short 1 deny\nsyscall pcc_require_exec deny\naccept\ndeny: drop"))
+        "short 1 deny\nsyscall pcc_require_exec deny\nsyscall pcc_check_exec deny\n"
+        "accept\ndeny: drop"))
     contract = root / "contract.psc"
     contract.write_bytes(assemble_syscalls(required))
     iso = prepare(root, BUILD / "init.elf", files=[
@@ -50,7 +51,8 @@ def check_contract(qemu, cpu, firmware, root, name, executable, required, valid)
     package(iso, image)
     log = root / "serial.log"
     with guest(qemu, cpu, firmware, image, log) as (vm, _):
-        wait_for(vm, log, b"127\\.0\\.0\\.1 localhost" if valid else b"init: reader: exec failed")
+        wait_for(vm, log, b"127\\.0\\.0\\.1 localhost" if valid else
+                 rb"init: reader\.conf: invalid service configuration")
         if not valid and b"127.0.0.1 localhost" in log.read_bytes():
             raise RuntimeError(f"{name}: inadmissible reader ran")
     print(f"PCC service contract {name}: {'admitted' if valid else 'rejected'}")
