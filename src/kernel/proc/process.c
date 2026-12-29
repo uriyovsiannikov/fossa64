@@ -1208,10 +1208,20 @@ process_pcc_status(struct os_pcc_status *status, bool exec_contract)
 	return true;
 }
 
+static int
+restrict_from_user(struct pcc_syscalls *policy, uint64_t image, uint64_t size)
+{
+	uint8_t copy[OS_PCC_SYSCALL_MAX];
+	if (size < 4 + OS_PCC_RECORD_SIZE || size > sizeof(copy))
+		return -EINVAL;
+	if (!vmm_copy_from_user(current_process->group->address_space, copy, image, size))
+		return -EFAULT;
+	return pcc_syscall_restrict(policy, copy, size) ? 0 : -EINVAL;
+}
+
 int
 process_install_pcc(uint64_t image, uint64_t size, bool exec_contract)
 {
-	uint8_t copy[OS_PCC_SYSCALL_MAX];
 	struct process *caller = current_process;
 
 	/* Only the BSP creates threads. A single live context can replace
@@ -1219,15 +1229,9 @@ process_install_pcc(uint64_t image, uint64_t size, bool exec_contract)
 	if (!caller || !process_table_owned_here() ||
 	    process_group_active_contexts(caller->group) != 1)
 		return -EBUSY;
-	if (size < 4 + OS_PCC_RECORD_SIZE || size > sizeof(copy))
-		return -EINVAL;
-	if (!vmm_copy_from_user(caller->group->address_space, copy, image, size))
-		return -EFAULT;
 	struct pcc_syscalls *target = exec_contract ? &caller->group->exec_contract :
 	    &caller->group->syscalls;
-	if (!pcc_syscall_restrict(target, copy, size))
-		return -EINVAL;
-	return 0;
+	return restrict_from_user(target, image, size);
 }
 
 bool
