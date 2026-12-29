@@ -45,11 +45,15 @@ struct service_state {
 	uint64_t deadline, started;
 };
 
+struct certificate {
+	uint8_t bytes[OS_PCC_SYSCALL_MAX];
+	size_t size;
+};
+
 struct service {
 	char name[SERVICE_NAME_SIZE];
 	char command[1024];
-	uint8_t certificate[OS_PCC_SYSCALL_MAX];
-	size_t certificate_size;
+	struct certificate policy_image;
 	size_t argc;
 	uint32_t uid, gid, priority;
 	enum restart_policy policy;
@@ -196,7 +200,7 @@ policy_valid(const uint8_t *certificate, size_t size)
 /* Snapshot a trusted regular file at config read time. Subsequent
  * restarts use these exact bytes until an administrator reloads init. */
 static bool
-read_policy(struct service *service, const char *name)
+read_policy(struct certificate *image, const char *name)
 {
 	struct stat info;
 	char path[sizeof(POLICY_DIR) + SERVICE_NAME_SIZE + sizeof(".psc")];
@@ -211,10 +215,10 @@ read_policy(struct service *service, const char *name)
 	bool valid = !fstat(fd, &info) && S_ISREG(info.st_mode) &&
 	    info.st_uid == 0 && !(info.st_mode & 022) &&
 	    info.st_size >= 4 + OS_PCC_RECORD_SIZE &&
-	    info.st_size <= (off_t)sizeof(service->certificate);
+	    info.st_size <= (off_t)sizeof(image->bytes);
 	size_t used = 0;
 	while (valid && used < (size_t)info.st_size) {
-		ssize_t n = read(fd, service->certificate + used, (size_t)info.st_size - used);
+		ssize_t n = read(fd, image->bytes + used, (size_t)info.st_size - used);
 		if (n <= 0)
 			valid = false;
 		else
@@ -223,9 +227,9 @@ read_policy(struct service *service, const char *name)
 	uint8_t trailing;
 	valid = valid && read(fd, &trailing, 1) == 0;
 	close(fd);
-	if (!valid || !policy_valid(service->certificate, used))
+	if (!valid || !policy_valid(image->bytes, used))
 		return false;
-	service->certificate_size = used;
+	image->size = used;
 	return true;
 }
 
@@ -294,7 +298,7 @@ parse_config(struct service *service, char *line)
 					service->console = strcmp(value, "yes") == 0;
 				break;
 			case 7:
-				if (!read_policy(service, value))
+				if (!read_policy(&service->policy_image, value))
 					return false;
 				break;
 			}
@@ -535,8 +539,8 @@ open_service_log(const char *name)
 static void
 restrict_service(const struct service *service)
 {
-	if (service->certificate_size && os_pcc_restrict(service->certificate,
-	    service->certificate_size)) {
+	const struct certificate *image = &service->policy_image;
+	if (image->size && os_pcc_restrict(image->bytes, image->size)) {
 		report(service->name, "syscall policy rejected");
 		_exit(126);
 	}
