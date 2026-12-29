@@ -1,4 +1,5 @@
 #include "kernel/boot.h"
+#include <string.h>
 
 #define PAGE_SIZE 4096U
 #define PCC_MODULE "net/pcc"
@@ -7,6 +8,40 @@
 #define GUC_MODULE "i915/mtl_guc_70.bin"
 #define INITRAMFS_MODULE "initramfs"
 #define LIVE_ROOT_MODULE "live-root"
+
+bool
+boot_parse_pcc(const char *cmdline, struct boot_pcc_options *out)
+{
+	struct boot_pcc_options options = {0};
+	bool engine = false;
+	if (!out)
+		return false;
+	while (cmdline && *cmdline) {
+		while (*cmdline == ' ' || *cmdline == '\t')
+			cmdline++;
+		const char *token = cmdline;
+		while (*cmdline && *cmdline != ' ' && *cmdline != '\t')
+			cmdline++;
+		size_t length = (size_t)(cmdline - token);
+		if (length < 3 || memcmp(token, "pcc", 3) ||
+		    (length > 3 && token[3] != '=' && token[3] != '_'))
+			continue;
+#define OPTION(value) (length == sizeof(value) - 1 && !memcmp(token, value, length))
+		if (!engine && (OPTION("pcc=native") || OPTION("pcc=required"))) {
+			engine = true;
+			options.native = OPTION("pcc=native");
+		} else if (!options.seal && OPTION("pcc_seal"))
+			options.seal = true;
+		else if (!options.ipv4_arp && OPTION("pcc_ipv4_arp"))
+			options.ipv4_arp = true;
+		else
+			return false;
+#undef OPTION
+		options.required = true;
+	}
+	*out = options;
+	return true;
+}
 
 static bool
 is_power_of_two(size_t value)

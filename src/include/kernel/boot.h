@@ -31,6 +31,15 @@ struct boot_info {
 	const struct limine_file *pcc_filter;
 };
 
+struct boot_pcc_options {
+	bool required;
+	bool native;
+	bool seal;
+	bool ipv4_arp;
+};
+
+bool boot_parse_pcc(const char *cmdline, struct boot_pcc_options *out);
+
 enum boot_info_error boot_info_parse(
 	const struct limine_firmware_type_response *firmware,
 	const struct limine_hhdm_response *hhdm,

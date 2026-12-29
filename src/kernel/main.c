@@ -531,13 +531,14 @@ _start(void)
 		kernel_halt();
 	}
 	kernel_info_set_bootargs(boot_cmdline());
-	bool native_pcc = boot_has_option("pcc=native");
-	bool seal_modules = boot_has_option("pcc_seal");
-	bool require_ipv4_arp = boot_has_option("pcc_ipv4_arp");
-	if (!native_pcc && (info.pcc_filter || boot_has_option("pcc=required") ||
-	    seal_modules || require_ipv4_arp)) {
+	struct boot_pcc_options pcc;
+	if (!boot_parse_pcc(boot_cmdline(), &pcc)) {
+		klog("pcc: invalid or duplicate boot option, halting\n");
+		kernel_halt();
+	}
+	if (!pcc.native && (info.pcc_filter || pcc.required)) {
 		if (!info.pcc_filter || !pcc_install(info.pcc_filter->address,
-		    info.pcc_filter->size, require_ipv4_arp)) {
+		    info.pcc_filter->size, pcc.ipv4_arp)) {
 			klog("pcc: missing or invalid RX proof, halting\n");
 			kernel_halt();
 		}
@@ -609,17 +610,17 @@ _start(void)
 		kernel_halt();
 	}
 	klog_status("VMM", true, NULL);
-	if ((native_pcc || seal_modules) &&
-	    !kernel_module_prepare_pcc(native_pcc, seal_modules)) {
+	if ((pcc.native || pcc.seal) &&
+	    !kernel_module_prepare_pcc(pcc.native, pcc.seal)) {
 		klog("pcc: cannot isolate native code frames, halting\n");
 		kernel_halt();
 	}
 	/* Native text needs a fresh physical page and an RX mapping. Require
 	 * the exact requested engine, even if a valid VM image is supplied. */
-	if (native_pcc) {
+	if (pcc.native) {
 		enum kernel_module_error result = info.pcc_filter ?
 		    kernel_module_install_pcc(info.pcc_filter->address,
-		    info.pcc_filter->size, require_ipv4_arp) : KERNEL_MODULE_NOT_FOUND;
+		    info.pcc_filter->size, pcc.ipv4_arp) : KERNEL_MODULE_NOT_FOUND;
 		if (result != KERNEL_MODULE_OK) {
 			klog("pcc: native RX module rejected: ");
 			switch (result) {
@@ -845,7 +846,7 @@ virtio_rng_probe_done:
 			klog("; boot continues without network\n");
 		}
 	}
-	if (seal_modules) {
+	if (pcc.seal) {
 		if (!kernel_module_seal()) {
 			klog("pcc: cannot seal kernel modules, halting\n");
 			kernel_halt();
