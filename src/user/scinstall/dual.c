@@ -94,6 +94,7 @@ dual_find(const char *disk, struct dual_targets *targets)
 	if (!storage_valid_path(disk, 0))
 		return -EINVAL;
 	memset(targets, 0, sizeof(*targets));
+	int ambiguous = 0;
 	for (unsigned i = 1; i <= 128; i++) {
 		char path[40];
 		snprintf(path, sizeof(path), "%sp%u", disk, i);
@@ -105,9 +106,13 @@ dual_find(const char *disk, struct dual_targets *targets)
 			return error;
 		error = inspect(&part, disk + 5, i, targets);
 		storage_close(&part);
-		if (error)
+		if (error == -EEXIST)
+			ambiguous = 1;
+		else if (error)
 			return error;
 	}
+	if (ambiguous)
+		return -EEXIST;
 	if (!targets->esp.partition_number || !targets->root.partition_number)
 		return -ENOENT;
 	if (!memcmp(targets->esp.uuid, targets->root.uuid, 16))

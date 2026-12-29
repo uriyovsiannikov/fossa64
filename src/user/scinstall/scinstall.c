@@ -332,6 +332,14 @@ inspect_layout(struct storage_device *d, const char *path, struct dual_targets *
 	    .reason = "No safe pair. Check GPT or leave 1 GiB unallocated."};
 	int scan = ioctl(d->fd, DIOCREREADGPT) ? -errno : dual_find(path, t);
 	if (!scan) {
+		struct storage_io esp = d->io;
+		struct fat32_layout fat;
+		esp.bytes = t->esp.media_bytes;
+		if (t->esp.first_sector > UINT32_MAX || fat32_plan(&esp, &fat) ||
+		    t->root.media_bytes % 4096) {
+			o.reason = "Check EFI size and position, and 4 KiB root alignment.";
+			return choose_layout(&o, preview);
+		}
 		o.alongside = PREPARED;
 		o.esp_mib = t->esp.media_bytes >> 20;
 		o.root_mib = t->root.media_bytes >> 20;
