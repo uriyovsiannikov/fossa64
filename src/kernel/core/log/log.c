@@ -84,7 +84,7 @@ klog_set_verbose(bool enabled)
 	verbose_boot = enabled;
 }
 
-/* Called under log_lock. A record may span several klog and klog_u64 calls. */
+// called under log_lock. a record may span several klog and klog_u64 calls
 static void
 log_emit(const char *buffer, size_t length)
 {
@@ -159,7 +159,7 @@ klog_status(const char *component, bool success, const char *detail)
 {
 	char line[192];
 	size_t length = 0;
-	/* Detailed success reports are optional. Keep milestones and failures. */
+	// detailed success reports are optional. keep milestones and failures
 	if (success && detail && *detail && !verbose_boot)
 		return;
 	const char *parts[] = { component, ": ", detail && *detail ? detail :
@@ -182,10 +182,10 @@ klog_flush_boot_log(void)
 	bool overflow = boot_log_overflow;
 	int error;
 
-	/* Freeze the buffer before filesystem I/O; later logs stay on serial. */
+	// freeze the buffer before filesystem I/O; later logs stay on serial
 	boot_log_flushed = true;
-	/* Boot messages are preserved in /tmp/btlog.log, but must not be replayed
-	 * to COM1 or the panic screen if a later runtime panic occurs. */
+	// boot messages are preserved in /tmp/btlog.log, but must not be replayed
+	// to COM1 or the panic screen if a later runtime panic occurs
 	panic_context_next = 0;
 	panic_context_length = 0;
 	spinlock_unlock_irqrestore(&log_lock, flags);

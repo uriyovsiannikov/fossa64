@@ -72,11 +72,11 @@ isr_common:
 	pushq %r13
 	pushq %r14
 	pushq %r15
-	/* CS is always at byte offset 144 from this register frame. */
+	// CS is always at byte offset 144 from this register frame
 	movq %rsp, %rbx
 	testb $3, 144(%rsp)
 	jz 1f
-	/* Capture user FS before entering C, then establish kernel FS == 0. */
+	// capture user FS before entering C, then establish kernel FS == 0
 	movl $0xc0000100, %ecx
 	rdmsr
 	shlq $32, %rdx
@@ -95,8 +95,8 @@ isr_common:
 	andq $-16, %rsp
 	call interrupt_dispatch
 	movq %rax, %rdi
-	/* A deferred syscall can block and pick another process. Run each
-	 * continuation on its own kernel stack before touching its state. */
+	// a deferred syscall can block and pick another process. run each
+	// continuation on its own kernel stack before touching its state
 .global arch_prepare_user_frame
 arch_prepare_user_frame:
 3:
@@ -116,7 +116,7 @@ arch_return_interrupt_frame:
 	movq %rdi, %rsp
 	testb $3, 144(%rsp)
 	jz 2f
-	/* Restore only after dispatch chose the process that will return. */
+	// restore only after dispatch chose the process that will return
 	movq %rsp, %rbx
 	andq $-16, %rsp
 	call process_restore_user_fs_base

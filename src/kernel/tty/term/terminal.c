@@ -217,7 +217,7 @@ apply_csi(struct terminal_state *terminal, uint8_t final)
 	unsigned int i;
 	unsigned int amount = parameter(terminal, 0, 1);
 	if (terminal->csi_private)
-		return; /* Consume DEC modes (cursor, alternate screen, paste) fully. */
+		return; // consume DEC modes (cursor, alternate screen, paste) fully
 
 	switch (final) {
 	case 'J':
@@ -680,7 +680,7 @@ terminal_key_event(struct terminal_key_event event)
 	else if (control_down && character >= 'A' && character <= 'Z')
 		character = (uint8_t)(character - 'A' + 1);
 	if (terminal->raw_mode) {
-		/* Raw terminals deliver Return as CR; Ctrl-J remains LF. */
+		// raw terminals deliver Return as CR; Ctrl-J remains LF
 		if (event.scancode == KEY_ENTER)
 			character = '\r';
 		(void)queue_token(terminal, character);

@@ -565,8 +565,8 @@ syscall_device_bsp(struct interrupt_frame *frame)
 			    (frame->rsi == OS_TCSBRK || frame->rsi == OS_TCFLSH)) {
 				int result = 0;
 				if (frame->rsi == OS_TCSBRK) {
-					/* Writes already reach the console or the PTY peer's receive
-					 * queue synchronously; there is no pending transmit queue. */
+					// writes already reach the console or the PTY peer's receive
+					// queue synchronously; there is no pending transmit queue
 					if (frame->rdx != 1) result = -EOPNOTSUPP;
 				} else if (frame->rdx > 2) result = -EINVAL;
 				else if (frame->rdx != 1)
@@ -598,8 +598,8 @@ syscall_device_bsp(struct interrupt_frame *frame)
 				else if (set)
 					result = tty_set_raw_mode((attributes.local_flags & 2U) == 0);
 				else {
-					/* The native console exposes canonical/echo or raw input;
-					 * PTYs retain their more complete termios implementation. */
+					// the native console exposes canonical/echo or raw input;
+					// PTYs retain their more complete termios implementation
 					attributes = (struct os_termios){
 						.input_flags = tty_raw_mode() ? 0 : 0x100U,
 						.output_flags = 5U,

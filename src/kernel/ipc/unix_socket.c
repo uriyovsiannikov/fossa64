@@ -12,7 +12,7 @@
 #include "abi/unix_socket.h"
 #include "abi/socket.h"
 
-/* X11, the session bus and ICE each consume endpoints for every client. */
+// X11, the session bus and ICE each consume endpoints for every client
 #define UNIX_SOCKET_LIMIT 128U
 #define UNIX_SOCKET_BACKLOG 8U
 #define UNIX_RIGHTS_QUEUE_LIMIT 16U
@@ -165,8 +165,8 @@ socket_receive(struct unix_socket_state *state, void *buffer, size_t length,
  }
  if (error != 0) { state_guard_leave(guard); return error; }
  size_t amount = state->count < length ? state->count : length;
- /* Stop at an ancillary boundary, so each receive delivers one FD batch
-  * with the first byte it accompanies, never with preceding stream data. */
+ // stop at an ancillary boundary, so each receive delivers one FD batch
+ // with the first byte it accompanies, never with preceding stream data
  if (state->rights != NULL) {
   if (state->rights->offset != 0) {
    if (amount > state->rights->offset) amount = state->rights->offset;
@@ -187,9 +187,9 @@ socket_receive(struct unix_socket_state *state, void *buffer, size_t length,
    struct fd_object *file = record->objects[i];
    int fd = -EMFILE;
    if (table != NULL && *count < capacity && !full) {
-    /* Keep queue ownership until after unlock. The installed reference is
-     * separate, so another thread can close the new FD immediately without
-     * freeing the object while this receive still updates its metadata. */
+    // keep queue ownership until after unlock. the installed reference is
+    // separate, so another thread can close the new FD immediately without
+    // freeing the object while this receive still updates its metadata
     fd_object_get(file);
     fd = fd_install_flags(table, file,
      options & OS_UNIX_MSG_CLOEXEC ? OS_FD_CLOEXEC : 0);
@@ -330,7 +330,7 @@ socket_poll(void *context, uint32_t events)
 		if ((events & FD_POLL_HANGUP) != 0)
 			ready |= FD_POLL_HANGUP;
 	} else if (!state->connected) {
-		/* Unconnected streams are neither readable nor writable. */
+		// unconnected streams are neither readable nor writable
 	} else {
 		if ((events & FD_POLL_READ) != 0 &&
 		    (state->read_shutdown || state->count != 0 ||
@@ -357,7 +357,7 @@ static void
 socket_close(void *context)
 {
 	struct unix_socket_state *state = context;
-	/* An accept wrapper owns its queued socket only after FD installation. */
+	// an accept wrapper owns its queued socket only after FD installation
 	if (state == NULL)
 		return;
 	uint64_t flags = state_guard_enter();
@@ -476,7 +476,7 @@ unix_socket_pair(struct fd_table *table, int descriptors[2])
 	return 0;
 }
 
-/* Socket names go through normal cwd, directory search and inode checks. */
+// socket names go through normal cwd, directory search and inode checks
 static int
 resolve_address(const struct os_unix_address *address, size_t length,
     size_t *name_length, char canonical[VFS_PATH_MAX])
@@ -706,7 +706,7 @@ unix_socket_accept(struct fd_table *table, struct fd_object *object)
 		fd_object_put(accepted);
 		return descriptor;
 	}
-	/* Nothing after this ownership transfer can fail. */
+	// nothing after this ownership transfer can fail
 	accepted->context = state;
 	state->object = accepted;
 	listener->pending[listener->pending_head] = NULL;
@@ -836,11 +836,11 @@ unix_socket_is_object(const struct fd_object *object)
 	return object != NULL && object->operations == &socket_operations;
 }
 
-/* Queued descriptors can contain UNIX sockets, including cycles. Treat every
- * reference not owned by an ancillary queue as a root, then mark the queued
- * descriptor graph. Detach unreachable queues before releasing references,
- * so destructors never run under socket_lock. A pending request bit prevents
- * losing a concurrent final external close while a collection is running. */
+// queued descriptors can contain UNIX sockets, including cycles. treat every
+// reference not owned by an ancillary queue as a root, then mark the queued
+// descriptor graph. detach unreachable queues before releasing references,
+// so destructors never run under socket_lock. a pending request bit prevents
+// losing a concurrent final external close while a collection is running
 void
 unix_socket_collect_inflight(void)
 {

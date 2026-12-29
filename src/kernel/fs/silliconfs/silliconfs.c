@@ -8,9 +8,9 @@
 
 #define SFS_DIRECT SILLICONFS_DIRECT_BLOCKS
 #define SFS_INDIRECT_COUNT SILLICONFS_INDIRECT_BLOCKS
-/* Double-indirect blocks start after the direct and single-indirect ranges. */
+// double indirect blocks start after the direct and single indirect ranges
 #define SFS_DOUBLE_START (SFS_DIRECT + SFS_INDIRECT_COUNT)
-/* Version 2 added the double-indirect block; version 1 images still mount. */
+// version 2 added the double indirect block; version 1 images still mount
 #define SFS_VERSION 2U
 #define SFS_ROOT_INODE 1U
 #define SFS_MODE_TYPE 0170000U
@@ -56,7 +56,7 @@ struct sfs_inode {
 	uint32_t double_indirect;
 };
 
-/* Used only while validating a freshly mounted filesystem. */
+// used only while validating a freshly mounted filesystem
 struct sfs_validation_cache {
 	struct {
 		uint32_t block;
@@ -525,8 +525,8 @@ validate_inode_blocks(struct silliconfs *filesystem,
 	return 0;
 }
 
-/* A file read visits the same allocation map and block tables repeatedly.
- * Keep the blocks for that read only; writes need no cache invalidation. */
+// a file read visits the same allocation map and block tables repeatedly.
+// keep the blocks for that read only; writes need no cache invalidation
 struct sfs_read_cache {
 	uint32_t bitmap_block;
 	uint32_t table_block;
@@ -576,7 +576,7 @@ read_logical_block_cached(struct silliconfs *filesystem,
 		number = inode->direct[logical];
 	} else if (logical < SFS_DOUBLE_START) {
 		if (inode->indirect != 0) {
-			/* The output block can hold the table until we read its data block. */
+			// the output block can hold the table until we read its data block
 			uint8_t *table = cache ? cache->table : block;
 			if (!cache || cache->table_block != inode->indirect) {
 				error = check_read_block(filesystem, inode->indirect,
@@ -598,8 +598,8 @@ read_logical_block_cached(struct silliconfs *filesystem,
 		uint32_t table_number;
 
 		if (cache == NULL) {
-			/* No cache to preserve: walk both table levels through
-			 * the output block, which the data read overwrites. */
+			// no cache to preserve: walk both table levels through
+			// the output block, which the data read overwrites
 			error = check_read_block(filesystem, inode->double_indirect,
 			    NULL);
 			if (error != 0)
@@ -621,8 +621,8 @@ read_logical_block_cached(struct silliconfs *filesystem,
 				number = get_le32(block + entry * 4);
 			}
 		} else {
-			/* Loading a level-2 table evicts the level-1 table, so
-			 * remember which level it was resolved for. */
+			// loading a level 2 table evicts the level 1 table, so
+			// remember which level it was resolved for
 			if (cache->table_block == inode->double_indirect) {
 				table_number = get_le32(cache->table + level * 4);
 			} else if (cache->level_valid && cache->level == level) {
@@ -784,7 +784,7 @@ validate_allocated_block(struct silliconfs *filesystem, uint32_t block)
 	return 0;
 }
 
-/* Free every data block referenced by a table and the table itself. */
+// free every data block referenced by a table and the table itself
 static int
 release_indirect_table(struct silliconfs *filesystem, uint32_t table_block)
 {
@@ -835,7 +835,7 @@ release_inode_storage(struct silliconfs *filesystem, uint32_t number)
 	return free_inode(filesystem, number);
 }
 
-/* Resolve (and optionally allocate) one entry of an on-disk block table. */
+// resolve (and optionally allocate) one entry of an on disk block table
 static int
 map_table_entry(struct silliconfs *filesystem, uint32_t table_block,
 	uint32_t entry, bool create, uint32_t *physical)
@@ -1462,8 +1462,8 @@ make_node(struct silliconfs *filesystem, uint32_t number,
 
 	if (error != 0)
 		return error;
-	/* Every live reference to an inode must see the same ownership and mode.
-	 * In particular, chown through a path must revoke fchmod on old FDs. */
+	// every live reference to an inode must see the same ownership and mode.
+	// in particular, chown through a path must revoke fchmod on old FDs
 	node = filesystem->inode_vnodes[number];
 	if (node != NULL) {
 		if (!vnode_get(&node->vnode))
@@ -1653,8 +1653,8 @@ sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length
   if(error) sfs_restore_rename(fs,source.physical,old_source,target.physical,old_target);
  }
  if(error) return error;
- /* The VFS holds the overwritten vnode through commit. Existing opens retain
-  * its inode/storage until the last reference is closed. */
+ // the VFS holds the overwritten vnode through commit. existing opens retain
+ // its inode/storage until the last reference is closed
  fs->inode_unlinked[target.number]=1;
  if(fs->inode_vnodes[target.number]==NULL) {
   fs->inode_unlinked[target.number]=0;
@@ -1737,10 +1737,10 @@ sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
 		}
 		if (entries > 2) return -ENOTEMPTY;
 	}
-	/* A zero inode marks a reusable directory record while preserving layout. */
+	// a zero inode marks a reusable directory record while preserving layout
 	error = read_block(fs, entry_physical, block);
 	if (error != 0) return error;
-	/* Retain the actual parent, so '..' cannot resolve a recycled inode. */
+	// retain the actual parent, so '..' cannot resolve a recycled inode
 	struct sfs_node *held_child = remove_directory ?
 	    fs->inode_vnodes[child_number] : NULL;
 	if (held_child != NULL && !vnode_get(directory_node))

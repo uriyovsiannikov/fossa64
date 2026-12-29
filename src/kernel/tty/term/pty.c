@@ -99,8 +99,8 @@ pty_write(void *context, uint64_t offset, const void *buffer, size_t length,
 			}
 		}
 	} else {
-		/* Canonical input: reserve capacity before changing a line or echoing
-		 * a byte, so a short write can be retried without duplicating input. */
+		// canonical input: reserve capacity before changing a line or echoing
+		// a byte, so a short write can be retried without duplicating input
 		while (*write_length < length) {
 			uint8_t byte = bytes[*write_length];
 			if (byte == '\r' && (pty->attributes.input_flags & 0x100U))
@@ -322,7 +322,7 @@ pty_create(struct fd_table *table, int *master, int *slave)
 	master_object = fd_object_create(&pty_operations, first);
 	slave_object = fd_object_create(&pty_operations, second);
 	if (master_object == NULL || slave_object == NULL) {
-		/* Put each endpoint exactly once, including allocation failures. */
+		// put each endpoint exactly once, including allocation failures
 		if (master_object != NULL)
 			fd_object_put(master_object);
 		else

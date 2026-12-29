@@ -15,7 +15,7 @@ main(void)
 	assert(!direct_split_entries(leaf | (1ULL << 21), 30, large));
 
 	for (unsigned int bits = 0; bits < 64; bits++) {
-		uint64_t common = PTE_PRESENT | 0x160U | /* global, dirty, accessed */
+		uint64_t common = PTE_PRESENT | 0x160U | // global, dirty, accessed
 		    (bits & 1 ? PTE_WRITE : 0) | (bits & 2 ? PTE_USER : 0) |
 		    (bits & 4 ? PTE_NX : 0) | (bits & 8 ? PTE_PCD : 0) |
 		    (bits & 16 ? PTE_PWT : 0);

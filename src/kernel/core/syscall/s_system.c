@@ -288,8 +288,8 @@ static struct interrupt_frame *syscall_sysctl(struct interrupt_frame *frame)
 			kheap_free(out);
 		return frame;
 	}
-	/* Writes must not cause even a read-only snapshot to enumerate
-	 * hardware. */
+	// writes must not cause even a read only snapshot to enumerate
+	// hardware
 	if (frame->r8 != 0 || frame->r9 != 0) {
 		syscall_error(frame, frame->r8 ? EPERM : EINVAL);
 		return frame;
@@ -352,7 +352,7 @@ syscall_system_bsp(struct interrupt_frame *frame)
 			acpi_poweroff();
 		else
 			arch_reboot();
-		/* A completed firmware transition does not return to its caller. */
+		// a completed firmware transition does not return to its caller
 		syscall_error(frame, EIO);
 		break;
 	}

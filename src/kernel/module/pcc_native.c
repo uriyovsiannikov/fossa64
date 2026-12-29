@@ -2,9 +2,9 @@
 
 #include "kernel/pcc_native.h"
 
-/* A closed ELF64 ET_REL profile. Derive all geometry from the file length,
- * never follow input offsets, and compare the entire prefix, including the
- * null section, flags, unused fields, names and padding. */
+// a closed ELF64 ET_REL profile. derive all geometry from the file length,
+// never follow input offsets, and compare the entire prefix, including the
+// null section, flags, unused fields, names and padding
 struct elf_header {
 	uint8_t ident[16];
 	uint16_t type, machine;
@@ -61,8 +61,8 @@ word(const uint8_t *p)
 	    (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
-/* System V AMD64: rdi = frame, rsi = length, eax = verdict. Every
- * conditional ends in a near branch to a certified block boundary. */
+// system V AMD64: rdi = frame, rsi = length, eax = verdict. every
+// conditional ends in a near branch to a certified block boundary
 static bool
 matches(const uint8_t *b, const struct pcc_instruction *i, size_t pc)
 {
@@ -73,7 +73,7 @@ matches(const uint8_t *b, const struct pcc_instruction *i, size_t pc)
 	switch (i->op) {
 	case PCC_DROP:
 	case PCC_ACCEPT:
-		/* mov eax, verdict; ret. Unreachable padding must trap. */
+		// mov eax, verdict; ret. unreachable padding must trap
 		if (b[0] != 0xb8 || word(b + 1) != i->op || b[5] != 0xc3)
 			return false;
 		for (size_t j = 6; j < PCC_BLOCK_SIZE; j++)
@@ -85,7 +85,7 @@ matches(const uint8_t *b, const struct pcc_instruction *i, size_t pc)
 		    word(b + 6) == i->argument && b[10] == 0x0f &&
 		    b[11] == 0x82 && word(b + 12) == displacement;
 	case PCC_EQUAL:
-		/* LFENCE immediately precedes the only allowed packet load. */
+		// LFENCE immediately precedes the only allowed packet load
 		return !memcmp(b, byte_cmp, sizeof(byte_cmp)) &&
 		    word(b + 5) == i->argument && b[9] == i->value &&
 		    b[10] == 0x0f && b[11] == 0x84 && word(b + 12) == displacement;
@@ -101,8 +101,8 @@ pcc_verify_native(const void *image, size_t size,
 	const size_t fixed = sizeof(struct prefix) + 4;
 	if (!image || !program || !text || size <= fixed)
 		return PCC_INVALID_ELF;
-	/* Some lengths allow both geometries. Only one can match the
-	 * canonical section sizes, and the proof must have that exact count. */
+	// some lengths allow both geometries. only one can match the
+	// canonical section sizes, and the proof must have that exact count
 	const size_t records[] = {PCC_RECORD_SIZE, PCC_CONTRACT_RECORD_SIZE};
 	size_t n = 0;
 	for (size_t j = 0; j < sizeof(records) / sizeof(records[0]); j++) {
@@ -123,7 +123,7 @@ pcc_verify_native(const void *image, size_t size,
 	    program->count != n)
 		return PCC_INVALID_PROOF;
 
-	/* Check the copy that would execute. Never re-read input after validation. */
+	// check the copy that would execute. never re read input after validation
 	memcpy(text->block, code, n * PCC_BLOCK_SIZE);
 	for (size_t pc = 0; pc < n; pc++)
 		if (!matches(text->block[pc], &program->code[pc], pc))

@@ -193,7 +193,7 @@ initialize_cpu_tables(struct smp_cpu *cpu)
 	cpu->gdt[4] = UINT64_C(0x00affa000000ffff);
 	tss->rsp0 = cpu->stack_top;
 	tss->iomap_base = sizeof(*tss);
-	/* Keep selector 0x28 executable across the Limine-to-kernel GDT switch. */
+	// keep selector 0x28 executable across the Limine to kernel GDT switch
 	cpu->gdt[5] = UINT64_C(0x00af9a000000ffff);
 	cpu->gdt[6] = (tss_limit & 0xffffU) |
 	    ((tss_base & 0xffffffU) << 16) | (UINT64_C(0x89) << 40) |
@@ -227,7 +227,7 @@ smp_init(struct limine_mp_response *response, uint64_t tsc_frequency,
 		cpus[i].stack_top =
 		    (uintptr_t)&cpu_stacks[i][SMP_STACK_SIZE];
 
-	/* AP entry reads the completed topology after Limine's acquire handoff. */
+	// AP entry reads the completed topology after Limine's acquire handoff
 	discovered_count = cpu_count;
 	if (!initialize_cpu_tables(&cpus[0]) ||
 	    !interrupt_register_nmi_handler(smp_tlb_interrupt) ||
@@ -264,7 +264,7 @@ smp_init(struct limine_mp_response *response, uint64_t tsc_frequency,
 		    __ATOMIC_RELEASE);
 	}
 
-	/* TSC deadline is the timeout; the poll limit also covers a stopped TSC. */
+	// TSC deadline is the timeout; the poll limit also covers a stopped TSC
 	uint64_t startup_start = read_tsc();
 	for (uint32_t polls = 0; polls < STARTUP_POLL_LIMIT; polls++) {
 		bool starting = false;
@@ -336,7 +336,7 @@ smp_ap_entry(struct limine_mp_info *info)
 	}
 	__atomic_store_n(&cpu->active_address_space,
 	    vmm_kernel_address_space(), __ATOMIC_RELEASE);
-	/* The shared IDT may now use the CPU-local GS and TSS. */
+	// the shared IDT may now use the CPU local GS and TSS
 	idt_load();
 	__atomic_store_n(&cpu->stage, SMP_CPU_STAGE_TABLES_READY,
 	    __ATOMIC_RELEASE);
@@ -350,7 +350,7 @@ smp_ap_online(struct smp_cpu *cpu)
 	__atomic_store_n(&cpu->stage, SMP_CPU_STAGE_LOCAL_READY, __ATOMIC_RELEASE);
 	if (!__atomic_compare_exchange_n(&cpu->state, &expected, SMP_CPU_ONLINE,
 	    false, __ATOMIC_RELEASE, __ATOMIC_RELAXED)) {
-		/* The BSP may have timed out this CPU. Keep it offline. */
+		// the BSP may have timed out this CPU. keep it offline
 		for (;;)
 			__asm__ volatile ("cli; hlt" : : : "memory");
 	}
@@ -360,9 +360,9 @@ smp_ap_online(struct smp_cpu *cpu)
 		smp_work_function function;
 		void *argument;
 
-		/* Check queued work with interrupts disabled so an IPI cannot be
-		 * consumed between the check and the atomic sti/hlt idle sequence.
-		 * Runnable cooperative threads must not wait for the next timer tick. */
+		// check queued work with interrupts disabled so an IPI cannot be
+		// consumed between the check and the atomic sti/hlt idle sequence.
+		// runnable cooperative threads must not wait for the next timer tick
 		__asm__ volatile ("cli" : : : "memory");
 		request = __atomic_load_n(&cpu->work_request, __ATOMIC_ACQUIRE);
 		acknowledged = __atomic_load_n(&cpu->work_acknowledged,
@@ -481,8 +481,8 @@ smp_run_on_all_cpus(smp_work_function function, void *argument)
 			kernel_halt();
 		}
 	}
-	/* Start the BSP copy after all APs have received their work, so the same
-	 * callback can process one disjoint shard per online processor. */
+	// start the BSP copy after all APs have received their work, so the same
+	// callback can process one disjoint shard per online processor
 	function(argument);
 	start = read_tsc();
 	for (uint32_t polls = 0; polls < STARTUP_POLL_LIMIT; polls++) {
@@ -613,8 +613,8 @@ run_user_entry_probe(void *argument)
 	if (cpu == NULL || cpu->bsp || previous != vmm_kernel_address_space())
 		return;
 
-	/* The interrupt stack must not overwrite user_enter's saved continuation
-	 * on the AP's bootstrap stack. Each AP also has its own user stack page. */
+	// the interrupt stack must not overwrite user_enter's saved continuation
+	// on the AP's bootstrap stack. each AP also has its own user stack page
 	__asm__ volatile ("cli" : : : "memory");
 	if (!address_space_activate(&probe->space)) {
 		__asm__ volatile ("sti" : : : "memory");

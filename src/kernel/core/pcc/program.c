@@ -6,8 +6,8 @@ read16(const uint8_t *p)
 	return (uint16_t)(p[0] | (p[1] << 8));
 }
 
-/* Each edge must preserve the successor's length invariant and strictly
- * decrease the supplied natural-number rank, including backward jumps. */
+// each edge must preserve the successor's length invariant and strictly
+// decrease the supplied natural number rank, including backward jumps
 static bool
 edge(const struct pcc_instruction *program, size_t n, size_t next,
     unsigned int minimum, unsigned int rank)
@@ -16,11 +16,11 @@ edge(const struct pcc_instruction *program, size_t n, size_t next,
 	    program[next].rank < rank;
 }
 
-/* Version 2 partitions the high byte into 08/other and the low byte into
- * 00/06/other. Before either byte exists it may take any value. Each bit
- * represents one pair, in high-major order. Successor claims must cover
- * every class still possible on their incoming edge. Called only after
- * structural verification has established valid successor indices. */
+// version 2 partitions the high byte into 08/other and the low byte into
+// 00/06/other. before either byte exists it may take any value. each bit
+// represents one pair, in high major order. successor claims must cover
+// every class still possible on their incoming edge. called only after
+// structural verification has established valid successor indices
 #define ALL_TYPES 0x3fU
 static bool
 check_types(const struct pcc_instruction *program, size_t pc)
@@ -35,8 +35,8 @@ check_types(const struct pcc_instruction *program, size_t pc)
 		return i->minimum >= 14 && !(i->types & ~3U);
 	if (i->op == PCC_EQUAL && (i->argument == 12 || i->argument == 13)) {
 		for (unsigned int t = 0; t < 6; t++) {
-			/* -1 denotes a non-singleton class. Both paths remain
-			 * possible when testing a single member of that class. */
+			// -1 denotes a non singleton class. both paths remain
+			// possible when testing a single member of that class
 			int value = i->argument == 12 ? (t < 3 ? 8 : -1) :
 			    (t % 3 == 0 ? 0 : t % 3 == 1 ? 6 : -1);
 			bool other = i->argument == 12 ? i->value != 8 :

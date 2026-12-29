@@ -88,7 +88,7 @@ initialize_locked(void)
 		zeroize(&probe, sizeof(probe));
 		return false;
 	}
-	/* RDRAND is itself the CPU's DRBG output; this probe is discarded. */
+	// RDRAND is itself the CPU's DRBG output; this probe is discarded
 	zeroize(&probe, sizeof(probe));
 	provider_status = KERNEL_RANDOM_AVAILABLE;
 	return true;

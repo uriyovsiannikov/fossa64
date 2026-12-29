@@ -98,8 +98,8 @@ fail:
 	return false;
 }
 
-/* The caller must already own a reference (or borrow one from an owned
- * mapping). Atomic counts do not make acquisition from a stale pointer safe. */
+// the caller must already own a reference (or borrow one from an owned
+// mapping). atomic counts do not make acquisition from a stale pointer safe
 bool
 shm_object_retain(struct shm_object *object)
 {
@@ -219,7 +219,7 @@ shm_mapping_attach_owned(struct shm_mapping_set *set, uint64_t base,
 
 	if (mapping == NULL)
 		return false;
-	/* Success transfers the caller's existing object reference to this node. */
+	// success transfers the caller's existing object reference to this node
 	mapping_publish(set, mapping);
 	return true;
 }
@@ -275,7 +275,7 @@ shm_mapping_set_destroy(struct shm_mapping_set *set)
 
 	if (set == NULL)
 		return;
-	/* The caller removes page-table mappings before dropping these references. */
+	// the caller removes page table mappings before dropping these references
 	mapping = set->head;
 	set->head = NULL;
 	while (mapping != NULL) {
@@ -357,9 +357,9 @@ fail:
 	return false;
 }
 
-/* Anonymous POSIX shared memory. The file owns the frames and each view
- * takes a snapshot of their addresses, so growth cannot invalidate PTEs.
- * Descriptor operations run on the BSP. Final view drops can run on APs. */
+// anonymous POSIX shared memory. the file owns the frames and each view
+// takes a snapshot of their addresses, so growth cannot invalidate PTEs.
+// descriptor operations run on the BSP. final view drops can run on APs
 struct shm_file {
 	uint64_t references;
 	struct fd_metadata stat;
@@ -468,7 +468,7 @@ shm_file_resize(struct fd_object *fd, uint64_t size)
 	uint64_t old = file->stat.size;
 	if (size == old)
 		return 0;
-	/* There is no SIGBUS fault path for invalidating existing mappings. */
+	// there is no SIGBUS fault path for invalidating existing mappings
 	if (size < old && __atomic_load_n(&file->references, __ATOMIC_ACQUIRE) != 1)
 		return -EBUSY;
 	size_t before = page_count_for(old), after = page_count_for(size);
@@ -501,7 +501,7 @@ shm_file_resize(struct fd_object *fd, uint64_t size)
 	for (size_t i = after; i < before; i++)
 		if (!pmm_free_page(file->pages[i]))
 			shm_invariant_failure("shm: cannot truncate file\n");
-	/* Bytes past EOF in a previously mapped last page may have been written. */
+	// bytes past EOF in a previously mapped last page may have been written
 	uint64_t start = size < old ? size : old;
 	if (start % SHM_PAGE_SIZE) {
 		uint8_t *page = (uint8_t *)(uintptr_t)(vmm_hhdm_offset() +

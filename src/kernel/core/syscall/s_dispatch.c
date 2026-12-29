@@ -15,17 +15,17 @@ struct syscall_route {
 	struct interrupt_frame *(*bsp)(struct interrupt_frame *);
 };
 
-/* Local handlers use synchronized process state and may run on either CPU
- * path. Descriptor I/O can decline the local path and use the BSP handler. */
+// local handlers use synchronized process state and may run on either CPU
+// path. descriptor I/O can decline the local path and use the BSP handler
 static const struct syscall_route syscall_routes[] = {
-	/* Device */
+	// device
 	[SYSCALL_FRAMEBUFFER_INFO] = { .bsp = syscall_device_bsp },
 	[SYSCALL_FRAMEBUFFER_PRESENT_RECT] = { .bsp = syscall_device_bsp },
 	[SYSCALL_KEYBOARD_POLL] = { .bsp = syscall_device_bsp },
 	[SYSCALL_MOUSE_POLL] = { .bsp = syscall_device_bsp },
 	[SYSCALL_PTY_PAIR] = { .bsp = syscall_device_bsp },
 	[SYSCALL_IOCTL] = { .bsp = syscall_device_bsp },
-	/* File */
+	// file
 	[SYSCALL_FLOCK] = { .bsp = syscall_file_bsp },
 	[SYSCALL_MOUNT] = { .bsp = syscall_file_bsp },
 	[SYSCALL_UNMOUNT] = { .bsp = syscall_file_bsp },
@@ -45,7 +45,7 @@ static const struct syscall_route syscall_routes[] = {
 	[SYSCALL_FSTAT] = { .bsp = syscall_file_bsp },
 	[SYSCALL_FSTATAT] = { .bsp = syscall_file_bsp },
 	[SYSCALL_GETDENTS] = { .bsp = syscall_file_bsp },
-	/* Descriptor I/O */
+	// descriptor I/O
 	[SYSCALL_READV] = { .local = syscall_io_local, .bsp = syscall_io_bsp },
 	[SYSCALL_WRITEV] = { .local = syscall_io_local, .bsp = syscall_io_bsp },
 	[SYSCALL_READ] = { .local = syscall_io_local, .bsp = syscall_io_bsp },
@@ -57,7 +57,7 @@ static const struct syscall_route syscall_routes[] = {
 	[SYSCALL_LSEEK] = { .bsp = syscall_io_bsp },
 	[SYSCALL_POLL] = { .bsp = syscall_io_bsp },
 	[SYSCALL_SELECT] = { .bsp = syscall_io_bsp },
-	/* Memory */
+	// memory
 	[SYSCALL_SHM_OPEN_ANON] = { .bsp = syscall_file_bsp },
 	[SYSCALL_SHM_TRUNCATE] = { .bsp = syscall_file_bsp },
 	[SYSCALL_SHM_MAP] = { .bsp = syscall_file_bsp },
@@ -67,7 +67,7 @@ static const struct syscall_route syscall_routes[] = {
 	[SYSCALL_MPROTECT] = { .local = syscall_memory_local },
 	[SYSCALL_SHM_CREATE] = { .local = syscall_memory_local },
 	[SYSCALL_SHM_DETACH] = { .local = syscall_memory_local },
-	/* Sockets and network configuration */
+	// sockets and network configuration
 	[SYSCALL_SOCKET] = { .bsp = syscall_net_bsp },
 	[SYSCALL_SOCKETPAIR] = { .bsp = syscall_net_bsp },
 	[SYSCALL_UNIX_SENDMSG] = { .bsp = syscall_net_bsp },
@@ -94,7 +94,7 @@ static const struct syscall_route syscall_routes[] = {
 	[SYSCALL_SET_TID_ADDRESS] = { .bsp = syscall_proc_bsp },
 	[SYSCALL_UMTX_WAIT] = { .bsp = syscall_proc_bsp },
 	[SYSCALL_UMTX_WAKE] = { .bsp = syscall_proc_bsp },
-	/* Processes and signals */
+	// processes and signals
 	[SYSCALL_GET_ABI_VERSION] = { .local = syscall_proc_local },
 	[SYSCALL_GETPID] = { .local = syscall_proc_local },
 	[SYSCALL_GETTID] = { .local = syscall_proc_local },
@@ -115,12 +115,12 @@ static const struct syscall_route syscall_routes[] = {
 	[SYSCALL_EXECVE] = { .bsp = syscall_proc_bsp },
 	[SYSCALL_WAITPID] = { .bsp = syscall_proc_bsp },
 	[SYSCALL_KILL] = { .bsp = syscall_proc_bsp },
-	/* System */
+	// system
 	[SYSCALL_SYSCTL] = { .bsp = syscall_system_bsp },
 	[SYSCALL_POWER_CONTROL] = { .bsp = syscall_system_bsp },
 	[SYSCALL_KLDLOAD] = { .bsp = syscall_system_bsp },
 	[SYSCALL_KLDUNLOAD] = { .bsp = syscall_system_bsp },
-	/* Time */
+	// time
 	[SYSCALL_NANOSLEEP] = { .local = syscall_time_local },
 	[SYSCALL_CLOCK_GETTIME] = { .local = syscall_time_local },
 	[SYSCALL_SETITIMER] = { .bsp = syscall_time_bsp },
@@ -159,13 +159,13 @@ syscall_dispatch(struct interrupt_frame *frame)
 	const struct syscall_route *route = number <
 	    sizeof(syscall_routes) / sizeof(syscall_routes[0]) ?
 	    &syscall_routes[number] : NULL;
-	/* Retired slots have no service to restrict. Preserve ENOSYS even
-	 * for callers whose policy denies the numeric slot. */
+	// retired slots have no service to restrict. preserve ENOSYS even
+	// for callers whose policy denies the numeric slot
 	if (route && !route->local && !route->bsp)
 		route = NULL;
 	struct smp_cpu *cpu = smp_current_cpu();
 
-	/* Defer calls that need BSP-owned services until the AP releases the process. */
+	// defer calls that need BSP owned services until the AP releases the process
 	if (cpu != NULL && !cpu->bsp) {
 		if ((frame->cs & 3U) == 3U && cpu->current_process != NULL) {
 			if (route && !process_syscall_allowed(frame)) {
@@ -199,7 +199,7 @@ syscall_dispatch(struct interrupt_frame *frame)
 		return frame;
 	}
 
-	/* Generic syscall safe point: network progress is not tied to UDP calls. */
+	// generic syscall safe point: network progress is not tied to UDP calls
 	(void)network_service_request(NETWORK_SERVICE_POLL_RX);
 	(void)network_service_run(NETWORK_SERVICE_MAX_EVENTS, NULL);
 	usb_host_poll();

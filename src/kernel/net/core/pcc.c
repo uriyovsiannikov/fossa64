@@ -4,8 +4,8 @@
 static struct pcc_program installed;
 static pcc_entry native;
 static uint64_t accepted, dropped;
-/* Append-only. Acquire/release publishes fully initialized entries without
- * running packet code under the loader lock or requiring an unload grace period. */
+// append only. acquire/release publishes fully initialized entries without
+// running packet code under the loader lock or requiring an unload grace period
 static struct {
 	pcc_entry entry;
 	size_t instructions;

@@ -172,7 +172,7 @@ kernel_entropy_virtio_probe_complete(bool matching_device_found)
 		entropy_guard_leave(flags);
 		return true;
 	}
-	/* This query is bounded and does not initialize or read the provider. */
+	// this query is bounded and does not initialize or read the provider
 	if (virtio_rng_available()) {
 		sources[KERNEL_ENTROPY_SOURCE_VIRTIO_RNG].status =
 		    KERNEL_ENTROPY_SUPPORTED;

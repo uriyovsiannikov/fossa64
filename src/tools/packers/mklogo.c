@@ -1,5 +1,5 @@
-/* Compile the repository's logo into a small freestanding color bitmap.
- * The kernel and PID 1 never need a PNG decoder or floating point. */
+// compile the repository's logo into a small freestanding color bitmap.
+// the kernel and PID 1 never need a PNG decoder or floating point
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -7,8 +7,8 @@
 
 enum { SIDE = 88, INSET = 3, ART = SIDE - 2 * INSET, RADIUS = 10 };
 
-/* Use a light backing so both dark outlines and lettering remain legible
- * against the console. Pixels outside the rounded corners are transparent. */
+// use a light backing so both dark outlines and lettering remain legible
+// against the console. pixels outside the rounded corners are transparent
 static uint32_t
 sample(const uint8_t *rgba, unsigned int width, unsigned int height, int x, int y)
 {

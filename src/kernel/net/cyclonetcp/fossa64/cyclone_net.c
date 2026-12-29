@@ -50,7 +50,7 @@ static struct cyclone_mutex_hold mutex_holds[SMP_MAX_CPUS][CYCLONE_MUTEX_NESTING
 static size_t mutex_hold_depth[SMP_MAX_CPUS];
 
 #ifdef CYCLONE_HOST_TEST
-/* The single-threaded host harness has no kernel per-CPU state or IRQs. */
+// the single threaded host harness has no kernel per CPU state or IRQs
 static size_t cyclone_cpu_index(void) { return 0; }
 static uint64_t cyclone_interrupt_disable(void) { return 0; }
 static void cyclone_interrupt_restore(uint64_t flags) { (void)flags; }
@@ -103,9 +103,9 @@ cyclone_udp_dispatch(NetInterface *interface,
 		    ntohs(header->srcPort), payload, length);
 }
 
-/* All Cyclone entry points are called from the serialized deferred network
- * service. Its no-RTOS task hook is intentionally inert; the kernel invokes
- * netTask once per poll to advance the protocol timers. */
+// all Cyclone entry points are called from the serialized deferred network
+// service. its no RTOS task hook is intentionally inert; the kernel invokes
+// netTask once per poll to advance the protocol timers
 static error_t
 cyclone_nic_init(NetInterface *interface)
 {
@@ -149,7 +149,7 @@ cyclone_nic_transmit(NetInterface *interface, const NetBuffer *buffer,
 	}
 	if (net_device_wait_transmit(ethernet_device, packet,
 	    CYCLONE_TX_POLL_LIMIT) != NET_DEVICE_OK) {
-		/* A timed-out TX may still be owned by the device. Do not free it. */
+		// a timed out TX may still be owned by the device. do not free it
 		return ERROR_FAILURE;
 	}
 	return netbuf_release(packet, NETBUF_OWNER_CORE) ? NO_ERROR : ERROR_FAILURE;
@@ -161,8 +161,8 @@ cyclone_nic_send(NetInterface *interface, const NetBuffer *buffer,
 {
 	error_t error = cyclone_nic_transmit(interface, buffer, offset, ancillary);
 
-	/* nicSendPacket consumes this event before calling us. Transmission is
-	 * synchronous, so allow the next send (or retry) once this call returns. */
+	// nicSendPacket consumes this event before calling us. transmission is
+	// synchronous, so allow the next send (or retry) once this call returns
 	osSetEvent(&interface->nicTxEvent);
 	return error;
 }
@@ -227,9 +227,9 @@ cyclone_net_poll(size_t budget)
 	uint64_t now;
 	if (!stack_ready || budget == 0)
 		return 0;
-	/* Link status is a slow hardware register read (a VM exit under QEMU).
-	 * Syscall safe points may poll RX thousands of times per second. Keep
-	 * that path responsive without repeatedly probing the PHY. */
+	// link status is a slow hardware register read (a VM exit under QEMU).
+	// syscall safe points may poll RX thousands of times per second. keep
+	// that path responsive without repeatedly probing the PHY
 	now = timer_monotonic_ns();
 	if (!link_polled || now - last_link_poll_ns >= CYCLONE_LINK_POLL_NS) {
 		bool link_up = net_device_link_up(ethernet_device);
@@ -239,8 +239,8 @@ cyclone_net_poll(size_t budget)
 	}
 	if (budget > CYCLONE_RX_BUDGET)
 		budget = CYCLONE_RX_BUDGET;
-	/* Drain already received frames even while the PHY reports link down.
-	 * In particular, DHCP replies may be queued during a link transition. */
+	// drain already received frames even while the PHY reports link down.
+	// in particular, DHCP replies may be queued during a link transition
 	if (net_device_receive(ethernet_device, budget, packets, budget,
 	    &count) == NET_DEVICE_OK) {
 		if (count != 0)
@@ -259,8 +259,8 @@ cyclone_net_poll(size_t budget)
 		if (count != 0)
 			netUnlock(&stack_context);
 	}
-	/* Run timers and link/DHCP state transitions even while the cable is
-	 * disconnected. NET_RTOS_SUPPORT=DISABLED makes this a bounded pass. */
+	// run timers and link/DHCP state transitions even while the cable is
+	// disconnected. NET_RTOS_SUPPORT=DISABLED makes this a bounded pass
 	netTask(&stack_context);
 	return processed;
 }
@@ -500,15 +500,15 @@ cyclone_net_icmp_echo(const uint8_t destination[4], uint16_t identifier,
 			return -2;
 		}
 		timer_wait_for_interrupt();
-		/* The ping syscall owns this wait loop, so no other syscall safe
-		 * point is guaranteed to poll RX while the reply is in flight. */
+		// the ping syscall owns this wait loop, so no other syscall safe
+		// point is guaranteed to poll RX while the reply is in flight
 		(void)network_service_request(NETWORK_SERVICE_POLL_RX);
 		(void)network_service_run(NETWORK_SERVICE_MAX_EVENTS, NULL);
 	}
 }
 
-/* CycloneCommon no-RTOS adapter: networking runs synchronously in the
- * deferred service, so task creation is only an acknowledgement. */
+// CycloneCommon no RTOS adapter: networking runs synchronously in the
+// deferred service, so task creation is only an acknowledgement
 volatile systime_t systemTicks;
 
 void osInitKernel(void)
@@ -567,8 +567,8 @@ void osAcquireMutex(OsMutex *mutex)
 	size_t cpu, depth;
 	if (mutex == NULL)
 		return;
-	/* Prevent a same-CPU task switch while spinning or holding the lock.
-	 * Other CPUs still serialize through the atomic mutex word. */
+	// prevent a same CPU task switch while spinning or holding the lock.
+	// other CPUs still serialize through the atomic mutex word
 	flags = cyclone_interrupt_disable();
 	while (__atomic_exchange_n(mutex, 1, __ATOMIC_ACQUIRE) != 0) {
 		while (__atomic_load_n(mutex, __ATOMIC_RELAXED) != 0)

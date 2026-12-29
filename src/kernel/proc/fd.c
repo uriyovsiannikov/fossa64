@@ -512,9 +512,9 @@ fd_object_read_to(struct fd_object *object, void *buffer, size_t length,
 			spinlock_unlock_irqrestore(&object->offset_lock, lock_flags);
 		return -EIO;
 	}
-	/* Positioned reads publish their cursor only after delivery succeeds.
-	 * Stream callbacks may already have consumed bytes; their position is
-	 * never rewound after a failed copy. The callback must not sleep. */
+	// positioned reads publish their cursor only after delivery succeeds.
+	// stream callbacks may already have consumed bytes; their position is
+	// never rewound after a failed copy. the callback must not sleep
 	if (amount != 0 && copy != NULL && !copy(copy_context, buffer, amount)) {
 		if (positioned)
 			spinlock_unlock_irqrestore(&object->offset_lock, lock_flags);
@@ -568,8 +568,8 @@ fd_object_write_as(struct fd_object *object, const void *buffer, size_t length,
 	positioned = object->operations->seek != NULL;
 	if (positioned)
 		lock_flags = spinlock_lock_irqsave(&object->offset_lock);
-	/* Serialize append selection and the write through this shared open
-	 * description, including writes through duplicated FDs. */
+	// serialize append selection and the write through this shared open
+	// description, including writes through duplicated FDs
 	if (length && (__atomic_load_n(&object->status_flags, __ATOMIC_RELAXED) &
 	    OS_O_APPEND) && object->operations->stat != NULL) {
 		struct fd_metadata metadata;

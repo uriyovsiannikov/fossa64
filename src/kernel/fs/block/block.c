@@ -206,7 +206,7 @@ block_device_put(struct block_device *device)
 	}
 }
 
-/* Called at BSP filesystem safe points. All checks precede publication. */
+// called at BSP filesystem safe points. all checks precede publication
 int
 block_replace_partitions(
     struct block_device *parent, struct block_device **parts, size_t count)

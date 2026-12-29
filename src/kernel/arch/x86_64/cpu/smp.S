@@ -7,7 +7,7 @@ smp_ap_entry_trampoline:
  cli
  cld
  lidt smp_ap_emergency_idtr(%rip)
-	/* Limine jumps here; normalize RSP to the SysV function-entry ABI. */
+	// Limine jumps here; normalize RSP to the SysV function entry ABI
 	andq $-16,%rsp
 	subq $8,%rsp
 	movq $0,(%rsp)
@@ -33,7 +33,7 @@ smp_ap_idle:
  jmp 1b
 .size smp_ap_idle,.-smp_ap_idle
 
-/* Copied to a user executable page. Keep the payload position independent. */
+// copied to a user executable page. keep the payload position independent
 .section .rodata
 .global smp_user_probe_start, smp_user_probe_end
 smp_user_probe_start:
@@ -45,7 +45,7 @@ smp_user_probe_start:
  jc 1f
  cmpl $SYSCALL_ABI_VERSION,%eax
  jne 1f
- /* A service that uses the BSP process table must fail on the AP. */
+ // a service that uses the BSP process table must fail on the AP
  movl $SYSCALL_GETPID,%eax
  int $0x80
  jnc 1f

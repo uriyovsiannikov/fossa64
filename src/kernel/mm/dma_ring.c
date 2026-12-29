@@ -3,16 +3,16 @@
 static void
 dma_write_barrier(void)
 {
-	/* Order descriptor stores before the subsequent MMIO tail/doorbell store.
-	 * This is not cache maintenance and assumes coherent x86 DMA memory. */
+	// order descriptor stores before the subsequent MMIO tail/doorbell store.
+	// this is not cache maintenance and assumes coherent x86 DMA memory
 	__asm__ volatile ("sfence" : : : "memory");
 }
 
 static void
 dma_completion_barrier(void)
 {
-	/* Completion was observed in device memory; order subsequent CPU reads of
-	 * descriptor fields and packet data after that observation. */
+	// completion was observed in device memory; order subsequent CPU reads of
+	// descriptor fields and packet data after that observation
 	__asm__ volatile ("mfence" : : : "memory");
 }
 

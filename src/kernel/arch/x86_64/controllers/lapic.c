@@ -136,7 +136,7 @@ lapic_init(void)
 	uint64_t base;
 	if (lapic_ready() || !vmm_kernel_address_space() || !local_base(&base))
 		return false;
-	/* Keep the mode selected by firmware and Limine, including locked x2APIC. */
+	// keep the mode selected by firmware and Limine, including locked x2APIC
 	if (base & APIC_BASE_X2) {
 		x2apic = true;
 	} else {
@@ -186,7 +186,7 @@ lapic_send(uint32_t apic_id, uint32_t command)
 	if (!lapic_ready() || apic_id == UINT32_MAX)
 		return false;
 	if (x2apic) {
-		/* Publish shared requests before the non-serializing ICR write. */
+		// publish shared requests before the non serializing ICR write
 		__asm__ volatile ("mfence; lfence" ::: "memory");
 		write_msr(X2APIC_MSR(LAPIC_ICR_LOW), ((uint64_t)apic_id << 32) | command);
 		return true;
@@ -231,8 +231,8 @@ read_tsc(void)
 	return ((uint64_t)hi << 32) | lo;
 }
 
-/* Measure one scheduler tick without depending on legacy PIT channel 2.
- * Scale by the actual interval in case a VM was briefly descheduled. */
+// measure one scheduler tick without depending on legacy PIT channel 2.
+// scale by the actual interval in case a VM was briefly descheduled
 static bool
 calibrate_tsc(uint64_t interval, uint32_t *initial_count)
 {

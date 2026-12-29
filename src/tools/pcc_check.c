@@ -1,5 +1,5 @@
-/* Check the artifact that will be packaged. Link the kernel verifier directly,
- * use ordinary non-executable buffers, and never invoke the supplied code. */
+// check the artifact that will be packaged. link the kernel verifier directly,
+// use ordinary non executable buffers, and never invoke the supplied code
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -152,8 +152,8 @@ launch(const char *filter, const char *path, const char *contract)
 	}
 	if (!read_executable(path, &program))
 		return 1;
-	/* Check the note in isolation. An inherited filter cannot justify
-	 * a weaker proof or compensate for a missing one. */
+	// check the note in isolation. an inherited filter cannot justify
+	// a weaker proof or compensate for a missing one
 	if (contract && check_requirements(&program, contract))
 		return 1;
 	if (!pcc_syscall_intersect(&launcher, &launcher, &program)) {

@@ -11,8 +11,8 @@ struct constraints {
 	uint64_t set[OS_PCC_ARGUMENTS];
 };
 
-/* Collect all conditions for one number before consuming table space.
- * Contradictory conditions are equivalent to denying the entire call. */
+// collect all conditions for one number before consuming table space.
+// contradictory conditions are equivalent to denying the entire call
 static bool
 append(struct pcc_syscalls *next, unsigned int id, const struct constraints *c)
 {
@@ -82,10 +82,10 @@ pcc_syscall_refines(const struct pcc_syscalls *candidate,
 		struct constraints have = {0}, need = {0};
 		collect(&have, candidate, nr);
 		collect(&need, required, nr);
-		/* Every bit fixed by the contract must be fixed to the same
-		 * value by the candidate. A free bit can be chosen either way.
-		 * Start with all free bits zero, then set any missing clear bit
-		 * to produce one concrete counterexample. */
+		// every bit fixed by the contract must be fixed to the same
+		// value by the candidate. a free bit can be chosen either way.
+		// start with all free bits zero, then set any missing clear bit
+		// to produce one concrete counterexample
 		for (size_t arg = 0; arg < OS_PCC_ARGUMENTS; arg++) {
 			uint64_t missing_clear = need.clear[arg] & ~have.clear[arg];
 			uint64_t missing_set = need.set[arg] & ~have.set[arg];
@@ -131,9 +131,9 @@ pcc_syscall_intersect(struct pcc_syscalls *out, const struct pcc_syscalls *a,
 	return true;
 }
 
-/* For a fixed number all ordinary branches are known. Every argument
- * predicate's failure edge ends immediately in drop, so the remaining
- * conditions on the only possible accepting path form a conjunction. */
+// for a fixed number all ordinary branches are known. every argument
+// predicate's failure edge ends immediately in drop, so the remaining
+// conditions on the only possible accepting path form a conjunction
 static bool
 specialize(struct pcc_syscalls *next, const struct pcc_program *program, unsigned int id)
 {
@@ -175,7 +175,7 @@ pcc_syscall_restrict(struct pcc_syscalls *policy, const void *image, size_t size
 	if (!policy || !pcc_verify_syscalls(&program, image, size))
 		return false;
 
-	/* Exhaust the number domain once. Dispatch never executes bytecode. */
+	// exhaust the number domain once. dispatch never executes bytecode
 	for (unsigned int nr = 0; nr < 256; nr++) {
 		uint8_t id = (uint8_t)nr;
 		if (program.arguments) {
@@ -184,7 +184,7 @@ pcc_syscall_restrict(struct pcc_syscalls *policy, const void *image, size_t size
 		} else if (pcc_evaluate(&program, &id, 1))
 			next.allowed[nr / 64] |= 1ULL << (nr % 64);
 	}
-	/* A mandatory route must be available for every argument tuple. */
+	// a mandatory route must be available for every argument tuple
 	if (!pcc_syscall_permits(&next, SYSCALL_EXIT, NULL) ||
 	    !pcc_syscall_permits(&next, SYSCALL_EXIT_GROUP, NULL) ||
 	    !pcc_syscall_permits(&next, SYSCALL_SIGRETURN, NULL))

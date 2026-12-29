@@ -20,7 +20,7 @@ smp_topology_build(const struct limine_mp_response *response,
 	uint32_t broadcast = (response->flags & LIMINE_MP_RESPONSE_X86_64_X2APIC)
 	    ? UINT32_MAX : UINT8_MAX;
 
-	/* Validate every Limine record before touching the output topology. */
+	// validate every Limine record before touching the output topology
 	for (size_t i = 0; i < count; i++) {
 		struct limine_mp_info *info = response->cpus[i];
 
@@ -40,7 +40,7 @@ smp_topology_build(const struct limine_mp_response *response,
 	if (bsp_index == SMP_MAX_CPUS)
 		return false;
 
-	/* Logical zero is BSP; all hardware IDs stay independent of that index. */
+	// logical zero is BSP; all hardware IDs stay independent of that index
 	for (size_t pass = 0; pass < 2; pass++) {
 		for (size_t i = 0; i < count; i++) {
 			struct limine_mp_info *info = response->cpus[i];

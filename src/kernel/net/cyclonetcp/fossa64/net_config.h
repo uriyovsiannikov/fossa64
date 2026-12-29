@@ -1,8 +1,8 @@
 #ifndef FOSSA64_CYCLONE_NET_CONFIG_H
 #define FOSSA64_CYCLONE_NET_CONFIG_H
 
-/* Initial target: wired Ethernet and IPv4, retaining TCP and UDP. Optional
- * application protocols stay disabled until the core port is operational. */
+// initial target: wired Ethernet and IPv4, retaining TCP and UDP. optional
+// application protocols stay disabled until the core port is operational
 #define ETH_SUPPORT ENABLED
 #define IPV4_SUPPORT ENABLED
 #define IPV6_SUPPORT DISABLED

@@ -5,7 +5,7 @@
 #include "kernel/vfs.h"
 #include "kernel/vmm.h"
 
-/* Copy a terminated argv/envp vector once, without retaining user pointers. */
+// copy a terminated argv/envp vector once, without retaining user pointers
 static uint64_t
 copy_exec_vector(uint64_t vector, char *storage, size_t capacity,
 	const char **items, size_t limit, size_t *count)

@@ -147,8 +147,8 @@ acpi_parse_madt(const void *table, size_t table_size,
 				return -ACPI_EINVAL;
 			parsed.lapic_address = read_u64(record + 4);
 			break;
-		/* Limine supplies the active CPU topology. Firmware may also
-		 * list disabled CPU slots, which do not consume SMP slots. */
+		// Limine supplies the active CPU topology. firmware may also
+		// list disabled CPU slots, which do not consume SMP slots
 		case MADT_LOCAL_X2APIC:
 			if (record_length != sizeof(ACPI_MADT_LOCAL_X2APIC))
 				return -ACPI_EINVAL;
@@ -311,7 +311,7 @@ acpi_poweroff(void)
 		klog("acpi: S5 preparation failed\n");
 		return;
 	}
-	/* ACPICA requires interrupts disabled for the final sleep transition. */
+	// ACPICA requires interrupts disabled for the final sleep transition
 	uint64_t flags;
 	__asm__ volatile ("pushfq; popq %0; cli" : "=r" (flags) : : "memory");
 	status = AcpiEnterSleepState(ACPI_STATE_S5);
@@ -327,7 +327,7 @@ acpi_reboot(void)
 {
 	if (rsdp_physical == 0 || ACPI_FAILURE(AcpiReset()))
 		return;
-	/* Give the FADT reset register time to take effect before reporting failure. */
+	// give the FADT reset register time to take effect before reporting failure
 	AcpiOsStall(100000);
 }
 
@@ -668,8 +668,8 @@ AcpiOsUnmapMemory(void *logical, ACPI_SIZE length)
 		}
 		mapping->active = false;
 		if (mapping->virtual_base + size == acpi_map_next) {
-			/* Reclaim only space above the highest live mapping. Walking
-			 * backwards through active mappings would reuse their addresses. */
+			// reclaim only space above the highest live mapping. walking
+			// backwards through active mappings would reuse their addresses
 			acpi_map_next = vmm_vmalloc_start() + ACPI_MAP_BASE;
 			for (size_t previous = 0; previous < ACPI_MAP_SLOTS; previous++) {
 				const struct acpi_mapping *candidate = &acpi_mappings[previous];
@@ -741,7 +741,7 @@ AcpiOsGetThreadId(void)
 {
 	const struct smp_cpu *cpu = smp_current_cpu();
 
-	/* ACPICA uses this value to distinguish mutex owners across CPUs. */
+	// ACPICA uses this value to distinguish mutex owners across CPUs
 	return cpu == NULL ? 1 : (ACPI_THREAD_ID)cpu->logical_id + 1;
 }
 
@@ -935,7 +935,7 @@ AcpiOsEnterSleep(UINT8 state, UINT32 reg_a, UINT32 reg_b)
 	(void)state;
 	(void)reg_a;
 	(void)reg_b;
-	/* No OS override: let ACPICA write the firmware sleep registers. */
+	// no OS override: let ACPICA write the firmware sleep registers
 	return AE_OK;
 }
 

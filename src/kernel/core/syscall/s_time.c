@@ -54,8 +54,8 @@ syscall_time_local(struct interrupt_frame **result_frame)
 					syscall_error(frame, EINVAL);
 					return true;
 				}
-				/* One extra tick accounts for unknown phase within the
-				 * current tick; the wait therefore cannot finish early. */
+				// one extra tick accounts for unknown phase within the
+				// current tick; the wait therefore cannot finish early
 				ticks++;
 			}
 			*result_frame = process_nanosleep(frame, ticks, request.tv_sec,

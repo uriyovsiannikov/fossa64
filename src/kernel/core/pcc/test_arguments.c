@@ -7,7 +7,7 @@
 #include "kernel/pcc_program.h"
 #include "kernel/pcc_syscall.h"
 
-/* A fixed-number branch followed by a single argument requirement. */
+// a fixed number branch followed by a single argument requirement
 static const uint8_t template[] = {
 	'P', 'S', 'C', 2,
 	PCC_SHORT, 0, 49, 0, 5, 4, 0, 0,
@@ -90,7 +90,7 @@ test_intersection(void)
 	sample[13] = 64;
 	assert(!pcc_syscall_restrict(&p, sample, sizeof(sample)));
 	assert(!memcmp(&p, &previous, sizeof(p)));
-	/* Requiring two different values for a bit denies only that call. */
+	// requiring two different values for a bit denies only that call
 	sample[13] = 32;
 	sample[28] = PCC_SET;
 	sample[30] = 1;

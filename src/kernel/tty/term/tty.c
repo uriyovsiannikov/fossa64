@@ -114,8 +114,8 @@ tty_read(void *buffer, size_t length, size_t *read_length)
 	if (length == 0)
 		return 0;
 	for (;;) {
-		/* Recheck after every wake: a graphics session can acquire input
-		 * while an ordinary console reader is waiting for a key. */
+		// recheck after every wake: a graphics session can acquire input
+		// while an ordinary console reader is waiting for a key
 		if (!console_input_permitted())
 			return -1;
 		error = terminal_read(buffer, length, read_length);
@@ -182,9 +182,9 @@ tty_console_input_set(bool acquire, uint64_t owner_pid, uint64_t parent_pid)
 		console_input_owner = 0;
 		return true;
 	}
-	/* startx owns the console graphics session; only it or one direct
-	 * child can claim input. The claim belongs to that PID, not its UID
-	 * or descendants, so ordinary X clients cannot read global input. */
+	// startx owns the console graphics session; only it or one direct
+	// child can claim input. the claim belongs to that PID, not its UID
+	// or descendants, so ordinary X clients cannot read global input
 	if (framebuffer_output_enabled || framebuffer_output_owner == 0 ||
 	    (owner_pid != framebuffer_output_owner &&
 	    parent_pid != framebuffer_output_owner) ||
@@ -238,7 +238,7 @@ tty_set_raw_mode(bool enabled)
 {
 	if (!console_input_permitted())
 		return -1;
-	/* The line discipline belongs to the terminal even without a keyboard. */
+	// the line discipline belongs to the terminal even without a keyboard
 	terminal_set_raw_mode(enabled);
 	return 0;
 }

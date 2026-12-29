@@ -175,8 +175,8 @@ syscall_select(struct interrupt_frame *frame)
 		frame->rax = 0;
 		return frame;
 	}
-	/* The PS/2 console reads hardware events by polling. Retry on the
-	 * next timer tick even when select has no user timeout. */
+	// the PS/2 console reads hardware events by polling. retry on the
+	// next timer tick even when select has no user timeout
 	if (poll_terminal) {
 		uint64_t next_tick = timer_ticks() + 1;
 		if (next_tick < deadline)
@@ -186,7 +186,7 @@ syscall_select(struct interrupt_frame *frame)
 	    deadline == UINT64_MAX ? 0 : deadline);
 }
 
-/* Never retain user poll buffers across waits. */
+// never retain user poll buffers across waits
 _Static_assert(sizeof(struct os_pollfd) == 8, "pollfd ABI");
 static struct interrupt_frame *
 syscall_poll(struct interrupt_frame *frame)
@@ -292,8 +292,8 @@ load_iovecs(struct interrupt_frame *frame, struct os_iovec *vectors,
 		    vectors[i].base > UINT64_MAX - vectors[i].length)
 			return -(int)EFAULT;
 	}
-	/* Bound work per syscall with a short result, rather than rejecting
-	 * large application buffers. libc can continue the remaining I/O. */
+	// bound work per syscall with a short result, rather than rejecting
+	// large application buffers. libc can continue the remaining I/O
 	uint64_t budget = SYSCALL_MAX_IOV_BYTES;
 	for (i = 0; i < count; i++) {
 		if (vectors[i].length > budget)
@@ -337,7 +337,7 @@ validate_iovec_buffers(const struct os_iovec *vectors, uint64_t count,
 	return 0;
 }
 
-/* Keep a complete small writev indivisible, just like one scalar pipe write. */
+// keep a complete small writev indivisible, just like one scalar pipe write
 static struct interrupt_frame *
 syscall_pipe_writev(struct interrupt_frame *frame, struct fd_object *object,
 	const struct os_iovec *vectors, uint64_t count, uint64_t total)
@@ -505,9 +505,9 @@ syscall_readv(struct interrupt_frame *frame)
 
 			if (chunk > sizeof(buffer))
 				chunk = sizeof(buffer);
-			/* TTY reads may sleep until more input arrives. Once one
-			 * fragment has been delivered, return it rather than sleeping
-			 * for a later iovec. */
+			// TTY reads may sleep until more input arrives. once one
+			// fragment has been delivered, return it rather than sleeping
+			// for a later iovec
 			if (received != 0 && fd_object_is_terminal(object))
 				goto partial;
 			if (pipe_is_read_endpoint(object)) {

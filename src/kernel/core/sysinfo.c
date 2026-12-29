@@ -116,8 +116,7 @@ info_device_properties(const struct pci_device_info *device,
 	    !append_text(node, " command=") ||
 	    !append_hex(node, device->command, 4))
 		return false;
-	/* Subsystem fields and these interrupt offsets apply to type-0 headers.
-	 */
+	// subsystem fields and these interrupt offsets apply to type 0 headers
 	if ((device->header_type & 0x7fU) == 0 &&
 	    (!append_text(node, " subsystem=") ||
 		!append_config_id(node, device, 0x2c, 16) ||

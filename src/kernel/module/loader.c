@@ -323,8 +323,8 @@ find_entry_points(const uint8_t *image, size_t image_size,
 	return *init != NULL;
 }
 
-/* Reserve a name and a virtual address slot before any allocation. Only
- * the reserving caller can publish or abandon this slot while !loaded. */
+// reserve a name and a virtual address slot before any allocation. only
+// the reserving caller can publish or abandon this slot while !loaded
 static enum kernel_module_error
 reserve_module(const char *name, size_t name_length, struct loaded_module **out)
 {
@@ -401,7 +401,7 @@ install_filter(const char *name, size_t length, const void *image, size_t size,
 	uint64_t flags = spinlock_lock_irqsave(&module_lock);
 	if (!pcc_publish_native(&program, (pcc_entry)(uintptr_t)base, additional)) {
 		spinlock_unlock_irqrestore(&module_lock, flags);
-		/* The frame has been sealed. Quarantine this address slot. */
+		// the frame has been sealed. quarantine this address slot
 		return KERNEL_MODULE_POLICY_FULL;
 	}
 	module->pinned = true;
@@ -460,8 +460,8 @@ kernel_module_load(const char *name, const void *object, size_t image_size)
 	uint64_t lock_flags;
 	if (!name_valid(name, &name_length) || image == NULL)
 		return KERNEL_MODULE_INVALID_ARGUMENT;
-	/* In sealed mode never fall back to the general ELF loader, even if
-	 * a certificate is absent or invalid. The filename is not a trust tag. */
+	// in sealed mode never fall back to the general ELF loader, even if
+	// a certificate is absent or invalid. the filename is not a trust tag
 	if (sealed)
 		return install_filter(name, name_length, object, image_size, EXTRA_FILTER);
 	error = kernel_module_validate(image, image_size, &info);
@@ -525,7 +525,7 @@ kernel_module_load(const char *name, const void *object, size_t image_size)
 			continue;
 		if (alignment < PAGE_SIZE)
 			alignment = PAGE_SIZE;
-		/* Recompute placement from prior allocatable sections. */
+		// recompute placement from prior allocatable sections
 		cursor = 0;
 		for (size_t j = 0; j < i; j++) {
 			const uint8_t *prior = image + shoff + j * ELF_SECTION_SIZE;

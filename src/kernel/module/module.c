@@ -235,8 +235,8 @@ relocation_value(const uint8_t *symbol, const uint8_t *strings,
 		*value = 0;
 		return true;
 	}
-	/* The caller adds the signed RELA addend and applies the relocation's
-	 * width/range rules, so return the resolved symbol address only. */
+	// the caller adds the signed RELA addend and applies the relocation's
+	// width/range rules, so return the resolved symbol address only
 	*value = (uint64_t)resolved;
 	return true;
 }
@@ -258,8 +258,8 @@ relocation_result(uint32_t type, uint64_t symbol, int64_t addend,
 		if (value < 0 || value > UINT32_MAX)
 			return false;
 	} else if (type == R_X86_64_32S) {
-		/* A sign-extended 32-bit kernel address is represented as a large
-		 * uint64_t, not as a positive signed displacement. */
+		// a sign extended 32 bit kernel address is represented as a large
+		// uint64_t, not as a positive signed displacement
 		if (value < INT64_MIN || value > UINT64_MAX ||
 		    (uint64_t)(int64_t)(int32_t)(uint32_t)value != (uint64_t)value)
 			return false;
@@ -308,7 +308,7 @@ kernel_module_relocate(const void *image, size_t image_size,
 		    runtime_sections[i].size < sections[i].size))
 			return KERNEL_MODULE_INVALID_ARGUMENT;
 	}
-	/* First pass resolves every reference and checks every computed value. */
+	// first pass resolves every reference and checks every computed value
 	for (size_t i = 0; i < section_count; i++) {
 		const struct elf_section *rela_section = &sections[i];
 		const struct elf_section *symbol_table;
@@ -343,7 +343,7 @@ kernel_module_relocate(const void *image, size_t image_size,
 				return KERNEL_MODULE_UNSUPPORTED_RELOCATION;
 		}
 	}
-	/* Second pass writes only after complete preflight succeeded. */
+	// second pass writes only after complete preflight succeeded
 	for (size_t i = 0; i < section_count; i++) {
 		const struct elf_section *rela_section = &sections[i];
 		const struct elf_section *symbol_table;

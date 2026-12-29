@@ -40,8 +40,8 @@ main(void)
 			assert(pcc_syscall_allowed(&current, i) == (mandatory || i != deny));
 		assert(!pcc_syscall_allowed(&current, 256));
 		assert(!pcc_syscall_allowed(&current, UINT64_MAX));
-		/* Install on the same policy repeatedly. Failed and permissive
-		 * updates cannot restore a denied bit. */
+		// install on the same policy repeatedly. failed and permissive
+		// updates cannot restore a denied bit
 		assert(pcc_syscall_restrict(&policy, code, sizeof(code)) == !mandatory);
 		assert(pcc_syscall_restrict(&policy, all, sizeof(all)));
 	}

@@ -74,7 +74,7 @@ gdt_init(void)
 	tss.iomap_base = sizeof(tss);
 	set_tss_descriptor(5, (uint64_t)(uintptr_t)&tss, sizeof(tss) - 1);
 	gdt_load(&pointer);
-	/* The kernel has no FS-based per-CPU state; keep its base at zero. */
+	// the kernel has no FS based per CPU state; keep its base at zero
 	arch_fs_base_write(0);
 	__asm__ volatile ("ltr %0" : : "r" ((uint16_t)TSS_SELECTOR));
 }

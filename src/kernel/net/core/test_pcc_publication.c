@@ -1,4 +1,4 @@
-/* Exercise publication while the receive path is inside the base filter. */
+// exercise publication while the receive path is inside the base filter
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
 #include <pthread.h>
@@ -42,7 +42,7 @@ receive(void *unused)
 {
 	for (unsigned int stage = 0; stage < PCC_EXTRA_LIMIT; stage++) {
 		uint8_t frame[] = {stage, 1};
-		/* This frame began before publication and uses the old snapshot. */
+		// this frame began before publication and uses the old snapshot
 		assert(pcc_accept(frame, sizeof(frame)));
 		struct pcc_stats s = pcc_snapshot();
 		assert(s.additional == stage + 1 && s.instructions == stage + 2);

@@ -25,7 +25,7 @@ check_alignment(size_t alignment)
 		OS_PCC_DROP, 0, 0, 0, 0, 1, 0, 0
 	};
 	uint8_t bytes[192] = {0};
-	/* An unrelated note preceding the certificate must be skipped. */
+	// an unrelated note preceding the certificate must be skipped
 	uint8_t *n = bytes + 16;
 	put32(bytes, 4);
 	put32(bytes + 8, 1);

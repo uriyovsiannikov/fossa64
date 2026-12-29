@@ -81,7 +81,7 @@ arch_fpu_init(void)
 bool
 arch_fpu_init_secondary(void)
 {
-	/* The BSP publishes the FXSAVE template before starting the APs. */
+	// the BSP publishes the FXSAVE template before starting the APs
 	if (!initialized || !configure_local_fpu())
 		return false;
 	fxrstor(kernel_state);

@@ -21,8 +21,8 @@ errno_from_kernel(int error)
 	return error < 0 ? (uint64_t)(-error) : EINVAL;
 }
 
-/* Local handlers can run on APs. Returning false defers the call to the BSP
- * (for example, read/write on a descriptor that is not a pipe). */
+// local handlers can run on APs. returning false defers the call to the BSP
+// (for example, read/write on a descriptor that is not a pipe)
 struct interrupt_frame *syscall_device_bsp(struct interrupt_frame *frame);
 struct interrupt_frame *syscall_file_bsp(struct interrupt_frame *frame);
 bool syscall_io_local(struct interrupt_frame **frame);

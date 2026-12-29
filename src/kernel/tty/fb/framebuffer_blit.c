@@ -5,8 +5,8 @@
 
 #define MAX_BUFFER_BYTES (64ULL << 20)
 
-/* Copy from a retained page list. Neither virtual address translations nor
- * the caller's mapping lock are needed while touching the display aperture. */
+// copy from a retained page list. neither virtual address translations nor
+// the caller's mapping lock are needed while touching the display aperture
 static void
 copy_row(const struct shm_object *object, uint64_t hhdm, uint64_t offset,
 	volatile uint8_t *dst, size_t remaining)
@@ -45,8 +45,8 @@ framebuffer_damage_valid(uint64_t width, uint64_t height,
 	    req->pitch > MAX_BUFFER_BYTES / height)
 		return false;
 
-	/* Bound work even for overlapping rectangles. The caller can always
-	 * replace a larger damage list with one full-screen rectangle. */
+	// bound work even for overlapping rectangles. the caller can always
+	// replace a larger damage list with one full screen rectangle
 	uint64_t budget = width * height;
 	for (unsigned i = 0; i < req->count; i++) {
 		const struct os_framebuffer_damage *r = &req->damage[i];
@@ -85,7 +85,7 @@ framebuffer_blit_shared(const struct limine_framebuffer *fb,
 	return shm_object_release(object) ? error : -EIO;
 }
 
-/* The caller retains the backing pages until the last store completes. */
+// the caller retains the backing pages until the last store completes
 int
 framebuffer_blit_object(const struct limine_framebuffer *fb,
 	const struct os_framebuffer_present *req, const struct shm_object *object)

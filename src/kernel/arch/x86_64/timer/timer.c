@@ -50,7 +50,7 @@ tsc_rate(uint64_t boot_hz)
 		return 0;
 	const uint64_t limit = UINT64_MAX / UINT64_C(1000000000);
 	if (max_leaf >= 0x15) {
-		/* CPUID.15H reports the TSC/crystal ratio and crystal Hz. */
+		// CPUID.15H reports the TSC/crystal ratio and crystal Hz
 		__asm__ volatile ("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d)
 		    : "a"(0x15), "c"(0));
 		if (a && b && c) {

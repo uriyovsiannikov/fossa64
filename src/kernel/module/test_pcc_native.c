@@ -32,8 +32,8 @@ test_object(uint8_t *image, size_t size, size_t proof_size)
 	for (size_t i = 0; i < size; i++)
 		assert(pcc_verify_native(image, i, &program, &staging) != PCC_VALID);
 	assert(pcc_verify_native(image, size + 1, &program, &staging) == PCC_INVALID_ELF);
-	/* Changing one bit of the layout or code while leaving the certificate
-	 * intact must fail. Equivalent certificates need not be byte-identical. */
+	// changing one bit of the layout or code while leaving the certificate
+	// intact must fail. equivalent certificates need not be byte identical
 	for (size_t i = 0; i < size - proof_size; i++) {
 		for (unsigned bit = 1; bit <= 128; bit <<= 1) {
 			image[i] ^= bit;
@@ -49,8 +49,8 @@ test_object(uint8_t *image, size_t size, size_t proof_size)
 	*rank = saved;
 }
 
-/* The certified machine code has no compiler-generated type prefix before
- * its entry point. Keep memory and arithmetic checks on the host harness. */
+// the certified machine code has no compiler generated type prefix before
+// its entry point. keep memory and arithmetic checks on the host harness
 #ifdef __clang__
 __attribute__((no_sanitize("function")))
 #endif
@@ -85,7 +85,7 @@ main(int argc, char **argv)
 	assert(mprotect(code, page, PROT_READ | PROT_EXEC) == 0);
 	filter_fn native = (filter_fn)(void *)code;
 
-	/* Position every packet immediately before an inaccessible guard page. */
+	// position every packet immediately before an inaccessible guard page
 	const size_t max = 65536;
 	uint8_t *frames = mmap(NULL, max + page, PROT_READ | PROT_WRITE,
 	    MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);

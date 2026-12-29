@@ -104,7 +104,7 @@ mount_disk_root(void)
 		    "invalid, missing or ambiguous PARTUUID selector");
 		kernel_halt();
 	}
-	/* Select an existing SilliconFS, without formatting any candidate. */
+	// select an existing SilliconFS, without formatting any candidate
 	for (size_t i = 0; i < block_device_count(); i++) {
 		struct block_device *candidate = block_device_at(i);
 		if (selection > 0 && candidate != selected)
@@ -173,7 +173,7 @@ mount_system_root(const struct limine_file *live_root)
 			klog_status("Live root", false, "invalid SilliconFS image size");
 			kernel_halt();
 		}
-		/* Limine loaded the image into RAM. Writes stay in these pages. */
+		// Limine loaded the image into RAM. writes stay in these pages
 		live_block_device = (struct block_device){
 			.name = "ram0", .logical_sector_size = SILLICONFS_BLOCK_SIZE,
 			.sector_count = blocks, .operations = &live_operations,
@@ -357,7 +357,7 @@ static volatile struct limine_entropy_request entropy_request = {
 	.value_count = BOOT_ENTROPY_MAX_VALUES
 };
 
-/* Also applies to the initial stacks Limine gives its MP processors. */
+// also applies to the initial stacks Limine gives its MP processors
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_stack_size_request stack_size_request = {
 	.id = LIMINE_STACK_SIZE_REQUEST_ID,
@@ -486,7 +486,7 @@ _start(void)
 	validated_dma_contract = (struct dma_boot_contract){
 		.requested_revision_honored = revision_five_honored,
 		.loaded_base_revision = loaded_base_revision,
-		/* No LIMINE_X86_64_KEEP_IOMMU request is declared by this kernel. */
+		// no LIMINE_X86_64_KEEP_IOMMU request is declared by this kernel
 		.keep_iommu_requested = false
 	};
 	rsdp_response = rsdp_request.response;
@@ -536,9 +536,9 @@ _start(void)
 	    (const struct limine_entropy_response *)(uintptr_t)
 	    entropy_request.response, info.hhdm_offset, info.memmap,
 	    entropy_values, &entropy_value_count);
-	/* Limine explicitly classifies these values as best-effort. The bounded
-	 * stack copy is handed to the provenance-preserving manager after the raw
-	 * RDRAND provider has completed its own initialization. */
+	// Limine explicitly classifies these values as best effort. the bounded
+	// stack copy is handed to the provenance preserving manager after the raw
+	// RDRAND provider has completed its own initialization
 	if (entropy_result == BOOT_ENTROPY_AVAILABLE_UNTRUSTED ||
 	    entropy_result == BOOT_ENTROPY_PARTIAL_UNTRUSTED)
 		klog_status("Limine entropy response", true,
@@ -595,8 +595,8 @@ _start(void)
 		klog("pcc: cannot isolate native code frames, halting\n");
 		kernel_halt();
 	}
-	/* Native text needs a fresh physical page and an RX mapping. Require
-	 * the exact requested engine, even if a valid VM image is supplied. */
+	// native text needs a fresh physical page and an RX mapping. require
+	// the exact requested engine, even if a valid VM image is supplied
 	if (pcc.native) {
 		enum kernel_module_error result = info.pcc_filter ?
 		    kernel_module_install_pcc(info.pcc_filter->address,

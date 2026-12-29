@@ -174,8 +174,8 @@ gpt_read(struct block_device *disk, struct gpt_table *table)
 	int primary_status = read_copy(disk, 1, table);
 	int backup_status = read_copy(disk, disk->sector_count - 1, backup);
 	if (primary_status >= 0 && backup_status >= 0) {
-		/* Both copies must describe the same partitions and usable
-		 * interval. */
+		// both copies must describe the same partitions and usable
+		// interval
 		if (memcmp(table, backup, sizeof(*table)) != 0)
 			result = -EINVAL;
 		else

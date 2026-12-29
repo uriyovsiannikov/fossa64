@@ -215,8 +215,8 @@ framebuffer_device_present_rect(const struct os_framebuffer_rect *rect)
 			    sizeof(uint64_t) == 0) {
 				volatile uint64_t *pixels = (volatile uint64_t *)
 				    (destination + destination_offset + copied);
-				/* Read staging through memcpy to avoid alignment and
-				 * aliasing assumptions about its uint32_t elements. */
+				// read staging through memcpy to avoid alignment and
+				// aliasing assumptions about its uint32_t elements
 				for (size_t index = 0; index < amount / sizeof(uint64_t);
 				    index++) {
 					uint64_t pair;

@@ -200,8 +200,8 @@ validate(const void *image, size_t image_size,
 			return false;
 		virtual_address += bias;
 		if (type == ELF_PROGRAM_NOTE) {
-			/* Bound total work even if several headers alias the same
-			 * bytes. Only the main executable may carry a policy. */
+			// bound total work even if several headers alias the same
+			// bytes. only the main executable may carry a policy
 			if (file_size > remaining_notes ||
 			    !range_in_file(offset, file_size, image_size) ||
 			    !pcc_syscall_notes(&plan->syscalls, bytes + offset,
@@ -261,8 +261,8 @@ validate(const void *image, size_t image_size,
 		    (ELF_FLAG_WRITE | ELF_FLAG_EXECUTE) ||
 		    !range_in_file(offset, file_size, image_size))
 			return false;
-		/* A declared data PHDR can be empty when no writable sections exist.
-		 * It maps no pages; its unused address need not satisfy map alignment. */
+		// a declared data PHDR can be empty when no writable sections exist.
+		// it maps no pages; its unused address need not satisfy map alignment
 		if (memory_size == 0)
 			continue;
 		if (plan->segment_count == ELF_MAX_LOAD_SEGMENTS ||
@@ -342,14 +342,14 @@ validate(const void *image, size_t image_size,
 		size_t tls_matches = 0;
 		size_t j;
 
-		/* musl 1.2.6 uses p_align - 1 directly; zero is unsafe there. */
+		// musl 1.2.6 uses p_align - 1 directly; zero is unsafe there
 		if (tls_alignment == 0 || !power_of_two(tls_alignment) ||
 		    tls_file_size > tls_memory_size ||
 		    !range_in_file(tls_file_offset, tls_file_size, image_size) ||
 		    (tls_flags & ~7U) != 0 || (tls_flags & ELF_FLAG_READ) == 0 ||
 		    (tls_flags & ELF_FLAG_EXECUTE) != 0)
 			return false;
-		/* Linkers emit an empty PT_TLS when the PHDR is declared globally. */
+		// linkers emit an empty PT_TLS when the PHDR is declared globally
 		if (tls_memory_size == 0) {
 			if (tls_file_size != 0)
 				return false;

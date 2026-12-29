@@ -34,8 +34,8 @@ static struct address_space *address_spaces;
 static bool initialized;
 static struct spinlock address_space_lifecycle_lock = SPINLOCK_INITIALIZER;
 static struct spinlock kernel_mapping_lock = SPINLOCK_INITIALIZER;
-/* The boot CPU owns the module arena. Published frames can never return
- * to staging. Zero is outside the module arena and marks a free frame. */
+// the boot CPU owns the module arena. published frames can never return
+// to staging. zero is outside the module arena and marks a free frame
 static struct {
 	uint64_t physical;
 	uint64_t address;
@@ -61,8 +61,8 @@ address_space_valid(const struct address_space *space)
 	return false;
 }
 
-/* The BSP owns user page-table changes and address-space creation/destruction.
- * Loading an existing address space is a separate, CPU-local operation. */
+// the BSP owns user page table changes and address space creation/destruction.
+// loading an existing address space is a separate, CPU local operation
 static bool
 vmm_mutation_allowed(void)
 {
@@ -107,16 +107,16 @@ user_access_space_valid(const struct address_space *space)
 {
 	if (space == NULL || space == &kernel_space)
 		return false;
-	/* An active space cannot be destroyed. On an AP, only its own
-	 * space may be accessed here. The BSP can change the global list. */
+	// an active space cannot be destroyed. on an AP, only its own
+	// space may be accessed here. the BSP can change the global list
 	if (!vmm_mutation_allowed())
 		return space == current_active_space();
 	return address_space_valid(space);
 }
 
-/* Process handoff guarantees one owner of a private user page table.
- * The BSP only accesses a running AP process after collecting its slice.
- * AP callers must use their active space and never walk the global list. */
+// process handoff guarantees one owner of a private user page table.
+// the BSP only accesses a running AP process after collecting its slice.
+// AP callers must use their active space and never walk the global list
 static bool
 address_space_active_on_any_cpu(const struct address_space *space)
 {
@@ -154,8 +154,8 @@ canonical(uint64_t address)
 static void
 shootdown_tlbs(const struct address_space *space)
 {
-	/* Kernel mappings are published under kernel_mapping_lock. User
-	 * page-table changes are serialized by process ownership. */
+	// kernel mappings are published under kernel_mapping_lock. user
+	// page table changes are serialized by process ownership
 	if (!(space == NULL || space == &kernel_space ? smp_tlb_shootdown_all() :
 	    smp_tlb_shootdown_space(space))) {
 		klog("panic: remote tlb shootdown failed\n");
@@ -292,8 +292,8 @@ load_kernel_root(void)
 	uint64_t cr4;
 	const uint64_t pge = 1ULL << 7;
 	__asm__ volatile ("mov %%cr4, %0" : "=r" (cr4));
-	/* Discard bootloader translations, including any global large pages
-	 * which the BSP split before AP startup. */
+	// discard bootloader translations, including any global large pages
+	// which the BSP split before AP startup
 	if (cr4 & pge)
 		__asm__ volatile ("mov %0, %%cr4" : : "r" (cr4 & ~pge) : "memory");
 	__asm__ volatile ("mov %0, %%cr3" : : "r" (kernel_space.root_physical) : "memory");
@@ -311,8 +311,8 @@ vmm_init_secondary(void)
 	return load_kernel_root();
 }
 
-/* Only the boot CPU may change large direct mappings, before SMP and
- * before user address spaces exist. Query callers never split tables. */
+// only the boot CPU may change large direct mappings, before SMP and
+// before user address spaces exist. query callers never split tables
 static uint64_t *
 kernel_leaf(uint64_t address, bool split, bool executable)
 {
@@ -332,8 +332,8 @@ kernel_leaf(uint64_t address, bool split, bool executable)
 				(void)pmm_free_page(physical);
 				return NULL;
 			}
-			/* Publish only complete, equivalent subtrees. Flush the old
-			 * translation before changing any individual child. */
+			// publish only complete, equivalent subtrees. flush the old
+			// translation before changing any individual child
 			entry = physical | PTE_PRESENT |
 			    (entry & (PTE_WRITE | PTE_USER | PTE_NX));
 			__atomic_store_n(slot, entry, __ATOMIC_RELEASE);
@@ -617,8 +617,8 @@ map_shared_page(void *context, uint64_t virtual_address,
 		return false;
 	}
 	leaf_table[leaf_index] |= PTE_SHARED;
-	/* vmm_map_page_locked has already invalidated this translation; invalidate again
-	 * after publishing the software ownership marker. */
+	// vmm_map_page_locked has already invalidated this translation; invalidate again
+	// after publishing the software ownership marker
 	__asm__ volatile ("invlpg (%0)" : : "r" ((void *)(uintptr_t)virtual_address)
 	    : "memory");
 	return true;
@@ -913,7 +913,7 @@ vmm_finish_code(uint64_t address, bool publish)
 		if (code_frames[i].address != address || code_frames[i].executable)
 			continue;
 		uint64_t physical;
-		/* Complete the RW mapping's shootdown before installing RX. */
+		// complete the RW mapping's shootdown before installing RX
 		if (!vmm_unmap_page_locked(&kernel_space, address, &physical) ||
 		    physical != code_frames[i].physical) {
 			klog("panic: code staging frame ownership lost\n");
@@ -1145,14 +1145,14 @@ vmm_private_map_protected_locked(struct address_space *space, uint64_t size,
 	if (result != 0)
 		return result;
 	if (protection != (VMM_PROT_READ | VMM_PROT_WRITE)) {
-		/* No user return can occur between installation and this change. */
+		// no user return can occur between installation and this change
 		result = vmm_private_protect_locked(space, base, size, protection);
 		if (result != 0) {
 			if (vmm_private_unmap_locked(space, base, size) != 0) {
 				klog("panic: protected mapping rollback failed\n");
 				kernel_halt();
 			}
-			/* Failed map operations do not consume the monotonic cursor. */
+			// failed map operations do not consume the monotonic cursor
 			space->private_map_cursor = base;
 			return result;
 		}
@@ -1287,7 +1287,7 @@ vmm_private_protect_locked(struct address_space *space, uint64_t base,
 	    page_count > mapping->page_count - first_page)
 		return -EINVAL;
 
-	/* Validate every leaf before changing any permission or metadata. */
+	// validate every leaf before changing any permission or metadata
 	for (i = 0; i < page_count; i++) {
 		uint64_t address = base + (uint64_t)i * PAGE_SIZE;
 		uint64_t *leaf_table;
@@ -1313,8 +1313,8 @@ vmm_private_protect_locked(struct address_space *space, uint64_t base,
 		if ((entry & PTE_TEXT) && (protection & VMM_PROT_WRITE))
 			detach = true;
 	}
-	/* Prepare all private copies first. A failed allocation must leave the
-	 * entire range, including its access rights, unchanged. */
+	// prepare all private copies first. a failed allocation must leave the
+	// entire range, including its access rights, unchanged
 	if (detach) {
 		copies = kheap_alloc(page_count * sizeof(*copies));
 		if (!copies)
@@ -1338,7 +1338,7 @@ vmm_private_protect_locked(struct address_space *space, uint64_t base,
 	lock_flags = spinlock_lock_irqsave(&address_space_lifecycle_lock);
 	active_on_any_cpu = address_space_active_on_any_cpu(space);
 
-	/* The commit loop only rewrites validated leaf entries; it cannot allocate. */
+	// the commit loop only rewrites validated leaf entries; it cannot allocate
 	for (i = 0; i < page_count; i++) {
 		uint64_t address = base + (uint64_t)i * PAGE_SIZE;
 		uint64_t *leaf_table;
@@ -1372,7 +1372,7 @@ vmm_private_protect_locked(struct address_space *space, uint64_t base,
 	if (active_on_any_cpu)
 		shootdown_tlbs(space);
 	spinlock_unlock_irqrestore(&address_space_lifecycle_lock, lock_flags);
-	/* No CPU can still be reading a stale translation now. */
+	// no CPU can still be reading a stale translation now
 	if (copies) {
 		for (i = 0; i < page_count; i++)
 			if (copies[i] && !text_page_release(copies[i]))
@@ -2286,8 +2286,8 @@ free_user_leaves(uint64_t table_physical, unsigned int level)
 				return false;
 		} else {
 			table[i] = 0;
-			/* Teardown only accepts spaces inactive on all CPUs. With PCID
-			 * disabled, switching CR3 has invalidated their translations. */
+			// teardown only accepts spaces inactive on all CPUs. with PCID
+			// disabled, switching CR3 has invalidated their translations
 			__asm__ volatile ("" : : : "memory");
 			if (entry & PTE_TEXT) {
 				if (!text_page_release(entry & PTE_ADDRESS))
@@ -2640,9 +2640,9 @@ vmm_physical_range_mmio_safe(uint64_t physical_address, uint64_t length)
 			entirely_reserved = false;
 		cursor = cover_end < end ? cover_end : end;
 	}
-	/* Firmware does not always describe PCI apertures in the memory map. It is
-	 * safe to map such a BAR only when the complete range is a hole (no Limine
-	 * entry of any type overlaps it). Partially described ranges are rejected. */
+	// firmware does not always describe PCI apertures in the memory map. it is
+	// safe to map such a BAR only when the complete range is a hole (no Limine
+	// entry of any type overlaps it). partially described ranges are rejected
 	if (entirely_reserved)
 		return true;
 	for (uint64_t i = 0; i < physical_memory_map->entry_count; i++) {
@@ -2660,11 +2660,11 @@ vmm_physical_range_mmio_safe(uint64_t physical_address, uint64_t length)
 	return true;
 }
 
-/* These public operations hold the per-space gate through the complete
- * table walk/copy or mapping transaction. A successful validation does not
- * pin pages after it returns; callers must still check the actual copy.
- * NMI shootdown handling only reloads CR3 and acknowledges; it never takes
- * user_lock, so shootdown may complete while another CPU waits for it. */
+// these public operations hold the per space gate through the complete
+// table walk/copy or mapping transaction. a successful validation does not
+// pin pages after it returns; callers must still check the actual copy.
+// NMI shootdown handling only reloads CR3 and acknowledges; it never takes
+// user_lock, so shootdown may complete while another CPU waits for it
 int
 vmm_map_library(struct address_space *space, uint64_t size,
 	const uint64_t *text, uint64_t *base_out)
@@ -2736,7 +2736,7 @@ vmm_shm_create(struct address_space *space,
 	return result;
 }
 
-/* Transfer the caller's reference only after installing every PTE. */
+// transfer the caller's reference only after installing every PTE
 int
 vmm_shm_install(struct address_space *space, struct shm_object *view, uint64_t *base)
 {

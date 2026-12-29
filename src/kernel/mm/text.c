@@ -4,8 +4,8 @@
 #include "kernel/spinlock.h"
 #include "kernel/vmm.h"
 
-/* Inode numbers can be reused or collide across mounts. They select
- * candidates only. Compare the entire immutable snapshot before reuse. */
+// inode numbers can be reused or collide across mounts. they select
+// candidates only. compare the entire immutable snapshot before reuse
 #define BUCKETS 512
 struct text_page {
 	uint64_t inode, offset, physical, refs;
@@ -83,8 +83,8 @@ text_page_acquire(uint64_t inode, uint64_t offset, const void *bytes,
 		}
 		spinlock_unlock_irqrestore(&lock, flags);
 
-		/* Do not allocate or call the filesystem under the cache lock.
-		 * Recheck for a concurrent insertion after filling the frame. */
+		// do not allocate or call the filesystem under the cache lock.
+		// recheck for a concurrent insertion after filling the frame
 		fresh = kheap_alloc(sizeof(*fresh));
 		if (!fresh)
 			return false;

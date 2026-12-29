@@ -154,8 +154,8 @@ devfs_disk_ioctl(struct vnode *vnode, uint64_t request, void *argument)
 	return -ENOTTY;
 }
 
-/* Raw disk I/O follows sector boundaries; callers need not align buffers.
- * Never perform a read/modify/write of neighbouring bytes on their behalf. */
+// raw disk I/O follows sector boundaries; callers need not align buffers.
+// never perform a read/modify/write of neighbouring bytes on their behalf
 static int
 devfs_disk_io(struct devfs_node *node, uint64_t offset, void *buffer,
 	size_t length, size_t *transferred, bool write)
@@ -172,7 +172,7 @@ devfs_disk_io(struct devfs_node *node, uint64_t offset, void *buffer,
 		return -EBUSY;
 	if (offset >= size) return write ? -ENOSPC : 0;
 	if (length > size - offset) length = (size_t)(size - offset);
-	/* block_read/write require sector-aligned buffers. */
+	// block_read/write require sector aligned buffers
 	void *allocation = kheap_alloc(4096U + 4095U);
 	if (allocation == NULL) return -ENOMEM;
 	void *bounce = (void *)(((uintptr_t)allocation + 4095U) & ~(uintptr_t)4095U);
@@ -188,7 +188,7 @@ devfs_disk_io(struct devfs_node *node, uint64_t offset, void *buffer,
 		offset += sector;
 	}
 	(void)kheap_free(allocation);
-	/* Report completed sectors as a short transfer after a later failure. */
+	// report completed sectors as a short transfer after a later failure
 	return *transferred != 0 ? 0 : error;
 }
 

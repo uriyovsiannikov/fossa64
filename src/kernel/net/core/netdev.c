@@ -96,8 +96,8 @@ net_device_receive(struct net_device *device, size_t budget,
 	    packets == NULL || capacity == 0 || capacity > NET_DEVICE_RX_BATCH_MAX ||
 	    budget == 0 || budget > capacity)
 		return NET_DEVICE_INVALID;
-	/* A driver that overstates its count must not expose stale references
-	 * from the caller's previous batch to validation or cleanup. */
+	// a driver that overstates its count must not expose stale references
+	// from the caller's previous batch to validation or cleanup
 	for (size_t i = 0; i < capacity; i++)
 		packets[i] = (struct netbuf_ref){0};
 	result = device->operations->receive(device, budget, packets, capacity,
@@ -115,8 +115,8 @@ net_device_receive(struct net_device *device, size_t budget,
 		*count = 0;
 		return NET_DEVICE_BAD_DRIVER_CONTRACT;
 	}
-	/* Each slot may be returned once. Validate the entire batch before
-	 * a filter can release a packet or hand it to the network stack. */
+	// each slot may be returned once. validate the entire batch before
+	// a filter can release a packet or hand it to the network stack
 	_Static_assert(NETBUF_POOL_CAPACITY <= 64, "RX slot bitmap width");
 	uint64_t seen = 0;
 	for (size_t i = 0; i < *count; i++) {

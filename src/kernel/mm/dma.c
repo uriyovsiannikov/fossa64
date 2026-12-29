@@ -187,9 +187,9 @@ dma_device_acquire(struct dma_buffer buffer, uint64_t *device_address)
 		spinlock_unlock_irqrestore(&dma_lock, flags);
 		return false;
 	}
-	/* The validated Limine revision excludes IOMMU translation. This fence
-	 * orders coherent x86 DMA; it is not cache maintenance. Non-coherent
-	 * platforms are outside the currently supported profile. */
+	// the validated Limine revision excludes IOMMU translation. this fence
+	// orders coherent x86 DMA; it is not cache maintenance. non coherent
+	// platforms are outside the currently supported profile
 	__asm__ volatile ("mfence" : : : "memory");
 	allocation->owner = DMA_OWNER_DEVICE;
 	*device_address = allocation->physical_address;
@@ -208,7 +208,7 @@ dma_device_complete(struct dma_buffer buffer)
 		spinlock_unlock_irqrestore(&dma_lock, flags);
 		return false;
 	}
-	/* The caller must first establish hardware completion. */
+	// the caller must first establish hardware completion
 	__asm__ volatile ("mfence" : : : "memory");
 	allocation->owner = DMA_OWNER_CPU;
 	spinlock_unlock_irqrestore(&dma_lock, flags);

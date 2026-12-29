@@ -38,8 +38,8 @@ cyclone_error(error_t error)
 	switch (error) {
 	case NO_ERROR: return 0;
 	case ERROR_WOULD_BLOCK: return -EAGAIN;
-	/* Socket I/O uses DONT_WAIT; Cyclone reports an expired zero timeout
-	 * when the operation would block. */
+	// socket I/O uses DONT_WAIT; Cyclone reports an expired zero timeout
+	// when the operation would block
 	case ERROR_TIMEOUT: return -EAGAIN;
 	case ERROR_CONNECTION_FAILED:
 	case ERROR_CONNECTION_REFUSED: return -ECONNREFUSED;
@@ -120,8 +120,8 @@ tcp_socket_write_op(void *context, uint64_t offset, const void *buffer,
 	error = socketSend(state->socket, buffer, length, write_length,
 	    SOCKET_FLAG_DONT_WAIT |
 	    (no_delay ? SOCKET_FLAG_NO_DELAY : 0));
-	/* Cyclone may fill the available buffer before reporting a timeout.
-	 * Those bytes are already queued and must not be sent a second time. */
+	// cyclone may fill the available buffer before reporting a timeout.
+	// those bytes are already queued and must not be sent a second time
 	if (*write_length != 0)
 		return 0;
 	return cyclone_error(error);
@@ -137,9 +137,9 @@ tcp_socket_poll_op(void *context, uint32_t events)
 	uint32_t ready = 0;
 	if (state == NULL || !state->allocated || state->socket == NULL)
 		return FD_POLL_ERROR;
-	/* Cyclone's nonblocking operations replace the event mask with the
-	 * events they wait for. Refresh the complete readiness mask before
-	 * polling, including after connect has only requested CONNECTED/CLOSED. */
+	// cyclone's nonblocking operations replace the event mask with the
+	// events they wait for. refresh the complete readiness mask before
+	// polling, including after connect has only requested CONNECTED/CLOSED
 	socketRegisterEvents(state->socket, NULL, SOCKET_EVENT_RX_READY |
 	    SOCKET_EVENT_RX_SHUTDOWN | SOCKET_EVENT_CLOSED |
 	    SOCKET_EVENT_TX_READY | SOCKET_EVENT_ACCEPT);
@@ -384,7 +384,7 @@ tcp_socket_accept(struct fd_table *table, struct fd_object *listener,
 	descriptor = fd_find_free_descriptor(table);
 	if (descriptor < 0)
 		return descriptor;
-	/* Reserve wrapper resources before Cyclone removes a queued peer. */
+	// reserve wrapper resources before Cyclone removes a queued peer
 	flags = spinlock_lock_irqsave(&tcp_state_lock);
 	for (size_t i = 0; i < TCP_SOCKET_LIMIT; i++) {
 		if (!tcp_sockets[i].allocated) {
@@ -428,9 +428,9 @@ tcp_socket_accept(struct fd_table *table, struct fd_object *listener,
 	return descriptor;
 }
 
-/* Called with tcp_state_lock held. Cyclone's graceful shutdown waits for
- * peer acknowledgments. Keep that transport work in the network service:
- * the descriptor becomes locally shut down as soon as shutdown succeeds. */
+// called with tcp_state_lock held. cyclone's graceful shutdown waits for
+// peer acknowledgments. keep that transport work in the network service:
+// the descriptor becomes locally shut down as soon as shutdown succeeds
 static void
 tcp_socket_shutdown_progress(struct tcp_socket_state *state)
 {

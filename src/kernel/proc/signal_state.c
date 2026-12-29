@@ -24,13 +24,13 @@ os_signal_valid(unsigned int signo)
 	switch (signo) {
 	case OS_SIGHUP:
 	case OS_SIGINT:
-	case 3U: /* SIGQUIT */
-	case 6U: /* SIGABRT */
-	case 8U: /* SIGFPE */
+	case 3U: // SIGQUIT
+	case 6U: // SIGABRT
+	case 8U: // SIGFPE
 	case OS_SIGKILL:
 	case OS_SIGUSR1:
-	case 11U: /* SIGSEGV */
-	case 12U: /* SIGUSR2 */
+	case 11U: // SIGSEGV
+	case 12U: // SIGUSR2
 	case OS_SIGPIPE:
 	case OS_SIGALRM:
 	case OS_SIGTERM:

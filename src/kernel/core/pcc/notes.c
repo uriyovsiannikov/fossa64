@@ -24,7 +24,7 @@ pcc_syscall_notes(struct pcc_syscalls *policy, const uint8_t *data,
 	while (size) {
 		if (size < 12)
 			return false;
-		/* Widen both 32-bit sizes before adding headers and rounding. */
+		// widen both 32 bit sizes before adding headers and rounding
 		uint64_t namesz = read32(data), descsz = read32(data + 4);
 		uint64_t desc = (12 + namesz + align - 1) & ~(align - 1);
 		uint64_t end = (desc + descsz + align - 1) & ~(align - 1);

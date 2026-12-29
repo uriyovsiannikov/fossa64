@@ -172,8 +172,8 @@ framebuffer_boot_log_write(const char *buffer, size_t length)
 	}
 }
 
-/* Keep the wordmark legible even when the bootloader supplies a small
- * framebuffer. Render the same antialiased glyphs as the console. */
+// keep the wordmark legible even when the bootloader supplies a small
+// framebuffer. render the same antialiased glyphs as the console
 static void
 boot_wordmark(uint64_t x, uint64_t y, unsigned int scale)
 {
@@ -244,8 +244,8 @@ framebuffer_boot_splash(const struct limine_framebuffer *framebuffer,
 	}
 	bar_y = logo_y + logo_height + FONT_HEIGHT;
 	label_y = bar_y + FONT_HEIGHT + 4;
-	/* Clear the entire centered panel so shorter status lines cannot leave
-	 * glyphs behind from previous updates. */
+	// clear the entire centered panel so shorter status lines cannot leave
+	// glyphs behind from previous updates
 	boot_fill_rectangle(0, logo_y, framebuffer->width, panel_height, 0);
 	x = framebuffer->width > logo_width ? (framebuffer->width - logo_width) / 2 : 0;
 	boot_wordmark(x, logo_y, scale);
@@ -502,7 +502,7 @@ framebuffer_panic_screen(const char *diagnostic)
 		panic_draw_logo(logo_x, logo_y);
 		banner_row = (unsigned int)((logo_y +
 		    (OS_LOGO_HEIGHT - FONT_HEIGHT) / 2U) / FONT_HEIGHT);
-		/* Place the phrase beside the logo when the framebuffer is wide enough. */
+		// place the phrase beside the logo when the framebuffer is wide enough
 		for (size_t i = 0; i < sizeof(banner) - 1U; i++)
 			panic_draw_char((unsigned int)((logo_x + OS_LOGO_WIDTH + 24U) /
 			    FONT_WIDTH + i), banner_row, (uint8_t)banner[i]);

@@ -63,8 +63,8 @@ kernel_wlan_control(const struct wlan_request *request, struct wlan_status *stat
 	return true;
 }
 
-/* This list is the complete symbol boundary visible to loaded drivers.
- * Register once during single-threaded boot, before loading any module. */
+// this list is the complete symbol boundary visible to loaded drivers.
+// register once during single threaded boot, before loading any module
 bool
 kernel_driver_api_export(void)
 {

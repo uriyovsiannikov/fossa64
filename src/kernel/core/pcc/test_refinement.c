@@ -1,12 +1,12 @@
-/* Check the exact implication test against exhaustive concrete execution. */
+// check the exact implication test against exhaustive concrete execution
 #include <assert.h>
 #include <stdio.h>
 #include "kernel/pcc_syscall.h"
 
 static const uint64_t bits[] = {1, 1ULL << 7, 1ULL << 32, 1ULL << 63};
 
-/* Each of the four bits can be free, fixed to zero, or fixed to one.
- * Code 81 forbids the entire syscall. */
+// each of the four bits can be free, fixed to zero, or fixed to one.
+// code 81 forbids the entire syscall
 static struct pcc_syscalls
 example(unsigned int nr, unsigned int arg, unsigned int code)
 {

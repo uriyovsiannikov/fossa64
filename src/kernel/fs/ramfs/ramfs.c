@@ -73,8 +73,8 @@ ramfs_remove(struct vnode *directory, const char *name, size_t length,
 	if (node->children != NULL)
 		return -ENOTEMPTY;
 	if (node->vnode.type == VNODE_DIRECTORY) {
-		/* Once detached from the tree, an open directory must keep '..'
-		 * alive even if the parent is subsequently removed as well. */
+		// once detached from the tree, an open directory must keep '..'
+		// alive even if the parent is subsequently removed as well
 		if (!vnode_get(directory))
 			return -EINVAL;
 		node->parent_held = true;
@@ -383,7 +383,7 @@ ramfs_destroy(struct vnode *node)
 		struct ramfs_node *next = child->next;
 
 		child->next = NULL;
-		/* Root replacement can leave external references to these nodes. */
+		// root replacement can leave external references to these nodes
 		child->parent = NULL;
 		vnode_put(&child->vnode);
 		child = next;

@@ -1,4 +1,4 @@
-/* Independent finite-domain oracle for the v2 certificate transfer rules. */
+// independent finite domain oracle for the v2 certificate transfer rules
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -39,7 +39,7 @@ test_branch(unsigned int offset, unsigned int value)
 		}
 	}
 	assert(pcc_verify(&program, code, sizeof(code)) && program.ipv4_arp);
-	/* A successor may widen the set, but cannot omit any feasible type. */
+	// a successor may widen the set, but cannot omit any feasible type
 	for (unsigned int branch = 0; branch < 2; branch++) {
 		uint8_t *claim = branch ? taken : fall;
 		uint8_t necessary = *claim;
@@ -66,8 +66,8 @@ main(void)
 		PCC_ACCEPT,0, 0,0,0,1,14,0,63,
 		PCC_DROP,  0, 0,0,0,1, 0,0,63
 	};
-	/* No EtherType test. Even mutually consistent forged claims cannot
-	 * narrow the initial set of possible frames. */
+	// no EtherType test. even mutually consistent forged claims cannot
+	// narrow the initial set of possible frames
 	for (unsigned int mask = 0; mask <= 255; mask++) {
 		unsafe[12] = unsafe[21] = mask;
 		assert(!pcc_verify(&program, unsafe, sizeof(unsafe)));

@@ -1,13 +1,11 @@
-/*
- * Maple Mono Regular v7.9, SIL OFL 1.1 (see MapleMono-LICENSE.txt).
- * https://github.com/subframe7536/maple-font/releases/tag/v7.9
- * MapleMono-TTF-AutoHint, FreeType light hinting at 20 px.
- * U+FFFD uses normal hinting at 18 px to fit the cell.
- * Each row stores 4 bits of coverage per pixel, leftmost pixel first
- * in the least significant nibble.
- * Baseline 17, shifted down for tall accents. U+00AD uses hyphen.
- * Slots 0..127 ASCII, 128..223 Latin-1 U+00A0..00FF, 224 U+FFFD.
- */
+// Maple Mono Regular v7.9, SIL OFL 1.1 (see MapleMono-LICENSE.txt).
+// https://github.com/subframe7536/maple-font/releases/tag/v7.9
+// MapleMono-TTF-AutoHint, FreeType light hinting at 20 px.
+// u+FFFD uses normal hinting at 18 px to fit the cell.
+// each row stores 4 bits of coverage per pixel, leftmost pixel first
+// in the least significant nibble.
+// baseline 17, shifted down for tall accents. u+00AD uses hyphen.
+// slots 0..127 ASCII, 128..223 Latin-1 U+00A0..00FF, 224 U+FFFD
 #ifndef FOSSA64_MAPLE_MONO_12X22_H
 #define FOSSA64_MAPLE_MONO_12X22_H
 #include <stdint.h>
@@ -1551,7 +1549,7 @@ static const uint64_t maple_mono12x22[225][22] = {
 	},
 };
 
-/* Blend before converting RGB to the framebuffer's native channel layout. */
+// blend before converting RGB to the framebuffer's native channel layout
 static inline uint32_t
 font_pixel(uint64_t row, unsigned int x, uint32_t fg, uint32_t bg)
 {

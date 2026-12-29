@@ -81,8 +81,8 @@ syscall_getdents(struct interrupt_frame *frame)
 		fd_object_put(object);
 		return frame;
 	}
-	/* Keep iteration and publication on one open description. Advance the
-	 * shared cursor only after its complete output has reached userspace. */
+	// keep iteration and publication on one open description. advance the
+	// shared cursor only after its complete output has reached userspace
 	lock_flags = spinlock_lock_irqsave(&object->offset_lock);
 	cursor = __atomic_load_n(&object->offset, __ATOMIC_RELAXED);
 
@@ -150,7 +150,7 @@ syscall_getdents(struct interrupt_frame *frame)
 	}
 	if (written != 0 && !vmm_copy_to_user(vmm_active_address_space(),
 	    frame->rsi, output, written)) {
-		/* Leave the shared position unchanged on a copy fault. */
+		// leave the shared position unchanged on a copy fault
 		syscall_error(frame, EFAULT);
 		goto done;
 	}
@@ -163,8 +163,8 @@ done:
 	return frame;
 }
 
-/* Explicit-offset reads leave the open description's seek position alone.
- * All VFS I/O runs before taking any address-space or cache lock. */
+// explicit offset reads leave the open description's seek position alone.
+// all VFS I/O runs before taking any address space or cache lock
 static int
 load_text(struct fd_object *file, uint64_t inode,
     const struct os_library_text *segment, uint64_t *frames, uint8_t *buffer)
@@ -679,8 +679,8 @@ syscall_file_bsp(struct interrupt_frame *frame)
 				syscall_error(frame, ESRCH);
 				break;
 			}
-			/* The process owns its FD table throughout this syscall. Check
-			 * capacity before VFS can create or truncate the requested file. */
+			// the process owns its FD table throughout this syscall. check
+			// capacity before VFS can create or truncate the requested file
 			table = current_fd_table();
 			result = fd_find_free_descriptor(table);
 			if (result < 0) {
@@ -752,9 +752,9 @@ syscall_file_bsp(struct interrupt_frame *frame)
 				break;
 			}
 			flags = (uint32_t)frame->r10;
-			/* No vnode type represents a symlink yet, so no-follow
-			 * and ordinary lookup are equivalent. Keep all other
-			 * flags rejected. */
+			// no vnode type represents a symlink yet, so no follow
+			// and ordinary lookup are equivalent. keep all other
+			// flags rejected
 			if ((flags & ~NATIVE_AT_SYMLINK_NOFOLLOW) != 0) {
 				syscall_error(frame, EINVAL);
 				break;

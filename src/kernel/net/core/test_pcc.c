@@ -93,7 +93,7 @@ broken_receive(struct net_device *dev, size_t budget, struct netbuf_ref *out,
 		out[1] = batch[1];
 		break;
 	case HOLE:
-		/* Deliberately leave slot 1 untouched. */
+		// deliberately leave slot 1 untouched
 		break;
 	case TOO_MANY:
 		*count = SIZE_MAX;
@@ -167,14 +167,14 @@ main(int argc, char **argv)
 	for (size_t size = 0; size < sizeof(image); size++)
 		assert(!pcc_install(image, size, false));
 
-	/* Corrupt one field at a time in the real assembler's output. */
+	// corrupt one field at a time in the real assembler's output
 	static const struct { unsigned offset; uint8_t value; } bad[] = {
 		{3, 2}, {4, 99}, {8, 7}, {8, 0}, {9, 0}, {9, 4}, {10, 1},
-		{6, 13}, /* fallthrough can no longer promise 14 bytes */
-		{14, 14}, /* read exactly at the guaranteed end */
-		{18, 15}, /* forged precondition */
-		{4 + 2*8 + 6, 1}, /* short branch cannot guarantee even one byte */
-		{4 + 6*8, 2}, /* conditional falls off the end */
+		{6, 13}, // fallthrough can no longer promise 14 bytes
+		{14, 14}, // read exactly at the guaranteed end
+		{18, 15}, // forged precondition
+		{4 + 2*8 + 6, 1}, // short branch cannot guarantee even one byte
+		{4 + 6*8, 2}, // conditional falls off the end
 	};
 	for (size_t i = 0; i < sizeof(bad)/sizeof(bad[0]); i++) {
 		uint8_t *field = &image[bad[i].offset], saved = *field;

@@ -75,7 +75,7 @@ pipe_read_copy(struct pipe_state *pipe, size_t length, pipe_copy_function copy,
 		result = pipe->writers == 0 ? 0 : -EAGAIN;
 	} else {
 		size_t amount = pipe_buffer_peek(&pipe->buffer, buffer, length);
-		/* The copy must not sleep or allocate. Failure preserves the queue. */
+		// the copy must not sleep or allocate. failure preserves the queue
 		if (!copy(context, buffer, amount)) {
 			result = -EFAULT;
 		} else {
@@ -128,7 +128,7 @@ pipe_object_write(void *context, uint64_t offset, const void *buffer,
 		result = -EPIPE;
 	else if (pipe->buffer.count == PIPE_CAPACITY ||
 	    (length <= PIPE_CAPACITY && PIPE_CAPACITY - pipe->buffer.count < length))
-		/* Small writes are indivisible even with several writers. */
+		// small writes are indivisible even with several writers
 		result = -EAGAIN;
 	else
 		*write_length = pipe_buffer_write(&pipe->buffer, buffer, length);

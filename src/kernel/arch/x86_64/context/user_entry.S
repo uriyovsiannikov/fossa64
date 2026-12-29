@@ -11,7 +11,7 @@ user_enter:
 	movq %rdi, %r12
 	movq %rsi, %r13
 	movq %rsp, %rdi
-	/* Six saved registers leave RSP == 8 mod 16 at function entry. */
+	// six saved registers leave RSP == 8 mod 16 at function entry
 	subq $8, %rsp
 	call arch_user_context_save
 	addq $8, %rsp
@@ -58,8 +58,8 @@ user_resume:
 .global user_return_to_kernel
 .type user_return_to_kernel, @function
 user_return_to_kernel:
-	/* The caller enters with RSP == 8 mod 16. The two-word return value
-	 * supplies this CPU's saved RSP in RAX and exit status in RDX. */
+	// the caller enters with RSP == 8 mod 16. the two word return value
+	// supplies this CPU's saved RSP in RAX and exit status in RDX
 	subq $8, %rsp
 	call arch_user_context_return
 	movq %rax, %rsp

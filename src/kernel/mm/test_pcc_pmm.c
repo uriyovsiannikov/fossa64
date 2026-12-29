@@ -18,8 +18,8 @@ main(void)
 
 	uint64_t original = pmm_free_pages();
 	uint64_t start;
-	assert(!pmm_reserve_code(0)); /* bitmap and pin metadata */
-	assert(!pmm_reserve_code(PMM_PAGE_SIZE)); /* unallocated */
+	assert(!pmm_reserve_code(0)); // bitmap and pin metadata
+	assert(!pmm_reserve_code(PMM_PAGE_SIZE)); // unallocated
 	assert(pmm_alloc_contiguous(3, 1, UINT64_MAX, &start));
 	uint64_t code = start + PMM_PAGE_SIZE;
 	assert(!pmm_reserve_code(code + 1));

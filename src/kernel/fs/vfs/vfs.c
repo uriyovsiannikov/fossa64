@@ -14,7 +14,7 @@ struct vfs_mount {
 	char path[VFS_PATH_MAX];
 	size_t path_length;
 	struct vnode *root;
-	/* NULL for mounts directly below the replaceable namespace root. */
+	// NULL for mounts directly below the replaceable namespace root
 	struct vnode *parent;
 	struct vfs_mount *next;
 };
@@ -69,9 +69,9 @@ canonicalize_path(const char *path, char output[VFS_PATH_MAX],
 			struct vnode *directory = NULL;
 			int error;
 
-			/* Validate the component before '.' or '..' erases it. The
-			 * accumulated prefix contains no dot components, so this lookup
-			 * cannot recurse through this check again. */
+			// validate the component before '.' or '..' erases it. the
+			// accumulated prefix contains no dot components, so this lookup
+			// cannot recurse through this check again
 			output[position] = '\0';
 			error = vfs_lookup_as(output, uid, gid, &directory);
 			if (error != 0)
@@ -101,7 +101,7 @@ canonicalize_path(const char *path, char output[VFS_PATH_MAX],
 		for (size_t i = 0; i < length; i++)
 			output[position++] = path[begin + i];
 	}
-	/* Keep the last slash until the operation can enforce directory type. */
+	// keep the last slash until the operation can enforce directory type
 	if (position > 1 && path[input - 1] == '/') {
 		if (position + 1 >= VFS_PATH_MAX)
 			return -ENAMETOOLONG;
@@ -381,7 +381,7 @@ vfs_lookup_as(const char *path, uint32_t uid, uint32_t gid,
 	mount = find_mount(canonical);
 	if (mount == NULL)
 		return -ENOENT;
-	/* The mount shortcut must not bypass search rights in its ancestors. */
+	// the mount shortcut must not bypass search rights in its ancestors
 	if (mount->path_length > 1) {
 		char parent_path[VFS_PATH_MAX];
 		char *slash;
@@ -491,8 +491,8 @@ vfs_lookup_at_as(const char *base_path, const char *path,
 	return vfs_lookup_as(canonical, uid, gid, result);
 }
 
-/* Resolve from the referenced object, without re-resolving a cached pathname
- * or checking ancestors above the supplied directory capability. */
+// resolve from the referenced object, without re resolving a cached pathname
+// or checking ancestors above the supplied directory capability
 int
 vfs_lookup_from_as(struct vnode *directory, const char *path,
 	uint32_t uid, uint32_t gid, struct vnode **result)
@@ -645,8 +645,8 @@ vfs_create_path_as(const char *path, enum vnode_type type, uint32_t mode,
 		if (type == VNODE_DIRECTORY)
 			mode |= 02000U;
 	}
-	/* Inheriting a directory's group does not grant the caller the right
-	 * to create a setgid executable for that group. */
+	// inheriting a directory's group does not grant the caller the right
+	// to create a setgid executable for that group
 	if (uid != 0 && type == VNODE_REGULAR && gid != caller_gid)
 		mode &= ~02000U;
 	error = parent->operations->create(parent, name, strlen(name), type, mode,
@@ -721,7 +721,7 @@ vfs_remove_path_as(const char *path, bool directory, uint32_t uid,
 	    VFS_ACCESS_WRITE | VFS_ACCESS_EXEC))
 		error = -EACCES;
 	else {
-		/* A writable sticky directory still protects other users' entries. */
+		// a writable sticky directory still protects other users' entries
 		if ((parent->mode & 01000U) != 0 && uid != 0 &&
 		    uid != parent->uid) {
 			struct vnode *target = NULL;
@@ -743,8 +743,8 @@ vfs_remove_path_as(const char *path, bool directory, uint32_t uid,
 	return error;
 }
 
-/* Namespace mutations and regular-file syscalls are BSP-owned. The backend
- * commits directory records together; open descriptions retain their inodes. */
+// namespace mutations and regular file syscalls are BSP owned. the backend
+// commits directory records together; open descriptions retain their inodes
 int
 vfs_rename_file_as(const char *old_path, const char *new_path,
  uint32_t uid, uint32_t gid)
@@ -897,8 +897,8 @@ prepare_node_write(struct vnode *node, uint32_t uid)
 		return 0;
 	if (node->operations->chmod == NULL)
 		return -EROFS;
-	/* A writable descriptor permits data changes, not retaining the owner's
-	 * set-ID authority on content supplied by another process. */
+	// a writable descriptor permits data changes, not retaining the owner's
+	// set ID authority on content supplied by another process
 	return node->operations->chmod(node, node->mode & ~06000U);
 }
 
@@ -1034,10 +1034,10 @@ file_lookup_at(void *context, const char *path, uint32_t uid, uint32_t gid,
 	return vfs_lookup_from_as(file->node, path, uid, gid, result);
 }
 
-/* A lock belongs to an open file description, so dup/fork share ownership.
- * lock_guard serializes ownership transitions through a shared description;
- * the vnode atomic accounts for contention between separate descriptions.
- * Final close has exclusive context ownership through the object refcount. */
+// a lock belongs to an open file description, so dup/fork share ownership.
+// lock_guard serializes ownership transitions through a shared description;
+// the vnode atomic accounts for contention between separate descriptions.
+// final close has exclusive context ownership through the object refcount
 #define VFS_LOCK_EXCLUSIVE (1U << 31)
 
 static void
@@ -1060,7 +1060,7 @@ file_flock_locked(struct vfs_file_context *file, uint32_t operation)
 		return -EOPNOTSUPP;
 	if (desired == file->lock)
 		return 0;
-	/* Conversion releases the old lock before trying to acquire the new one. */
+	// conversion releases the old lock before trying to acquire the new one
 	file_unlock(file);
 	if (desired == OS_LOCK_UN)
 		return 0;
@@ -1132,8 +1132,8 @@ static const struct fd_operations vfs_file_operations = {.sync = file_sync,
     .lookup_at = file_lookup_at,
     .close = file_close};
 
-/* Resolve creation from the held directory node, without rechecking ancestors
- * or substituting another directory that later occupies a cached pathname. */
+// resolve creation from the held directory node, without rechecking ancestors
+// or substituting another directory that later occupies a cached pathname
 static int
 create_from_as(struct vnode *directory, const char *path, uint32_t mode,
  uint32_t uid, uint32_t gid, struct vnode **result)
@@ -1198,8 +1198,8 @@ open_from_as(struct vnode *directory, const char *path, uint32_t flags,
 	}
 	if (error != 0)
 		return error;
-	/* Allocate the open-file resources before any create/truncate side
-	 * effect. Once attached, the context owns the lookup's vnode reference. */
+	// allocate the open file resources before any create/truncate side
+	// effect. once attached, the context owns the lookup's vnode reference
 	context = kheap_alloc(sizeof(*context));
 	if (context == NULL)
 		return -ENOMEM;
@@ -1250,8 +1250,8 @@ open_from_as(struct vnode *directory, const char *path, uint32_t flags,
 		if ((flags & OS_O_ACCMODE) == OS_O_WRONLY ||
 		    (flags & OS_O_ACCMODE) == OS_O_RDWR)
 			requested |= VFS_ACCESS_WRITE;
-		/* The parent-directory check authorizes the descriptor of a new
-		 * file even when the creation mode itself grants no further access. */
+		// the parent directory check authorizes the descriptor of a new
+		// file even when the creation mode itself grants no further access
 		if (!created && !vfs_access(node, uid, gid, requested)) {
 			error = -EACCES;
 			goto fail;

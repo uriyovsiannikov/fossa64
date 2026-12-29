@@ -1,13 +1,13 @@
 #ifndef FOSSA64_CYCLONE_OS_PORT_CONFIG_H
 #define FOSSA64_CYCLONE_OS_PORT_CONFIG_H
 
-/* CycloneTCP's built-in no-RTOS port is only a type/configuration starting
- * point. Fossa64 will provide its own scheduler and synchronization
- * hooks before runtime use. */
+// CycloneTCP's built in no RTOS port is only a type/configuration starting
+// point. Fossa64 will provide its own scheduler and synchronization
+// hooks before runtime use
 #define USE_NO_RTOS
 #define GPL_LICENSE_TERMS_ACCEPTED
 
-/* Cyclone's no-RTOS systime_t and timer intervals are expressed in ms. */
+// cyclone's no RTOS systime_t and timer intervals are expressed in ms
 #define OS_MS_TO_SYSTICKS(n) (n)
 #define OS_SYSTICKS_TO_MS(n) (n)
 

@@ -539,7 +539,7 @@ syscall_net_bsp(struct interrupt_frame *frame)
 		else if (local && frame->rsi == OS_SOL_SOCKET &&
 		    frame->rdx == OS_SO_PEERCRED)
 			size = sizeof(value.credential);
-		/* Check output before SO_ERROR can consume a pending error. */
+		// check output before SO_ERROR can consume a pending error
 		copied = capacity < size ? capacity : size;
 		if (copied != 0 && !vmm_validate_user_write(space, frame->r10, copied)) {
 			syscall_error(frame, EFAULT);

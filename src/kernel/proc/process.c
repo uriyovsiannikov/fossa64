@@ -70,9 +70,9 @@ struct process_signal_context {
 _Static_assert(_Alignof(struct process_signal_context) >= 16,
  "signal FXSAVE state must remain aligned in nested contexts");
 
-/* Address-space lifetime belongs to a process group, while each process
- * remains one scheduler execution context. Traditional fork creates a new
- * group; future CLONE_VM threads can retain the caller's group. */
+// address space lifetime belongs to a process group, while each process
+// remains one scheduler execution context. traditional fork creates a new
+// group; future CLONE_VM threads can retain the caller's group
 struct process_group {
 	uint32_t references;
 	uint64_t pid;
@@ -145,8 +145,8 @@ static size_t ap_steal_cpu_cursor;
 static uint32_t remote_channel_wake;
 static uint64_t channel_wake_generation;
 static bool initialized;
-/* Protect signal queues, masks and action pairs across BSP senders and APs.
- * No scheduler operation may run while this lock is held. */
+// protect signal queues, masks and action pairs across BSP senders and APs.
+// no scheduler operation may run while this lock is held
 static struct spinlock signal_lock = SPINLOCK_INITIALIZER;
 
 static struct process **
@@ -157,7 +157,7 @@ process_current_slot(void)
 	return cpu == NULL ? &fallback_current_process : &cpu->current_process;
 }
 
-/* The process table and its scheduler are still owned by the BSP. */
+// the process table and its scheduler are still owned by the BSP
 static bool
 process_table_owned_here(void)
 {
@@ -291,7 +291,7 @@ process_set_interrupted_result(struct process *process)
 	process->local_syscall_pending = false;
 	process->retry_pending = false;
 	process->retry_in_progress = false;
-	/* AP-owned contexts remain RUNNING until their release is collected. */
+	// AP owned contexts remain RUNNING until their release is collected
 	if (process_table_owned_here() && process->state != PROCESS_RUNNING)
 		process->state = PROCESS_READY;
 }
@@ -308,8 +308,8 @@ process_wake_retry(struct process *process)
 		process->saved_frame->rip -= 2;
 }
 
-/* Called only after the BSP owns the process again. The generation covers
- * notifications consumed before an AP's block request was collected. */
+// called only after the BSP owns the process again. the generation covers
+// notifications consumed before an AP's block request was collected
 static bool
 publish_local_wait(struct process *process)
 {
@@ -348,8 +348,8 @@ process_channel_wait_begin(void)
 		    __atomic_load_n(&channel_wake_generation, __ATOMIC_ACQUIRE);
 }
 
-/* APs coalesce readiness notifications without retaining channel pointers.
- * Retry all channel waiters on the BSP; each syscall rechecks its object. */
+// APs coalesce readiness notifications without retaining channel pointers.
+// retry all channel waiters on the BSP; each syscall rechecks its object
 static bool
 drain_remote_channel_wakes(void)
 {
@@ -424,8 +424,8 @@ void
 process_capture_user_fs_base(uint64_t base)
 {
 	if (current_process != NULL) {
-		/* Never restore an out-of-range value through WRMSR. User mode may
-		 * have changed FSBASE directly if FSGSBASE was enabled on entry. */
+		// never restore an out of range value through WRMSR. user mode may
+		// have changed FSBASE directly if FSGSBASE was enabled on entry
 		current_process->user_fs_base = base == 0 ||
 		    (base >= PROCESS_USER_BASE && base < PROCESS_USER_END) ? base : 0;
 	}
@@ -591,8 +591,8 @@ process_ap_has_assignment(void)
 	return false;
 }
 
-/* A RESERVED slot protects its pointer from producers and consumers. Only
- * inactive RUNNABLE frames can migrate; the source AP has left their CR3/stack. */
+// a RESERVED slot protects its pointer from producers and consumers. only
+// inactive RUNNABLE frames can migrate; the source AP has left their CR3/stack
 static bool
 steal_for_ap(struct smp_cpu *target)
 {
@@ -622,7 +622,7 @@ steal_for_ap(struct smp_cpu *target)
 			if (state == SMP_USER_SLOT_RUNNABLE || state == SMP_USER_SLOT_ACTIVE)
 				runnable++;
 		}
-		/* Avoid passing a sole process back and forth between idle CPUs. */
+		// avoid passing a sole process back and forth between idle CPUs
 		if (runnable < 2)
 			continue;
 		for (size_t q = 0; q < SMP_USER_QUEUE_CAPACITY; q++) {
@@ -633,8 +633,8 @@ steal_for_ap(struct smp_cpu *target)
 				continue;
 			struct process *process = __atomic_load_n(&slot->process, __ATOMIC_RELAXED);
 			__atomic_store_n(&destination->process, process, __ATOMIC_RELAXED);
-			/* No process dereference after publication: the destination can
-			 * already be reclaimed by the BSP and eventually reaped there. */
+			// no process dereference after publication: the destination can
+			// already be reclaimed by the BSP and eventually reaped there
 			__atomic_store_n(&destination->state, SMP_USER_SLOT_RUNNABLE, __ATOMIC_RELEASE);
 			__atomic_store_n(&slot->process, NULL, __ATOMIC_RELAXED);
 			__atomic_store_n(&slot->state, SMP_USER_SLOT_EMPTY, __ATOMIC_RELEASE);
@@ -685,11 +685,11 @@ process_ap_run_assignment(void)
 		kernel_halt();
 	}
 	current_process = NULL;
-	/* A group exit must collect every assigned context before tearing down
-	 * shared resources. Publish COMPLETE only after leaving its CR3/stack. */
+	// a group exit must collect every assigned context before tearing down
+	// shared resources. publish COMPLETE only after leaving its CR3/stack
 	bool local = process->ap_stop_reason == PROCESS_SLICE_TIMER &&
 	    !__atomic_load_n(&process->group->terminating, __ATOMIC_ACQUIRE);
-	/* No process access after this release: another CPU may reclaim it. */
+	// no process access after this release: another CPU may reclaim it
 	__atomic_store_n(&slot->state,
 	    local ? SMP_USER_SLOT_RUNNABLE : SMP_USER_SLOT_COMPLETE, __ATOMIC_RELEASE);
 	if (!local)
@@ -761,8 +761,8 @@ dispatch_ap_processes(void)
 	if (process_head == NULL)
 		return false;
 	for (;;) {
-		/* Fill the least occupied online queue, so a batch does not all
-		 * land on the first AP. COMPLETE slots wait for BSP collection. */
+		// fill the least occupied online queue, so a batch does not all
+		// land on the first AP. COMPLETE slots wait for BSP collection
 		struct smp_cpu *target = NULL;
 		size_t target_slot = 0, least = SMP_USER_QUEUE_CAPACITY;
 		for (size_t i = 1; i < smp_discovered_count(); i++) {
@@ -825,7 +825,7 @@ steal_ap_process(bool need_work)
 				if (state == SMP_USER_SLOT_RUNNABLE || state == SMP_USER_SLOT_ACTIVE)
 					runnable++;
 			}
-			/* A busy BSP must leave a sole runnable process on its AP. */
+			// a busy BSP must leave a sole runnable process on its AP
 			if (runnable < 2)
 				continue;
 		}
@@ -835,7 +835,7 @@ steal_ap_process(bool need_work)
 			if (!__atomic_compare_exchange_n(&slot->state, &expected, SMP_USER_SLOT_RESERVED,
 			    false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
 				continue;
-			/* The AP cannot touch this frame after publishing RUNNABLE. */
+			// the AP cannot touch this frame after publishing RUNNABLE
 			struct process *process = __atomic_load_n(&slot->process, __ATOMIC_RELAXED);
 			__atomic_store_n(&slot->process, NULL, __ATOMIC_RELAXED);
 			__atomic_store_n(&slot->state, SMP_USER_SLOT_EMPTY, __ATOMIC_RELEASE);
@@ -870,8 +870,8 @@ schedule_from(struct process *after)
 
 	if (current_process != NULL)
 		arch_fpu_save(current_process->fpu_state);
- /* An exited thread's kernel stack can be freed only after switching off
-  * it. Retain the scheduling cursor and the group leader for waitpid. */
+ // an exited thread's kernel stack can be freed only after switching off
+ // it. retain the scheduling cursor and the group leader for waitpid
  for (;;) {
   struct process *dead = process_head;
   if (dead == NULL) break;
@@ -926,8 +926,8 @@ schedule_from(struct process *after)
 			if (blocked_exists) {
 				arch_fpu_restore_kernel_state();
 				__asm__ volatile ("sti; hlt; cli" : : : "memory");
-				/* The timer ISR only wakes/schedules; deferred work runs here,
-				 * after it has returned to this blocked-syscall idle path. */
+				// the timer ISR only wakes/schedules; deferred work runs here,
+				// after it has returned to this blocked syscall idle path
 				(void)network_service_request(NETWORK_SERVICE_POLL_RX);
 				(void)network_service_run(NETWORK_SERVICE_MAX_EVENTS, NULL);
 				usb_host_poll();
@@ -1014,7 +1014,7 @@ build_initial_stack(const struct elf_loaded_image *image, uint64_t physical,
 	if (byte_count > PROCESS_STACK_SIZE ||
 	    string_bytes > PROCESS_STACK_SIZE - byte_count - 15)
 		return false;
-	/* Keep argv/env/auxv words and their strings in disjoint stack ranges. */
+	// keep argv/env/auxv words and their strings in disjoint stack ranges
 	rsp = (top - byte_count - string_bytes) & ~15ULL;
 	if (rsp < PROCESS_STACK_PAGE || rsp > top ||
 	    byte_count > top - rsp || hhdm > UINT64_MAX - physical ||
@@ -1222,8 +1222,8 @@ restrict_from_user(struct pcc_syscalls *policy, uint64_t image, uint64_t size)
 static bool
 pcc_can_install(const struct process *caller)
 {
-	/* Only the BSP creates threads. A single live context can replace
-	 * its own bitmap without racing a sibling's local syscall entry. */
+	// only the BSP creates threads. a single live context can replace
+	// its own bitmap without racing a sibling's local syscall entry
 	return caller && process_table_owned_here() &&
 	    process_group_active_contexts(caller->group) == 1;
 }
@@ -1840,7 +1840,7 @@ process_sigreturn(struct interrupt_frame *frame, uint64_t *error)
 	uint8_t actual_restorer[sizeof(restorer_bytes)];
 	size_t i;
 
-	/* Fatal validation can schedule another process on the BSP. */
+	// fatal validation can schedule another process on the BSP
 	*error = 0;
 	if (process == NULL || process->signal_depth == 0) {
 		*error = EINVAL;
@@ -1871,8 +1871,8 @@ process_sigreturn(struct interrupt_frame *frame, uint64_t *error)
 	process->retry_pending = false;
 	process->retry_in_progress = false;
 	*error = 0;
-	/* Interrupt continuations run below the returned frame. Keep it on
-	 * this process's kernel stack, never inside the heap process object. */
+	// interrupt continuations run below the returned frame. keep it on
+	// this process's kernel stack, never inside the heap process object
 	*frame = context->frame;
 	arch_fpu_restore(context->fpu_state);
 	return frame;
@@ -1893,9 +1893,9 @@ load_program(const void *image, size_t size, struct elf_loaded_image *loaded,
 
 	if (!elf_image_validate(image, size, &plan))
 		return ENOEXEC;
-	/* Check the note from the private executable snapshot before reading
-	 * the interpreter or building address spaces. Inherited restrictions
-	 * must not hide a missing proof or make a weaker one conform. */
+	// check the note from the private executable snapshot before reading
+	// the interpreter or building address spaces. inherited restrictions
+	// must not hide a missing proof or make a weaker one conform
 	if (caller && !pcc_syscall_refines(&plan.syscalls, &caller->exec_contract, NULL)) {
 		caller->rejected_images++;
 		return EPERM;
@@ -2021,8 +2021,8 @@ process_run_elf_internal(const void *image, size_t image_size,
 
 
 
-/* The caller retains and authorizes the inode; this kernel read does not
- * create a user-readable descriptor or resolve the pathname a second time. */
+// the caller retains and authorizes the inode; this kernel read does not
+// create a user readable descriptor or resolve the pathname a second time
 static int
 read_executable_image(struct vnode *node, void **result, size_t *image_size)
 {
@@ -2069,7 +2069,7 @@ process_run_path(const char *path)
 	vnode_put(executable);
 	if (error != 0)
 		return UINT64_MAX;
-	/* Path-based launches always receive the standard argc/envp/auxv stack. */
+	// path based launches always receive the standard argc/envp/auxv stack
 	result = process_run_elf_internal(image, image_size, true, path);
 	(void)kheap_free(image);
 	return result;
@@ -2088,8 +2088,8 @@ process_timer_preempt(struct interrupt_frame *frame)
 struct interrupt_frame *
 process_reschedule_ipi(struct interrupt_frame *frame)
 {
-	/* A kernel-mode interruption only wakes the BSP. Its scheduler can
-	 * collect the completion once it reaches a safe point. */
+	// a kernel mode interruption only wakes the BSP. its scheduler can
+	// collect the completion once it reaches a safe point
 	if (!process_table_owned_here() || current_process == NULL ||
 	    (frame->cs & 3U) != 3U)
 		return frame;
@@ -2175,7 +2175,7 @@ process_fork(struct interrupt_frame *frame, uint64_t *error)
 	child->thread_exit_status = 0;
 	child->waiting_for = 0;
 	child->wake_tick = 0;
-	/* Interval timers are not inherited across fork. */
+	// interval timers are not inherited across fork
 	child->select_deadline = 0;
 	child->nanosleep_start_tick = 0;
 	child->nanosleep_seconds = 0;
@@ -2227,8 +2227,8 @@ process_fork(struct interrupt_frame *frame, uint64_t *error)
 	return frame;
 }
 
-/* Publish only after stack/TLS/entry validation and the parent TID store.
- * BSP serialization owns both process-table insertion and group references. */
+// publish only after stack/TLS/entry validation and the parent TID store.
+// BSP serialization owns both process table insertion and group references
 struct interrupt_frame *
 process_thread_create(struct interrupt_frame *frame, uint64_t *error)
 {
@@ -2364,9 +2364,9 @@ replace_process_image(struct interrupt_frame *frame, const void *image,
 		*error = ENOMEM;
 		return frame;
 	}
-	/* Commit only after every fallible image-preparation step succeeds.
-	 * The BSP cannot return to the old image past this point. Drain peers
-	 * while their old group and address space remain owned by this caller. */
+	// commit only after every fallible image preparation step succeeds.
+	// the BSP cannot return to the old image past this point. drain peers
+	// while their old group and address space remain owned by this caller
 	process_stop_group_peers(process);
 	replacement_group->pid = old_group->pid;
 	replacement_group->parent = old_group->parent;
@@ -2389,14 +2389,14 @@ replace_process_image(struct interrupt_frame *frame, const void *image,
 	spinlock_unlock_irqrestore(&signal_lock, signal_flags);
 	if (!fd_table_clone(&replacement_group->descriptors,
 	    &old_group->descriptors)) {
-		/* Distinct initialized tables: cloning does not allocate and can
-		 * only reject invalid arguments. There is no recoverable failure. */
+		// distinct initialized tables: cloning does not allocate and can
+		// only reject invalid arguments. there is no recoverable failure
 		klog("panic: exec descriptor snapshot invariant failed\n");
 		kernel_halt();
 	}
 	fd_table_close_on_exec(&replacement_group->descriptors);
-	/* Commit effective and saved IDs after image activation succeeds.
-	 * A failed exec must preserve all caller credentials. */
+	// commit effective and saved IDs after image activation succeeds.
+	// a failed exec must preserve all caller credentials
 	if (exec_credentials != NULL)
 		replacement_group->credentials = *exec_credentials;
 	replacement_group->credentials.saved_uid =
@@ -2412,9 +2412,9 @@ replace_process_image(struct interrupt_frame *frame, const void *image,
 			child = child->next;
 		} while (child != process_head);
 	}
-	/* Peers have left every AP slot and can no longer touch their stacks.
-	 * Remove them without a process-exit notification: the group survives
-	 * as the new image. Retain the caller's old-group reference until last. */
+	// peers have left every AP slot and can no longer touch their stacks.
+	// remove them without a process exit notification: the group survives
+	// as the new image. retain the caller's old group reference until last
 	struct process *peer = process->next;
 	while (peer != process) {
 		struct process *next = peer->next;
@@ -2445,8 +2445,8 @@ replace_process_image(struct interrupt_frame *frame, const void *image,
 	return new_frame;
 }
 
-/* Take a private snapshot using execute permissions, without opening a
- * userspace descriptor. Callers must never return the image to userspace. */
+// take a private snapshot using execute permissions, without opening a
+// userspace descriptor. callers must never return the image to userspace
 static int
 snapshot_executable(const char *path, char canonical[VFS_PATH_MAX],
     struct os_credentials *credentials, bool *set_id, void **image, size_t *size)
@@ -2469,8 +2469,8 @@ snapshot_executable(const char *path, char canonical[VFS_PATH_MAX],
 		vnode_put(executable);
 		return -EACCES;
 	}
-	/* A self-selected filter must never control a set-ID program's ability
-	 * to drop privileges or perform its own security checks. */
+	// a self selected filter must never control a set ID program's ability
+	// to drop privileges or perform its own security checks
 	*set_id = (executable->mode & 06000U) != 0;
 	if (*set_id && (current_process->group->syscalls.active ||
 	    current_process->group->exec_contract.active)) {
@@ -2499,8 +2499,8 @@ check_exec_policy(const char *path, const struct pcc_syscalls *launcher)
 	int rc = snapshot_executable(path, canonical, &credentials, &set_id, &image, &size);
 	if (rc)
 		return rc;
-	/* No interpreter lookup, page mappings, credential or counter updates.
-	 * Actual exec always takes its own fresh snapshot and rechecks the note. */
+	// no interpreter lookup, page mappings, credential or counter updates.
+	// actual exec always takes its own fresh snapshot and rechecks the note
 	struct elf_load_plan plan;
 	struct pcc_syscalls combined;
 	if (set_id)
@@ -2530,8 +2530,8 @@ process_check_launch(const char *path, uint64_t image, uint64_t size)
 	struct process *caller = current_process;
 	if (!pcc_can_install(caller))
 		return -EBUSY;
-	/* Model the install and the later exec separately. A filter may
-	 * deny further preflight queries as soon as it takes effect. */
+	// model the install and the later exec separately. a filter may
+	// deny further preflight queries as soon as it takes effect
 	struct pcc_syscalls launcher = caller->group->syscalls;
 	const uint64_t args[OS_PCC_ARGUMENTS] = {image, size};
 	if (!pcc_syscall_permits(&launcher, SYSCALL_PCC_RESTRICT, args))
@@ -2595,8 +2595,8 @@ reap_child(struct process *parent, struct process *child,
 		*error = EFAULT;
 		return false;
 	}
-	/* A process may have multiple execution contexts in this group. Reap all
-	 * of them together after the group has reported exit. */
+	// a process may have multiple execution contexts in this group. reap all
+	// of them together after the group has reported exit
 	for (;;) {
 		struct process *member = process_head;
 
@@ -2767,8 +2767,8 @@ process_block_on_channel_until(struct interrupt_frame *frame, void *channel,
 		frame->rflags |= 1U;
 		return frame;
 	}
-	/* AP callers reach this only after an I/O attempt made no progress.
-	 * The BSP retries readiness before publishing a blocked process. */
+	// AP callers reach this only after an I/O attempt made no progress.
+	// the BSP retries readiness before publishing a blocked process
 	if (!process_table_owned_here())
 		process_ap_stop(frame, PROCESS_SLICE_SYSCALL);
 	if (process_has_pending_signal(current_process)) {
@@ -2788,9 +2788,9 @@ process_block_on_channel_until(struct interrupt_frame *frame, void *channel,
 	return schedule_from(current_process);
 }
 
-/* BSP syscall ownership serializes comparison/enqueue with explicit wakes.
- * These waits complete once; unlike readiness waits they never retry the
- * comparison on wake (the waker need not modify the word). */
+// BSP syscall ownership serializes comparison/enqueue with explicit wakes.
+// these waits complete once; unlike readiness waits they never retry the
+// comparison on wake (the waker need not modify the word)
 struct interrupt_frame *
 process_umtx_wait(struct interrupt_frame *frame)
 {
@@ -3004,8 +3004,8 @@ process_clear_tid(struct process *process)
 {
 	uint64_t address = process->clear_tid_address;
 	process->clear_tid_address = 0;
-	/* An exiting thread must not fault or retain a stale registration if its
-	 * stack was unmapped. Publish zero before waking one private join waiter. */
+	// an exiting thread must not fault or retain a stale registration if its
+	// stack was unmapped. publish zero before waking one private join waiter
 	if (address != 0 && vmm_write_user_u32(process->group->address_space,
 	    address, 0))
 		(void)process_umtx_wake(address, 1);
@@ -3035,9 +3035,9 @@ process_stop_group_peers(struct process *caller)
 {
 	struct process_group *group = caller->group;
 	__atomic_store_n(&group->terminating, true, __ATOMIC_RELEASE);
-	/* RUNNING is BSP-owned assignment state, retained even while a slot
-	 * migrates between APs. Only collection clears it after AP publication.
-	 * Do not infer quiescence from a transiently empty source queue slot. */
+	// RUNNING is BSP owned assignment state, retained even while a slot
+	// migrates between APs. only collection clears it after AP publication.
+	// do not infer quiescence from a transiently empty source queue slot
 	for (;;) {
 		bool assigned = false;
 		(void)collect_ap_processes();
@@ -3052,9 +3052,9 @@ process_stop_group_peers(struct process *caller)
 		}
 		if (!assigned)
 			break;
-		/* AP timer slices eventually publish COMPLETE. Service interrupts
-		 * while waiting, including TLB shootdown requests from local calls.
-		 * Kernel-mode timer/IPI handlers cannot schedule this caller away. */
+		// AP timer slices eventually publish COMPLETE. service interrupts
+		// while waiting, including TLB shootdown requests from local calls.
+		// kernel mode timer/IPI handlers cannot schedule this caller away
 		__asm__ volatile ("sti; hlt; cli" : : : "memory");
 	}
 	struct process *peer = process_head;
@@ -3089,7 +3089,7 @@ process_exit(struct interrupt_frame *frame, uint64_t status)
 	if (process == NULL)
 		user_return_to_kernel(status);
 	if (!process_table_owned_here()) {
-		/* Teardown and parent notification remain owned by the BSP. */
+		// teardown and parent notification remain owned by the BSP
 		process->requested_exit_status = status & 0xffU;
 		process_ap_stop(frame, PROCESS_SLICE_EXIT);
 	}
@@ -3121,9 +3121,9 @@ process_exit(struct interrupt_frame *frame, uint64_t status)
 			child = child->next;
 		} while (child != process_head);
 	}
-	/* SIGCHLD's default disposition is ignore; preserve waitable zombies.
-	 * A caught SIGCHLD must wake event loops that reap children with
-	 * WNOHANG, even when the parent was not blocked in waitpid. */
+	// SIGCHLD's default disposition is ignore; preserve waitable zombies.
+	// a caught SIGCHLD must wake event loops that reap children with
+	// WNOHANG, even when the parent was not blocked in waitpid
 	if (parent != NULL && !parent->exited) {
 		bool notify;
 		uint64_t flags = spinlock_lock_irqsave(&signal_lock);

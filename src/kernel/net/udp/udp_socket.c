@@ -465,8 +465,8 @@ udp_socket_sendto(struct fd_object *object,
 	result = ensure_bound(state);
 	if (result != 0)
 		return result;
-	/* Deliver packets addressed to this interface locally. This also allows
-	 * ordinary processes to provide local UDP services without NIC hairpinning. */
+	// deliver packets addressed to this interface locally. this also allows
+	// ordinary processes to provide local UDP services without NIC hairpinning
 	if (address_is_local(destination->address)) {
 		uint8_t source_address[4], netmask[4], gateway[4];
 		if (!cyclone_net_ipv4_config(source_address, netmask, gateway))
