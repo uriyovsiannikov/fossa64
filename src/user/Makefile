@@ -18,9 +18,9 @@ $(SHARED_LIBC): src/user/rtld/libc.c src/mk/dynamic.flags $(LIBC_ARCHIVE) src/us
 	$(CC) $(LIBC_CFLAGS) -fPIC -nostdlib -shared -Wl,-Bsymbolic-functions,--hash-style=both,-soname,libc.so.1,-z,defs \
 		$< -Wl,--whole-archive $(LIBC_ARCHIVE) -Wl,--no-whole-archive -lgcc -o $@
 
-$(BUILD_DIR)/user_init.o: src/user/init/init.c src/include/common/logo_pixels.h \
-		src/user/init/service.h $(LIBC_ARCHIVE) other/logo.png | $(BUILD_DIR)
-	$(CC) $(LIBC_CFLAGS) -Isrc/user -c $< -o $@
+$(BUILD_DIR)/user_init.o: src/user/init/init.c $(BUILD_DIR)/fossa64_logo.h \
+		src/user/init/service.h $(LIBC_ARCHIVE) | $(BUILD_DIR)
+	$(CC) $(LIBC_CFLAGS) -I$(BUILD_DIR) -Isrc/user -c $< -o $@
 
 $(BUILD_DIR)/service.o: src/user/init/service.c src/user/init/service.h \
 		$(LIBC_ARCHIVE) src/include/abi/exec.h | $(BUILD_DIR)

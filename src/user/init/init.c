@@ -3,7 +3,7 @@
 #include <unistd.h>
 
 #include <sys/fossa64.h>
-#include "common/logo_pixels.h"
+#include "fossa64_logo.h"
 #include "service.h"
 
 static uint32_t init_logo_pixels[OS_LOGO_WIDTH * OS_LOGO_HEIGHT];
@@ -59,14 +59,12 @@ show_init_banner(void)
 	    OS_LOGO_WIDTH + 12U <= info.width &&
 	    OS_LOGO_HEIGHT + 12U <= info.height) {
 		for (size_t i = 0; i < OS_LOGO_WIDTH * OS_LOGO_HEIGHT; i++) {
-			uint8_t packed = os_logo_gray4[i / 2U];
-			uint8_t gray = (uint8_t)(((i & 1U) == 0 ? packed >> 4 :
-			    packed & 0x0fU) * 17U);
-			init_logo_pixels[i] = logo_channel(gray, info.red_mask_size,
+			uint32_t pixel = os_logo_pixels[i];
+			init_logo_pixels[i] = logo_channel(pixel >> 16, info.red_mask_size,
 			    info.red_mask_shift) |
-			    logo_channel(gray, info.green_mask_size,
+			    logo_channel(pixel >> 8, info.green_mask_size,
 			    info.green_mask_shift) |
-			    logo_channel(gray, info.blue_mask_size,
+			    logo_channel(pixel, info.blue_mask_size,
 			    info.blue_mask_shift);
 		}
 		rect = (struct os_framebuffer_rect){
@@ -79,7 +77,7 @@ show_init_banner(void)
 		};
 		(void)os_framebuffer_present_rect(&rect);
 	}
-	fputs("\033[3;16H\033[36mWelcome to Fossa64! Running on ", stdout);
+	fputs("\033[3;11H\033[36mWelcome to Fossa64! Running on ", stdout);
 	if (processor_length != 0)
 		fwrite(processor, 1, processor_length, stdout);
 	else
