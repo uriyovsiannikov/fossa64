@@ -14,6 +14,7 @@ bool pcc_accept(const uint8_t *frame, size_t length);
 struct pcc_stats {
 	size_t instructions;
 	unsigned int max_steps;
+	bool native;
 	uint64_t accepted, dropped;
 };
 

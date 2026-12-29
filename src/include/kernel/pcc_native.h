@@ -21,4 +21,10 @@ enum pcc_check {
 enum pcc_check pcc_verify_native(const void *image, size_t size,
     struct pcc_program *program, struct pcc_text *text);
 
+typedef unsigned int (*pcc_entry)(const uint8_t *, size_t);
+
+/* Loader only, before starting packet processing. The entry must point
+ * to the verified RX mapping and remain pinned for the boot lifetime. */
+void pcc_publish_native(const struct pcc_program *program, pcc_entry entry);
+
 #endif

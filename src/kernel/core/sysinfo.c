@@ -382,6 +382,7 @@ info_pcc(struct kernel_info_report *node)
 	    !append_text(node, " max_steps=") || !append_u64(node, s.max_steps) ||
 	    !append_text(node, " accepted=") || !append_u64(node, s.accepted) ||
 	    !append_text(node, " dropped=") || !append_u64(node, s.dropped) ||
+	    (s.instructions && !append_text(node, s.native ? " engine=x86_64" : " engine=vm")) ||
 	    !append_text(node, "\n"))
 		return -EINVAL;
 	return 0;

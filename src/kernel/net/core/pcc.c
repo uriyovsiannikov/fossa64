@@ -1,7 +1,8 @@
 #include "kernel/pcc.h"
-#include "kernel/pcc_program.h"
+#include "kernel/pcc_native.h"
 
 static struct pcc_program installed;
+static pcc_entry native;
 static uint64_t accepted, dropped;
 
 static uint16_t
@@ -89,11 +90,16 @@ pcc_active(void)
 	return installed.count != 0;
 }
 
+void
+pcc_publish_native(const struct pcc_program *program, pcc_entry entry)
+{
+	installed = *program;
+	native = entry;
+}
+
 static bool
 evaluate(const uint8_t *frame, size_t length)
 {
-	if (!frame)
-		return false;
 	size_t pc = 0;
 	for (size_t fuel = installed.code[0].rank; fuel && pc < installed.count; fuel--) {
 		const struct pcc_instruction *i = &installed.code[pc];
@@ -120,7 +126,7 @@ pcc_accept(const uint8_t *frame, size_t length)
 {
 	if (!installed.count)
 		return true;
-	bool pass = evaluate(frame, length);
+	bool pass = frame && (native ? native(frame, length) == 1 : evaluate(frame, length));
 	__atomic_fetch_add(pass ? &accepted : &dropped, 1, __ATOMIC_RELAXED);
 	return pass;
 }
@@ -130,6 +136,7 @@ pcc_snapshot(void)
 {
 	return (struct pcc_stats){
 		.instructions = installed.count,
+		.native = native != NULL,
 		.max_steps = installed.count ? installed.code[0].rank : 0,
 		.accepted = __atomic_load_n(&accepted, __ATOMIC_RELAXED),
 		.dropped = __atomic_load_n(&dropped, __ATOMIC_RELAXED)
