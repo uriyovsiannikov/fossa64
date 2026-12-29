@@ -2,6 +2,7 @@
 #include <sys/un.h>
 #include <sys/disk.h>
 #include <sys/ioctl.h>
+#include <sys/opensillicon.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -22,6 +23,7 @@
 #include "abi/exec.h"
 
 #define SERVICE_DIR "/etc/service.d"
+#define POLICY_DIR "/etc/pcc"
 #define LOG_DIR "/var/log/services"
 #define MAX_SERVICES 32
 #define CONFIG_SIZE 2048
@@ -46,6 +48,8 @@ struct service_state {
 struct service {
 	char name[SERVICE_NAME_SIZE];
 	char command[1024];
+	uint8_t certificate[OS_PCC_SYSCALL_MAX];
+	size_t certificate_size;
 	size_t argc;
 	uint32_t uid, gid, priority;
 	enum restart_policy policy;
@@ -171,11 +175,46 @@ parse_command(struct service *service, const char *value)
 	return true;
 }
 
+/* Snapshot a trusted regular file at config read time. Subsequent
+ * restarts use these exact bytes until an administrator reloads init. */
+static bool
+read_policy(struct service *service, const char *name)
+{
+	struct stat info;
+	char path[sizeof(POLICY_DIR) + SERVICE_NAME_SIZE + sizeof(".psc")];
+	if (!name_valid(name) || strlen(name) >= SERVICE_NAME_SIZE ||
+	    lstat(POLICY_DIR, &info) || !S_ISDIR(info.st_mode) ||
+	    info.st_uid != 0 || (info.st_mode & 022))
+		return false;
+	snprintf(path, sizeof(path), "%s/%s.psc", POLICY_DIR, name);
+	int fd = open(path, O_RDONLY | O_NOFOLLOW);
+	if (fd < 0)
+		return false;
+	bool valid = !fstat(fd, &info) && S_ISREG(info.st_mode) &&
+	    info.st_uid == 0 && !(info.st_mode & 022) &&
+	    info.st_size >= 4 + OS_PCC_RECORD_SIZE &&
+	    info.st_size <= (off_t)sizeof(service->certificate);
+	size_t used = 0;
+	while (valid && used < (size_t)info.st_size) {
+		ssize_t n = read(fd, service->certificate + used, (size_t)info.st_size - used);
+		if (n <= 0)
+			valid = false;
+		else
+			used += (size_t)n;
+	}
+	uint8_t trailing;
+	valid = valid && read(fd, &trailing, 1) == 0;
+	close(fd);
+	if (valid)
+		service->certificate_size = used;
+	return valid;
+}
+
 static bool
 parse_config(struct service *service, char *line)
 {
 	static const char *const keys[] = {
-		"command", "uid", "gid", "priority", "restart", "enabled", "console"
+		"command", "uid", "gid", "priority", "restart", "enabled", "console", "pcc"
 	};
 	unsigned int seen = 0;
 
@@ -234,6 +273,10 @@ parse_config(struct service *service, char *line)
 					service->enabled = strcmp(value, "yes") == 0;
 				else
 					service->console = strcmp(value, "yes") == 0;
+				break;
+			case 7:
+				if (!read_policy(service, value))
+					return false;
 				break;
 			}
 		}
@@ -471,6 +514,16 @@ open_service_log(const char *name)
 }
 
 static void
+restrict_service(const struct service *service)
+{
+	if (service->certificate_size && os_pcc_restrict(service->certificate,
+	    service->certificate_size)) {
+		report(service->name, "syscall policy rejected");
+		_exit(126);
+	}
+}
+
+static void
 start_service(struct service *service, uint64_t now)
 {
 	service->state.pending = false;
@@ -535,6 +588,7 @@ start_service(struct service *service, uint64_t now)
 			/* A missing interpreter fails execve. A missing libc makes
 			 * rtld exit 127 before the console shell can start. */
 			bool standard = service->argc == 1 && !strcmp(argv[0], "/bin/sh");
+			restrict_service(service);
 			if (!standard || !service->state.has_status || service->state.status != 127)
 				execve(argv[0], (char *const *)argv, environment);
 			if (standard) {
@@ -543,6 +597,7 @@ start_service(struct service *service, uint64_t now)
 				execve(argv[0], (char *const *)argv, environment);
 			}
 		} else {
+			restrict_service(service);
 			execve(argv[0], (char *const *)argv, NULL);
 		}
 		report(service->name, "exec failed");
