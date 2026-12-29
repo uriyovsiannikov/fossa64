@@ -928,17 +928,23 @@ static int pcc_limit_check(void)
  CHECK(!memcmp(&before,&after,sizeof before));
  CHECK(geteuid()==1000 && getegid()==1000);
  CHECK(__os_raw(SYSCALL_ICMP_ECHO,0,0,0,0,0,0)==-EINVAL);
- return 0;
+ /* A contradiction frees a slot. Fill it by forbidding O_NONBLOCK.
+  * Exec must merge the note's additional bits into this same slot. */
+ CHECK(!pcc_bit_test(200,1,1,OS_PCC_CLEAR));
+ CHECK(!pcc_bit_test(SYSCALL_OPENAT,18,8,OS_PCC_CLEAR));
+ args[1]="combined";
+ execv("/bin/libc-test",args);
+ return 1;
 }
 
 static int pcc_check(void)
 {
  CHECK(pcc_register_check()==0);
  pid_t limit=fork(); CHECK(limit>=0);
- if(!limit) _exit(pcc_limit_check());
+ if(!limit) _exit(pcc_limit_check() ? 121 : 122);
  int result;
- CHECK(waitpid(limit,&result,0)==limit && WIFEXITED(result) && WEXITSTATUS(result)==0);
- puts("PSC_LIMIT_PASS: atomic rejection of excess installation and exec guards");
+ CHECK(waitpid(limit,&result,0)==limit && WIFEXITED(result) && WEXITSTATUS(result)==42);
+ puts("PSC_LIMIT_PASS: rollback, contradictory bits and exec guard merging at capacity");
  CHECK(pcc_exec_case(0,0)==0);
  pid_t child=fork(); CHECK(child>=0);
  if(!child) _exit(pcc_child_check());
