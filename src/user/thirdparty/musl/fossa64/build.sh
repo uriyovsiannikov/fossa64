@@ -60,6 +60,7 @@ make -f Makefile -f fossa64-abi.mk -j"${JOBS:-4}" > build.log 2>&1 || { tail -60
 make install > install.log 2>&1
 # Always start from musl's original specs, even if make install skipped them.
 sed \
+  -e '1i%rename cpp old_cpp\n\n*cpp:\n-D__Fossa64__ -DFOSSA64 %(old_cpp)\n' \
   -e 's@-dynamic-linker /lib/ld-musl-x86_64.so.1@-dynamic-linker /libexec/ld-fossa64.so.1 --hash-style=both -z now -z noexecstack@' \
   -e '/^\*cc1:$/ { n; s/^/-mno-red-zone %{!static:%{!fno-pic:%{!fno-pie:-fPIC}}} /; }' \
   lib/musl-gcc.specs > "$build/sysroot/lib/musl-gcc.specs"
