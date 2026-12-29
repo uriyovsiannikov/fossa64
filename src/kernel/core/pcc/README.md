@@ -118,8 +118,9 @@ number and argument pairs after merging. Blocking a number frees its slots.
 ## ABI and verification
 
 ABI v34 introduced `SYSCALL_PCC_RESTRICT` (139). ABI v35 added
-`SYSCALL_PCC_REQUIRE_EXEC` (140) and v36 adds `SYSCALL_PCC_CHECK_EXEC`
-(141). The musl wrappers return zero on success or -1 and set `errno`.
+`SYSCALL_PCC_REQUIRE_EXEC` (140), v36 added `SYSCALL_PCC_CHECK_EXEC`
+(141) and v37 adds `SYSCALL_PCC_CHECK_LAUNCH` (142). The musl wrappers
+return zero on success or -1 and set `errno`.
 
 ```c
 #include <sys/fossa64.h>
@@ -127,6 +128,7 @@ ABI v34 introduced `SYSCALL_PCC_RESTRICT` (139). ABI v35 added
 int os_pcc_restrict(const void *image, size_t size);
 int os_pcc_require_exec(const void *image, size_t size);
 int os_pcc_check_exec(const char *path);
+int os_pcc_check_launch(const char *path, const void *image, size_t size);
 ```
 
 | Result | Reason |
@@ -252,6 +254,30 @@ guard limit. Preflight leaves the counters unchanged. It neither checks
 runtime dependencies nor reserves the file. The next `exec` takes and
 verifies a new snapshot.
 
+## Check the filter and executable together
+
+Put `-e` first to combine a required proof with `-f`, `-a` or `-d`.
+Use `-c` with an executable path to check the combination before launching.
+
+```sh
+pccrun -f /etc/pcc/netcalls.psc -c /bin/cat
+pccrun -e /etc/pcc/readopen.psc -f /etc/pcc/netcalls.psc -c /bin/pcccat
+pccrun -e /etc/pcc/readopen.psc -f /etc/pcc/netcalls.psc /bin/pcccat /etc/hosts
+```
+
+With a prospective syscall filter, `-c` uses `os_pcc_check_launch`.
+This models the install in a private copy of the calling process's
+restrictions, even if the new filter would block the check itself.
+A launcher denying `execve` outright or a set-ID target returns `EPERM`.
+The kernel checks the note independently against any active contract,
+then verifies that combining the note with the prospective policy fits
+the 16 guards. A seventeenth pair returns `E2BIG`. Neither policy is
+installed by the query. Without a contract a note is optional.
+
+Success does not predict every runtime result. The actual register
+values of a guarded `execve`, interpreter and library dependencies,
+and any calls made by the program are outside this check.
+
 ## Apply a policy to a service
 
 Set `pcc=netcalls` in a service file under `/etc/service.d/` to load
@@ -284,11 +310,12 @@ pcc_exec=readopen
 ```
 
 PID 1 snapshots both certificates. A temporary child assumes the
-configured credentials, installs the contract and checks the service
-executable before testing the syscall filter. This order permits the
-filter to block the preflight syscall. A missing, weaker or invalid
-proof rejects the configuration, leaving a working service intact on
-reload. At startup the service child sets its credentials, prepares its
+configured credentials, installs any contract, checks the executable
+together with the prospective filter and tests the actual installation.
+This order permits the filter to block the preflight syscall.
+A missing required proof, a weaker or invalid proof, a blocked launch
+or an oversized guard table rejects the configuration, leaving a working
+service intact on reload. At startup the service child sets its credentials, prepares its
 environment and installs the contract followed by the syscall filter.
 The restrictions also apply to a console's rescue shell.
 Installation failure stops the child.
