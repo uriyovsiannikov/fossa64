@@ -268,6 +268,10 @@ pccrun -e /etc/pcc/readopen.psc -f /etc/pcc/netcalls.psc /bin/pcccat /etc/hosts
 With a prospective syscall filter, `-c` uses `os_pcc_check_launch`.
 This models the install in a private copy of the calling process's
 restrictions, even if the new filter would block the check itself.
+Like an install, this check requires a single active context and
+permission to call `os_pcc_restrict` with the supplied buffer and size.
+An inherited restriction can block the install. Testing that restriction
+leaves the live denial counter unchanged.
 A launcher denying `execve` outright or a set-ID target returns `EPERM`.
 The kernel checks the note independently against any active contract,
 then verifies that combining the note with the prospective policy fits
@@ -315,7 +319,8 @@ together with the prospective filter and tests the actual installation.
 This order permits the filter to block the preflight syscall.
 A missing required proof, a weaker or invalid proof, a blocked launch
 or an oversized guard table rejects the configuration, leaving a working
-service intact on reload. At startup the service child sets its credentials, prepares its
+service intact on reload. At startup the service child sets its credentials,
+prepares its
 environment and installs the contract followed by the syscall filter.
 The restrictions also apply to a console's rescue shell.
 Installation failure stops the child.
