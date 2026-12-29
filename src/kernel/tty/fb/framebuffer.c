@@ -4,6 +4,7 @@
 #include "common/logo_pixels.h"
 #include "kernel/framebuffer.h"
 #include "kernel/terminal.h"
+#include "kernel/version.h"
 
 #include "../font/font.h"
 
@@ -176,7 +177,7 @@ framebuffer_boot_log_write(const char *buffer, size_t length)
 static void
 boot_wordmark(uint64_t x, uint64_t y, unsigned int scale)
 {
-	for (const char *p = "Fossa64"; *p; p++, x += FONT_WIDTH * scale) {
+	for (const char *p = KERNEL_OSTYPE; *p; p++, x += FONT_WIDTH * scale) {
 		unsigned int glyph = (unsigned char)*p;
 		uint32_t ink = *p >= '0' && *p <= '9' ? 0xf59656 : 0xfff3e5;
 		for (unsigned int row = 0; row < FONT_HEIGHT; row++) {
@@ -206,11 +207,11 @@ framebuffer_boot_splash(const struct limine_framebuffer *framebuffer,
 	    progress > 5 || active_framebuffer != framebuffer)
 		return;
 	unsigned int scale = 4;
-	while (scale > 1 && ((sizeof("Fossa64") - 1) * FONT_WIDTH * scale > framebuffer->width ||
+	while (scale > 1 && ((sizeof(KERNEL_OSTYPE) - 1) * FONT_WIDTH * scale > framebuffer->width ||
 	    (scale + 6U) * FONT_HEIGHT > framebuffer->height))
 		scale--;
 	uint64_t logo_height = scale * FONT_HEIGHT;
-	uint64_t logo_width = (sizeof("Fossa64") - 1) * FONT_WIDTH * scale;
+	uint64_t logo_width = (sizeof(KERNEL_OSTYPE) - 1) * FONT_WIDTH * scale;
 	for (i = 0; label[i] != '\0'; i++)
 		label_width += FONT_WIDTH;
 	panel_height = logo_height + FONT_HEIGHT * 4 + 4;
@@ -488,7 +489,7 @@ panic_draw_centered_text(const char *text, unsigned int row, unsigned int width)
 void
 framebuffer_panic_screen(const char *diagnostic)
 {
-	static const char banner[] = "Try to reboot?";
+	static const char banner[] = KERNEL_OSTYPE;
 	static const char prefix[] =
 	    "kernel panic\n\nthe system halted\nrecent kernel diagnostics:\n\n";
 	static const char suffix[] =
