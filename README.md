@@ -8,8 +8,6 @@
 Fossa64 is an experimental unix-like operating system with a modular
 monolithic kernel and a native userspace.
 
-See the [Fossa64 migration guide](MIGRATION.md) for image names and compatibility with existing installations.
-
 ## architecture
 
 ```
