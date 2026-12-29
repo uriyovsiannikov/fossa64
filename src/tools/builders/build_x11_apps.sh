@@ -82,7 +82,10 @@ ac_cv_func_dlopen=no CPPFLAGS="$x11_cpp" CFLAGS="$common_c" \
 	build_component "LIB libX11 configure" "$root/src/tools/pkg/repo/_src/twm/deps/libX11/configure" --build="$build_triplet" --host=x86_64-elf --prefix="$prefix" \
 	--disable-shared --enable-static --disable-xthreads \
 	--disable-thread-safety-constructor --disable-xf86bigfont
-build_component "LIB libX11" make -j2 \
+# Autoconf shares one prefix between staged install paths and the resource
+# names compiled into Xlib. Only the latter should refer to the guest.
+sed -i "s|\"$prefix/|\"/usr/|g" src/config.h
+build_component "LIB libX11" make -j2 X11_DATADIR=/usr/share/X11 \
 	ACLOCAL=true AUTOMAKE=true AUTOCONF=true AUTOHEADER=true
 build_component "LIB libX11 install" make install \
 	ACLOCAL=true AUTOMAKE=true AUTOCONF=true AUTOHEADER=true
