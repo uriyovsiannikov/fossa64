@@ -1155,18 +1155,18 @@ QUAKE_DIR := src/tools/pkg/repo/_src/quake
 QUAKE_BUILD := $(BUILD_DIR)/quake
 QUAKE_STAGE := $(QUAKE_BUILD)/stage
 QUAKE_ENGINE := $(wildcard $(QUAKE_DIR)/WinQuake/*.c)
-QUAKE_PORT := $(wildcard $(QUAKE_DIR)/opensillicon/*.c)
-QUAKE_HEADERS := $(wildcard $(QUAKE_DIR)/WinQuake/*.h $(QUAKE_DIR)/opensillicon/*.h) \
+QUAKE_PORT := $(wildcard $(QUAKE_DIR)/fossa64/*.c)
+QUAKE_HEADERS := $(wildcard $(QUAKE_DIR)/WinQuake/*.h $(QUAKE_DIR)/fossa64/*.h) \
 	$(QUAKE_DIR)/WinQuake/progdefs.q1
 QUAKE_OBJECTS := $(addprefix $(QUAKE_BUILD)/,$(notdir $(QUAKE_ENGINE:.c=.o) $(QUAKE_PORT:.c=.o)))
 QUAKE_CFLAGS := $(X11_CLIENT_CFLAGS) -std=gnu11 -fcommon -Dstricmp=strcasecmp \
-	-I$(QUAKE_DIR)/WinQuake -I$(QUAKE_DIR)/opensillicon
+	-I$(QUAKE_DIR)/WinQuake -I$(QUAKE_DIR)/fossa64
 
 $(QUAKE_BUILD)/%.o: $(QUAKE_DIR)/WinQuake/%.c $(QUAKE_HEADERS) src/user/pkg/Makefile
 	mkdir -p $(@D)
 	$(CC) $(QUAKE_CFLAGS) -include format.h -c $< -o $@
 
-$(QUAKE_BUILD)/%.o: $(QUAKE_DIR)/opensillicon/%.c $(QUAKE_HEADERS) src/user/pkg/Makefile
+$(QUAKE_BUILD)/%.o: $(QUAKE_DIR)/fossa64/%.c $(QUAKE_HEADERS) src/user/pkg/Makefile
 	mkdir -p $(@D)
 	$(CC) $(QUAKE_CFLAGS) -c $< -o $@
 
