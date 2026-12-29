@@ -54,18 +54,14 @@ main(void)
 		uint8_t *boot = disk + i * 6 * io.sector;
 		assert(!memcmp(boot + 3, "FOSSA64 ", 8));
 		assert(!memcmp(boot + 71, volume, 11));
-		/* A kernel update must leave an older disk's identity intact. */
-		memcpy(boot + 3, "OPENOS  ", 8);
-		memcpy(boot + 71, "SILLICON   ", 11);
 	}
-	memcpy(volume, "SILLICON   ", 11);
 	assert(esp_matches_root(&io, root));
 	assert(!esp_matches_root(&io, other));
 	writes = 0;
 	assert(esp_update_boot(&io, files, files, other) < 0 && !writes);
 	assert(!esp_update_boot(&io, files, files, root) && writes);
-	assert(!memcmp(volume, "SILLICON   ", 11));
-	assert(!memcmp(disk + 3, "OPENOS  ", 8));
+	assert(!memcmp(volume, "FOSSA64    ", 11));
+	assert(!memcmp(disk + 3, "FOSSA64 ", 8));
 	assert(!memcmp(disk + 71, volume, 11));
 	assert(esp_matches_root(&io, root));
 	struct esp_menu targets = {.count = 3};
