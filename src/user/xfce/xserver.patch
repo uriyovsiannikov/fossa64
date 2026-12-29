@@ -10,9 +10,15 @@
  void
  InitInput(int argc, char *argv[])
  {
-@@ -137,10 +140,12 @@
+@@ -133,14 +136,16 @@
+     p = AddInputDevice(serverClient, vfbMouseProc, TRUE);
+     k = AddInputDevice(serverClient, vfbKeybdProc, TRUE);
+     xiclass = MakeAtom(XI_MOUSE, sizeof(XI_MOUSE) - 1, TRUE);
+-    AssignTypeAndName(p, xiclass, "Xvfb mouse");
++    AssignTypeAndName(p, xiclass, "Fossa64 pointer");
      xiclass = MakeAtom(XI_KEYBOARD, sizeof(XI_KEYBOARD) - 1, TRUE);
-     AssignTypeAndName(k, xiclass, "Xvfb keyboard");
+-    AssignTypeAndName(k, xiclass, "Xvfb keyboard");
++    AssignTypeAndName(k, xiclass, "Fossa64 keyboard");
      (void) mieqInit();
 +    fossa_start(p, k);
  }
@@ -80,7 +86,7 @@
  conf_data.set('HAVE_ISASTREAM', cc.has_function('isastream') ? '1' : false)
 --- a/os/osinit.c
 +++ b/os/osinit.c
-@@ -170,7 +170,7 @@
+@@ -170,8 +170,8 @@
  #endif
  
      if (!been_here) {
@@ -89,3 +95,4 @@
          struct sigaction act, oact;
          int i;
  
+         int siglist[] = { SIGSEGV, SIGQUIT, SIGILL, SIGFPE, SIGBUS,
