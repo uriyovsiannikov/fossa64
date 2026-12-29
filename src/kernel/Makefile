@@ -584,7 +584,8 @@ $(BUILD_DIR)/acpi.o: src/kernel/arch/x86_64/firmware/acpi.c \
 
 $(BUILD_DIR)/timer.o: src/kernel/arch/x86_64/timer/timer.c \
 		src/include/arch/x86_64/lapic.h src/include/arch/x86_64/interrupts.h \
-		src/include/kernel/timer.h src/include/kernel/process.h src/include/kernel/log.h | $(BUILD_DIR)
+		src/include/kernel/timer.h src/include/kernel/process.h src/include/kernel/smp.h \
+		src/include/kernel/hda_audio.h src/include/kernel/i915.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/scheduler.o: src/kernel/sched/scheduler.c \
