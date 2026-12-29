@@ -2,7 +2,7 @@
 #include <sys/un.h>
 #include <sys/disk.h>
 #include <sys/ioctl.h>
-#include <sys/opensillicon.h>
+#include <sys/fossa64.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
