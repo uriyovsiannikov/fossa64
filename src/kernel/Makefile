@@ -920,3 +920,6 @@ check-pcc-services: $(BUILD_DIR)/pcc-service-probe.elf $(BUILD_DIR)/init.elf \
 		$(BUILD_DIR)/coreutils/pcccat.elf
 	python3 -B src/tools/check_pcc_services.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
 		$(BUILD_DIR)/pcc-service-probe.elf
+
+# These objects share KERNEL_CFLAGS, including the debug path mapping.
+$(KERNEL_OBJECTS) $(USBX_KERNEL_OBJECTS) $(USBX_OBJECTS): src/mk/common.mk
