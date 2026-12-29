@@ -667,16 +667,26 @@ $(BUILD_DIR)/initramfs.cpio: src/tools/packers/mkinitramfs.py $(INITRAMFS_INPUTS
 live-iso: $(BUILD_DIR)/opensillicon-live.iso
 
 PCC_SOURCE ?= src/kernel/net/core/ethernet.filter
+PCC_CONTRACT ?= ipv4-arp
+ifeq ($(PCC_CONTRACT),ipv4-arp)
+PCC_PROOF_FLAG := --ipv4-arp
+PCC_BOOT_FLAG := pcc_ipv4_arp
+else ifeq ($(PCC_CONTRACT),basic)
+PCC_PROOF_FLAG :=
+PCC_BOOT_FLAG :=
+else
+PCC_PROOF_FLAG = $(error PCC_CONTRACT must be ipv4-arp or basic)
+endif
 .PHONY: pcc-iso pcc-filter pcc-native-iso pcc-native-filter
 pcc-iso: $(BUILD_DIR)/opensillicon-pcc.iso
 pcc-native-iso: $(BUILD_DIR)/opensillicon-pcc-native.iso
 
 # Reassemble even when switching to an older source with PCC_SOURCE=.
 pcc-filter: $(PCC_SOURCE) src/tools/packers/pcc.py | $(BUILD_DIR)
-	python3 src/tools/packers/pcc.py "$(PCC_SOURCE)" $(BUILD_DIR)/rx.pcc
+	python3 src/tools/packers/pcc.py $(PCC_PROOF_FLAG) "$(PCC_SOURCE)" $(BUILD_DIR)/rx.pcc
 
 pcc-native-filter: $(PCC_SOURCE) src/tools/packers/pcc.py | $(BUILD_DIR)
-	python3 src/tools/packers/pcc.py --native "$(PCC_SOURCE)" $(BUILD_DIR)/rx.pcc.ko
+	python3 src/tools/packers/pcc.py --native $(PCC_PROOF_FLAG) "$(PCC_SOURCE)" $(BUILD_DIR)/rx.pcc.ko
 
 PCC_IMAGES := $(BUILD_DIR)/opensillicon-pcc.iso $(BUILD_DIR)/opensillicon-pcc-native.iso
 $(BUILD_DIR)/opensillicon-pcc.iso: private PCC_FILE := rx.pcc
@@ -708,7 +718,7 @@ $(BUILD_DIR)/opensillicon.iso $(BUILD_DIR)/opensillicon-live.iso $(PCC_IMAGES): 
 	if [ -n '$(filter $(PCC_IMAGES),$@)' ]; then \
 		cp '$(LIVE_ROOT_IMAGE)' "$$tree/boot/root.img"; \
 		cp '$(BUILD_DIR)/$(PCC_FILE)' "$$tree/boot/$(PCC_FILE)"; \
-		{ printf 'timeout: 0\n'; entry 'OpenSillicon Live (PCC $(PCC_MODE))' '$(strip pcc=$(PCC_MODE) $(PCC_OPTIONS))'; \
+		{ printf 'timeout: 0\n'; entry 'OpenSillicon Live (PCC $(PCC_MODE))' '$(strip pcc=$(PCC_MODE) $(PCC_OPTIONS) $(PCC_BOOT_FLAG))'; \
 		  printf '    module_path: boot():/boot/$(PCC_FILE)\n    module_string: net/pcc\n'; } > "$$tree/limine.conf"; \
 	elif [ '$(@F)' = opensillicon-live.iso ]; then \
 		cp '$(LIVE_ROOT_IMAGE)' "$$tree/boot/root.img"; \
