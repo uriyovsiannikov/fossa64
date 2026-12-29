@@ -730,3 +730,8 @@ check-pcc: | $(BUILD_DIR)
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include \
 		$(addprefix src/kernel/net/core/,test_pcc.c pcc.c netdev.c netbuf.c) -o $(BUILD_DIR)/test-pcc
 	$(BUILD_DIR)/test-pcc $(BUILD_DIR)/test.pcc
+
+.PHONY: check-pcc-boot
+check-pcc-boot: check-ovmf pcc-iso
+	python3 src/tools/check_pcc.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
+		$(BUILD_DIR)/opensillicon-pcc.iso $(BUILD_DIR)/rx.pcc
