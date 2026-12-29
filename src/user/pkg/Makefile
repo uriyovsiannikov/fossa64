@@ -789,7 +789,7 @@ $(BUILD_DIR)/pkg/hello-system-stage/usr/bin/hello: src/tools/pkg/repo/_src/hello
 src/tools/pkg/repo/_pkges/hello-1.0.0.spkg: $(BUILD_DIR)/pkg/hello-system-stage/usr/bin/hello \
 		$(BUILD_DIR)/pkg/pkg-build
 	$(BUILD_DIR)/pkg/pkg-build hello 1.0.0 $(BUILD_DIR)/pkg/hello-system-stage $@ \
-		'Hello program for OpenSillicon'
+		'Hello program for Fossa64'
 
 # X11, NetSurf and Doom builds belong to package targets, not the base root graph.
 # Doom (doomgeneric) with the X11 back-end from opensillicon/.
@@ -893,7 +893,7 @@ $(LIBFONTENC_PC): $(LIBFONTENC_ARCHIVE)
 		'includedir=$(abspath src/tools/pkg/repo/_src/twm/deps/libfontenc/include)' \
 		'' \
 		'Name: fontenc' \
-		'Description: X11 font encoding library for OpenSillicon' \
+		'Description: X11 font encoding library for Fossa64' \
 		'Version: 1.1.8' \
 		'Libs: $${libdir}/libfontenc.a' \
 		'Cflags: -I$${includedir}' > $@
@@ -1108,7 +1108,7 @@ src/tools/pkg/repo/_pkges/fetch-1.0.0.spkg: $(BUILD_DIR)/coreutils/fetch.elf \
 		src/user/pkg/Makefile $(BUILD_DIR)/pkg/pkg-build
 	rm -rf $(FETCH_STAGE)
 	install -D -m 755 $(BUILD_DIR)/coreutils/fetch.elf $(FETCH_STAGE)/usr/bin/fetch
-	$(BUILD_DIR)/pkg/pkg-build fetch 1.0.0 $(FETCH_STAGE) $@ 'OpenSillicon system information command'
+	$(BUILD_DIR)/pkg/pkg-build fetch 1.0.0 $(FETCH_STAGE) $@ 'Fossa64 system information command'
 
 NANO_DIR := src/tools/pkg/repo/_src/nano
 NANO_STAGE := $(BUILD_DIR)/nano/stage
@@ -1127,7 +1127,7 @@ src/tools/pkg/repo/_pkges/nano-9.3.1.spkg: $(BUILD_DIR)/nano/nano \
 	install -D -m 644 $(NANO_DIR)/GPL-3.0.txt $(NANO_STAGE)/usr/share/licenses/nano/GPL-3.0.txt
 	install -D -m 644 $(NANO_NCURSES_COPYING) $(NANO_STAGE)/usr/share/licenses/nano/ncurses-COPYING
 	install -D -m 644 $(NANO_DIR)/README.md $(NANO_STAGE)/usr/share/doc/nano/README.md
-	$(BUILD_DIR)/pkg/pkg-build nano 9.3.1 $(NANO_STAGE) $@ 'GNU nano text editor for OpenSillicon'
+	$(BUILD_DIR)/pkg/pkg-build nano 9.3.1 $(NANO_STAGE) $@ 'GNU nano text editor for Fossa64'
 
 HTOP_DIR := src/tools/pkg/repo/_src/htop
 HTOP_STAGE := $(BUILD_DIR)/htop/stage
@@ -1149,7 +1149,7 @@ src/tools/pkg/repo/_pkges/htop-3.5.3.1.spkg: $(BUILD_DIR)/htop/htop \
 	install -D -m 644 $(HTOP_DIR)/upstream/COPYING $(HTOP_STAGE)/usr/share/licenses/htop/COPYING
 	install -D -m 644 $(HTOP_NCURSES_COPYING) $(HTOP_STAGE)/usr/share/licenses/htop/ncurses-COPYING
 	install -D -m 644 $(HTOP_DIR)/README.md $(HTOP_STAGE)/usr/share/doc/htop/README.md
-	$(BUILD_DIR)/pkg/pkg-build htop 3.5.3.1 $(HTOP_STAGE) $@ 'Interactive process viewer for OpenSillicon'
+	$(BUILD_DIR)/pkg/pkg-build htop 3.5.3.1 $(HTOP_STAGE) $@ 'Interactive process viewer for Fossa64'
 
 QUAKE_DIR := src/tools/pkg/repo/_src/quake
 QUAKE_BUILD := $(BUILD_DIR)/quake
@@ -1267,7 +1267,7 @@ src/tools/pkg/repo/_pkges/minecraft-1.0.0.spkg: $(MINECRAFT_BUILD)/minecraft $(M
 	install -D -m 644 src/build/minecraft-package-input/jinput-2.0.5.jar $(MINECRAFT_STAGE)/usr/share/minecraft/jinput-2.0.5.jar
 	install -D -m 644 src/build/minecraft-package-input/jutils-1.0.0.jar $(MINECRAFT_STAGE)/usr/share/minecraft/jutils-1.0.0.jar
 	install -D -m 644 $(MINECRAFT_DIR)/README.md $(MINECRAFT_STAGE)/usr/share/doc/minecraft/README.md
-	$(BUILD_DIR)/pkg/pkg-build minecraft 1.0.0 $(MINECRAFT_STAGE) $@ 'Minecraft 1.0.0 client for OpenSillicon'
+	$(BUILD_DIR)/pkg/pkg-build minecraft 1.0.0 $(MINECRAFT_STAGE) $@ 'Minecraft 1.0.0 client for Fossa64'
 
 TCC_PACKAGE_DIR := src/tools/pkg/repo/_src/tcc
 TCC_SOURCE := $(TCC_PACKAGE_DIR)/tinycc
@@ -1312,7 +1312,7 @@ src/tools/pkg/repo/_pkges/tcc-0.9.27.spkg: $(TCC_BUILD)/tcc $(TCC_BUILD)/libtcc1
 	cp -R src/build/musl/sysroot/include/. $(TCC_STAGE)/usr/lib/tcc/include/
 	install -m 644 $(TCC_BUILTIN_HEADERS) $(TCC_PORT)/include/stdint.h $(TCC_STAGE)/usr/lib/tcc/include/
 	install -D -m 644 $(TCC_SOURCE)/COPYING $(TCC_STAGE)/usr/share/licenses/tcc/COPYING
-	$(BUILD_DIR)/pkg/pkg-build tcc 0.9.27 $(TCC_STAGE) $@ 'Tiny C Compiler for OpenSillicon'
+	$(BUILD_DIR)/pkg/pkg-build tcc 0.9.27 $(TCC_STAGE) $@ 'Tiny C Compiler for Fossa64'
 
 NETSURF_RESOURCES := adblock.css credits.html default.css internal.css \
 	licence.html netsurf.png quirks.css welcome.html Messages
