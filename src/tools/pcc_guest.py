@@ -12,7 +12,7 @@ def run(*args, **kwargs):
     subprocess.run(args, check=True, stdout=subprocess.DEVNULL, **kwargs)
 
 
-def prepare(work, init, *, modules=(), files=(), extra_options=""):
+def prepare(work, init, *, modules=(), files=(), extra_options="", rtld=None):
     iso = work / "iso"
     boot = iso / "boot"
     boot.mkdir(parents=True)
@@ -33,7 +33,7 @@ def prepare(work, init, *, modules=(), files=(), extra_options=""):
 """ + extra_options)
     modules = [BUILD / "modules/e1000.ko", *modules]
     root = boot / "root.img"
-    runtime = [BUILD / "ld-opensillicon.so.1", BUILD / "musl/sysroot/lib/libc.so.1",
+    runtime = [rtld or BUILD / "ld-opensillicon.so.1", BUILD / "musl/sysroot/lib/libc.so.1",
                BUILD / "rescue-sh.elf"]
     shell = BUILD / "shell.elf"
     run(sys.executable, "src/tools/packers/mksilliconfs.py", root, "--inodes", "1024",
