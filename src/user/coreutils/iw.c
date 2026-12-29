@@ -56,12 +56,13 @@ static void mac(const uint8_t *m)
 	printf("%02x:%02x:%02x:%02x:%02x:%02x", m[0],m[1],m[2],m[3],m[4],m[5]);
 }
 
-static void show(const struct wlan_ap *ap)
+static void show(const struct wlan_ap *ap, int restricted)
 {
 	mac(ap->bssid);
 	printf("  ch %-3u  -%u dBm  %-11s ", ap->channel, ap->energy,
 	    ap->security == WLAN_OPEN ? "open" : ap->security == WLAN_PSK ?
 	    "WPA2-PSK" : "unsupported");
+	if (restricted) printf("[restricted] ");
 	if (!ap->length) printf("<hidden>");
 	for (size_t i = 0; i < ap->length; i++) {
 		uint8_t c = ap->ssid[i];
@@ -69,6 +70,26 @@ static void show(const struct wlan_ap *ap)
 		else putchar(c);
 	}
 	putchar('\n');
+}
+
+static void restriction(const struct wlan_status *out)
+{
+	static const char *const reason[] = {
+		[WLAN_CH_DISABLED] = "disabled by firmware",
+		[WLAN_CH_PASSIVE] = "passive only",
+		[WLAN_CH_RADAR] = "DFS required",
+		[WLAN_CH_UNSUPPORTED] = "unsupported channel or regulatory profile",
+		[WLAN_CH_PENDING] = "firmware regulatory profile unavailable"
+	};
+	const struct wlan_channels *c = &out->channels;
+	fprintf(stderr, "iw: channel restricted (ch %u", out->current.channel);
+	if (c->reason && c->reason < sizeof(reason)/sizeof(*reason))
+		fprintf(stderr, ", %s", reason[c->reason]);
+	if (c->country[0])
+		fprintf(stderr, ", country %c%c", c->country[0], c->country[1]);
+	if (c->reason != WLAN_CH_PENDING)
+		fprintf(stderr, ", flags 0x%02x", c->flags);
+	fputs(")\n", stderr);
 }
 
 int main(int argc, char **argv)
@@ -112,9 +133,15 @@ int main(int argc, char **argv)
 		    "scan failed","firmware configuration failed","authentication failed",
 		    "association failed","WPA2 handshake failed","TX failed","entropy unavailable",
 		    "channel restricted"};
-		fprintf(stderr, "iw: %s (last command 0x%04x)\n",
-		    out.result < sizeof(errors)/sizeof(*errors) ? errors[out.result] : "unknown error",
-		    out.last_command);
+		if (out.result == WLAN_RESTRICTED && out.current.channel && !out.mgmt_failure) {
+			restriction(&out);
+			return 1;
+		}
+		fprintf(stderr, "iw: %s",
+		    out.result < sizeof(errors)/sizeof(*errors) ? errors[out.result] : "unknown error");
+		if (out.last_command && out.result != WLAN_RESTRICTED)
+			fprintf(stderr, " (last command 0x%04x)", out.last_command);
+		fputc('\n', stderr);
 		if (out.mgmt_failure) {
 			static const char *const reasons[] = {"ok", "TX completion timeout",
 			    "TX failed", "radio fault", "AP rejected request",
@@ -133,12 +160,15 @@ int main(int argc, char **argv)
 	}
 	printf("wlan0  ");
 	mac(out.mac);
+	if (out.channels.country[0])
+		printf("  country %c%c", out.channels.country[0], out.channels.country[1]);
 	printf("  %s  TX %llu RX %llu\n", out.state == WLAN_JOINED ? "connected" :
 	    out.state == WLAN_IDLE ? "idle" : "fault", (unsigned long long)out.tx,
 	    (unsigned long long)out.rx);
-	if (out.state == WLAN_JOINED) show(&out.current);
+	if (out.state == WLAN_JOINED) show(&out.current, 0);
 	if (req.action == WLAN_SCAN || !strcmp(cmd, "list"))
-		for (size_t i = 0; i < out.count; i++) show(&out.aps[i]);
+		for (size_t i = 0; i < out.count; i++)
+			show(&out.aps[i], out.channels.restricted[i/8] & (1U << (i%8)));
 	if (req.action == WLAN_CONNECT) {
 		for (int i = 0; i < 15; i++) {
 			struct os_ipv4_config cfg;
