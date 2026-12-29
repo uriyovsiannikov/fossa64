@@ -97,8 +97,9 @@ with tempfile.TemporaryDirectory(prefix='musl-qmp-') as temporary:
                  '/bin/cat: Operation not permitted'),
                 ('pccrun -e /etc/pcc/readopen.psc -f /etc/pcc/netcalls.psc /bin/pcccat /etc/hosts',
                  '127.0.0.1 localhost'),
+                # The inherited openat restriction takes effect before the loader opens libc.
                 ('pccrun -e /etc/pcc/readopen.psc -d openat /bin/pcccat /etc/hosts',
-                 'Operation not permitted'),
+                 'ld-fossa64: libc.so.1'),
                 ('pccrun -e /etc/pcc/readopen.psc /bin/cat /etc/hosts', '/bin/cat: Operation not permitted'),
                 ('pccrun -e /etc/pcc/readopen.psc /bin/pcccat /etc/hosts', '127.0.0.1 localhost'),
                 ('pccrun -e /etc/pcc/netcalls.psc /bin/pcccat /etc/hosts', '127.0.0.1 localhost'),
