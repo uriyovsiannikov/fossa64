@@ -20,8 +20,5 @@ void thread_yield(void);
 void scheduler_idle(void);
 /* CPU-local idle-loop check, including deferred thread cleanup. */
 bool scheduler_has_work(void);
-#ifdef KERNEL_TEST_SMP_SCHEDULER
-bool scheduler_verify_cpu_queues(void);
-#endif
 
 #endif
