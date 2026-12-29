@@ -43,7 +43,7 @@ lives in the packages repository. with that checkout at `~/fossa64-repo`,
 run `make run-xfce` to boot a disposable desktop in QEMU. set
 `FOSSA64_REPO=/path/to/fossa64-repo` for another location.
 
-`make xfce` builds both packages. `make xfce-iso`, `make xfce-check` and
+`make xfce` builds one desktop package. `make xfce-iso`, `make xfce-check` and
 `make xfce-pkg-check` build the live image, test the session and test
 installation inside Fossa64. these targets leave `src/build/root.img` alone.
 
