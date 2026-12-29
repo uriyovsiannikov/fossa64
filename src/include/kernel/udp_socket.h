@@ -13,7 +13,6 @@
 #define UDP_SOCKET_PAYLOAD_LIMIT 512U
 #define UDP_SOCKET_EPHEMERAL_FIRST 49152U
 #define UDP_SOCKET_EPHEMERAL_LAST 65535U
-#define UDP_SOCKET_POLL_TIMEOUT_TICKS 500U
 
 struct udp_socket_datagram {
 	struct os_ipv4_endpoint source;
