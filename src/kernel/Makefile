@@ -917,7 +917,7 @@ check-pcc-seal: $(BUILD_DIR)/pcc-seal-probe.elf
 
 check-pcc-services: $(BUILD_DIR)/pcc-service-probe.elf $(BUILD_DIR)/init.elf \
 		$(BUILD_DIR)/coreutils/svctl.elf $(BUILD_DIR)/coreutils/cat.elf \
-		$(BUILD_DIR)/coreutils/pcccat.elf
+		$(BUILD_DIR)/coreutils/pcccat.elf $(BUILD_DIR)/pcc/localipc.psc
 	python3 -B src/tools/check_pcc_services.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
 		$(BUILD_DIR)/pcc-service-probe.elf
 

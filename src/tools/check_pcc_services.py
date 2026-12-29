@@ -1,4 +1,4 @@
-"""Run a real init with two services on an isolated, temporary live root."""
+"""Exercise init and its policy-bearing services on isolated live roots."""
 from pathlib import Path
 import sys
 import tempfile
@@ -44,6 +44,22 @@ def check_rescue(qemu, cpu, firmware, probe, root):
         wait_for(vm, log, b"/% ")
         command(vm, log, "/bin/libc-test worker", rb"\nblocked\r?\n")
     print("PCC services: static rescue shell retained the console policy after rtld failure")
+
+
+def check_local_ipc(qemu, cpu, firmware, probe, root):
+    root = root / "localipc"
+    root.mkdir()
+    config = root / "local.conf"
+    config.write_text("command=/bin/libc-test localipc\nuid=1000\ngid=1000\n"
+                      "console=yes\nrestart=never\npcc=localipc\n")
+    iso = prepare(root, BUILD / "init.elf", files=[
+        ("--libc", probe), ("--service", config), ("--pcc-policy", BUILD / "pcc/localipc.psc")])
+    image = root / "test.iso"
+    package(iso, image)
+    log = root / "serial.log"
+    with guest(qemu, cpu, firmware, image, log) as (vm, _):
+        wait_for(vm, log, b"PCC_LOCAL_IPC_PASS")
+    print("PCC services: localipc allowed AF_UNIX exchange and denied IPv4 sockets")
 
 
 def check(qemu, cpu, firmware, probe, root):
@@ -102,6 +118,7 @@ if __name__ == "__main__":
         check(*sys.argv[1:], Path(work))
         check_no_services(*sys.argv[1:4], Path(work))
         check_rescue(*sys.argv[1:], Path(work))
+        check_local_ipc(*sys.argv[1:], Path(work))
         flags = Path("src/user/pcc/readopen.filter").read_text()
         deny = "short 1 d\nsyscall openat d\naccept\nd: drop"
         for case in (("matching", "pcccat.elf", flags, True),
