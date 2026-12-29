@@ -87,6 +87,8 @@ with tempfile.TemporaryDirectory(prefix='musl-qmp-') as temporary:
                 ('pcc-check --requires /etc/pcc/readopen.psc --syscalls /etc/pcc/netcalls.psc',
                  'contract mismatch: candidate permits OPENAT[106](0x0, 0x0, 0x643, 0x0, 0x0, 0x0)'),
                 ('pccrun -e /etc/pcc/readopen.psc -S', 'require OPENAT[106] arg2 & 0x643 = 0x0'),
+                ('pccrun -e /etc/pcc/readopen.psc -c /bin/pcccat', '/bin/pcccat: executable proof accepted'),
+                ('pccrun -e /etc/pcc/readopen.psc -c /bin/cat', '/bin/cat: Operation not permitted'),
                 ('pccrun -e /etc/pcc/readopen.psc /bin/cat /etc/hosts', '/bin/cat: Operation not permitted'),
                 ('pccrun -e /etc/pcc/readopen.psc /bin/pcccat /etc/hosts', '127.0.0.1 localhost'),
                 ('pccrun -e /etc/pcc/netcalls.psc /bin/pcccat /etc/hosts', '127.0.0.1 localhost'),
