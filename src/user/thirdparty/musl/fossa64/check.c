@@ -13,6 +13,7 @@
 #include <unistd.h>
 #include <time.h>
 #include <sys/syscall.h>
+#include <sys/auxv.h>
 #include <sys/sysctl.h>
 #include <sys/utsname.h>
 #include <sys/stat.h>
@@ -1383,6 +1384,16 @@ static int process_check(void)
  CHECK(waitpid(child,(int *)1,0)==-1 && errno==EFAULT);
  CHECK(waitpid(child,&result.status,0)==child);
  CHECK(WIFEXITED(result.status) && WEXITSTATUS(result.status)==27);
+ for(int secure=0;secure<2;secure++) {
+  child=fork(); CHECK(child>=0);
+  if(!child) {
+   if(setgid(1000) || (secure ? seteuid(1000) : setuid(1000))) _exit(85);
+   execl("/sbin/init","init","--ids-check",(char *)NULL);
+   _exit(86);
+  }
+  CHECK(waitpid(child,&result.status,0)==child);
+  CHECK(WIFEXITED(result.status) && WEXITSTATUS(result.status)==38);
+ }
  child=fork();
  CHECK(child>=0);
  if(!child) _exit(59);
@@ -2767,6 +2778,13 @@ int main(int argc, char **argv)
  }
  if(argc==3 && !strcmp(argv[1],"--cloexec-check")) {
   return fcntl(atoi(argv[2]),F_GETFD)==-1 && errno==EBADF ? 29 : 104;
+ }
+ if(argc==2 && !strcmp(argv[1],"--ids-check")) {
+  errno=0;
+  if(getauxval(AT_UID)!=getuid() || getauxval(AT_EUID)!=geteuid() ||
+     getauxval(AT_GID)!=getgid() || getauxval(AT_EGID)!=getegid() ||
+     getauxval(AT_SECURE)!=(getuid()!=geteuid() || getgid()!=getegid()) || errno) return 84;
+  return 38;
  }
  if(argc==2 && !strcmp(argv[1],"--exec-check")) {
   const char *env=getenv("MUSL_EXEC_CHECK");

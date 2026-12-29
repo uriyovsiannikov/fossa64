@@ -38,6 +38,13 @@
 #define AUXV_AT_PAGESZ 6ULL
 #define AUXV_AT_BASE 7ULL
 #define AUXV_AT_ENTRY 9ULL
+#define AUXV_AT_UID 11ULL
+#define AUXV_AT_EUID 12ULL
+#define AUXV_AT_GID 13ULL
+#define AUXV_AT_EGID 14ULL
+#define AUXV_AT_SECURE 23ULL
+// argc, two vector terminators, eleven auxv pairs and AT_NULL
+#define STARTUP_FIXED_WORDS 27U
 #define PROCESS_WAIT_ANY UINT64_MAX
 #define PROCESS_USER_BASE 0x10000ULL
 #define PROCESS_USER_END 0x00007ffffffff000ULL
@@ -969,12 +976,13 @@ initialize_user_frame(struct interrupt_frame *frame, uint64_t entry,
 static bool
 build_initial_stack(const struct elf_loaded_image *image, uint64_t physical,
 	uint64_t *stack_pointer, size_t argc, const char *const argv[],
-    size_t envc, const char *const envp[])
+	size_t envc, const char *const envp[],
+	const struct os_credentials *ids, bool set_id)
 {
 	volatile uint64_t *stack;
 	volatile uint8_t *stack_bytes;
 	uint64_t top = PROCESS_STACK_TOP;
-	uint64_t words[OS_EXEC_ARG_MAX + OS_EXEC_ENV_MAX + 17U];
+	uint64_t words[OS_EXEC_ARG_MAX + OS_EXEC_ENV_MAX + STARTUP_FIXED_WORDS];
 	uint64_t byte_count;
 	uint64_t rsp;
 	uint64_t offset;
@@ -1010,7 +1018,7 @@ build_initial_stack(const struct elf_loaded_image *image, uint64_t physical,
             string_bytes+length+1>OS_EXEC_ARG_BYTES_MAX+OS_EXEC_ENV_BYTES_MAX)return false;
         string_bytes+=length+1;
     }
-	byte_count = (argc + envc + 17U) * sizeof(uint64_t);
+	byte_count = (argc + envc + STARTUP_FIXED_WORDS) * sizeof(uint64_t);
 	if (byte_count > PROCESS_STACK_SIZE ||
 	    string_bytes > PROCESS_STACK_SIZE - byte_count - 15)
 		return false;
@@ -1025,7 +1033,7 @@ build_initial_stack(const struct elf_loaded_image *image, uint64_t physical,
 	offset = (rsp - PROCESS_STACK_PAGE) / sizeof(uint64_t);
 	if ((rsp - PROCESS_STACK_PAGE) % sizeof(uint64_t) != 0 ||
 	    offset > PROCESS_STACK_SIZE / sizeof(uint64_t) ||
-	    argc + envc + 17U >
+	    argc + envc + STARTUP_FIXED_WORDS >
 	    PROCESS_STACK_SIZE / sizeof(uint64_t) - offset)
 		return false;
 	words[0] = argc;
@@ -1061,9 +1069,20 @@ build_initial_stack(const struct elf_loaded_image *image, uint64_t physical,
 	words[12 + argc + envc] = image->plan.entry;
 	words[13 + argc + envc] = AUXV_AT_BASE;
 	words[14 + argc + envc] = image->plan.interp_base;
-	words[15 + argc + envc] = AUXV_AT_NULL;
-	words[16 + argc + envc] = 0;
-	for (i = 0; i < argc + envc + 17U; i++)
+	words[15 + argc + envc] = AUXV_AT_UID;
+	words[16 + argc + envc] = ids->real_uid;
+	words[17 + argc + envc] = AUXV_AT_EUID;
+	words[18 + argc + envc] = ids->effective_uid;
+	words[19 + argc + envc] = AUXV_AT_GID;
+	words[20 + argc + envc] = ids->real_gid;
+	words[21 + argc + envc] = AUXV_AT_EGID;
+	words[22 + argc + envc] = ids->effective_gid;
+	words[23 + argc + envc] = AUXV_AT_SECURE;
+	words[24 + argc + envc] = set_id || ids->real_uid != ids->effective_uid ||
+	    ids->real_gid != ids->effective_gid;
+	words[25 + argc + envc] = AUXV_AT_NULL;
+	words[26 + argc + envc] = 0;
+	for (i = 0; i < argc + envc + STARTUP_FIXED_WORDS; i++)
 		stack[offset + i] = words[i];
 	*stack_pointer = rsp;
 	return true;
@@ -1072,7 +1091,8 @@ build_initial_stack(const struct elf_loaded_image *image, uint64_t physical,
 static bool
 map_process_stack(struct elf_loaded_image *image, bool startup_stack,
 	uint64_t *stack_pointer, size_t argc, const char *const argv[],
-    size_t envc, const char *const envp[])
+	size_t envc, const char *const envp[],
+	const struct os_credentials *ids, bool set_id)
 {
 	uint64_t physical;
 	uint64_t initial_stack = PROCESS_STACK_TOP;
@@ -1094,7 +1114,7 @@ map_process_stack(struct elf_loaded_image *image, bool startup_stack,
 	for (i = 0; i < PROCESS_STACK_SIZE; i++)
 		stack[i] = 0;
 	if (startup_stack &&
-	    !build_initial_stack(image, physical, &initial_stack, argc, argv, envc, envp)) {
+	    !build_initial_stack(image, physical, &initial_stack, argc, argv, envc, envp, ids, set_id)) {
 		(void)pmm_free_contiguous(physical, PROCESS_STACK_PAGE_COUNT);
 		return false;
 	}
@@ -1990,7 +2010,7 @@ process_run_elf_internal(const void *image, size_t image_size,
 	fd_table_init_standard(&root->group->descriptors);
 
 	if (!map_process_stack(root->group->loaded_image, startup_stack,
-	    &root->initial_user_stack, 0, NULL, 0, NULL)) {
+	    &root->initial_user_stack, 0, NULL, 0, NULL, &root->group->credentials, false)) {
 		release_process(root);
 		return UINT64_MAX;
 	}
@@ -2339,7 +2359,8 @@ replace_process_image(struct interrupt_frame *frame, const void *image,
 		(void)kheap_free(replacement);
 		return frame;
 	}
-	if (!map_process_stack(replacement, true, &stack_top, argc, argv, envc, envp)) {
+	if (!map_process_stack(replacement, true, &stack_top, argc, argv, envc, envp,
+	    exec_credentials ? exec_credentials : &process->group->credentials, set_id)) {
 		release_loaded_image(replacement);
 		*error = ENOMEM;
 		return frame;
