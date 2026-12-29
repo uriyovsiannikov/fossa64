@@ -82,6 +82,8 @@ struct process_group {
 	struct os_credentials credentials;
 	struct pcc_syscalls syscalls;
 	uint64_t denied_calls;
+	struct pcc_syscalls exec_contract;
+	uint64_t rejected_images;
 	uint32_t file_creation_mask;
 	struct fd_table descriptors;
 	char current_directory[VFS_PATH_MAX];
@@ -521,6 +523,8 @@ process_group_create(struct address_space *address_space,
 	group->syscalls = loaded_image ? loaded_image->plan.syscalls :
 	    (struct pcc_syscalls){0};
 	group->denied_calls = 0;
+	group->exec_contract = (struct pcc_syscalls){0};
+	group->rejected_images = 0;
 	group->real_timer_deadline = 0;
 	group->real_timer_interval = 0;
 	group->pending_signals = 0;
@@ -2139,6 +2143,7 @@ process_fork(struct interrupt_frame *frame, uint64_t *error)
 		child->group->name[i] = current_process->group->name[i];
 	child->group->credentials = current_process->group->credentials;
 	child->group->syscalls = current_process->group->syscalls;
+	child->group->exec_contract = current_process->group->exec_contract;
 	child->group->file_creation_mask = current_process->group->file_creation_mask;
 	child->state = PROCESS_READY;
 	child->resume_on_bsp = false;
@@ -2308,6 +2313,16 @@ replace_process_image(struct interrupt_frame *frame, const void *image,
 		*error = invalid_elf_error;
 		return frame;
 	}
+	/* Compare the note from the private executable snapshot before applying
+	 * inherited syscall restrictions. They must never hide a missing proof
+	 * or turn a weaker image into an apparently conforming one. */
+	if (!pcc_syscall_refines(&replacement->plan.syscalls,
+	    &process->group->exec_contract, NULL)) {
+		process->group->rejected_images++;
+		release_loaded_image(replacement);
+		*error = EPERM;
+		return frame;
+	}
 	if (set_id && replacement->plan.syscalls.active) {
 		release_loaded_image(replacement);
 		*error = EPERM;
@@ -2347,6 +2362,8 @@ replace_process_image(struct interrupt_frame *frame, const void *image,
 	replacement_group->credentials = old_group->credentials;
 	replacement_group->denied_calls =
 	    __atomic_load_n(&old_group->denied_calls, __ATOMIC_RELAXED);
+	replacement_group->exec_contract = old_group->exec_contract;
+	replacement_group->rejected_images = old_group->rejected_images;
 	replacement_group->file_creation_mask = old_group->file_creation_mask;
 	replacement_group->real_timer_deadline = old_group->real_timer_deadline;
 	replacement_group->real_timer_interval = old_group->real_timer_interval;
@@ -2455,7 +2472,8 @@ process_exec_path_env(struct interrupt_frame *frame, const char *path,
 	/* A self-selected filter must never control a set-ID program's ability
 	 * to drop privileges or perform its own security checks. */
 	bool set_id = (executable->mode & 06000U) != 0;
-	if (current_process->group->syscalls.active && set_id) {
+	if (set_id && (current_process->group->syscalls.active ||
+	    current_process->group->exec_contract.active)) {
 		vnode_put(executable);
 		*error = EPERM;
 		return frame;
