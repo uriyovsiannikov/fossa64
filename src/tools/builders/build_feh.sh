@@ -15,6 +15,7 @@ cc=${CC:-gcc}
 build_triplet=$(sh "$root/src/tools/pkg/repo/_src/twm/deps/libX11/config.guess")
 gcc_include=$($cc -print-file-name=include)
 cflags="-D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE -std=c11 -O2 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -m64 -mno-red-zone"
+cflags="$cflags -ffile-prefix-map=$root=."
 cppflags="-DFOSSA64 -nostdinc -isystem $gcc_include -I$root/src/build/musl/sysroot/include -I$root/src/build/musl/sysroot/include/sys -I$prefix/include -I$root/src/tools/pkg/repo/_src/twm/deps/libz -idirafter /usr/include"
 export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig:$prefix/share/pkgconfig"
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
@@ -81,7 +82,7 @@ CPPFLAGS="$cppflags" CFLAGS="$cflags" LDFLAGS="-L$prefix/lib" \
     --without-j2k --without-jxl --without-ps --without-raw --without-svg \
     --without-tiff --without-webp --without-y4m --without-bz2 \
     --without-lzma --without-zlib --without-id3
-build_component "LIB Imlib2" make -j2 -C src/lib \
+build_component "LIB Imlib2" make -j2 -C src/lib pkglibdir=/usr/lib/imlib2 \
     ACLOCAL=true AUTOMAKE=true AUTOCONF=true AUTOHEADER=true
 build_component "LIB Imlib2 install" make -C src/lib install \
     ACLOCAL=true AUTOMAKE=true AUTOCONF=true AUTOHEADER=true
