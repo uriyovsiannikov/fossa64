@@ -171,24 +171,30 @@ framebuffer_boot_log_write(const char *buffer, size_t length)
 	}
 }
 
+/* Keep the wordmark legible even when the bootloader supplies a small
+ * framebuffer. Render the same antialiased glyphs as the console. */
+static void
+boot_wordmark(uint64_t x, uint64_t y, unsigned int scale)
+{
+	for (const char *p = "Fossa64"; *p; p++, x += FONT_WIDTH * scale) {
+		unsigned int glyph = (unsigned char)*p;
+		uint32_t ink = *p >= '0' && *p <= '9' ? 0xf59656 : 0xfff3e5;
+		for (unsigned int row = 0; row < FONT_HEIGHT; row++) {
+			uint64_t coverage = maple_mono12x22[glyph][row];
+			for (unsigned int col = 0; col < FONT_WIDTH; col++)
+				boot_fill_rectangle(x + col * scale, y + row * scale,
+				    scale, scale, font_pixel(coverage, col, ink, 0));
+		}
+	}
+}
+
 void
 framebuffer_boot_splash(const struct limine_framebuffer *framebuffer,
 	unsigned int progress, const char *label)
 {
-	static const char *const logo[] = {
-		"   ___                          _____    .    .",
-		".'   `. \\,___,   ___  , __    (      `  |    |   `   ___    __.  , __",
-		"|     | |    \\ .'   ` |'  `.   `--.  |  |    |   | .'   ` .'   \\ |'  `.",
-		"|     | |    | |----' |    |      |  |  |    |   | |      |    | |    |",
-		" `.__.' |`---' `.___, /    | \\___.'  / /\\__ /\\__ /  `._.'  `._.' /    |",
-		"         \\"
-	};
 	char bar[] = "[ . . . . . ]";
 	uint64_t bar_width = (sizeof(bar) - 1) * FONT_WIDTH;
 	uint64_t label_width = 0;
-	const size_t logo_rows = sizeof(logo) / sizeof(logo[0]);
-	uint64_t logo_height = logo_rows * FONT_HEIGHT;
-	uint64_t logo_width = 0;
 	uint64_t x;
 	uint64_t logo_y;
 	uint64_t bar_y;
@@ -199,6 +205,12 @@ framebuffer_boot_splash(const struct limine_framebuffer *framebuffer,
 	if (framebuffer == NULL || framebuffer->address == NULL || label == NULL ||
 	    progress > 5 || active_framebuffer != framebuffer)
 		return;
+	unsigned int scale = 4;
+	while (scale > 1 && ((sizeof("Fossa64") - 1) * FONT_WIDTH * scale > framebuffer->width ||
+	    (scale + 6U) * FONT_HEIGHT > framebuffer->height))
+		scale--;
+	uint64_t logo_height = scale * FONT_HEIGHT;
+	uint64_t logo_width = (sizeof("Fossa64") - 1) * FONT_WIDTH * scale;
 	for (i = 0; label[i] != '\0'; i++)
 		label_width += FONT_WIDTH;
 	panel_height = logo_height + FONT_HEIGHT * 4 + 4;
@@ -234,21 +246,12 @@ framebuffer_boot_splash(const struct limine_framebuffer *framebuffer,
 	/* Clear the entire centered panel so shorter status lines cannot leave
 	 * glyphs behind from previous updates. */
 	boot_fill_rectangle(0, logo_y, framebuffer->width, panel_height, 0);
-	/* ASCII art uses one grid, including each row's leading spaces. */
-	for (i = 0; i < logo_rows; i++) {
-		uint64_t width = 0;
-		for (const char *character = logo[i]; *character != '\0'; character++)
-			width += FONT_WIDTH;
-		if (width > logo_width)
-			logo_width = width;
-	}
 	x = framebuffer->width > logo_width ? (framebuffer->width - logo_width) / 2 : 0;
-	for (i = 0; i < logo_rows; i++)
-		boot_draw_text(x, logo_y + i * FONT_HEIGHT, logo[i], 0xffffff);
+	boot_wordmark(x, logo_y, scale);
 	x = framebuffer->width > bar_width ? (framebuffer->width - bar_width) / 2 : 0;
 	boot_draw_text(x, bar_y, bar, 0xaaaaaa);
 	for (i = 0; i < progress; i++)
-		boot_draw_text(x + (2 + i * 2) * FONT_WIDTH, bar_y, ".", 0xffffff);
+		boot_draw_text(x + (2 + i * 2) * FONT_WIDTH, bar_y, ".", 0xf59656);
 	x = framebuffer->width > label_width ? (framebuffer->width - label_width) / 2 : 0;
 	boot_draw_text(x, label_y, label, 0xffffff);
 }
