@@ -8,20 +8,37 @@
 #ifndef __ASSEMBLER__
 #include <stdint.h>
 
-/* PSC version 1. Each instruction carries the proof for its own entry.
- * The only input byte is the native syscall number. All u16s are LE. */
+/* PSC v1 sees only the native syscall number. PSC v2 appends the six
+ * raw 64-bit arguments in little-endian order. Record sizes are unchanged. */
 #define OS_PCC_SYSCALL_MAGIC "PSC\001"
+#define OS_PCC_ARGUMENT_MAGIC "PSC\002"
+#define OS_PCC_ARGUMENTS 6U
+#define OS_PCC_INPUT_SIZE (1U + 8U * OS_PCC_ARGUMENTS)
+#define OS_PCC_GUARD_LIMIT 16U
 #define OS_PCC_LIMIT 128U
 #define OS_PCC_RECORD_SIZE 8U
 #define OS_PCC_SYSCALL_MAX (4U + OS_PCC_LIMIT * OS_PCC_RECORD_SIZE)
 
-enum os_pcc_opcode { OS_PCC_DROP, OS_PCC_ACCEPT, OS_PCC_SHORT, OS_PCC_EQUAL };
+enum os_pcc_opcode {
+	OS_PCC_DROP, OS_PCC_ACCEPT, OS_PCC_SHORT, OS_PCC_EQUAL,
+	/* PSC v2 only. Jump directly to drop unless all selected bits of
+	 * the argument byte are clear or set, respectively. */
+	OS_PCC_CLEAR, OS_PCC_SET
+};
 
 struct os_pcc_record {
 	uint8_t op, value;
 	uint16_t argument;
 	uint8_t target, rank;
 	uint16_t minimum;
+};
+
+/* All guards for a number must hold. Arguments are indexed from zero. */
+struct os_pcc_guard {
+	uint32_t number;
+	uint32_t argument;
+	uint64_t mask;
+	uint64_t expected;
 };
 
 /* kern.pcc returns the calling process's effective syscall mask. A set
