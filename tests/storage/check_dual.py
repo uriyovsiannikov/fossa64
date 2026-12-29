@@ -126,10 +126,10 @@ def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, befor
         index = 0
         command.extend(["-cdrom", iso, "-boot", "order=d"])
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as vm:
-        def wait_for(marker, timeout=60):
+        def wait_for(marker, timeout=60, start=0):
             deadline = time.monotonic() + timeout
             while time.monotonic() < deadline and vm.poll() is None:
-                if log.exists() and marker in log.read_bytes():
+                if log.exists() and marker in log.read_bytes()[start:]:
                     return
                 time.sleep(0.2)
             if log.exists():
@@ -164,7 +164,17 @@ def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, befor
             if mode == "uki":
                 wait_for(b"Run /init as init process", 90)
                 return
+            wait_for(b"Run scinstall to install Fossa64")
             wait_for(b"/% ")
+            if mode == "cancel":
+                for char in "scinstall":
+                    key(char)
+                key("ret")
+                wait_for(b"Erase entire disk: select target")
+                key("esc")
+                wait_for(b"Installation cancelled")
+                # The prepared-partition cancellation must produce a new message.
+                first_cancel = log.stat().st_size
             for char in "scinstall --dual":
                 key({" ": "spc", "-": "minus"}.get(char, char))
             key("ret")
@@ -178,8 +188,7 @@ def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, befor
             wait_for(b"FORMAT nvme0n1p3 nvme0n1p4")
             if mode == "cancel":
                 key("esc")
-                wait_for(b"Installation cancelled")
-
+                wait_for(b"Installation cancelled", start=first_cancel)
                 return
             if before_confirm:
                 before_confirm()
