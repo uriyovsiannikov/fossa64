@@ -199,20 +199,19 @@ static int check_reservations(const struct pkg_archive *package)
 			result = 1;
 			break;
 		}
-		for (uint32_t i = 0; i < package->count && !result; i++) {
-			for (uint32_t j = 0; j < other.count; j++) {
-				const char *ours = package->files[i].path;
-				const char *theirs = other.files[j].path;
-				size_t a = strlen(ours), b = strlen(theirs);
-				size_t shorter = a < b ? a : b;
-				if (memcmp(ours, theirs, shorter) == 0 &&
-				    (a == b || (a < b ? theirs[a] : ours[b]) == '/')) {
-					fprintf(stderr, "pkg: /%s is reserved by %s\n",
-					    package->files[i].path, name);
-					result = 1;
-					break;
-				}
+		uint32_t i = 0, j = 0;
+		while (i < package->count && j < other.count) {
+			const char *ours = package->files[i].path;
+			const char *theirs = other.files[j].path;
+			if (pkg_path_conflict(ours, theirs)) {
+				fprintf(stderr, "pkg: /%s is reserved by %s\n", ours, name);
+				result = 1;
+				break;
 			}
+			if (pkg_path_compare(ours, theirs) < 0)
+				i++;
+			else
+				j++;
 		}
 		pkg_archive_release(&other);
 		free(bytes);
@@ -486,7 +485,7 @@ static int install_remote(const char *name)
 	printf("Downloading %s %s (%u bytes)\n", entry->name, entry->version,
 	       entry->size);
 	size_t size;
-	uint8_t *bytes = pkg_http_get(repository, path, PKG_MAX_SIZE, &size, true);
+	uint8_t *bytes = pkg_http_get(repository, path, entry->size, &size, true);
 	if (!bytes)
 		return 1;
 	uint8_t hash[32];
@@ -518,7 +517,7 @@ static int download_entry(const struct pkg_index_entry *entry,
 	snprintf(path, sizeof(path), "/packages/%s", entry->filename);
 	printf("Downloading %s %s (%u bytes)\n", entry->name, entry->version,
 	       entry->size);
-	*bytes = pkg_http_get(repository, path, PKG_MAX_SIZE, size, true);
+	*bytes = pkg_http_get(repository, path, entry->size, size, true);
 	if (!*bytes)
 		return 1;
 	uint8_t hash[32];
@@ -535,9 +534,17 @@ static int download_entry(const struct pkg_index_entry *entry,
 static int package_owns_path(const struct pkg_archive *package,
 			     const char *path)
 {
-	for (uint32_t i = 0; i < package->count; i++)
-		if (!strcmp(package->files[i].path, path))
-			return (int)i + 1;
+	uint32_t lo = 0, hi = package->count;
+	while (lo < hi) {
+		uint32_t mid = lo + (hi - lo) / 2;
+		int order = pkg_path_compare(package->files[mid].path, path);
+		if (!order)
+			return (int)mid + 1;
+		if (order < 0)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
 	return 0;
 }
 

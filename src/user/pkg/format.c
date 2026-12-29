@@ -62,6 +62,34 @@ int pkg_path(const char *path)
 	}
 	return 1;
 }
+// Sort '/' before any nonempty component character. This keeps a file
+// adjacent to its first descendant even when names like "x-1" also exist.
+int pkg_path_compare(const char *a, const char *b)
+{
+	while (*a && *a == *b) {
+		a++;
+		b++;
+	}
+	int left = *a == '/' ? 1 : (unsigned char)*a;
+	int right = *b == '/' ? 1 : (unsigned char)*b;
+	return left - right;
+}
+
+int pkg_path_conflict(const char *a, const char *b)
+{
+	while (*a && *a == *b) {
+		a++;
+		b++;
+	}
+	return (!*a && (!*b || *b == '/')) || (!*b && *a == '/');
+}
+
+static int compare_files(const void *a, const void *b)
+{
+	return pkg_path_compare(((const struct pkg_file *)a)->path,
+				((const struct pkg_file *)b)->path);
+}
+
 void pkg_archive_release(struct pkg_archive *archive)
 {
 	free(archive->files);
@@ -72,6 +100,7 @@ static const char *parse_files(const uint8_t *bytes, size_t size, int record,
 	struct pkg_archive *out)
 {
 	size_t offset = PKG_HEADER_SIZE;
+	size_t total = PKG_HEADER_SIZE + out->count * PKG_ENTRY_SIZE;
 	for (uint32_t i = 0; i < out->count; i++) {
 		if (size - offset < PKG_ENTRY_SIZE)
 			return "truncated file header";
@@ -85,17 +114,9 @@ static const char *parse_files(const uint8_t *bytes, size_t size, int record,
 			return "unsafe package path";
 		if (f->mode != 0644 && f->mode != 0755)
 			return "unsupported file mode";
-		if (f->size > PKG_MAX_SIZE)
-			return "file exceeds size limit";
-		for (uint32_t j = 0; j < i; j++) {
-			const char *a = out->files[j].path;
-			size_t an = strlen(a), bn = strlen(f->path);
-			if (!strcmp(a, f->path) ||
-			    (an < bn && !strncmp(a, f->path, an) &&
-			     f->path[an] == '/') ||
-			    (bn < an && !strncmp(a, f->path, bn) && a[bn] == '/'))
-				return "duplicate or conflicting package paths";
-		}
+		if (f->size > PKG_MAX_SIZE - total)
+			return "file data exceeds archive length range";
+		total += f->size;
 		offset += PKG_ENTRY_SIZE;
 		f->data = record ? NULL : bytes + offset;
 		if (!record) {
@@ -108,7 +129,13 @@ static const char *parse_files(const uint8_t *bytes, size_t size, int record,
 			offset += f->size;
 		}
 	}
-	return offset == size ? NULL : "unexpected trailing data";
+	if (offset != size)
+		return "unexpected trailing data";
+	qsort(out->files, out->count, sizeof(*out->files), compare_files);
+	for (uint32_t i = 1; i < out->count; i++)
+		if (pkg_path_conflict(out->files[i - 1].path, out->files[i].path))
+			return "duplicate or conflicting package paths";
+	return NULL;
 }
 
 const char *pkg_parse(const uint8_t *bytes, size_t size, int record,
@@ -132,7 +159,7 @@ const char *pkg_parse(const uint8_t *bytes, size_t size, int record,
 	    !pkg_identifier(out->version, PKG_VERSION_SIZE) ||
 	    !printable(out->description, PKG_DESCRIPTION_SIZE))
 		return "invalid package metadata";
-	if (!out->count || out->count > PKG_MAX_FILES ||
+	if (!out->count ||
 	    out->count > (size - PKG_HEADER_SIZE) / PKG_ENTRY_SIZE)
 		return "invalid package file count";
 	out->files = calloc(out->count, sizeof(*out->files));

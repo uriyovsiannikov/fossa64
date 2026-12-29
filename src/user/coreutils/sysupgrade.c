@@ -80,7 +80,7 @@ static int fetch_release(struct pkg_archive *archive, uint8_t **package_bytes)
 			selected = &entries[i];
 	if (!selected) { fputs("sysupgrade: no os-kernel release in repository\n", stderr); goto done; }
 	snprintf(package_path, sizeof(package_path), "/packages/%s", selected->filename);
-	bytes = pkg_http_get(repo, package_path, PKG_MAX_SIZE, &package_size, true);
+	bytes = pkg_http_get(repo, package_path, selected->size, &package_size, true);
 	if (!bytes || package_size != selected->size) goto done;
 	uint8_t digest[32]; char hex[65];
 	pkg_sha256(bytes, package_size, digest); pkg_hex(digest, hex);

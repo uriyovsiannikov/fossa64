@@ -2,9 +2,10 @@
 #define FOSSA64_PKG_FORMAT_H
 #include <stddef.h>
 #include <stdint.h>
-// static GTK/XFCE executables exceed 16 MiB even without debug sections
-#define PKG_MAX_SIZE (64U * 1024U * 1024U)
-#define PKG_MAX_FILES 1024U
+// OSPKG001 stores its total byte length as a little-endian uint32_t.
+// File headers count towards that length, including for empty files.
+#define PKG_MAX_SIZE UINT32_MAX
+#define PKG_MAX_FILES ((PKG_MAX_SIZE - PKG_HEADER_SIZE) / PKG_ENTRY_SIZE)
 #define PKG_MAX_PACKAGES 256U
 #define PKG_HEADER_SIZE 304U
 #define PKG_ENTRY_SIZE 232U
@@ -36,6 +37,9 @@ uint32_t pkg_u32(const uint8_t *);
 void pkg_put_u32(uint8_t *, uint32_t);
 int pkg_identifier(const char *, size_t);
 int pkg_path(const char *);
+// Parsed file tables are in component order, with parents before descendants.
+int pkg_path_compare(const char *, const char *);
+int pkg_path_conflict(const char *, const char *);
 // parsers return NULL on success, a constant diagnostic on failure.
 // a successful pkg_parse owns a file table; release it before parsing again.
 // input bytes must outlive the parsed archive. failure leaves no allocation
