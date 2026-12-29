@@ -77,7 +77,7 @@ After ALIVE, the diagnostic submits one `ECHO_CMD` if RF kill is clear.
 the four bytes sent by the host. The DMA buffers stay reserved through shutdown.
 
 Build `make live-iso IWL_FW_DIR=src/build/iwl-fw` and choose
-**OpenSillicon Live (Intel Wi-Fi firmware test)** in Limine on the matching
+**Fossa64 Live (Intel Wi-Fi firmware test)** in Limine on the matching
 laptop. On an installed system use `iwl-selfload` on the Limine kernel command
 line. A regular boot runs the read-only probe. The self-load diagnostic uses polled interrupt
 causes, stops DMA after the test and disables PCI bus mastering. It keeps
@@ -87,7 +87,7 @@ before network interface setup.
 ## One-shot passive scan
 
 Build `make live-iso IWL_FW_DIR=src/build/iwl-fw` with the files above.
-Select **OpenSillicon Live (Intel AX201 passive scan)** or pass `iwl-scan`
+Select **Fossa64 Live (Intel AX201 passive scan)** or pass `iwl-scan`
 on the installed kernel command line. This takes precedence over
 `iwl-selfload`. Use trusted firmware on the matching BZ-HR machine.
 This mode enables PCI bus mastering and records nearby network names
@@ -120,9 +120,9 @@ and [receive descriptors](https://github.com/torvalds/linux/blob/v6.16/drivers/n
 
 ## Persistent station (experimental)
 
-With firmware included, the first **OpenSillicon Live** and **Weston Live
+With firmware included, the first **Fossa64 Live** and **Weston Live
 (Intel 7d51)** entries pass `iwl-wlan` automatically. The Weston GuC polling
-entry and **OpenSillicon Live (without Wi-Fi)** omit it. For a custom entry,
+entry and **Fossa64 Live (without Wi-Fi)** omit it. For a custom entry,
 add `iwl-wlan` to the kernel command line. This profile takes the single CycloneTCP network
 slot before wired NICs and pins the PCI and DMA resources until reboot.
 Wait for `iwlprobe: wlan0 ready, radio online`. The two diagnostic modes

@@ -756,19 +756,19 @@ $(BUILD_DIR)/fossa64.iso $(BUILD_DIR)/fossa64-live.iso $(PCC_IMAGES): \
 	fi; \
 	if [ -n '$(filter $(PCC_IMAGES),$@)' ]; then \
 		cp '$(BUILD_DIR)/$(PCC_FILE)' "$$tree/boot/$(PCC_FILE)"; \
-		{ printf 'timeout: 0\n'; entry 'OpenSillicon$(if $(filter $(LIVE_IMAGES),$@), Live) (PCC $(PCC_MODE))' '$(strip pcc=$(PCC_MODE) $(PCC_OPTIONS) $(PCC_BOOT_FLAG))'; \
+		{ printf 'timeout: 0\n'; entry 'Fossa64$(if $(filter $(LIVE_IMAGES),$@), Live) (PCC $(PCC_MODE))' '$(strip pcc=$(PCC_MODE) $(PCC_OPTIONS) $(PCC_BOOT_FLAG))'; \
 		  printf '    module_path: boot():/boot/$(PCC_FILE)\n    module_string: net/pcc\n'; } > "$$tree/limine.conf"; \
 	elif [ '$(@F)' = fossa64-live.iso ]; then \
-		{ printf 'timeout: 10\n'; entry 'OpenSillicon Live' '$(if $(IWL_FW_FILES),iwl-wlan)'; \
+		{ printf 'timeout: 10\n'; entry 'Fossa64 Live' '$(if $(IWL_FW_FILES),iwl-wlan)'; \
 		  if [ -n '$(IWL_FW_FILES)' ]; then \
-		      entry 'OpenSillicon Live (without Wi-Fi)' ''; \
-		      entry 'OpenSillicon Live (Intel Wi-Fi firmware test)' iwl-selfload; \
-		      entry 'OpenSillicon Live (Intel AX201 passive scan)' iwl-scan; \
+		      entry 'Fossa64 Live (without Wi-Fi)' ''; \
+		      entry 'Fossa64 Live (Intel Wi-Fi firmware test)' iwl-selfload; \
+		      entry 'Fossa64 Live (Intel AX201 passive scan)' iwl-scan; \
 		  fi; \
-		  entry 'OpenSillicon Dual Boot (prepared partitions)' installer-dual; \
-		  entry 'OpenSillicon Installer (erase whole disk)' installer; } > "$$tree/limine.conf"; \
+		  entry 'Fossa64 Dual Boot (prepared partitions)' installer-dual; \
+		  entry 'Fossa64 Installer (erase whole disk)' installer; } > "$$tree/limine.conf"; \
 	else \
-		{ printf 'timeout: 10\n'; entry OpenSillicon ''; } > "$$tree/limine.conf"; \
+		{ printf 'timeout: 10\n'; entry Fossa64 ''; } > "$$tree/limine.conf"; \
 	fi; \
 	$(XORRISO) -as mkisofs -R -r -J \
 		--efi-boot limine/limine-uefi-cd.bin \

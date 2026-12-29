@@ -38,8 +38,8 @@ from each partition's unique PARTUUID.
 | --- | --- | --- | --- |
 | nvme0n1p1 | Existing Linux EFI | Unchanged | Leave unchanged |
 | nvme0n1p2 | Existing Linux Btrfs | After manual resizing | Leave unchanged |
-| nvme0n1p3 | New opensillicon EFI | 512 MiB | `c12a7328-f81f-11d2-ba4b-00a0c93ec93b` |
-| nvme0n1p4 | New opensillicon root | 64 GiB | `53494c46-5300-4000-8000-4f50454e5349` |
+| nvme0n1p3 | New Fossa64 EFI | 512 MiB | `c12a7328-f81f-11d2-ba4b-00a0c93ec93b` |
+| nvme0n1p4 | New Fossa64 root | 64 GiB | `53494c46-5300-4000-8000-4f50454e5349` |
 
 Create the last two partitions only in unallocated space. Leave both
 unformatted. Use a root size divisible by 4096 bytes. Check the disk,
@@ -58,7 +58,7 @@ The EFI formatter also requires a start LBA that fits in 32 bits.
 ## Install from Live USB
 
 1. Build with `make live-iso` and boot `src/build/fossa64-live.iso` in UEFI mode.
-2. Select **OpenSillicon Dual Boot (prepared partitions)**. The separate
+2. Select **Fossa64 Dual Boot (prepared partitions)**. The separate
    **erase whole disk** entry destroys existing partitions.
 3. Select the disk. Compare both proposed device names and sizes with the
    Linux layout. Cancel if either target contains data you need.
@@ -90,13 +90,13 @@ The menu holds up to eight external entries. Paths may contain ASCII
 letters, digits, spaces, dots, underscores, plus signs and hyphens, up to
 191 bytes including separators. The scanner reads up to 4096 sectors per
 partition and descends up to six directory levels including EFI.
-OpenSillicon remains the default after ten seconds. When loaders are found,
-Reboot and Shutdown follow them. Otherwise only OpenSillicon appears.
+Fossa64 remains the default after ten seconds. When loaders are found,
+Reboot and Shutdown follow them. Otherwise only Fossa64 appears.
 
 A directly launched UKI must supply its own initramfs and required kernel
 arguments. Options from the original Linux boot menu will not be inherited.
 Keep the original boot entry available and test both choices before
-changing the firmware default. OpenSillicon updates preserve the menu.
+changing the firmware default. Fossa64 updates preserve the menu.
 If a Linux update renames or moves an image, adjust the corresponding
 path in `/EFI/BOOT/limine.conf` on the new ESP.
 
@@ -114,7 +114,7 @@ with create-only mode to preserve the default boot order.
 
 ```sh
 sudo efibootmgr -v
-sudo efibootmgr -C -d /dev/nvme0n1 -p 3 -L OpenSillicon -l '\EFI\BOOT\BOOTX64.EFI'
+sudo efibootmgr -C -d /dev/nvme0n1 -p 3 -L Fossa64 -l '\EFI\BOOT\BOOTX64.EFI'
 sudo efibootmgr -v
 ```
 
@@ -136,10 +136,10 @@ kernel image before running `make dual-check`. This variant uses GNU
 objcopy and the systemd EFI stub (override its path with `ARCH_TEST_STUB`)
 to build a temporary UKI in a vendor directory with a private initramfs.
 It checks the menu order and duplicate filtering, verifies Linux reaches
-the init process, then tests both firmware actions and OpenSillicon.
+the init process, then tests both firmware actions and Fossa64.
 Only the Linux boot uses a temporary overlay because systemd-stub can
 update its own ESP seed files. All writes by the installer, firmware
-actions and OpenSillicon are included in the comparison.
+actions and Fossa64 are included in the comparison.
 Without that variable the test checks the single-entry fallback.
 
 
