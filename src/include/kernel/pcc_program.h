@@ -27,5 +27,8 @@ struct pcc_program {
 
 /* Private scratch space, never a published program. Failure clears count. */
 bool pcc_verify(struct pcc_program *out, const void *image, size_t size);
+/* Only evaluate a private or immutable successfully verified program. */
+bool pcc_evaluate(const struct pcc_program *program, const uint8_t *data,
+    size_t length);
 
 #endif

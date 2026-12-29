@@ -58,7 +58,8 @@ iwl-check: $(CYCLONE_STACK_OBJECTS) $(if $(IWL_FW_DIR),root)
 	@test -n "$(IWL_FW_DIR)" || { echo "Set IWL_FW_DIR to the firmware directory"; exit 1; }
 	$(IWL_TEST_CC) -DKERNEL_SPINLOCK_HOST_TEST $(IWL_DIR)/transport.c $(IWL_DIR)/scan.c $(IWL_DIR)/probe.c $(IWL_DIR)/radio.c $(IWL_DIR)/firmware.c \
 		$(IWL_DIR)/test_probe.c $(IWL_DIR)/stage.c $(IWL_DIR)/queues.c $(IWL_DIR)/context.c \
-		$(IWL_DIR)/boot.c src/kernel/mm/dma.c $(IWL_DIR)/station.c src/kernel/net/core/netdev.c src/kernel/net/core/netbuf.c src/kernel/net/core/pcc.c \
+		$(IWL_DIR)/boot.c src/kernel/mm/dma.c $(IWL_DIR)/station.c src/kernel/net/core/netdev.c src/kernel/net/core/netbuf.c \
+		src/kernel/net/core/pcc.c src/kernel/core/pcc/program.c \
 		$(IWL_TEST_CRYPTO) -DCYCLONE_HOST_TEST -ffunction-sections -fdata-sections -Wl,--gc-sections -no-pie \
 		-I$(CYCLONE_PORT_ROOT) -I$(CYCLONE_TCP_ROOT) -I$(CYCLONE_COMMON_ROOT) \
 		$(CYCLONE_PORT_ROOT)/cyclone_net.c $(CYCLONE_STACK_OBJECTS) -lcrypto -o $(BUILD_DIR)/test_iwl

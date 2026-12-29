@@ -485,6 +485,9 @@ $(BUILD_DIR)/pcc_native.o: src/kernel/module/pcc_native.c src/include/kernel/pcc
 		src/include/kernel/pcc_program.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
 
+$(BUILD_DIR)/pcc_program.o: src/kernel/core/pcc/program.c src/include/kernel/pcc_program.h | $(BUILD_DIR)
+	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+
 $(BUILD_DIR)/pcc.o: src/kernel/net/core/pcc.c src/include/kernel/pcc.h \
 		src/include/kernel/pcc_program.h src/include/kernel/pcc_native.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
@@ -619,7 +622,7 @@ KERNEL_OBJECTS := $(BUILD_DIR)/main.o $(BUILD_DIR)/boot.o $(BUILD_DIR)/boot_entr
 	$(BUILD_DIR)/nouveau_display.o $(BUILD_DIR)/nouveau_display_pci.o \
 	$(BUILD_DIR)/nouveau_memory.o $(BUILD_DIR)/nouveau_memory_dma.o \
 	$(BUILD_DIR)/nouveau_vram.o $(BUILD_DIR)/nouveau_vram_pci.o $(BUILD_DIR)/nouveau_vram_pool.o $(BUILD_DIR)/nouveau_channel.o $(BUILD_DIR)/nouveau_channel_pci.o $(BUILD_DIR)/nouveau_upload.o $(BUILD_DIR)/nouveau_engine.o $(BUILD_DIR)/nouveau_engine_pci.o $(BUILD_DIR)/nouveau_upload_pci.o $(BUILD_DIR)/nouveau_supervisor.o $(BUILD_DIR)/nouveau_pll.o \
-	$(BUILD_DIR)/dma_ring.o $(BUILD_DIR)/netbuf.o $(BUILD_DIR)/netdev.o $(BUILD_DIR)/pcc.o \
+	$(BUILD_DIR)/dma_ring.o $(BUILD_DIR)/netbuf.o $(BUILD_DIR)/netdev.o $(BUILD_DIR)/pcc_program.o $(BUILD_DIR)/pcc.o \
 	$(BUILD_DIR)/udp_socket.o $(BUILD_DIR)/tcp_socket.o \
 	$(BUILD_DIR)/network_service.o \
 	$(BUILD_DIR)/cyclone/cyclone_net.o $(CYCLONE_STACK_OBJECTS) \
@@ -755,10 +758,11 @@ check-pcc: | $(BUILD_DIR)
 	python3 -B src/tools/packers/test_pcc.py
 	python3 src/tools/packers/pcc.py src/kernel/net/core/ethernet.filter $(BUILD_DIR)/test.pcc
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include \
-		$(addprefix src/kernel/net/core/,test_pcc.c pcc.c netdev.c netbuf.c) -o $(BUILD_DIR)/test-pcc
+		$(addprefix src/kernel/net/core/,test_pcc.c pcc.c netdev.c netbuf.c) \
+		src/kernel/core/pcc/program.c -o $(BUILD_DIR)/test-pcc
 	$(BUILD_DIR)/test-pcc $(BUILD_DIR)/test.pcc
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include \
-		src/kernel/net/core/test_pcc_contract.c src/kernel/net/core/pcc.c \
+		src/kernel/net/core/test_pcc_contract.c src/kernel/core/pcc/program.c \
 		-o $(BUILD_DIR)/test-pcc-contract
 	$(BUILD_DIR)/test-pcc-contract
 
@@ -766,7 +770,7 @@ check-pcc: | $(BUILD_DIR)
 check-pcc-native: | $(BUILD_DIR)
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include \
 		src/kernel/module/test_pcc_native.c src/kernel/module/pcc_native.c \
-		src/kernel/net/core/pcc.c -o $(BUILD_DIR)/test-pcc-native
+		src/kernel/net/core/pcc.c src/kernel/core/pcc/program.c -o $(BUILD_DIR)/test-pcc-native
 	python3 -B src/tools/packers/test_pcc_native.py $(BUILD_DIR)/test-pcc-native
 
 .PHONY: check-pcc-boot check-pcc-native-boot
