@@ -246,6 +246,8 @@ long __os_syscall(long n,long a,long b,long c,long d,long e,long f)
   if(!r && c) *(uint64_t *)c=previous >> 1;
   return r;
  }
+ // Native credentials have only primary IDs and no supplementary groups.
+ case SYS_getgroups: return (int)a < 0 ? -EINVAL : 0;
  case SYS_getuid: case SYS_geteuid: case SYS_getgid: case SYS_getegid: {
   struct os_credentials creds;
   long r=call(SYSCALL_GETCREDENTIALS,(long)&creds,0,0,0,0,0);

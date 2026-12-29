@@ -1368,6 +1368,9 @@ static int process_check(void)
  CHECK(sigismember(&current,SIGUSR1)==1);
  CHECK(sigprocmask(SIG_SETMASK,&old,NULL)==0);
  CHECK(getuid()==0 && geteuid()==0 && getgid()==0 && getegid()==0);
+ gid_t group=42;
+ CHECK(getgroups(0,NULL)==0 && getgroups(1,&group)==0 && group==42);
+ CHECK(getgroups(-1,&group)==-1 && errno==EINVAL);
  CHECK(seteuid(0)==0 && setegid(0)==0);
  CHECK(setresuid((uid_t)-1,0,(uid_t)-1)==0);
  CHECK(setresgid((gid_t)-1,0,(gid_t)-1)==0);
