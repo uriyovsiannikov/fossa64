@@ -1,0 +1,91 @@
+--- a/hw/vfb/InitInput.c
++++ b/hw/vfb/InitInput.c
+@@ -124,6 +124,9 @@
+ #undef NAXES
+ }
+ 
++void fossa_start(DeviceIntPtr, DeviceIntPtr);
++void fossa_stop(void);
++
+ void
+ InitInput(int argc, char *argv[])
+ {
+@@ -137,10 +140,12 @@
+     xiclass = MakeAtom(XI_KEYBOARD, sizeof(XI_KEYBOARD) - 1, TRUE);
+     AssignTypeAndName(k, xiclass, "Xvfb keyboard");
+     (void) mieqInit();
++    fossa_start(p, k);
+ }
+ 
+ void
+ CloseInput(void)
+ {
++    fossa_stop();
+     mieqFini();
+ }
+--- a/hw/vfb/meson.build
++++ b/hw/vfb/meson.build
+@@ -1,5 +1,6 @@
+ srcs = [
+     'InitInput.c',
++    'fossa.c',
+     'InitOutput.c',
+     '../../mi/miinitext.c',
+     '../../mi/miinitext.h',
+--- a/xkb/ddxLoad.c
++++ b/xkb/ddxLoad.c
+@@ -462,23 +462,16 @@
+ XkbCompileKeymapForDevice(DeviceIntPtr dev, XkbRMLVOSet * rmlvo, int need)
+ {
+     XkbDescPtr xkb = NULL;
+-    unsigned int provided;
+-    XkbComponentNamesRec kccgst = { 0 };
+-    char name[PATH_MAX];
+-
+-    if (XkbRMLVOtoKcCGST(dev, rmlvo, &kccgst)) {
+-        provided =
+-            XkbDDXLoadKeymapByNames(dev, &kccgst, XkmAllIndicesMask, need, &xkb,
+-                                    name, PATH_MAX);
+-        if ((need & provided) != need) {
+-            if (xkb) {
+-                XkbFreeKeyboard(xkb, 0, TRUE);
+-                xkb = NULL;
+-            }
+-        }
++    /* The guest has no shell pipeline for spawning xkbcomp. */
++    FILE *file = fopen("/usr/share/X11/xkb/fossa.xkm", "rb");
++    if (!file)
++        return NULL;
++    unsigned missing = XkmReadFile(file, need, XkmAllIndicesMask, &xkb);
++    fclose(file);
++    if (xkb && (need & missing)) {
++        XkbFreeKeyboard(xkb, 0, TRUE);
++        return NULL;
+     }
+-
+-    XkbFreeComponentNames(&kccgst, FALSE);
+     return xkb;
+ }
+ 
+--- a/include/meson.build
++++ b/include/meson.build
+@@ -143,7 +143,7 @@
+ conf_data.set('HAVE_ARC4RANDOM_BUF', cc.has_function('arc4random_buf', dependencies: libbsd_dep) ? '1' : false)
+ conf_data.set('HAVE_BACKTRACE', cc.has_function('backtrace') ? '1' : false)
+ conf_data.set('HAVE_CBRT', cc.has_function('cbrt') ? '1' : false)
+-conf_data.set('HAVE_EPOLL_CREATE1', cc.has_function('epoll_create1') ? '1' : false)
++conf_data.set('HAVE_EPOLL_CREATE1', false)
+ conf_data.set('HAVE_GETUID', cc.has_function('getuid') ? '1' : false)
+ conf_data.set('HAVE_GETEUID', cc.has_function('geteuid') ? '1' : false)
+ conf_data.set('HAVE_ISASTREAM', cc.has_function('isastream') ? '1' : false)
+--- a/os/osinit.c
++++ b/os/osinit.c
+@@ -170,7 +170,7 @@
+ #endif
+ 
+     if (!been_here) {
+-#if !defined(WIN32) || defined(__CYGWIN__)
++#if !defined(__Fossa64__) && (!defined(WIN32) || defined(__CYGWIN__))
+         struct sigaction act, oact;
+         int i;
+ 
