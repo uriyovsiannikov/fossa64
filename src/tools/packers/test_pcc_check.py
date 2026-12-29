@@ -80,7 +80,25 @@ def check(checker, work):
     expect(0, "guards=1", "--requires", files, "--elf", image)
     expect(0, "guards=1", "--requires", net, "--elf", image)
     expect(1, "candidate permits OPENAT", "--requires", deny, "--elf", image)
-    expect(1, "missing executable policy", "--elf", emit("plain", executable(b"")))
+    plain = emit("plain", executable(b""))
+    expect(1, "missing executable policy", "--elf", plain)
+    expect(0, "guards=1", "--launch", files, plain)
+    expect(0, "guards=1", "--requires", files, "--launch", net, image)
+    expect(1, "missing executable policy", "--requires", files, "--launch", files, plain)
+    expect(1, "candidate permits OPENAT", "--requires", deny, "--launch", deny, image)
+    expect(1, "invalid launch policy", "--launch", required, image)
+    expect(1, "launcher denies EXECVE", "--launch", policy("reader"), image)
+    expect(1, "invalid executable", "--launch", files, required)
+    expect(2, "usage", "--launch", files)
+
+    # A default-allow note preserves all sixteen guards on unassigned slots.
+    # Its OPENAT guard fits only if the launcher has at least one free slot.
+    guarded = emit("guarded.elf", executable(note(files.read_bytes())))
+    for count, code, message in ((15, 0, "guards=16"), (16, 1, "combined guard limit")):
+        source = "short 49 drop\n" + "".join(f"eq 0 {200+i} g\n" for i in range(count))
+        source += "accept\ng: require 0 1 0 drop\naccept\ndrop: drop"
+        launcher = emit("guarded.psc", assemble_syscalls(source))
+        expect(code, message, "--launch", launcher, guarded)
     for bad in (current + current, current[:-1], note(strong), note(reader, b"fossa64\0"),
                 note(reader, b"Fossa64"), note(reader, b"Fossa64\0more\0")):
         expect(1, "invalid executable", "--elf", emit("bad-note", executable(bad)))
