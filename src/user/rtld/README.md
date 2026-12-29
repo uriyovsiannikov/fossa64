@@ -1,4 +1,4 @@
-# OpenSillicon x86-64 runtime linker
+# Fossa64 x86-64 runtime linker
 
 Build the SDK with `make musl`. Build a program from the repository root with
 `src/build/musl/sysroot/bin/musl-gcc hello.c -o hello`. Use `-no-pie` for
@@ -6,7 +6,7 @@ a dynamic ET_EXEC when linking legacy non-PIC archives. For a DSO use
 `-shared -fPIC -Wl,-soname,libexample.so.1` and install the file under its
 SONAME. The native package link flags live in `src/mk/dynamic.flags`.
 
-The kernel validates PT_INTERP against `/libexec/ld-opensillicon.so.1` and
+The kernel validates PT_INTERP against `/libexec/ld-fossa64.so.1` and
 maps the executable and interpreter into a single new address space before
 committing exec. PIE loads at 0x40000000 and the interpreter at 0x4000000000.
 These fixed biases do not provide ASLR. AT_PHDR and AT_ENTRY describe the
