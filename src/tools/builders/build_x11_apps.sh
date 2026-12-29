@@ -28,6 +28,14 @@ if [ "${1:-full}" = relink ]; then
     exit 0
 fi
 
+# Autotools does not track compiler flags or resource prefix changes.
+# Invalidate its generated objects on a full build under the X11 lock.
+for dir in "$root"/src/build/x11/libX* "$root"/src/build/x11/libICE \
+    "$root"/src/build/x11/libSM "$root"/src/build/x11/libxcb; do
+    [ -d "$dir" ] || continue
+    find "$dir" -type f \( -name '*.o' -o -name '*.lo' \) -delete
+done
+
 build_autotools() {
 	name=$1
 	shift
@@ -159,7 +167,7 @@ CPPFLAGS="$xterm_cpp" CFLAGS="$common_c" LDFLAGS="$xterm_ld" \
 	--disable-tek4014 --disable-wide-chars --disable-openpty --disable-regex \
 	--disable-tcap-query --disable-tcap-fkeys --disable-pty-handshake \
 	--with-app-defaults=/etc/X11/app-defaults
-rm -f xterm
+rm -f xterm ./*.o
 build_component "PKG xterm" make -j2 LIBS="-Wl,--start-group $root/src/build/musl/sysroot/lib/libc.so.1 $prefix/lib/libi18n.a -lXaw7 -lXmu -lXt -lSM -lICE -lXext -lX11 -lxcb -lXau -lXpm $root/src/build/nano/ncurses/lib/libncurses.a -Wl,--end-group -lgcc"
 
 sh "$root/src/tools/builders/build_feh.sh"
