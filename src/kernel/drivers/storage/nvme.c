@@ -272,7 +272,6 @@ nvme_discover(const struct pci_device_info *pci)
 	bool pinned = false;
 	if (!pci_device_claim(pci, &c->lease))
 		return;
-	klog("nvme: probing PCI controller\n");
 	if (!pci_bar_probe_size(&c->lease, 0, &bar) || bar.prefetchable ||
 	    bar.aperture_size < 8192 || !pci_mmio_map(&c->lease, &bar, 0,
 	    bar.aperture_size < 16384 ? 8192 : 16384, &c->mapping))

@@ -142,10 +142,6 @@ probe_device(const struct pci_device_info *device, void *context)
 	if (status == NOUVEAU_PROBE_OK) {
 		klog(" "); klog(result.identity.name); klog(" NV");
 		log_hex(result.identity.chipset, 3);
-		klog(" BOOT0=0x"); log_hex(result.identity.boot0, 8);
-		klog(" BAR0=0x"); log_hex(result.bar0_base, 16);
-		klog(" size=0x"); log_hex(result.bar0_size, 16);
-		klog(" crystal_khz="); klog_u64(result.crystal_khz);
 		klog(result.identity.chipset == 0x137 ?
 		    " [GP107 target; probe only]" : " [probe only]");
 	}
@@ -157,7 +153,6 @@ void
 nouveau_boot_probe(bool bios_enabled, bool edid_enabled, bool display_enabled)
 {
 	struct boot_probe_options options = {bios_enabled, edid_enabled, display_enabled};
-	klog("nouveau: NVKM identification probe (no modesetting)\n");
 	if (!pci_enumerate(probe_device, &options))
 		klog("nouveau: PCI enumeration failed\n");
 }
