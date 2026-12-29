@@ -33,7 +33,32 @@ read_image(const char *path)
 }
 
 static int
-syscalls(int count, char **paths)
+check_requirements(const struct pcc_syscalls *policy, const char *path)
+{
+	struct pcc_syscalls required = {0};
+	size_t size = read_image(path);
+	if (!size || !pcc_syscall_restrict(&required, input, size)) {
+		fprintf(stderr, "%s: invalid required policy\n", path);
+		return 1;
+	}
+	struct pcc_counterexample witness;
+	if (pcc_syscall_refines(policy, &required, &witness))
+		return 0;
+	if (!policy->active) {
+		fputs("missing executable policy\n", stderr);
+		return 1;
+	}
+	const char *name = names[witness.number];
+	fprintf(stderr, "contract mismatch: candidate permits %s[%u](",
+	    name ? name : "unknown", witness.number);
+	for (size_t i = 0; i < OS_PCC_ARGUMENTS; i++)
+		fprintf(stderr, "%s0x%" PRIx64, i ? ", " : "", witness.arguments[i]);
+	fputs(")\n", stderr);
+	return 1;
+}
+
+static int
+syscalls(int count, char **paths, const char *contract)
 {
 	struct pcc_syscalls policy = {0};
 	for (int i = 0; i < count; i++) {
@@ -45,6 +70,8 @@ syscalls(int count, char **paths)
 			return 1;
 		}
 	}
+	if (contract && check_requirements(&policy, contract))
+		return 1;
 	printf("PSC verified files=%d guards=%zu blocked=", count, policy.count);
 	bool listed = false;
 	for (unsigned int i = 0; i < 256; i++) {
@@ -96,12 +123,14 @@ ethernet(const char *path, bool native, bool contract)
 int
 main(int argc, char **argv)
 {
+	if (argc >= 5 && !strcmp(argv[1], "--requires") && !strcmp(argv[3], "--syscalls"))
+		return syscalls(argc - 4, argv + 4, argv[2]);
 	if (argc >= 3 && !strcmp(argv[1], "--syscalls"))
-		return syscalls(argc - 2, argv + 2);
+		return syscalls(argc - 2, argv + 2, NULL);
 	if ((argc == 3 || (argc == 4 && !strcmp(argv[2], "--ipv4-arp"))) &&
 	    (!strcmp(argv[1], "--rx") || !strcmp(argv[1], "--native")))
 		return ethernet(argv[argc - 1], !strcmp(argv[1], "--native"), argc == 4);
 	fputs("usage: pcc-check (--rx | --native) [--ipv4-arp] file\n"
-	    "       pcc-check --syscalls file.psc [file.psc ...]\n", stderr);
+	    "       pcc-check [--requires contract.psc] --syscalls file.psc [file.psc ...]\n", stderr);
 	return 2;
 }
