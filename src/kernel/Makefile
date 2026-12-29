@@ -12,7 +12,7 @@ CYCLONE_STACK_SOURCES := core/net.c core/net_mem.c core/net_misc.c core/nic.c \
 CYCLONE_STACK_OBJECTS := $(addprefix $(BUILD_DIR)/cyclone/,$(CYCLONE_STACK_SOURCES:.c=.o)) \
 	$(BUILD_DIR)/cyclone/common/cpu_endian.o
 
-$(BUILD_DIR)/cyclone/cyclone_net.o: src/kernel/net/cyclonetcp/fossa64/cyclone_net.c \
+$(BUILD_DIR)/cyclone/fossa64/cyclone_net.o: src/kernel/net/cyclonetcp/fossa64/cyclone_net.c \
 		src/include/kernel/cyclone_net.h src/include/kernel/smp.h \
 		src/kernel/net/cyclonetcp/fossa64/net_config.h \
 		src/kernel/net/cyclonetcp/fossa64/os_port_config.h | $(BUILD_DIR)
@@ -646,7 +646,7 @@ KERNEL_OBJECTS := $(BUILD_DIR)/main.o $(BUILD_DIR)/boot.o $(BUILD_DIR)/boot_entr
 	$(BUILD_DIR)/pcc_program.o $(BUILD_DIR)/pcc_syscalls.o $(BUILD_DIR)/pcc_notes.o $(BUILD_DIR)/pcc.o \
 	$(BUILD_DIR)/udp_socket.o $(BUILD_DIR)/tcp_socket.o \
 	$(BUILD_DIR)/network_service.o \
-	$(BUILD_DIR)/cyclone/cyclone_net.o $(CYCLONE_STACK_OBJECTS) \
+	$(BUILD_DIR)/cyclone/fossa64/cyclone_net.o $(CYCLONE_STACK_OBJECTS) \
 	$(BUILD_DIR)/timer.o \
 	$(BUILD_DIR)/scheduler.o $(BUILD_DIR)/interrupts.o $(BUILD_DIR)/gdt_asm.o \
 	$(BUILD_DIR)/interrupts_asm.o $(BUILD_DIR)/context.o $(BUILD_DIR)/fd.o \
