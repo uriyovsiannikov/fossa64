@@ -41,9 +41,10 @@ run: check-ovmf iso $(ROOT_IMAGE)
 		-serial stdio -display none
 
 run-live: check-ovmf live-iso
-.PHONY: run-pcc
+.PHONY: run-pcc run-pcc-native
 run-pcc: check-ovmf pcc-iso
-run-live run-pcc:
+run-pcc-native: check-ovmf pcc-native-iso
+run-live run-pcc run-pcc-native:
 	$(QEMU) -machine q35 -cpu $(QEMU_CPU) -m 1024M -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" \
 		-cdrom $(BUILD_DIR)/opensillicon-$(patsubst run-%,%,$@).iso \
 		-netdev user,id=net0,net=10.15.3.0/24,host=10.15.3.2,dhcpstart=10.15.3.15 \
