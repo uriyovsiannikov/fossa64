@@ -120,12 +120,8 @@ int vmm_shm_detach(struct address_space *space, uint64_t base);
 /* Nonzero slots hold retained text frames. Ownership transfers only on success. */
 int vmm_map_library(struct address_space *space, uint64_t size,
 	const uint64_t *text, uint64_t *base_out);
-int vmm_private_map(struct address_space *space, uint64_t size,
-	uint64_t *base_out);
 int vmm_private_map_protected(struct address_space *space, uint64_t size,
 	unsigned int protection, uint64_t *base_out);
-int vmm_private_unmap(struct address_space *space, uint64_t base,
-	uint64_t requested_size);
 int vmm_private_unmap_complete(struct address_space *space, uint64_t base,
 	uint64_t length);
 int vmm_private_protect(struct address_space *space, uint64_t base,

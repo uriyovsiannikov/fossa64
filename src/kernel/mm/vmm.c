@@ -2666,12 +2666,6 @@ vmm_physical_range_mmio_safe(uint64_t physical_address, uint64_t length)
  * NMI shootdown handling only reloads CR3 and acknowledges; it never takes
  * user_lock, so shootdown may complete while another CPU waits for it. */
 int
-vmm_private_map(struct address_space *space, uint64_t size, uint64_t *base_out)
-{
-	return vmm_map_library(space, size, NULL, base_out);
-}
-
-int
 vmm_map_library(struct address_space *space, uint64_t size,
 	const uint64_t *text, uint64_t *base_out)
 {
@@ -2695,20 +2689,6 @@ vmm_private_map_protected(struct address_space *space,
 	struct spinlock *lock = &((struct address_space *)space)->user_lock;
 	uint64_t flags = spinlock_lock_irqsave(lock);
 	int result = vmm_private_map_protected_locked(space, size, protection, base_out);
-	spinlock_unlock_irqrestore(lock, flags);
-	return result;
-}
-
-int
-vmm_private_unmap(struct address_space *space,
-	uint64_t base,
-	uint64_t requested_size)
-{
-	if (!initialized || !user_access_space_valid(space))
-		return -EINVAL;
-	struct spinlock *lock = &((struct address_space *)space)->user_lock;
-	uint64_t flags = spinlock_lock_irqsave(lock);
-	int result = vmm_private_unmap_locked(space, base, requested_size);
 	spinlock_unlock_irqrestore(lock, flags);
 	return result;
 }
