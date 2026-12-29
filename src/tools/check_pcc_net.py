@@ -23,29 +23,33 @@ def wait_for(vm, log, pattern, start=0, timeout=60):
     raise RuntimeError(f"missing {pattern!r} in {data[-1000:]!r}")
 
 
-def counters(vm, log, engine, contract):
+def command(vm, log, line, expected):
     offset = log.stat().st_size
-    for char in "netconf -p\n":
-        key = {" ": "spc", "-": "minus", "\n": "ret"}.get(char, char)
+    for char in line + "\n":
+        key = {" ": "spc", "-": "minus", "\n": "ret", "/": "slash", ".": "dot"}.get(char, char)
         vm.stdin.write(f"sendkey {key} 10\n".encode())
         vm.stdin.flush()
         time.sleep(0.06)
+    return wait_for(vm, log, expected, offset, 15)
+
+
+def counters(vm, log, engine, contract):
     mode = "sealed" if engine == "x86_64" else "normal"
     expected = f"engine={engine} contract={contract} additional=0 modules={mode}"
-    result = wait_for(vm, log, rb"pcc rx=verified instructions=7 max_steps=5 "
-                      rb"accepted=(\d+) dropped=(\d+) " + re.escape(expected.encode()), offset, 15)
+    result = command(vm, log, "netconf -p", rb"pcc rx=verified instructions=7 max_steps=5 "
+                     rb"accepted=(\d+) dropped=(\d+) " + re.escape(expected.encode()))
     return tuple(map(int, result.groups()))
 
 
 @contextmanager
-def guest(qemu, cpu, firmware, image, log):
+def guest(qemu, cpu, firmware, image, log, *, devices=(), cpus=2):
     host, nic = socket.socketpair()
     with host, nic:
-        cmd = [qemu, "-machine", "q35", "-cpu", cpu, "-m", "1024M", "-smp", "2",
+        cmd = [qemu, "-machine", "q35", "-cpu", cpu, "-m", "1024M", "-smp", str(cpus),
                "-drive", f"if=pflash,format=raw,readonly=on,file={firmware}",
                "-cdrom", image, "-display", "none", "-monitor", "stdio",
                "-netdev", f"socket,id=n,fd={nic.fileno()}",
-               "-device", "e1000,netdev=n", "-serial", f"file:{log}", "-no-reboot"]
+               "-device", "e1000,netdev=n", "-serial", f"file:{log}", "-no-reboot", *devices]
         with subprocess.Popen(cmd, pass_fds=(nic.fileno(),), stdin=subprocess.PIPE,
                               stdout=subprocess.DEVNULL) as vm:
             try:
