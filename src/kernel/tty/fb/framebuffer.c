@@ -1,7 +1,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "common/logo_pixels.h"
+#include "fossa64_logo.h"
 #include "kernel/framebuffer.h"
 #include "kernel/terminal.h"
 #include "kernel/version.h"
@@ -391,19 +391,8 @@ panic_draw_logo(uint64_t x, uint64_t y)
 	for (unsigned int row = 0; row < OS_LOGO_HEIGHT; row++) {
 		for (unsigned int column = 0; column < OS_LOGO_WIDTH; column++) {
 			size_t index = (size_t)row * OS_LOGO_WIDTH + column;
-			uint8_t gray_packed = os_logo_gray4[index / 2U];
-			uint8_t alpha_packed = os_logo_alpha4[index / 2U];
-			uint8_t gray = (index & 1U) == 0 ? gray_packed >> 4 :
-			    gray_packed & 0x0fU;
-			uint8_t alpha = (index & 1U) == 0 ? alpha_packed >> 4 :
-			    alpha_packed & 0x0fU;
-			uint8_t red = (uint8_t)((gray * alpha +
-			    8U * (15U - alpha) + 7U) / 15U);
-			uint8_t green = (uint8_t)((gray * alpha + 7U) / 15U);
-			uint32_t color = ((uint32_t)(red * 17U) << 16) |
-			    ((uint32_t)(green * 17U) << 8) | (green * 17U);
-
-			if (x + column < active_framebuffer->width &&
+			uint32_t color = os_logo_pixels[index];
+			if (color && x + column < active_framebuffer->width &&
 			    y + row < active_framebuffer->height)
 				put_pixel(x + column, y + row, color);
 		}

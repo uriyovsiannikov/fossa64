@@ -160,8 +160,8 @@ $(BUILD_DIR)/fossa64_logo.h: other/logo.png $(BUILD_DIR)/mklogo
 
 $(BUILD_DIR)/framebuffer.o: src/kernel/tty/fb/framebuffer.c \
 		src/include/kernel/framebuffer.h src/include/kernel/terminal.h \
-		src/kernel/tty/font/font.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+		src/kernel/tty/font/font.h $(BUILD_DIR)/fossa64_logo.h | $(BUILD_DIR)
+	$(CC) $(KERNEL_CFLAGS) -I$(BUILD_DIR) -c $< -o $@
 
 $(BUILD_DIR)/framebuffer_blit.o: src/kernel/tty/fb/framebuffer_blit.c \
 		src/include/kernel/framebuffer_device.h src/include/abi/framebuffer.h | $(BUILD_DIR)
