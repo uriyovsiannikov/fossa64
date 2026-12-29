@@ -10,8 +10,8 @@ The kernel validates PT_INTERP against `/libexec/ld-fossa64.so.1` and
 maps the executable and interpreter into a single new address space before
 committing exec. PIE loads at 0x40000000 and the interpreter at 0x4000000000.
 These fixed biases do not provide ASLR. AT_PHDR and AT_ENTRY describe the
-main object. AT_BASE is the interpreter bias. Old static ET_EXEC files
-retain AT_BASE zero. Init, /rescue/sh and storage recovery tools stay static.
+main object. AT_BASE is the interpreter bias. Static ET_EXEC files
+have AT_BASE zero. Init, /rescue/sh and storage recovery tools stay static.
 
 The loader must be a root-owned regular executable without group or public
 write permission. The kernel rejects any other interpreter path. Rebuild
@@ -27,10 +27,9 @@ GNU_RELRO after relocation.
 
 ## Shared executable pages
 
-The ABI v32 interpreter requires a kernel with MAP_LIBRARY (135). Install
-the kernel before updating the interpreter. Existing programs keep their
-original PT_INTERP and libc SONAME. For each library, rtld passes an open
-descriptor, a mapping span and a sorted list of file-backed executable ranges.
+The interpreter requires MAP_LIBRARY (135), introduced in ABI v32. For
+each library, rtld passes an open descriptor, a mapping span and a sorted
+list of file-backed executable ranges.
 The kernel maps these pages RX directly, leaving anonymous space for the
 remaining segments. Writable data, GOT, BSS and relocation targets are
 private. This API is specific to the loader. It does not implement general
