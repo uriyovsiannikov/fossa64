@@ -64,7 +64,8 @@ iwl-check: $(CYCLONE_STACK_OBJECTS) $(if $(IWL_FW_DIR),$(LIVE_ROOT_IMAGE))
 		$(CYCLONE_PORT_ROOT)/cyclone_net.c $(CYCLONE_STACK_OBJECTS) -lcrypto -o $(BUILD_DIR)/test_iwl
 	$(BUILD_DIR)/test_iwl $(firstword $(IWL_FW_FILES))
 	$(BUILD_DIR)/test_iwl $(firstword $(IWL_FW_FILES)) wpa2
-	@set -e; for scenario in tx-timeout tx-failed rejected no-response session-timeout session-denied wrong-queue; do \
+	@set -e; for scenario in tx-timeout tx-failed rejected no-response session-timeout session-denied wrong-queue \
+		mcc-149 mcc-fallback mcc-denied mcc-truncated; do \
 		$(BUILD_DIR)/test_iwl $(firstword $(IWL_FW_FILES)) "$$scenario"; \
 	done
 	$(IWL_TEST_CC) $(IWL_DIR)/radio.c $(IWL_DIR)/test_radio.c -o $(BUILD_DIR)/test_iwl_radio

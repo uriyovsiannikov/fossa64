@@ -76,6 +76,8 @@ reply(struct iwl_queue_memory *q, unsigned int id, unsigned int seq, size_t leng
 }
 
 static uint8_t station_channel = 6;
+static enum { STATIC_NVM, MCC_149, MCC_FALLBACK, MCC_DENIED, MCC_TRUNCATED } profile;
+static unsigned int mcc_requests;
 
 #include "test_ap.h"
 #include "test_dhcp.h"
@@ -93,6 +95,27 @@ beacon(struct iwl_queue_memory *q, uint8_t channel, uint8_t energy)
 	b[80] = channel == station_channel ? 2 : 4; b[96]=100; b[98]=secure ? 17 : 1;
 	b[101] = 4;
 	memcpy(b + 102, "lab\n", 4);
+}
+
+static void
+respond_mcc(struct iwl_queue_memory *q, const uint8_t *cmd)
+{
+	assert(profile && cmd[2] == submitted && !cmd[3] && cmd[4] == 28 && !cmd[5]);
+	assert(!memcmp(cmd+8, ++mcc_requests == 2 ? "SU\x05" : "ZZ\x10", 3));
+	for (unsigned int i = 11; i < 36; i++)
+		assert(!cmd[i]);
+	// start in the world domain. only CHUB supplies the new country
+	bool world = mcc_requests == 1;
+	bool truncated = mcc_requests == 3 && profile == MCC_TRUNCATED;
+	uint8_t *p = reply(q, world ? 0xc8 : 0x1c8, submitted++, truncated ? 20 : 20+51*4);
+	p[0] = mcc_requests > 2;
+	p[4] = world ? '0' : 'S';
+	p[5] = world ? '0' : 'U';
+	p[16] = 51;
+	if (truncated)
+		return;
+	p[20 + 8*4] = profile == MCC_DENIED ? 1 : 9;
+	p[20 + 42*4] = world || profile == MCC_DENIED ? 1 : profile == MCC_FALLBACK ? 25 : 9;
 }
 
 static void
@@ -168,10 +191,20 @@ respond(struct iwl_queue_memory *q)
 		return;
 	}
 	assert(door == submitted + 1);
+	const uint8_t *c=q->radio_commands[submitted];
+	unsigned int op=c[0] | c[1]<<8;
+	if (op==0x1c8) {
+		respond_mcc(q,c);
+		return;
+	}
 	if (submitted>=6) {
-		const uint8_t *c=q->radio_commands[submitted];
-		unsigned int op=c[0] | c[1]<<8;
 		if (op==0x10d) {
+			if (profile && mcc_requests==1) {
+				assert(c[17]==8 && c[53]==2 && c[60]==9 && c[68]==149);
+				beacon(q,9,65);
+				memcpy(reply(q,0xc9,0x8000,4),"SU\x05",4);
+				beacon(q,149,35);
+			}
 			uint8_t *done=reply(q,15,0x8000,16);
 			done[0]=done[6]=1;
 		}
@@ -229,7 +262,10 @@ respond(struct iwl_queue_memory *q)
 		n[12] = mode == BAD_NVM ? 0 : 1;
 		n[16] = 3;
 		n[24] = 51;
-		n[28 + 5*4] = 9;
+		if (profile) {
+			n[20] = 1;
+			n[28 + 8*4] = n[28 + 42*4] = 1;
+		} else n[28 + 5*4] = 9;
 		return;
 	}
 	if (slot == 3)
@@ -564,11 +600,16 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[2],"no-response")) auth_failure=WLAN_MGMT_NO_RESPONSE;
 		else if (!strcmp(argv[2],"session-timeout")) auth_failure=WLAN_MGMT_SESSION_TIMEOUT;
 		else if (!strcmp(argv[2],"session-denied")) auth_failure=WLAN_MGMT_SESSION_DENIED;
+		else if (!strcmp(argv[2],"mcc-149")) profile=MCC_149;
+		else if (!strcmp(argv[2],"mcc-fallback")) profile=MCC_FALLBACK;
+		else if (!strcmp(argv[2],"mcc-denied")) profile=MCC_DENIED;
+		else if (!strcmp(argv[2],"mcc-truncated")) profile=MCC_TRUNCATED;
 		else if (!strcmp(argv[2],"wrong-queue")) {
 			auth_failure=WLAN_MGMT_TX_TIMEOUT;
 			mismatch=true;
 		} else assert(!strcmp(argv[2],"wpa2"));
 	}
+	if (profile) station_channel=profile==MCC_FALLBACK ? 9 : 149;
 	bootargs="iwl-wlan";
 	mode=SCAN;
 	submitted=0;
@@ -581,12 +622,35 @@ int main(int argc, char **argv)
 	assert(!strcmp(wlan->name,"wlan0") && wlan->mac_address[5]==0x55);
 	struct wlan_request req={.action=WLAN_CONNECT,.length=4,.ssid="lab\n"};
 	struct wlan_status out={0};
+	if (profile) {
+		control(&(struct wlan_request){0},&out);
+		assert(!out.result && out.count==2 && mcc_requests==2 && submitted==8);
+		assert(!memcmp(out.channels.country,"US",2));
+		assert(out.aps[0].channel==9 && out.aps[1].channel==149);
+		assert(out.channels.restricted[0]==(profile==MCC_DENIED ? 3 :
+		    profile==MCC_FALLBACK ? 2 : 0));
+		out=(struct wlan_status){0};
+	}
 	if (secure) {
 		req.security=WLAN_PSK;
 		assert(PKCS5_PBKDF2_HMAC_SHA1("password",8,req.ssid,4,4096,32,pmk));
 		memcpy(req.pmk,pmk,32);
 	}
 	control(&req,&out);
+	if (profile) {
+		assert(mcc_requests==3 && out.current.channel==station_channel);
+		if (profile==MCC_DENIED || profile==MCC_TRUNCATED) {
+			assert(out.result==WLAN_RESTRICTED && out.state==WLAN_IDLE);
+			assert(!out.last_command && !out.mgmt_failure && !key_step && submitted==9);
+			assert(out.channels.restricted[0]==3);
+			if (profile==MCC_DENIED)
+				assert(out.channels.reason==WLAN_CH_PASSIVE && out.channels.flags==1);
+			else
+				assert(out.channels.reason==WLAN_CH_PENDING && !out.channels.country[0]);
+			free(image);
+			return 0;
+		}
+	}
 	if (auth_failure) {
 		if (auth_failure==WLAN_MGMT_SESSION_TIMEOUT || auth_failure==WLAN_MGMT_SESSION_DENIED)
 			assert(out.result==WLAN_CONFIG_ERROR && out.last_command==0x305 && !protected_session);
