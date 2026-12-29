@@ -17,6 +17,13 @@ os_module_unload(const char *name)
 }
 
 int
+os_pcc_restrict(const void *image, size_t size)
+{
+	return __syscall_ret(__os_native_call(SYSCALL_PCC_RESTRICT,
+	    (long)image, (long)size, 0, 0, 0, 0));
+}
+
+int
 os_power_control(unsigned int command)
 {
 	return __syscall_ret(__os_native_call(SYSCALL_POWER_CONTROL, command, 0, 0, 0, 0, 0));

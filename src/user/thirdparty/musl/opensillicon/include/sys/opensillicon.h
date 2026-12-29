@@ -1,6 +1,9 @@
 #ifndef _SYS_OPENSILLICON_H
 #define _SYS_OPENSILLICON_H
 
+#include <stddef.h>
+#include <abi/pcc.h>
+
 #include <abi/framebuffer.h>
 #include <abi/input.h>
 #include <abi/power.h>
@@ -13,6 +16,9 @@ extern "C" {
  * Module loading returns no ID; unloading takes the registered module name. */
 int os_module_load(const char *path);
 int os_module_unload(const char *name);
+/* Intersect syscall permissions with a PSC v1 program. This operation is
+ * irreversible, inherited and prevents execution of set-ID binaries. */
+int os_pcc_restrict(const void *image, size_t size);
 int os_power_control(unsigned int command);
 int os_framebuffer_info(struct os_framebuffer_info *info);
 int os_framebuffer_present_rect(const struct os_framebuffer_rect *rect);
