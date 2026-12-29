@@ -30,6 +30,38 @@ def check(qemu, cpu, firmware, probe, root):
     print("PCC services: UID/GID drop, argument guards, restarts and reload rollback passed")
 
 
+def check_contract(qemu, cpu, firmware, root, name, executable, required, valid):
+    root = root / name
+    root.mkdir()
+    worker = root / "reader.conf"
+    worker.write_text("command=/bin/libc-test /etc/hosts\nuid=1000\ngid=1000\n"
+                      "console=yes\nrestart=never\npcc=launcher\npcc_exec=contract\n")
+    # Install order matters. This independent filter blocks later requests
+    # for exec contracts, including those from an untrusted executable.
+    launcher = root / "launcher.psc"
+    launcher.write_bytes(assemble_syscalls(
+        "short 1 deny\nsyscall pcc_require_exec deny\naccept\ndeny: drop"))
+    contract = root / "contract.psc"
+    contract.write_bytes(assemble_syscalls(required))
+    iso = prepare(root, BUILD / "init.elf", files=[
+        ("--libc", BUILD / "coreutils" / executable), ("--service", worker),
+        ("--pcc-policy", launcher), ("--pcc-policy", contract)])
+    image = root / "test.iso"
+    package(iso, image)
+    log = root / "serial.log"
+    with guest(qemu, cpu, firmware, image, log) as (vm, _):
+        wait_for(vm, log, b"127\\.0\\.0\\.1 localhost" if valid else b"init: reader: exec failed")
+        if not valid and b"127.0.0.1 localhost" in log.read_bytes():
+            raise RuntimeError(f"{name}: inadmissible reader ran")
+    print(f"PCC service contract {name}: {'admitted' if valid else 'rejected'}")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
         check(*sys.argv[1:], Path(work))
+        flags = Path("src/user/pcc/readopen.filter").read_text()
+        deny = "short 1 d\nsyscall openat d\naccept\nd: drop"
+        for case in (("matching", "pcccat.elf", flags, True),
+                     ("missing", "cat.elf", flags, False),
+                     ("weaker", "pcccat.elf", deny, False)):
+            check_contract(*sys.argv[1:4], Path(work), *case)
