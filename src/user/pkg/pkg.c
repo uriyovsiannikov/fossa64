@@ -247,6 +247,40 @@ static int check_parents(const char *path)
 	return 0;
 }
 
+// Removal and upgrade may already have a new archive in memory. Verify
+// installed files one block at a time, including the final EOF check.
+static int payload_matches(int fd, const struct pkg_file *file, bool incomplete)
+{
+	struct stat st;
+	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || st.st_size < 0 ||
+	    (uint64_t)st.st_size > file->size)
+		return 0;
+	// Interrupted writes keep the installer's private mode.
+	bool partial = incomplete && (st.st_mode & 07777) == 0600 && st.st_uid == geteuid();
+	if (!partial && ((uint64_t)st.st_size != file->size ||
+	    (st.st_mode & 07777) != file->mode))
+		return 0;
+
+	struct pkg_sha256 digest;
+	uint8_t block[4096], hash[32];
+	size_t remaining = (size_t)st.st_size;
+	pkg_sha256_init(&digest);
+	for (;;) {
+		size_t chunk = remaining < sizeof(block) ? remaining + 1 : sizeof(block);
+		ssize_t n = read(fd, block, chunk);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n < 0 || (size_t)n > remaining)
+			return 0;
+		if (!n)
+			break;
+		pkg_sha256_update(&digest, block, (size_t)n);
+		remaining -= (size_t)n;
+	}
+	pkg_sha256_final(&digest, hash);
+	return !remaining && (partial || !memcmp(hash, file->hash, sizeof(hash)));
+}
+
 // a missing payload was never written or was removed by a previous attempt
 static int check_payload(const struct pkg_file *file, bool incomplete)
 {
@@ -261,19 +295,10 @@ static int check_payload(const struct pkg_file *file, bool incomplete)
 	if (exists < 0 && errno == ENOENT)
 		return 0;
 	if (exists == 0 && S_ISREG(st.st_mode)) {
-		size_t size;
-		uint8_t *data = pkg_read_file(target_path, file->size, &size);
-		if (data) {
-			uint8_t hash[32];
-			pkg_sha256(data, size, hash);
-			int matches = size == file->size &&
-			    (st.st_mode & 07777) == file->mode &&
-			    memcmp(hash, file->hash, sizeof(hash)) == 0;
-			// interrupted writes keep the installer's private mode
-			if (incomplete && (st.st_mode & 07777) == 0600 &&
-			    st.st_uid == geteuid())
-				matches = 1;
-			free(data);
+		int fd = open(target_path, O_RDONLY | O_NOFOLLOW);
+		if (fd >= 0) {
+			int matches = payload_matches(fd, file, incomplete);
+			close(fd);
 			if (matches)
 				return 1;
 		}
