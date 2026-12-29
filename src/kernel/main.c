@@ -295,7 +295,7 @@ record_pci_device(const struct pci_device_info *device, void *context)
 	if (device->class_code == 0x01 && device->subclass == 0x06 &&
 	    device->programming_interface == 0x01) {
 		size_t disks = ahci_discover(device);
-		klog("ahci disks: ");
+		klog("ahci: disks=");
 		klog_u64(disks);
 		klog("\n");
 	}
@@ -474,7 +474,7 @@ _start(void)
 	loaded_base_revision = LIMINE_LOADED_BASE_REVISION(limine_base_revision);
 	revision_five_honored =
 	    LIMINE_BASE_REVISION_SUPPORTED(limine_base_revision);
-	klog("limine loaded base revision ");
+	klog("Limine: base revision ");
 	klog_u64(loaded_base_revision);
 	klog(revision_five_honored ? " (requested revision honored)\n" :
 	    " (requested revision not honored)\n");
@@ -641,7 +641,6 @@ _start(void)
 	klog_status("scheduler timer", true, NULL);
 	if (date_request.response != NULL && date_request.response->timestamp >= 0)
 		timer_set_realtime_epoch((uint64_t)date_request.response->timestamp);
-	klog("smp: starting CPU discovery\n");
 	report_smp_bootstrap();
 	if (!kheap_init()) {
 		klog_status("heap", false, "kernel heap initialization failed");
@@ -841,25 +840,23 @@ virtio_rng_probe_done:
 		klog("panic: secondary cpu scheduler initialization failed\n");
 		kernel_halt();
 	}
-	if (smp_current_cpu() != NULL && smp_online_count() > 1)
-		klog("ap cooperative kernel schedulers ready\n");
 	if (smp_current_cpu() != NULL) {
 		if (!smp_verify_ap_idle_timers()) {
-			klog("ap timer interrupt verification failed\n");
+			klog("smp: AP timer interrupt verification failed\n");
 			kernel_halt();
 		}
 		if (!smp_verify_work_dispatch()) {
-			klog("smp address-space dispatch verification failed\n");
+			klog("smp: address-space dispatch verification failed\n");
 			kernel_halt();
 		}
 		if (!smp_verify_ap_user_entry()) {
-			klog("smp ap user entry verification failed\n");
+			klog("smp: AP user entry verification failed\n");
 			kernel_halt();
 		}
 	}
 	framebuffer_boot_splash(info.framebuffer, 5, "starting init");
-	klog(info.live_root != NULL ? "kernel: starting init from live image\n" :
-	    "kernel: starting init from disk image\n");
+	klog(info.live_root != NULL ? "init: starting from live image\n" :
+	    "init: starting from disk image\n");
 	klog_flush_boot_log();
 	tty_boot_splash_end();
 	fd_console_framebuffer_enable(true);

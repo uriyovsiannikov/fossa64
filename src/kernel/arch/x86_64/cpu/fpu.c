@@ -75,7 +75,6 @@ arch_fpu_init(void)
 	fxsave(initial_state);
 	fxsave(kernel_state);
 	initialized = true;
-	klog("fxsave, sse, and sse2 enabled; avx disabled\n");
 	return true;
 }
 

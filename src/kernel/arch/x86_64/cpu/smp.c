@@ -583,7 +583,6 @@ smp_verify_work_dispatch(void)
 		}
 		return false;
 	}
-	klog("smp address-space switches verified on all online cpus\n");
 	return true;
 }
 
@@ -685,8 +684,6 @@ out:
 		result = false;
 	if (!address_space_destroy_with_pages(&probe.space))
 		result = false;
-	if (result)
-		klog("smp ring 3 and syscall return verified on all online aps\n");
 	return result;
 }
 

@@ -74,9 +74,6 @@ timer_init(uint64_t tsc_hz)
 	if (__atomic_load_n(&initialized, __ATOMIC_ACQUIRE))
 		goto out;
 	tsc_hz = tsc_rate(tsc_hz);
-	klog("timer: TSC Hz ");
-	klog_u64(tsc_hz);
-	klog("\n");
 	__atomic_store_n(&tsc_frequency_hz, tsc_hz, __ATOMIC_RELAXED);
 	__asm__ volatile ("outb %0, %1" : : "a" ((uint8_t)0xff),
 	    "Nd" ((uint16_t)PIC_MASTER_DATA));
@@ -84,9 +81,6 @@ timer_init(uint64_t tsc_hz)
 	    "Nd" ((uint16_t)PIC_SLAVE_DATA));
 	if (!lapic_timer_calibrate(TIMER_TICK_HZ, tsc_hz, &initial_count))
 		goto out;
-	klog("timer: LAPIC initial count ");
-	klog_u64(initial_count);
-	klog("\n");
 	if (!interrupt_register_handler(TIMER_VECTOR, timer_interrupt))
 		goto out;
 	ap_initial_count = initial_count;
