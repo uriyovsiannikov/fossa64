@@ -3,7 +3,7 @@
 #include <unistd.h>
 #include <sys/wait.h>
 
-#ifndef LIBRARY
+#if !defined(LIBRARY) && !defined(PIE_TEST)
 #include <sys/sysctl.h>
 #include <sys/mman.h>
 #include <stdint.h>
@@ -33,7 +33,12 @@ static void counts(uint64_t pages, uint64_t references)
 }
 #endif
 
-#ifdef DRIVER
+#ifdef PIE_TEST
+int main(void)
+{
+	return puts("RTLD_PIE_PASS") < 0;
+}
+#elif defined(DRIVER)
 extern long __os_raw(long,long,long,long,long,long,long);
 
 static long map(int fd, struct os_library_text *text, int count)
