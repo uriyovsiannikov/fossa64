@@ -1,10 +1,10 @@
 #ifndef ABI_SYSCALL_H
 #define ABI_SYSCALL_H
 
-/* ABI v35. Retired slots: 4–10, 14, 17, 23, 33, 34, 41, 43–47, 49–51, 53, 58,
+/* ABI v36. Retired slots: 4–10, 14, 17, 23, 33, 34, 41, 43–47, 49–51, 53, 58,
  * 63, 67, 69, 81–90, 91–94, 96, 101, 109 and 121.
  * Slots are never reused; rebuild userspace after an ABI change. */
-#define SYSCALL_ABI_VERSION 35U
+#define SYSCALL_ABI_VERSION 36U
 
 #ifdef __ASSEMBLER__
 #define OS_SYSCALL(name, number) .equ name, number ;
@@ -29,6 +29,8 @@ enum os_syscall_number {
  * with a verified PSC filter. Single-threaded install, inherited on exec. */
 /* PCC_REQUIRE_EXEC(image, size) requires every subsequent main executable
  * to carry a PSC at least as restrictive as the supplied contract. */
+/* PCC_CHECK_EXEC(path) checks a main executable against the installed
+ * contract without running it or granting a reusable authorization. */
 /* SHM_OPEN_ANON() returns a private, close-on-exec read/write descriptor.
  * SHM_TRUNCATE(fd, size) sizes it. SHM_MAP(fd, length, prot, byte_offset)
  * installs a page-aligned shared view, released by MUNMAP(base, length). */
