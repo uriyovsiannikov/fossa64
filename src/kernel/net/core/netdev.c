@@ -115,17 +115,21 @@ net_device_receive(struct net_device *device, size_t budget,
 		*count = 0;
 		return NET_DEVICE_BAD_DRIVER_CONTRACT;
 	}
+	/* Each slot may be returned once. Validate the entire batch before
+	 * a filter can release a packet or hand it to the network stack. */
+	_Static_assert(NETBUF_POOL_CAPACITY <= 64, "RX slot bitmap width");
+	uint64_t seen = 0;
 	for (size_t i = 0; i < *count; i++) {
-		if (netbuf_data(packets[i], NETBUF_OWNER_CORE) == NULL) {
-			for (size_t j = 0; j < i; j++)
-				(void)netbuf_release(packets[j], NETBUF_OWNER_CORE);
+		if (netbuf_data(packets[i], NETBUF_OWNER_CORE) == NULL ||
+		    (seen & (1ULL << packets[i].slot))) {
+			release_core_packets(packets, *count);
 			*count = 0;
 			return NET_DEVICE_BAD_DRIVER_CONTRACT;
 		}
+		seen |= 1ULL << packets[i].slot;
 	}
 	if (!pcc_active())
 		return NET_DEVICE_OK;
-	/* Validate the whole driver batch before transferring or releasing refs. */
 	size_t kept = 0;
 	for (size_t i = 0; i < *count; i++) {
 		struct netbuf_ref ref = packets[i];
