@@ -1,7 +1,11 @@
 .PHONY: musl musl-check
 musl: $(LIBC_ARCHIVE) $(RTLD) $(SHARED_LIBC)
 musl-check: $(RUNTIME_FILES) $(NCURSES_ARCHIVE) $(BUILD_DIR)/modules/e1000.ko musl $(BUILD_DIR)/kernel.elf $(BUILD_DIR)/populate_root $(BUILD_DIR)/shell.elf $(BUILD_DIR)/initramfs.cpio
-	sh src/user/thirdparty/musl/fossa64/check.sh
+	printf '%s\n' '#if !defined(__Fossa64__) || !defined(FOSSA64)' \
+		'#error missing Fossa64 target definitions' '#endif' '#include <sys/fossa64.h>' | \
+		$(BUILD_DIR)/musl/sysroot/bin/musl-gcc -Werror -fsyntax-only -x c -
+	python3 $(MUSL_PORT)/check.py
+	MUSL_CHECK_SHARED=1 python3 $(MUSL_PORT)/check.py
 
 MUSL_PORT := src/user/thirdparty/musl/fossa64
 MUSL_INPUTS := $(shell find src/user/thirdparty/musl -type f)
