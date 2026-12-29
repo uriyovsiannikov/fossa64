@@ -52,8 +52,6 @@ struct unix_socket_state {
 	struct unix_socket_state *pending[UNIX_SOCKET_BACKLOG];
 	size_t pending_head;
 	size_t pending_count;
-	uint8_t read_wait;
-	uint8_t write_wait;
 };
 
 static struct unix_socket_state sockets[UNIX_SOCKET_LIMIT];
@@ -215,7 +213,6 @@ socket_receive(struct unix_socket_state *state, void *buffer, size_t length,
   }
   for (struct unix_rights *next = state->rights; next != NULL; next = next->next)
    next->offset -= amount;
-  process_wake_channel(&state->peer->write_wait);
   fd_readiness_wake();
  }
  *received = amount;
@@ -282,7 +279,6 @@ socket_send(struct unix_socket_state *state, const void *buffer, size_t length,
  }
  peer->count += amount;
  *written = amount;
- process_wake_channel(&peer->read_wait);
  fd_readiness_wake();
  state_guard_leave(guard);
  return 0;
@@ -371,10 +367,6 @@ socket_close(void *context)
 	state->bound = false;
 	struct vnode *bound_node = state->bound_node;
 	state->bound_node = NULL;
-	if (state->peer != NULL) {
-		process_wake_channel(&state->peer->read_wait);
-		process_wake_channel(&state->peer->write_wait);
-	}
 	fd_readiness_wake();
 	for (size_t i = 0; i < state->pending_count; i++) {
 		struct unix_socket_state *pending = state->pending[
@@ -675,7 +667,6 @@ unix_socket_connect(struct fd_object *object,
 	    UNIX_SOCKET_BACKLOG;
 	listener->pending[tail] = server;
 	listener->pending_count++;
-	process_wake_channel(&listener->read_wait);
 	fd_readiness_wake();
 	state_guard_leave(flags);
 	return 0;
@@ -746,14 +737,9 @@ unix_socket_shutdown(struct fd_object *object, uint64_t how)
 		state->read_shutdown = true;
 		state->head = 0;
 		state->count = 0;
-		if (state->peer != NULL)
-			process_wake_channel(&state->peer->write_wait);
 	}
-	if (how == OS_SHUT_WR || how == OS_SHUT_RDWR) {
+	if (how == OS_SHUT_WR || how == OS_SHUT_RDWR)
 		state->write_shutdown = true;
-		if (state->peer != NULL)
-			process_wake_channel(&state->peer->read_wait);
-	}
 	fd_readiness_wake();
 	state_guard_leave(flags);
 	rights_release(discard);
