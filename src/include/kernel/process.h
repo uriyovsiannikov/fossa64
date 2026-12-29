@@ -31,6 +31,7 @@ bool process_syscall_allowed(const struct interrupt_frame *frame);
 bool process_pcc_status(struct os_pcc_status *status, bool exec_contract);
 int process_install_pcc(uint64_t image, uint64_t size, bool exec_contract);
 int process_check_exec_contract(const char *path);
+int process_check_launch(const char *path, uint64_t image, uint64_t size);
 int process_set_uid(uint32_t id);
 int process_set_gid(uint32_t id);
 int process_set_res_uid(uint32_t real, uint32_t effective, uint32_t saved);

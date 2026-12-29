@@ -2488,12 +2488,9 @@ snapshot_executable(const char *path, char canonical[VFS_PATH_MAX],
 	return rc;
 }
 
-int
-process_check_exec_contract(const char *path)
+static int
+check_exec_policy(const char *path, const struct pcc_syscalls *launcher)
 {
-	struct process *caller = current_process;
-	if (!caller || !caller->group->exec_contract.active)
-		return -EINVAL;
 	struct os_credentials credentials;
 	char canonical[VFS_PATH_MAX];
 	bool set_id;
@@ -2506,14 +2503,41 @@ process_check_exec_contract(const char *path)
 	 * Actual exec always takes its own fresh snapshot and rechecks the note. */
 	struct elf_load_plan plan;
 	struct pcc_syscalls combined;
-	if (!elf_image_validate(image, size, &plan))
-		rc = -ENOEXEC;
-	else if (!pcc_syscall_refines(&plan.syscalls, &caller->group->exec_contract, NULL))
+	if (set_id)
 		rc = -EPERM;
-	else if (!pcc_syscall_intersect(&combined, &caller->group->syscalls, &plan.syscalls))
+	else if (!elf_image_validate(image, size, &plan))
+		rc = -ENOEXEC;
+	else if (!pcc_syscall_refines(&plan.syscalls, &current_process->group->exec_contract, NULL))
+		rc = -EPERM;
+	else if (!pcc_syscall_intersect(&combined, launcher, &plan.syscalls))
 		rc = -E2BIG;
 	(void)kheap_free(image);
 	return rc;
+}
+
+int
+process_check_exec_contract(const char *path)
+{
+	struct process *caller = current_process;
+	if (!caller || !caller->group->exec_contract.active)
+		return -EINVAL;
+	return check_exec_policy(path, &caller->group->syscalls);
+}
+
+int
+process_check_launch(const char *path, uint64_t image, uint64_t size)
+{
+	if (!current_process)
+		return -EINVAL;
+	/* Model the install and the later exec separately. A filter may
+	 * deny further preflight queries as soon as it takes effect. */
+	struct pcc_syscalls launcher = current_process->group->syscalls;
+	int rc = restrict_from_user(&launcher, image, size);
+	if (rc)
+		return rc;
+	if (!pcc_syscall_allowed(&launcher, SYSCALL_EXECVE))
+		return -EPERM;
+	return check_exec_policy(path, &launcher);
 }
 
 struct interrupt_frame *
