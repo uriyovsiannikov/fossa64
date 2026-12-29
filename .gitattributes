@@ -1,1 +1,3 @@
 src/kernel/arch/x86_64/firmware/acpica/source/** whitespace=-blank-at-eol,cr-at-eol
+# Unified diff context lines carry a mandatory space before tabs and empty lines.
+src/user/xfce/*.patch whitespace=-blank-at-eol,-space-before-tab
