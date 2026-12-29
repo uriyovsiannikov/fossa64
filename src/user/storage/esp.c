@@ -12,20 +12,27 @@
     "/Reboot\n protocol: efi\n path: boot():/boot/reboot.efi\n" \
     "/Shutdown\n protocol: efi\n path: boot():/boot/shutdown.efi\n"
 
-int
-esp_limine_config(char *config, size_t capacity, const uint8_t root_uuid[16],
-    const struct esp_menu *menu)
+static int
+root_entry(char *config, size_t capacity, const uint8_t root_uuid[16], const char *name)
 {
 	char root[37];
 	uuid_format(root_uuid, root);
 	int length = snprintf(config, capacity,
-	    "timeout: 10\n/OpenSillicon\n protocol: limine\n"
+	    "timeout: 10\n/%s\n protocol: limine\n"
 	    " path: boot():/boot/kernel.elf\n"
 	    " module_path: boot():/boot/init.cpi\n module_string: initramfs\n"
-	    " resolution: 1920x1080x32\n cmdline: root=PARTUUID=%s\n", root);
+	    " resolution: 1920x1080x32\n cmdline: root=PARTUUID=%s\n", name, root);
 	if (length < 0 || (size_t)length >= capacity)
 		return -EOVERFLOW;
-	if (!menu || !menu->count)
+	return length;
+}
+
+int
+esp_limine_config(char *config, size_t capacity, const uint8_t root_uuid[16],
+    const struct esp_menu *menu)
+{
+	int length = root_entry(config, capacity, root_uuid, "Fossa64");
+	if (length < 0 || !menu || !menu->count)
 		return length;
 	if (menu->count > ESP_ENTRY_MAX)
 		return -EINVAL;
@@ -80,9 +87,15 @@ int
 esp_config_matches(const uint8_t *data, size_t size, const uint8_t root_uuid[16])
 {
 	char expected[512];
-	int n = esp_limine_config(expected, sizeof(expected), root_uuid, NULL);
-	if (n < 0 || size > ESP_CONFIG_MAX || size < (size_t)n || memcmp(data, expected, n))
+	if (size > ESP_CONFIG_MAX)
 		return 0;
+	int n = root_entry(expected, sizeof(expected), root_uuid, "Fossa64");
+	if (n < 0 || size < (size_t)n || memcmp(data, expected, n)) {
+		/* Preserve installed EFI menus during a kernel-only upgrade. */
+		n = root_entry(expected, sizeof(expected), root_uuid, "OpenSillicon");
+		if (n < 0 || size < (size_t)n || memcmp(data, expected, n))
+			return 0;
+	}
 	if (size == (size_t)n)
 		return 1;
 	const uint8_t *p = data + n, *end = data + size;
