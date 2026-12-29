@@ -98,13 +98,13 @@ syscalls(int count, char **paths, const char *contract)
 	return report_policy(&policy, count, contract);
 }
 
-static int
-executable(const char *path, const char *contract)
+static bool
+read_executable(const char *path, struct pcc_syscalls *policy)
 {
 	FILE *file = fopen(path, "rb");
 	if (!file) {
 		perror(path);
-		return 1;
+		return false;
 	}
 	long length = fseek(file, 0, SEEK_END) ? -1 : ftell(file);
 	uint8_t *image = length > 0 ? malloc((size_t)length) : NULL;
@@ -115,12 +115,25 @@ executable(const char *path, const char *contract)
 	struct elf_load_plan plan;
 	ok = ok && elf_image_validate(image, (size_t)length, &plan);
 	free(image);
-	if (!ok || !plan.syscalls.active) {
-		fprintf(stderr, "%s: %s\n", path,
-		    ok ? "missing executable policy" : "invalid executable or PSC note");
+	if (!ok) {
+		fprintf(stderr, "%s: invalid executable or PSC note\n", path);
+		return false;
+	}
+	*policy = plan.syscalls;
+	return true;
+}
+
+static int
+executable(const char *path, const char *contract)
+{
+	struct pcc_syscalls policy;
+	if (!read_executable(path, &policy))
+		return 1;
+	if (!policy.active) {
+		fprintf(stderr, "%s: missing executable policy\n", path);
 		return 1;
 	}
-	return report_policy(&plan.syscalls, 1, contract);
+	return report_policy(&policy, 1, contract);
 }
 
 static int
