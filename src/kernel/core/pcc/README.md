@@ -11,12 +11,16 @@ pccrun -d mkdir,unlink pccrun -s
 pccrun -d mkdir mkdir /tmp/pcc-test
 pccrun -f /etc/pcc/netcalls.psc uname
 pccrun -f /etc/pcc/netcalls.psc ping 10.15.3.2
+pccrun -f /etc/pcc/readopen.psc cat /etc/hosts
+pccrun -f /etc/pcc/readopen.psc touch /tmp/pcc-test
 ```
 
 The third command lists `MKDIR,UNLINK` as blocked. The next command fails
 with `EPERM`. Under the [netcalls example](../../../user/pcc/netcalls.filter),
-`uname` still runs and `ping` fails at the ICMP call. The invoking shell keeps
-its original permissions.
+`uname` still runs and `ping` fails at the ICMP call. The
+[readopen example](../../../user/pcc/readopen.filter) permits `cat` to
+open an existing file for reading and denies `touch` a writable descriptor.
+The invoking shell keeps its original permissions.
 
 - `-l` prints native ABI numbers and names. The names come from the
   [syscall registry](../../../include/abi/syscall_list.h).
@@ -30,6 +34,12 @@ its original permissions.
 - `-s` reads `kern.pcc` and prints the current process's effective policy.
   The read also requires `sysctl` permission. A newly forked command
   starts with zero denials, so this is not a log of other processes.
+
+For example, the following allow list runs the current dynamic `uname`.
+
+```sh
+pccrun -a execve,openat,read,lseek,close,map_library,mmap,mprotect,set_fs_base,set_tid_address,write,writev,sysctl /bin/uname
+```
 
 ## Write and assemble a policy
 
@@ -53,10 +63,44 @@ the file is available at `/etc/pcc/example.psc`. The Makefile builds
 a caller selects it.
 
 The assembler expands `syscall NAME label` to `eq 0 NUMBER label`.
-The input to this program is exactly one byte containing the native
+The input to this PSC v1 program is exactly one byte containing the native
 syscall number. A `short 1 deny` guard proves that the following read
 is safe. `accept` permits ordinary syscall dispatch and `drop` returns
 `EPERM`. Ordinary permission checks still apply.
+
+## Check scalar arguments
+
+The assembler selects PSC v2 when a policy uses `require`. Its 49-byte
+input begins with the syscall number and continues with six little-endian
+64-bit arguments. Argument indices 0 through 5 correspond to `rdi`, `rsi`,
+`rdx`, `r10`, `r8` and `r9`. The following policy is shipped as
+`/etc/pcc/readopen.psc`.
+
+```
+short 49 deny
+syscall openat check
+accept
+check: require 2 0x643 0 deny
+accept
+deny: drop
+```
+
+`require INDEX MASK VALUE LABEL` continues when `(argument & MASK) == VALUE`.
+On failure, `LABEL` must lead directly to `drop`. Masks are nonzero and
+values may only set bits in the mask. Here argument 2 contains the
+[native flags](../../../include/abi/fcntl.h). The mask selects both access
+mode bits and `O_CREAT`, `O_TRUNC` and `O_APPEND`. This check covers
+`openat` only. It leaves other filesystem calls and previously acquired
+descriptors available.
+
+The assembler expands each requirement into byte tests. `CLEAR` and `SET`
+require every selected bit to be zero or one, respectively. They can read
+only offsets 1 through 48 with a sufficient proven input length. `eq` in
+PSC v2 can read only offset zero. For any syscall number there is therefore
+at most one path that can reach `accept`. The kernel combines all its
+requirements into one masked equality for each affected argument.
+Conflicting bits deny the whole call. A policy can hold up to 16 distinct
+number and argument pairs after merging. Blocking a number frees its slots.
 
 ## ABI and verification
 
@@ -68,28 +112,30 @@ It returns zero on success or -1 and sets `errno`.
 | --- | --- |
 | `EBUSY` | More than one active context shares the process |
 | `EFAULT` | The certificate could not be copied from userspace |
-| `EINVAL` | Bad size, certificate, or mandatory syscall omitted |
+| `EINVAL` | Bad size or proof, mandatory call restricted, or more than 16 guards |
 | `EPERM` | A previous policy blocked the restriction syscall |
 
 The kernel copies 12 to 1028 bytes into private memory. A four-byte
-`PSC\x01` identifier precedes 1 to 128 little-endian records of eight
+`PSC\x01` or `PSC\x02` identifier precedes 1 to 128 little-endian records of eight
 bytes each. The [ABI header](../../../include/abi/pcc.h) defines their layout.
 The verifier shares the [length and termination rules](../../net/core/PCC.md)
 with the Ethernet interpreter. The two formats have different identifiers
 and cannot be substituted for each other.
 
-At installation the kernel evaluates all 256 possible input bytes with
-a maximum of 128 instructions per evaluation. It rejects any policy that
-denies `exit`, `exit_group` or `sigreturn`. Repeated installations intersect
-the permitted sets. A rejected update leaves the earlier policy intact.
-Only the resulting bitmap is needed for dispatch on any CPU. Unknown and
+At installation the kernel specializes the filter for all 256 numbers with
+at most 128 instructions per number. It requires `exit`, `exit_group`
+and `sigreturn` to be available for every argument tuple. Repeated
+installations intersect permissions. A rejected update leaves the earlier
+policy intact. Dispatch uses a bitmap and checks scalar conditions only
+for guarded numbers. No bytecode runs at dispatch time. Unknown and
 retired syscall numbers retain the native `ENOSYS` result.
 
-Threads share the bitmap and a denial counter. A child created by `fork`
-inherits the mask with a fresh counter. Successful `exec` preserves both
-and can further narrow the mask. Read-only `kern.pcc` returns an
-`os_pcc_status` for the caller. Word `i / 64`, bit `i % 64` indicates
-whether the filter permits number `i`. The counter covers PSC dispatch
+Threads share the policy and a denial counter. A child created by `fork`
+inherits the policy with a fresh counter. Successful `exec` preserves both
+and can further narrow the policy. Read-only `kern.pcc` returns an
+`os_pcc_status` (version 2) for the caller. A set bit `i % 64` in
+`allowed[i / 64]` permits number `i` subject to all matching entries among
+the first `guard_count` elements of `guards`. The counter covers PSC dispatch
 denials only. An inactive policy permits every number through this check.
 
 ## Embed a policy in an executable
@@ -109,7 +155,9 @@ Use the supplied link scripts when building static programs. The kernel
 parses the main executable's program headers from the private image.
 It rejects duplicate certificates, invalid proofs and certificates on
 the runtime linker with `ENOEXEC`. The initial process also receives any
-embedded policy. The kernel rejects setuid or setgid execution under
+embedded policy. Intersecting inherited and embedded policies can fail
+with `E2BIG` if the result exceeds 16 guards. The old process continues
+with unchanged permissions. The kernel rejects setuid or setgid execution under
 either inherited or embedded restrictions with `EPERM`.
 
 ## Apply a policy to a service
@@ -144,8 +192,10 @@ certificate may still deny a syscall needed for startup.
 ## Scope and tests
 
 The proof describes the filter. Enforcement covers native syscall numbers
-for the process and descendants. It does not inspect paths, arguments,
-IPC payloads or existing descriptors. For example, a program may use
+and selected raw register bits for the process and descendants. A pointer
+is just a number. The kernel never follows it while evaluating the policy.
+The filter cannot inspect paths, IPC payloads or descriptor contents.
+For example, a program may use
 `read` and `write` on an inherited socket even with the netcalls example.
 Close unneeded descriptors before running untrusted programs. Executable
 notes are optional and unauthenticated. A party able to replace the file
@@ -153,7 +203,9 @@ can remove a note. Apply a policy from a trusted launcher to protect
 against that case. No general memory safety property of the executable
 or availability guarantee follows from this filter.
 
-`make check-pcc` covers the verifier, notes and syscall bitmaps.
+`make check-pcc` covers the verifier, notes, syscall bitmaps and argument
+specialization. It compares all 384 argument bits and the lowest 20 bits
+of `openat` flags with the reference interpreter.
 `make check-pcc-sanitize` adds host instrumentation. `make musl-check`
 uses two-CPU QEMU guests to test static and dynamic executables, early
 constructors, failure rollback, fork, exec and threads. `make musl-system-check`
