@@ -778,6 +778,10 @@ check-pcc: | $(BUILD_DIR)
 		src/kernel/core/pcc/test_syscalls.c src/kernel/core/pcc/syscalls.c \
 		src/kernel/core/pcc/program.c -o $(BUILD_DIR)/test-pcc-syscalls
 	$(BUILD_DIR)/test-pcc-syscalls
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include \
+		$(addprefix src/kernel/core/pcc/,test_notes.c notes.c syscalls.c program.c) \
+		-o $(BUILD_DIR)/test-pcc-notes
+	$(BUILD_DIR)/test-pcc-notes
 
 .PHONY: check-pcc-native
 check-pcc-native: | $(BUILD_DIR)
