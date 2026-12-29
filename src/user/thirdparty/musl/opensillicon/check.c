@@ -908,9 +908,36 @@ static int pcc_register_check(void)
  return 0;
 }
 
+static int pcc_limit_check(void)
+{
+ CHECK(setgid(1000)==0 && setuid(1000)==0);
+ /* Keep the probe's own calls unrestricted. These slots are unassigned. */
+ for(unsigned i=0;i<OS_PCC_GUARD_LIMIT;i++)
+  CHECK(!pcc_require_bit(200+i,1,1));
+ CHECK(__os_raw(200,0,0,0,0,0,0)==-78);
+ CHECK(pcc_require_bit(200+OS_PCC_GUARD_LIMIT,1,1)==-1 && errno==EINVAL);
+ struct os_pcc_status before,after;
+ size_t n=sizeof before;
+ CHECK(sysctlbyname("kern.pcc",&before,&n,NULL,0)==0 && n==sizeof before);
+ CHECK(before.guard_count==OS_PCC_GUARD_LIMIT && before.denied_calls==0);
+ /* The probe note adds one openat guard. Reject it before switching images. */
+ char *args[]={"pcc-probe","plain",NULL};
+ CHECK(execv("/bin/libc-test",args)==-1 && errno==E2BIG);
+ CHECK(sysctlbyname("kern.pcc",&after,&n,NULL,0)==0 && n==sizeof after);
+ CHECK(!memcmp(&before,&after,sizeof before));
+ CHECK(geteuid()==1000 && getegid()==1000);
+ CHECK(__os_raw(SYSCALL_ICMP_ECHO,0,0,0,0,0,0)==-EINVAL);
+ return 0;
+}
+
 static int pcc_check(void)
 {
  CHECK(pcc_register_check()==0);
+ pid_t limit=fork(); CHECK(limit>=0);
+ if(!limit) _exit(pcc_limit_check());
+ int result;
+ CHECK(waitpid(limit,&result,0)==limit && WIFEXITED(result) && WEXITSTATUS(result)==0);
+ puts("PSC_LIMIT_PASS: atomic rejection of excess installation and exec guards");
  CHECK(pcc_exec_case(0,0)==0);
  pid_t child=fork(); CHECK(child>=0);
  if(!child) _exit(pcc_child_check());
