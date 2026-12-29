@@ -796,6 +796,10 @@ check-pcc: | $(BUILD_DIR)
 		src/kernel/mm/test_pcc_pmm.c src/kernel/mm/pmm.c src/kernel/core/boot/boot.c \
 		-o $(BUILD_DIR)/test-pcc-pmm
 	$(BUILD_DIR)/test-pcc-pmm
+	$(CC) $(PCC_TEST_CFLAGS) -Isrc/limine \
+		src/kernel/core/boot/test_pcc_options.c src/kernel/core/boot/boot.c \
+		-o $(BUILD_DIR)/test-pcc-options
+	$(BUILD_DIR)/test-pcc-options
 
 .PHONY: check-pcc-native
 check-pcc-native: | $(BUILD_DIR)
