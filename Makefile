@@ -154,10 +154,10 @@ weston-iso: $(WESTON_DIR)/check.iso
 
 WESTON_IWL_MODULE := $(if $(IWL_FW_FILES),$(BUILD_DIR)/modules/iwlprobe.ko)
 $(WESTON_DIR)/check.iso: src/user/weston/iso.sh $(BUILD_DIR)/iwl-config $(WESTON_IWL_MODULE) $(IWL_FW_FILES) $(IWL_PNVM) \
-		$(WESTON_DIR)/stage.ready $(BUILD_DIR)/populate_root $(RUNTIME_FILES) $(COREUTILS_ELFS) \
+		$(WESTON_DIR)/stage.ready $(BUILD_DIR)/populate_root $(RUNTIME_FILES) $(COREUTILS_ELFS) $(PSC_POLICIES) \
 		$(BUILD_DIR)/init.elf $(BUILD_DIR)/shell.elf src/user/init/console.conf \
 		$(BUILD_DIR)/kernel.elf $(BUILD_DIR)/initramfs.cpio src/tools/packers/mksilliconfs.py
-	sh src/user/weston/iso.sh '$(WESTON_IWL_MODULE)' '$(firstword $(IWL_FW_FILES))' \
+	PSC_POLICIES='$(PSC_POLICIES)' sh src/user/weston/iso.sh '$(WESTON_IWL_MODULE)' '$(firstword $(IWL_FW_FILES))' \
 		'$(word 2,$(IWL_FW_FILES))' '$(IWL_PNVM)' $(COREUTILS_ELFS)
 
 .PHONY: weston-i915-iso
