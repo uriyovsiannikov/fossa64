@@ -2,6 +2,7 @@
 #include <stdint.h>
 
 #include "abi/syscall.h"
+#include "abi/pcc.h"
 #include "abi/time.h"
 #include "abi/thread.h"
 #include "arch/x86_64/fpu.h"
@@ -15,6 +16,7 @@
 #include "kernel/network_service.h"
 #include "kernel/usb_host.h"
 #include "kernel/pmm.h"
+#include "kernel/pcc_syscall.h"
 #include "kernel/smp.h"
 #include "kernel/spinlock.h"
 #include "kernel/timer.h"
@@ -78,6 +80,7 @@ struct process_group {
 	struct os_signal_actions signal_actions;
 	uint64_t pending_signals;
 	struct os_credentials credentials;
+	struct pcc_syscalls syscalls;
 	uint32_t file_creation_mask;
 	struct fd_table descriptors;
 	char current_directory[VFS_PATH_MAX];
@@ -514,6 +517,7 @@ process_group_create(struct address_space *address_space,
 	if (group == NULL)
 		return NULL;
 	group->references = 1;
+	group->syscalls = (struct pcc_syscalls){0};
 	group->real_timer_deadline = 0;
 	group->real_timer_interval = 0;
 	group->pending_signals = 0;
@@ -1151,6 +1155,33 @@ process_current_ppid(void)
 	if ((flags & (1ULL << 9)) != 0)
 		__asm__ volatile ("sti" : : : "memory");
 	return parent_pid;
+}
+
+bool
+process_syscall_allowed(uint64_t number)
+{
+	struct process *caller = current_process;
+	return caller && pcc_syscall_allowed(&caller->group->syscalls, number);
+}
+
+int
+process_restrict_syscalls(uint64_t image, uint64_t size)
+{
+	uint8_t copy[OS_PCC_SYSCALL_MAX];
+	struct process *caller = current_process;
+
+	/* Only the BSP creates threads. A single live context can replace
+	 * its own bitmap without racing a sibling's local syscall entry. */
+	if (!caller || !process_table_owned_here() ||
+	    process_group_active_contexts(caller->group) != 1)
+		return -EBUSY;
+	if (size < 4 + OS_PCC_RECORD_SIZE || size > sizeof(copy))
+		return -EINVAL;
+	if (!vmm_copy_from_user(caller->group->address_space, copy, image, size))
+		return -EFAULT;
+	if (!pcc_syscall_restrict(&caller->group->syscalls, copy, size))
+		return -EINVAL;
+	return 0;
 }
 
 bool
@@ -2070,6 +2101,7 @@ process_fork(struct interrupt_frame *frame, uint64_t *error)
 	for (i = 0; i < sizeof(child->group->name); i++)
 		child->group->name[i] = current_process->group->name[i];
 	child->group->credentials = current_process->group->credentials;
+	child->group->syscalls = current_process->group->syscalls;
 	child->group->file_creation_mask = current_process->group->file_creation_mask;
 	child->state = PROCESS_READY;
 	child->resume_on_bsp = false;
@@ -2265,6 +2297,7 @@ replace_process_image(struct interrupt_frame *frame, const void *image,
 	replacement_group->pid = old_group->pid;
 	replacement_group->parent = old_group->parent;
 	replacement_group->credentials = old_group->credentials;
+	replacement_group->syscalls = old_group->syscalls;
 	replacement_group->file_creation_mask = old_group->file_creation_mask;
 	replacement_group->real_timer_deadline = old_group->real_timer_deadline;
 	replacement_group->real_timer_interval = old_group->real_timer_interval;
@@ -2368,6 +2401,13 @@ process_exec_path_env(struct interrupt_frame *frame, const char *path,
 	    VFS_ACCESS_EXEC)) {
 		vnode_put(executable);
 		*error = EACCES;
+		return frame;
+	}
+	/* A self-selected filter must never control a set-ID program's ability
+	 * to drop privileges or perform its own security checks. */
+	if (current_process->group->syscalls.active && (executable->mode & 06000U)) {
+		vnode_put(executable);
+		*error = EPERM;
 		return frame;
 	}
 	rc = read_executable_image(executable, &image, &image_size);

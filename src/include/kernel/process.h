@@ -26,6 +26,8 @@ uint64_t process_current_pid(void);
 uint64_t process_current_tid(void);
 uint64_t process_current_ppid(void);
 bool process_current_credentials(struct os_credentials *credentials);
+bool process_syscall_allowed(uint64_t number);
+int process_restrict_syscalls(uint64_t image, uint64_t size);
 int process_set_uid(uint32_t id);
 int process_set_gid(uint32_t id);
 int process_set_res_uid(uint32_t real, uint32_t effective, uint32_t saved);
