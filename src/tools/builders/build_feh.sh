@@ -24,6 +24,8 @@ if [ "${1:-full}" != relink ]; then
 feh_force=-B
 mkdir -p "$root/src/build/x11/libpng"
 cd "$root/src/build/x11/libpng"
+# Autotools can reuse objects compiled with a different staging prefix.
+find . -type f \( -name '*.o' -o -name '*.lo' \) -delete
 CPPFLAGS="$cppflags" CFLAGS="$cflags" LDFLAGS="-no-pie -L$root/src/build/libz" \
     build_component "LIB libpng configure" "$root/src/tools/pkg/repo/_src/twm/deps/libpng/configure" --build="$build_triplet" --host=x86_64-elf \
     --prefix="$prefix" --disable-shared --enable-static --disable-tools \
@@ -71,6 +73,7 @@ fi
 
 mkdir -p "$root/src/build/x11/imlib2"
 cd "$root/src/build/x11/imlib2"
+find . -type f \( -name '*.o' -o -name '*.lo' \) -delete
 CPPFLAGS="$cppflags" CFLAGS="$cflags" LDFLAGS="-L$prefix/lib" \
     PNG_CFLAGS="-I$prefix/include" PNG_LIBS="-L$prefix/lib -lpng" \
     JPEG_CFLAGS="-I$prefix/include" JPEG_LIBS="-L$prefix/lib -ljpeg" \
