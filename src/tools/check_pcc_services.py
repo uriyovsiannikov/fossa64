@@ -68,15 +68,15 @@ if __name__ == "__main__":
                      ("missing", "cat.elf", flags, False),
                      ("weaker", "pcccat.elf", deny, False)):
             check_contract(*sys.argv[1:4], Path(work), *case)
-        # All three calls survive the reader note. It adds one openat guard,
+        # All eight calls survive the reader note. It adds one openat guard,
         # so the first launcher exactly fills the table and the next exceeds it.
         for count in (15, 16):
-            source = ("short 49 deny\nsyscall readv full\nsyscall writev full\n"
-                      "syscall munmap partial\naccept\nfull: " +
-                      "require 5 1 0 deny\nrequire 4 1 0 deny\n")
-            source += ("require 3 1 0 deny\n" if count == 15 else "")
-            source += "partial: " + "".join(
-                f"require {i} 1 0 deny\n" for i in range(count - 12))
-            source += "accept\ndeny: drop"
+            source = "short 49 deny\n"
+            for name in ("readv", "writev", "read", "write", "fstat", "mprotect", "munmap"):
+                source += f"syscall {name} both\n"
+            target = "first" if count == 15 else "both"
+            source += (f"syscall close {target}\naccept\n"
+                       "both: require 1 0x8000000000000000 0 deny\n"
+                       "first: require 0 0x8000000000000000 0 deny\naccept\ndeny: drop")
             check_contract(*sys.argv[1:4], Path(work), f"guards-{count}+1",
                            "pcccat.elf", flags, count == 15, source)
