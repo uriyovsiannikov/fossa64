@@ -12,7 +12,6 @@
 
 static struct ps2_keyboard_decoder decoder;
 static bool initialized;
-static enum ps2_keyboard_error initialization_error;
 #define KEYBOARD_EVENT_QUEUE_CAPACITY 128U
 static struct terminal_key_event event_queue[KEYBOARD_EVENT_QUEUE_CAPACITY];
 static size_t event_queue_head;
@@ -259,35 +258,24 @@ ps2_keyboard_init(void)
 	unsigned int i;
 
 	initialized = false;
-	initialization_error = PS2_KEYBOARD_OK;
-	if (!controller_command(0xad)) {
-		initialization_error = PS2_KEYBOARD_CONTROLLER_TIMEOUT;
+	if (!controller_command(0xad))
 		return false;
-	}
 	for (i = 0; i < 32; i++) {
 		if ((inb(PS2_STATUS_PORT) & PS2_STATUS_OUTPUT_FULL) == 0)
 			break;
 		(void)inb(PS2_DATA_PORT);
 	}
-	if (!controller_command(0x20) || !read_data(&configuration)) {
-		initialization_error = PS2_KEYBOARD_CONFIG_READ_TIMEOUT;
+	if (!controller_command(0x20) || !read_data(&configuration))
 		return false;
-	}
 	configuration &= (uint8_t)~0x03U;
 	configuration &= (uint8_t)~0x10U;
 	configuration |= 0x40U;
-	if (!controller_command(0x60) || !controller_data(configuration)) {
-		initialization_error = PS2_KEYBOARD_CONFIG_WRITE_TIMEOUT;
+	if (!controller_command(0x60) || !controller_data(configuration))
 		return false;
-	}
-	if (!controller_command(0xae)) {
-		initialization_error = PS2_KEYBOARD_PORT_ENABLE_FAILED;
+	if (!controller_command(0xae))
 		return false;
-	}
-	if (!keyboard_command(0xf4)) {
-		initialization_error = PS2_KEYBOARD_SCAN_ENABLE_FAILED;
+	if (!keyboard_command(0xf4))
 		return false;
-	}
 	ps2_keyboard_decoder_init(&decoder);
 	event_queue_head = 0;
 	event_queue_count = 0;
@@ -300,12 +288,6 @@ bool
 ps2_keyboard_available(void)
 {
 	return initialized;
-}
-
-enum ps2_keyboard_error
-ps2_keyboard_last_error(void)
-{
-	return initialization_error;
 }
 
 static bool
