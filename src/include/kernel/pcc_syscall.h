@@ -32,4 +32,8 @@ pcc_syscall_intersect(struct pcc_syscalls inherited, const struct pcc_syscalls *
  * A failed install leaves the old restrictions intact. */
 bool pcc_syscall_restrict(struct pcc_syscalls *policy, const void *image, size_t size);
 
+/* Accumulate PT_NOTE segments from one executable in a fresh policy. */
+bool pcc_syscall_notes(struct pcc_syscalls *policy, const uint8_t *data,
+    size_t size, uint64_t align);
+
 #endif
