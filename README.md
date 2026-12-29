@@ -57,9 +57,11 @@ the selected disk, or `make clean`, which removes `src/build/`.
 The base system includes `pkg` and `sysupgrade`. The shell screenshot shows
 the optional `fetch` package. Port sources, package recipes, the archive
 builder, repository server and publishing tools live in the separate
-`fossa64-repo` checkout. The base system builds without it.
+[`fossa64-repo`](https://github.com/uriyovsiannikov/fossa64-repo) checkout.
+The base system builds without it.
 
 ```sh
+git clone https://github.com/uriyovsiannikov/fossa64-repo.git "$HOME/fossa64-repo"
 make -C "$HOME/fossa64-repo" FOSSA64_SRC="$PWD" list
 make -C "$HOME/fossa64-repo" FOSSA64_SRC="$PWD" fetch
 ```
