@@ -2,7 +2,7 @@
   <img src="other/logo.png" alt="Fossa64 logo" width="88">
   <h1>Fossa64</h1>
   <p>a small x86_64 operating system built from the ground up.</p>
-  <img src="other/screenshot2.png" alt="Fossa64 shell" width="620">
+  <img src="other/fossa64.png" alt="Fossa64 shell with the fetch package in QEMU" width="620">
 </div>
 
 Fossa64 is an experimental unix-like operating system with a modular
