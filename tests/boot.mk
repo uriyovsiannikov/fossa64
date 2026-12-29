@@ -27,7 +27,7 @@ preinstall-check: check-ovmf live-iso format-errors-check
 .PHONY: format-errors-check
 format-errors-check: | $(BUILD_DIR)
 	$(CC) -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/user/storage tests/storage/test_format_errors.c \
-		src/user/storage/esp.c src/user/storage/newfs.c src/user/storage/encoding.c \
+		src/user/storage/esp.c src/user/storage/newfs.c src/user/storage/gpt_write.c src/user/storage/encoding.c \
 		-o $(BUILD_DIR)/test_format_errors
 	$(BUILD_DIR)/test_format_errors
 
