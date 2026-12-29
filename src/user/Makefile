@@ -113,11 +113,20 @@ IWL_FW_FILES = $(if $(IWL_FW_DIR),$(addprefix $(IWL_FW_DIR)/,iwlwifi-bz-b0-hr-b0
 
 SERVICE_CONFIGS ?= $(wildcard src/user/init/*.conf)
 
-PSC_POLICIES := $(addprefix $(BUILD_DIR)/pcc/,netcalls.psc readopen.psc)
+PSC_POLICIES := $(addprefix $(BUILD_DIR)/pcc/,netcalls.psc readopen.psc reader.psc)
 $(BUILD_DIR)/pcc/%.psc: src/user/pcc/%.filter src/tools/packers/pcc.py \
 		src/include/abi/syscall_list.h $(BUILD_DIR)/pcc-check
 	@mkdir -p $(@D)
 	$(call assemble_checked_policy,--syscalls,,$<,$@)
+
+# Link an independent copy of cat with a mandatory PSC. Keep plain cat
+# available as a control and for callers that require ordinary permissions.
+$(BUILD_DIR)/pcc/reader-note.o: src/user/pcc/note.S $(BUILD_DIR)/pcc/reader.psc src/include/abi/pcc.h
+	$(CC) -Isrc/include -DPCC_POLICY='"$(BUILD_DIR)/pcc/reader.psc"' -c $< -o $@
+
+$(BUILD_DIR)/coreutils/pcccat.elf: $(BUILD_DIR)/coreutils/cat.o $(BUILD_DIR)/pcc/reader-note.o \
+		$(DYNAMIC_CRT) $(SHARED_LIBC) src/user/Makefile
+	$(CC) $(DYNAMIC_FLAGS) $(DYNAMIC_CRT) $< $(BUILD_DIR)/pcc/reader-note.o $(SHARED_LIBC) -lgcc -o $@
 
 ROOT_PAYLOAD = $(RUNTIME_FILES) $(BUILD_DIR)/kernel-boot.elf $(BUILD_DIR)/initramfs.cpio \
 		src/limine/BOOTX64.EFI $(BUILD_DIR)/init.elf $(BUILD_DIR)/shell.elf \
