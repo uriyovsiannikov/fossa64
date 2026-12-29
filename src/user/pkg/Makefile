@@ -924,7 +924,7 @@ LIBXFONT_CPPFLAGS := -nostdinc -I$(abspath src/build/musl/sysroot/include) \
 	-I$(abspath src/tools/pkg/repo/_src/twm/deps/libz) -I$(abspath src/tools/pkg/repo/_src/twm/tinyx/include) \
 	-I$(abspath src/tools/pkg/repo/_src/twm/deps/libxfont/include) \
 	-isystem $(shell $(CC) -print-file-name=include) \
-	-idirafter /usr/include -DOPEN_SILLICON
+	-idirafter /usr/include -DFOSSA64
 LIBXFONT_CFLAGS := -std=c11 -O2 -ffreestanding -fno-builtin \
 	-fno-stack-protector -fno-pic -fno-pie -m64 -mno-red-zone -mno-mmx \
 	-msse2 -mfpmath=sse -Wall -Wextra
@@ -965,7 +965,7 @@ TINYX_CPPFLAGS := -nostdinc -I$(abspath src/include) \
 	-I$(abspath $(TINYX_SOURCE_DIR)/include) \
 	-I$(abspath $(TINYX_BUILD_DIR)/include) \
 	-isystem $(shell $(CC) -print-file-name=include) -idirafter /usr/include \
-	-DFOSSA64 -DOPEN_SILLICON
+	-DFOSSA64
 TINYX_CFLAGS := -std=gnu11 -O2 -ffreestanding -fno-builtin \
 	-fno-stack-protector -fno-pic -fno-pie -m64 -mno-red-zone \
 	-msse2 -mfpmath=sse -Wno-unused-parameter
@@ -1070,7 +1070,7 @@ $(TWM_PACKAGE) $(XFCE_TWM_PACKAGE): $(BUILD_DIR)/pkg/xorg-stage.ready $(BUILD_DI
 
 X11_CLIENT_PREFIX := $(BUILD_DIR)/x11/prefix
 X11_CLIENT_CFLAGS := -std=c11 -O2 -ffreestanding -fno-builtin -fno-strict-aliasing \
-	-fno-stack-protector -fno-pic -fno-pie -m64 -mno-red-zone -DOPEN_SILLICON \
+	-fno-stack-protector -fno-pic -fno-pie -m64 -mno-red-zone -DFOSSA64 \
 	-nostdinc -Isrc/build/musl/sysroot/include -I$(X11_CLIENT_PREFIX)/include \
 	-I$(BUILD_DIR)/x11/libX11/include \
 	-isystem $(shell $(CC) -print-file-name=include) -idirafter /usr/include
