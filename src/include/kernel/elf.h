@@ -9,7 +9,6 @@
 #include "kernel/vmm.h"
 
 #define ELF_RTLD_PATH "/libexec/ld-fossa64.so.1"
-#define ELF_LEGACY_RTLD_PATH "/libexec/ld-opensillicon.so.1"
 #define ELF_MAX_LOAD_SEGMENTS 16U
 
 struct elf_segment_plan {
@@ -25,7 +24,6 @@ struct elf_segment_plan {
 struct elf_load_plan {
 	struct pcc_syscalls syscalls;
 	uint64_t interp_base;
-	bool legacy_interpreter;
 	uint64_t entry;
 	uint64_t program_header_address;
 	uint16_t program_header_entry_size;
