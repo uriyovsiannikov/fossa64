@@ -17,6 +17,7 @@
 #define LOAD(name) os_module_load("/boot/modules/" name ".ko")
 
 static char report[OS_SYSCTL_REPORT_MAX];
+static int native;
 
 static void
 snapshot(const char *node)
@@ -37,7 +38,8 @@ static void
 traffic(unsigned int stage, unsigned int expected_pass)
 {
 	snapshot("net.pcc");
-	CHECK(strstr(report, "engine=x86_64") && strstr(report, "modules=sealed"));
+	CHECK(strstr(report, native ? "engine=x86_64" : "engine=vm"));
+	CHECK(strstr(report, "modules=sealed"));
 	CHECK(strstr(report, "contract=ipv4-arp"));
 	CHECK(field("additional=") == stage);
 	unsigned long pass = field("accepted="), drop = field("dropped=");
@@ -59,10 +61,13 @@ traffic(unsigned int stage, unsigned int expected_pass)
 int
 main(void)
 {
+	snapshot("kern.bootargs");
+	native = strstr(report, "pcc=native") != NULL;
+	CHECK(native || strstr(report, "pcc=required"));
 	snapshot("kern.modules");
-	CHECK(strstr(report, "pcc-rx\n") && strstr(report, "e1000\n"));
+	CHECK((strstr(report, "pcc-rx\n") != NULL) == native && strstr(report, "e1000\n"));
 	CHECK(os_module_unload("e1000") == -1 && errno == EBUSY);
-	CHECK(os_module_unload("pcc-rx") == -1 && errno == EBUSY);
+	CHECK(os_module_unload("pcc-rx") == -1 && errno == (native ? EBUSY : ENOENT));
 	pid_t child = fork();
 	CHECK(child >= 0);
 	if (!child) {
