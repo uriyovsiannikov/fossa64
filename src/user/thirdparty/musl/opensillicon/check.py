@@ -59,9 +59,9 @@ threads=[threading.Thread(target=incoming_connect,daemon=True),threading.Thread(
 for thread in threads: thread.start()
 link = ["-DMUSL_CHECK_SHARED"] if os.environ.get("MUSL_CHECK_SHARED") == "1" else [
     '-static', '-no-pie', '-Wl,-T,src/user/thirdparty/musl/opensillicon/linker.ld']
-policy=p/'netcalls.psc'
+policy=p/'pcc-probe.psc'
 fixture=p/'pcc-probe.elf'
-run('python3','src/tools/packers/pcc.py','--syscalls','src/user/pcc/netcalls.filter',policy)
+run('python3','src/tools/packers/pcc.py','--syscalls',Path(__file__).with_name('check_pcc.filter'),policy)
 run('src/build/musl/sysroot/bin/musl-gcc','-O2','-Isrc/include',*link,'-Wl,--build-id=none',
     '-DPCC_POLICY="'+str(policy)+'"','src/user/pcc/note.S',
     'src/user/thirdparty/musl/opensillicon/check_pcc_elf.c','-o',fixture)

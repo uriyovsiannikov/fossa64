@@ -1,0 +1,9 @@
+# Exercise number and argument decisions in one executable note.
+short 49 deny
+syscall socket deny
+syscall icmp_echo deny
+syscall openat flags
+accept
+flags: require 2 0x643 0 deny
+accept
+deny: drop
