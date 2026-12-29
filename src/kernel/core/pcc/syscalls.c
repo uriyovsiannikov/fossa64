@@ -64,6 +64,46 @@ pcc_syscall_permits(const struct pcc_syscalls *policy, uint64_t number,
 }
 
 bool
+pcc_syscall_refines(const struct pcc_syscalls *candidate,
+    const struct pcc_syscalls *required, struct pcc_counterexample *witness)
+{
+	if (!candidate || !required)
+		return false;
+	if (!required->active)
+		return true;
+	if (!candidate->active)
+		return false;
+	for (unsigned int nr = 0; nr < 256; nr++) {
+		if (!pcc_syscall_allowed(candidate, nr))
+			continue;
+		bool allowed = pcc_syscall_allowed(required, nr);
+		if (allowed && !pcc_syscall_guarded(required, nr))
+			continue;
+		struct constraints have = {0}, need = {0};
+		collect(&have, candidate, nr);
+		collect(&need, required, nr);
+		/* Every bit fixed by the contract must be fixed to the same
+		 * value by the candidate. A free bit can be chosen either way.
+		 * Start with all free bits zero, then set any missing clear bit
+		 * to produce one concrete counterexample. */
+		for (size_t arg = 0; arg < OS_PCC_ARGUMENTS; arg++) {
+			uint64_t missing_clear = need.clear[arg] & ~have.clear[arg];
+			uint64_t missing_set = need.set[arg] & ~have.set[arg];
+			if (allowed && !missing_clear && !missing_set)
+				continue;
+			if (witness) {
+				witness->number = nr;
+				for (size_t i = 0; i < OS_PCC_ARGUMENTS; i++)
+					witness->arguments[i] = have.set[i];
+				witness->arguments[arg] |= missing_clear;
+			}
+			return false;
+		}
+	}
+	return true;
+}
+
+bool
 pcc_syscall_intersect(struct pcc_syscalls *out, const struct pcc_syscalls *a,
     const struct pcc_syscalls *b)
 {
