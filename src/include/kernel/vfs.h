@@ -31,11 +31,11 @@ struct vfs_dirent {
 };
 
 struct vnode_operations {
-	/* Optional per-open device session; called after permission checks. */
+	// optional per open device session; called after permission checks
 	int (*open_device)(struct vnode *, uint32_t flags, struct fd_object **);
 	int (*can_unmount)(struct vnode *root);
 	int (*sync)(struct vnode *node);
-	/* Device nodes opt into byte-offset seeking explicitly. */
+	// device nodes opt into byte offset seeking explicitly
 	bool seekable;
 	int (*ioctl)(struct vnode *node, uint64_t request, void *argument);
 	int (*lookup)(struct vnode *directory, const char *name, size_t name_length,
@@ -46,7 +46,7 @@ struct vnode_operations {
 	    struct vnode **result);
 	int (*remove)(struct vnode *directory, const char *name,
 	    size_t name_length, bool directory_entry);
-	/* Atomic namespace replacement of regular files in this directory. */
+	// atomic namespace replacement of regular files in this directory
 	int (*rename_file)(struct vnode *directory, const char *old_name,
 	    size_t old_length, const char *new_name, size_t new_length);
 	int (*read)(struct vnode *node, uint64_t offset, void *buffer,
@@ -99,7 +99,7 @@ int vfs_create_path_as(const char *path, enum vnode_type type, uint32_t mode,
 	uint32_t uid, uint32_t gid, struct vnode **result);
 int vfs_remove_path_as(const char *path, bool directory, uint32_t uid,
 	uint32_t gid);
-/* Check before canonicalization, which erases the final '.' or '..'. */
+// check before canonicalization, which erases the final '.' or '..'
 int vfs_rename_file_as(const char *old_path, const char *new_path,
  uint32_t uid, uint32_t gid);
 bool vfs_path_has_dot_basename(const char *path);

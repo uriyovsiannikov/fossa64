@@ -20,7 +20,7 @@ struct i915_panel {
 	struct i915_mode modes[I915_MAX_MODES];
 };
 
-/* Set during single-threaded boot. No MMIO or physical addresses in sysctl. */
+// set during single threaded boot. no MMIO or physical addresses in sysctl
 struct i915_vbt {
 	uint16_t version, edp_count;
 	uint8_t port, aux;
@@ -31,7 +31,7 @@ struct i915_link {
 	uint8_t bpc;
 	struct i915_axis h, v;
 	uint32_t m, n, clock_khz, millihz;
-	unsigned lanes, edid_index; /* one-based timing match, zero if unknown */
+	unsigned lanes, edid_index; // one based timing match, zero if unknown
 };
 enum i915_dsc_state {
 	I915_DSC_UNKNOWN, I915_DSC_UNSUPPORTED, I915_DSC_OFF, I915_DSC_ON
@@ -53,8 +53,8 @@ struct i915_memory {
 	bool scanout_profile;
 	uint32_t largest_zero_run, largest_unmapped_dsm_run;
 	uint32_t cursor_guard;
-	uint32_t candidate[2]; /* GGTT page indices, kernel only */
-	uint64_t flip_gsm; /* kernel only, explicit flip probe */
+	uint32_t candidate[2]; // GGTT page indices, kernel only
+	uint64_t flip_gsm; // kernel only, explicit flip probe
 	const char *buffer_status, *blt_status;
 };
 struct i915_gt_info {
@@ -93,7 +93,7 @@ struct i915_snapshot {
 	struct i915_vbt vbt;
 	const char *status;
 	uint32_t width, height, pitch, verified_pages;
-	uint32_t surface; /* kernel only, never exported through hw.i915 */
+	uint32_t surface; // kernel only, never exported through hw.i915
 	uint64_t stolen_bytes, reserved_bytes;
 	struct i915_panel panel;
 	struct i915_guc_info guc;

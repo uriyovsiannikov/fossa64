@@ -33,7 +33,7 @@ enum e1000_failure {
 	E1000_FAILURE_DMA_ALLOC
 };
 
-/* Singleton for 82540EM and the Cannon Point I219-V profile. */
+// singleton for 82540EM and the Cannon Point I219-V profile
 bool e1000_discover(const struct pci_device_info *device);
 bool e1000_initialize(void);
 struct net_device *e1000_network_device(void);
@@ -41,7 +41,7 @@ bool e1000_wait_transmit(struct netbuf_ref packet, uint32_t poll_limit);
 bool e1000_shutdown(void);
 enum e1000_failure e1000_last_failure(void);
 
-/* Register definitions shared with the isolated reset-state tests. */
+// register definitions shared with the isolated reset state tests
 #define E1000_REG_CTRL 0x0000U
 #define E1000_REG_STATUS 0x0008U
 #define E1000_CTRL_RST (1U << 26)
@@ -60,8 +60,8 @@ struct e1000_register_ops {
 	void *context;
 };
 
-/* Testable bounded reset core; successful validation leaves reset deasserted
- * and verifies CTRL/STATUS are not floating all-ones values. */
+// testable bounded reset core; successful validation leaves reset deasserted
+// and verifies CTRL/STATUS are not floating all ones values
 bool e1000_reset_and_validate(const struct e1000_register_ops *ops,
 	uint32_t poll_limit, bool *timed_out);
 

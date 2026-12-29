@@ -29,7 +29,7 @@ struct fd_metadata {
 struct fd_operations {
 	int (*sync)(void *context);
 	int (*flock)(void *context, uint32_t operation);
-	/* Kernel buffers only; the syscall layer handles user copies. */
+	// kernel buffers only; the syscall layer handles user copies
 	int (*ioctl)(void *context, uint64_t request, void *argument);
 	int (*read)(void *context, uint64_t offset, void *buffer, size_t length,
 	    size_t *read_length);
@@ -47,18 +47,18 @@ struct fd_operations {
 	bool (*is_terminal)(void *context);
 	uint32_t (*poll)(void *context, uint32_t events);
 	void (*close)(void *context);
-	/* Called outside table locks after a reference drop; optional cycle GC. */
+	// called outside table locks after a reference drop; optional cycle GC
 	void (*collect)(void);
 };
 
 struct fd_object {
 	const struct fd_operations *operations;
 	void *context;
-	/* Serializes position-dependent operations on shared open descriptions. */
+	// serializes position dependent operations on shared open descriptions
 	struct spinlock offset_lock;
 	uint64_t offset;
 	uint32_t references;
-	/* References owned by queued UNIX ancillary messages. */
+	// references owned by queued UNIX ancillary messages
 	uint32_t inflight_references;
 	uint32_t status_flags;
 	bool immortal;
@@ -76,14 +76,14 @@ void fd_object_get(struct fd_object *object);
 void fd_object_put(struct fd_object *object);
 int fd_object_read(struct fd_object *object, void *buffer, size_t length,
 	size_t *read_length);
-/* Deliver under the position lock before committing the offset. The copy
- * callback must not sleep or reenter this object's positioned operations. */
+// deliver under the position lock before committing the offset. the copy
+// callback must not sleep or reenter this object's positioned operations
 int fd_object_read_to(struct fd_object *object, void *buffer, size_t length,
 	size_t *read_length, bool (*copy)(void *, const void *, size_t),
 	void *copy_context);
 int fd_object_write(struct fd_object *object, const void *buffer,
 	size_t length, size_t *write_length);
-/* User writes pass the current effective UID; the plain API is trusted root I/O. */
+// user writes pass the current effective UID; the plain API is trusted root I/O
 int fd_object_write_as(struct fd_object *object, const void *buffer,
 	size_t length, size_t *write_length, uint32_t uid);
 void fd_table_init_standard(struct fd_table *table);
@@ -98,7 +98,7 @@ int fd_find_free_descriptor(struct fd_table *table);
 int fd_install_pair(struct fd_table *table, struct fd_object *first,
 	struct fd_object *second, int *first_descriptor,
 	int *second_descriptor);
-/* Returns a reference held until fd_object_put; safe against concurrent close. */
+// returns a reference held until fd_object_put; safe against concurrent close
 struct fd_object *fd_object_acquire(struct fd_table *table,
 	uint64_t descriptor);
 int fd_get_descriptor_flags(struct fd_table *table, uint64_t descriptor,

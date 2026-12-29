@@ -17,15 +17,15 @@ enum pcc_check {
 	PCC_INVALID_TEXT
 };
 
-/* Both outputs must be private, non-executable staging storage. Only
- * PCC_VALID allows publishing the checked copy. No relocations are needed. */
+// both outputs must be private, non executable staging storage. only
+// PCC_VALID allows publishing the checked copy. no relocations are needed
 enum pcc_check pcc_verify_native(const void *image, size_t size,
     struct pcc_program *program, struct pcc_text *text);
 
 typedef unsigned int (*pcc_entry)(const uint8_t *, size_t);
 
-/* Loader only. The first policy is set before SMP. The module lock
- * serializes later additions. Every published entry must stay pinned. */
+// loader only. the first policy is set before SMP. the module lock
+// serializes later additions. every published entry must stay pinned
 bool pcc_publish_native(const struct pcc_program *program, pcc_entry entry,
     bool additional);
 

@@ -36,11 +36,9 @@ enum pci_bar_type {
 	PCI_BAR_MEMORY64
 };
 
-/*
- * Decodes the currently assigned BAR address and type. PCI BAR sizing is
- * deliberately separate: aperture_size is zero until an owning driver's
- * claim has completed safe sizing, so decode alone does not permit mapping.
- */
+// decodes the currently assigned BAR address and type. PCI BAR sizing is
+// deliberately separate: aperture_size is zero until an owning driver's
+// claim has completed safe sizing, so decode alone does not permit mapping
 struct pci_bar_resource {
 	enum pci_bar_type type;
 	uint64_t base;
@@ -60,31 +58,31 @@ bool pci_config_read(uint16_t segment, uint8_t bus, uint8_t device,
 	uint8_t function, uint16_t offset, unsigned int width, uint32_t *value);
 bool pci_config_write(uint16_t segment, uint8_t bus, uint8_t device,
 	uint8_t function, uint16_t offset, unsigned int width, uint32_t value);
-/* Claims one enumerated function until the caller has stopped using it. */
+// claims one enumerated function until the caller has stopped using it
 bool pci_device_claim(const struct pci_device_info *device,
 	struct pci_device_lease *lease);
 bool pci_device_release(struct pci_device_lease *lease);
-/* Internal resource-manager hooks: pin an exactly probed BAR while mapped. */
+// internal resource manager hooks: pin an exactly probed BAR while mapped
 bool pci_device_mmio_acquire(const struct pci_device_lease *lease,
 	const struct pci_bar_resource *resource);
 void pci_device_mmio_drop(const struct pci_device_lease *lease);
-/* QEMU-only transitional VirtIO RNG profile helper. Sizes BAR0 while decode
- * and bus mastering are disabled, then assigns the requested I/O base if the
- * BAR is unassigned. This is not a general PCI resource allocator. */
+// QEMU only transitional VirtIO RNG profile helper. sizes BAR0 while decode
+// and bus mastering are disabled, then assigns the requested I/O base if the
+// BAR is unassigned. this is not a general PCI resource allocator
 bool pci_virtio_rng_legacy_io_assign(const struct pci_device_info *device,
 	uint16_t requested_base, uint32_t *assigned_bar);
 bool pci_bar_decode(const struct pci_device_info *device, unsigned int index,
 	struct pci_bar_resource *resource);
-/* Only for the known Arrow Lake-P board. Validates fixed BAR geometry
- * under the claim without writing config space on a live display. */
+// only for the known Arrow Lake-P board. validates fixed BAR geometry
+// under the claim without writing config space on a live display
 #define PCI_ARL_DISPLAY_VECTOR 0x51U
 bool pci_arl_p_msi_enable(const struct pci_device_lease *, uint32_t apic_id);
 bool pci_arl_p_msi_disable(const struct pci_device_lease *);
 bool pci_arl_p_display_current(const struct pci_device_lease *lease);
 bool pci_arl_p_display_bar(const struct pci_device_lease *lease,
 	struct pci_bar_resource *mmio);
-/* Sizes an assigned memory BAR only for a claimed device. Decode, bus
- * mastering and the original BAR are restored and verified. */
+// sizes an assigned memory BAR only for a claimed device. decode, bus
+// mastering and the original BAR are restored and verified
 bool pci_bar_probe_size(const struct pci_device_lease *lease,
 	unsigned int index, struct pci_bar_resource *resource);
 bool pci_enumerate(pci_device_callback callback, void *context);

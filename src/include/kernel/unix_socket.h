@@ -29,7 +29,7 @@ int unix_socket_set_option(struct fd_object *object, uint64_t option,
 int unix_socket_bytes_available(struct fd_object *object, size_t *available);
 bool unix_socket_is_object(const struct fd_object *object);
 
-/* Message helpers transfer the references in rights[] on successful send. */
+// message helpers transfer the references in rights[] on successful send
 int unix_socket_send_message(struct fd_object *object, const void *buffer,
  size_t length, struct fd_object **rights, size_t count, size_t *written);
 int unix_socket_receive_message(struct fd_object *object, void *buffer,

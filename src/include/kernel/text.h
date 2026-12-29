@@ -4,8 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* One reference per installed text PTE or pending mapping. The caller
- * supplies a full page, including any zero padding outside the segment. */
+// one reference per installed text PTE or pending mapping. the caller
+// supplies a full page, including any zero padding outside the segment
 bool text_page_acquire(uint64_t inode, uint64_t offset, const void *bytes,
     uint64_t *physical);
 bool text_page_retain(uint64_t physical);

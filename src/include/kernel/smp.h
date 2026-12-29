@@ -48,7 +48,7 @@ struct smp_cpu {
 	smp_work_function work_function;
 	void *work_argument;
 	struct process *current_process;
-	/* Slot state publishes ownership of both process stack and address space. */
+	// slot state publishes ownership of both process stack and address space
 	struct smp_user_slot user_queue[SMP_USER_QUEUE_CAPACITY];
 	size_t user_queue_cursor;
 	size_t user_steal_cursor;
@@ -65,28 +65,28 @@ bool smp_topology_build(const struct limine_mp_response *response,
 bool smp_init(struct limine_mp_response *response, uint64_t tsc_frequency,
 	uint32_t ap_idle_timer_count);
 bool smp_tlb_shootdown_all(void);
-/* Synchronously invalidates translations on all other online CPUs that have
- * the address space active. Caller invalidates its local translation. */
+// synchronously invalidates translations on all other online CPUs that have
+// the address space active. caller invalidates its local translation
 bool smp_tlb_shootdown_space(const struct address_space *space);
 bool smp_verify_ap_idle_timers(void);
-/* BSP-only synchronous broadcast to all online CPUs. The callback runs once
- * per CPU (APs concurrently), with interrupts enabled, and must partition
- * shared work by smp_current_cpu()->logical_id. It must not block, broadcast
- * recursively, or mutate address spaces. A temporary activation must be
- * restored before return. The argument remains owned by the caller until
- * return. */
+// BSP only synchronous broadcast to all online CPUs. the callback runs once
+// per CPU (APs concurrently), with interrupts enabled, and must partition
+// shared work by smp_current_cpu()->logical_id. it must not block, broadcast
+// recursively, or mutate address spaces. a temporary activation must be
+// restored before return. the argument remains owned by the caller until
+// return
 bool smp_run_on_all_cpus(smp_work_function function, void *argument);
 bool smp_verify_work_dispatch(void);
 bool smp_verify_ap_user_entry(void);
-/* Wake an online AP after publishing work on its CPU-local queue. */
+// wake an online AP after publishing work on its CPU local queue
 bool smp_kick_cpu(size_t logical_id);
-/* Notify the BSP after publishing a completed user slice. */
+// notify the BSP after publishing a completed user slice
 bool smp_kick_bsp(void);
 void smp_ap_entry(struct limine_mp_info *info);
 _Noreturn void smp_ap_online(struct smp_cpu *cpu);
 size_t smp_discovered_count(void);
 size_t smp_online_count(void);
 struct smp_cpu *smp_cpu_at(size_t index);
-/* Returns NULL until this CPU's per-CPU state has reached ONLINE. */
+// returns NULL until this CPU's per CPU state has reached ONLINE
 struct smp_cpu *smp_current_cpu(void);
 #endif

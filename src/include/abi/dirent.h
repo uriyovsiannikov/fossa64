@@ -11,7 +11,7 @@
 #define OS_DIRENT_ALIGNMENT 8U
 #define OS_GETDENTS_MAX 4096U
 
-/* Variable-length GETDENTS records, including NUL and zero alignment padding. */
+// variable length GETDENTS records, including NUL and zero alignment padding
 struct os_dirent_record {
 	uint64_t inode;
 	int64_t offset;

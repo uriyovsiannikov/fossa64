@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include "abi/credentials.h"
 
-/* The process layer serializes updates before applying this policy. */
+// the process layer serializes updates before applying this policy
 static inline bool
 credentials_set_uid(struct os_credentials *credentials, uint32_t id,
     bool effective_only)
@@ -53,8 +53,8 @@ credentials_set_res_ids(struct os_credentials *credentials, bool group,
 		group ? credentials->effective_gid : credentials->effective_uid,
 		group ? credentials->saved_gid : credentials->saved_uid
 	};
-	/* Authorize the entire request against the old credentials before any
-	 * ID changes, including a change that drops or restores effective root. */
+	// authorize the entire request against the old credentials before any
+	// ID changes, including a change that drops or restores effective root
 	if (credentials->effective_uid != 0) {
 		for (unsigned int i = 0; i < 3; i++) {
 			if (requested[i] != UINT32_MAX && requested[i] != available[0] &&

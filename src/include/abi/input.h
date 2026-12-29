@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-/* Synthetic Set 1 code used for Pause (which has no normal break code). */
+// synthetic Set 1 code used for Pause (which has no normal break code)
 #define OS_KEYBOARD_PAUSE_SCANCODE 0x7fU
 
 struct os_keyboard_event {

@@ -15,7 +15,7 @@ enum netbuf_owner {
 	NETBUF_OWNER_CORE
 };
 
-/* Generation-tagged references reject stale handles after a slot is reused. */
+// generation tagged references reject stale handles after a slot is reused
 struct netbuf_ref {
 	uint16_t slot;
 	uint64_t generation;

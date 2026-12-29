@@ -2,8 +2,8 @@
 #define X86_64_ATA_IDENTIFY_H
 #include <stddef.h>
 #include <stdint.h>
-/* ATA strings are byte-swapped words; never pass firmware control bytes to a
- * terminal. */
+// ATA strings are byte swapped words; never pass firmware control bytes to a
+// terminal
 static inline void
 ata_identify_text(
     const uint16_t *words, unsigned first, size_t count, char *text)

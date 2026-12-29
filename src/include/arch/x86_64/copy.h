@@ -3,9 +3,9 @@
 
 #include <stddef.h>
 
-/* Copy ordinary RAM after its mappings have been validated.  Each access
- * stays within length, including for unaligned, page-ending buffers.
- * Interrupt entry clears DF; no SIMD registers are used in kernel code. */
+// copy ordinary RAM after its mappings have been validated.  each access
+// stays within length, including for unaligned, page ending buffers.
+// interrupt entry clears DF; no SIMD registers are used in kernel code
 static inline void
 x86_copy_ram(void *destination, const void *source, size_t length)
 {

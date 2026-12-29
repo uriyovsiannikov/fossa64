@@ -3,7 +3,7 @@
 
 #include "arch/x86_64/pci.h"
 
-/* Arrow Lake CNVi with the AX201 subsystem seen on the target machine. */
+// arrow Lake CNVi with the AX201 subsystem seen on the target machine
 static inline bool
 iwl_ax201_matches(const struct pci_device_info *pci)
 {

@@ -28,16 +28,16 @@ struct kernel_rdseed_cpuid_result {
 	uint32_t eax, ebx, ecx, edx;
 };
 
-/* One-shot CPUID detection. This only discovers architectural support; it
- * does not execute RDSEED or establish entropy quality. Status SUPPORTED
- * means an instruction attempt is permitted. AVAILABLE is set only after a
- * recent CF=1 result and does not guarantee the next request will succeed. */
+// one shot CPUID detection. this only discovers architectural support; it
+// does not execute RDSEED or establish entropy quality. status SUPPORTED
+// means an instruction attempt is permitted. AVAILABLE is set only after a
+// recent CF=1 result and does not guarantee the next request will succeed
 bool kernel_rdseed_init(void);
 enum kernel_rdseed_status kernel_rdseed_status(void);
 
-/* Bounded, all-or-nothing output. Length is at most 256 bytes; output is
- * unchanged on failure. A zero-length request is a no-op after initialization
- * and feature detection. Not for interrupt context; current kernel is UP. */
+// bounded, all or nothing output. length is at most 256 bytes; output is
+// unchanged on failure. a zero length request is a no op after initialization
+// and feature detection. not for interrupt context; current kernel is UP
 enum kernel_rdseed_result kernel_rdseed_bytes(void *output, size_t length);
 
 #endif

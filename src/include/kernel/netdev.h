@@ -26,13 +26,11 @@ enum net_device_error {
 
 struct net_device;
 
-/*
- * initialize(): failure must leave hardware and resources stopped/released.
- * transmit(): success transfers a CORE-owned packet to DEVICE; failure must
- * leave ownership with CORE. receive(): returns at most capacity packets and
- * transfers each from DEVICE to CORE. No callback may retain ambiguous
- * ownership. Device callbacks are polled from non-interrupt context.
- */
+// initialize(): failure must leave hardware and resources stopped/released.
+// transmit(): success transfers a CORE owned packet to DEVICE; failure must
+// leave ownership with CORE. receive(): returns at most capacity packets and
+// transfers each from DEVICE to CORE. no callback may retain ambiguous
+// ownership. device callbacks are polled from non interrupt context
 struct net_device_ops {
 	int (*initialize)(struct net_device *device);
 	void (*shutdown)(struct net_device *device);

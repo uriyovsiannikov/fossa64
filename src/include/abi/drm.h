@@ -3,44 +3,40 @@
 
 #include <stdint.h>
 
-/* FreeBSD drm-kmod 1d7e0340741b8634b7348c66e16d6aedf3c64060
- * include/uapi/drm/{drm.h,drm_mode.h}, with native fixed-width types. */
-/*
- * Header for the Direct Rendering Manager
- *
- * Author: Rickard E. (Rik) Faith <faith@valinux.com>
- *
- * Acknowledgments:
- * Dec 1999, Richard Henderson <rth@twiddle.net>, move to generic cmpxchg.
- */
+// FreeBSD drm-kmod 1d7e0340741b8634b7348c66e16d6aedf3c64060
+// include/uapi/drm/{drm.h,drm_mode.h}, with native fixed width types
+// header for the Direct Rendering Manager
+//
+// author: Rickard E. (rik) Faith <faith@valinux.com>
+//
+// acknowledgments:
+// Dec 1999, Richard Henderson <rth@twiddle.net>, move to generic cmpxchg
 
-/*
- * Copyright 1999 Precision Insight, Inc., Cedar Park, Texas.
- * Copyright 2000 VA Linux Systems, Inc., Sunnyvale, California.
- * All rights reserved.
- *
- * Permission is hereby granted, free of charge, to any person obtaining a
- * copy of this software and associated documentation files (the "Software"),
- * to deal in the Software without restriction, including without limitation
- * the rights to use, copy, modify, merge, publish, distribute, sublicense,
- * and/or sell copies of the Software, and to permit persons to whom the
- * Software is furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice (including the next
- * paragraph) shall be included in all copies or substantial portions of the
- * Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
- * VA LINUX SYSTEMS AND/OR ITS SUPPLIERS BE LIABLE FOR ANY CLAIM, DAMAGES OR
- * OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
- * ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
- * OTHER DEALINGS IN THE SOFTWARE.
- */
+// Copyright 1999 Precision Insight, Inc., Cedar Park, Texas.
+// Copyright 2000 VA Linux Systems, Inc., Sunnyvale, California.
+// All rights reserved.
+//
+// Permission is hereby granted, free of charge, to any person obtaining a
+// copy of this software and associated documentation files (the "Software"),
+// to deal in the Software without restriction, including without limitation
+// the rights to use, copy, modify, merge, publish, distribute, sublicense,
+// and/or sell copies of the Software, and to permit persons to whom the
+// Software is furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice (including the next
+// paragraph) shall be included in all copies or substantial portions of the
+// Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+// VA LINUX SYSTEMS AND/OR ITS SUPPLIERS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+// OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+// ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+// OTHER DEALINGS IN THE SOFTWARE.
 
 struct drm_gem_close {
-	/** Handle of the object to be closed. */
+	// handle of the object to be closed
 	uint32_t handle;
 	uint32_t pad;
 };
@@ -50,31 +46,29 @@ struct drm_get_cap {
 	uint64_t value;
 };
 
-/*
- * Copyright (c) 2007 Dave Airlie <airlied@linux.ie>
- * Copyright (c) 2007 Jakob Bornecrantz <wallbraker@gmail.com>
- * Copyright (c) 2008 Red Hat Inc.
- * Copyright (c) 2007-2008 Tungsten Graphics, Inc., Cedar Park, TX., USA
- * Copyright (c) 2007-2008 Intel Corporation
- *
- * Permission is hereby granted, free of charge, to any person obtaining a
- * copy of this software and associated documentation files (the "Software"),
- * to deal in the Software without restriction, including without limitation
- * the rights to use, copy, modify, merge, publish, distribute, sublicense,
- * and/or sell copies of the Software, and to permit persons to whom the
- * Software is furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in
- * all copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
- * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
- * IN THE SOFTWARE.
- */
+// Copyright (c) 2007 Dave Airlie <airlied@linux.ie>
+// Copyright (c) 2007 Jakob Bornecrantz <wallbraker@gmail.com>
+// Copyright (c) 2008 Red Hat Inc.
+// Copyright (c) 2007-2008 Tungsten Graphics, Inc., Cedar Park, TX., USA
+// Copyright (c) 2007-2008 Intel Corporation
+//
+// Permission is hereby granted, free of charge, to any person obtaining a
+// copy of this software and associated documentation files (the "Software"),
+// to deal in the Software without restriction, including without limitation
+// the rights to use, copy, modify, merge, publish, distribute, sublicense,
+// and/or sell copies of the Software, and to permit persons to whom the
+// Software is furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+// FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+// IN THE SOFTWARE.
 
 struct drm_mode_create_dumb {
 	uint32_t height;
@@ -88,14 +82,12 @@ struct drm_mode_create_dumb {
 };
 
 struct drm_mode_map_dumb {
-	/** Handle for the object being mapped. */
+	// handle for the object being mapped
 	uint32_t handle;
 	uint32_t pad;
-	/**
-	 * Fake offset to use for subsequent mmap call
-	 *
-	 * This is a fixed-size type for 32/64 compatibility.
-	 */
+	// fake offset to use for subsequent mmap call
+	//
+	// this is a fixed size type for 32/64 compatibility
 	uint64_t offset;
 };
 
@@ -105,7 +97,7 @@ struct drm_mode_destroy_dumb {
 
 #define DRM_CAP_DUMB_BUFFER 1U
 
-/* x86-64 BSD ioctl encoding. Linux reverses the write-only direction. */
+// x86-64 BSD ioctl encoding. Linux reverses the write only direction
 #define DRM_IOCTL_GEM_CLOSE 0x80086409U
 #define DRM_IOCTL_GET_CAP 0xc010640cU
 #define DRM_IOCTL_MODE_CREATE_DUMB 0xc02064b2U
@@ -130,8 +122,8 @@ struct drm_clip_rect {
 	unsigned short y2;
 };
 
-/* Signed top-left coordinates. SET copies 64x64 premultiplied ARGB
- * pixels synchronously. MOVE and HIDE have no pixel payload. */
+// signed top left coordinates. SET copies 64x64 premultiplied ARGB
+// pixels synchronously. MOVE and HIDE have no pixel payload
 #define OS_DRM_CURSOR 0x40186442U
 enum { OS_CURSOR_HIDE, OS_CURSOR_SET, OS_CURSOR_MOVE };
 struct os_drm_cursor {
@@ -140,16 +132,16 @@ struct os_drm_cursor {
 	uint64_t pixels;
 };
 
-/* Fossa64 private, synchronous XRGB8888 presentation. The first
- * fills boxes use color, the rest read the dumb FB. Boxes partition the
- * entire output, including unchanged areas needed to replay old damage.
- * With count=fills=0 all pixels are in the FB. Success always means
- * the target plane latched, including for partial damage.
- * On failure materialize the fills and resubmit a complete ordinary FB. */
+// Fossa64 private, synchronous XRGB8888 presentation. the first
+// fills boxes use color, the rest read the dumb FB. boxes partition the
+// entire output, including unchanged areas needed to replay old damage.
+// with count=fills=0 all pixels are in the FB. success always means
+// the target plane latched, including for partial damage.
+// on failure materialize the fills and resubmit a complete ordinary FB
 #define OS_DRM_COMPOSE 0x43f46440U
-/* MOVE extends the original prefix. After fills, the next moves boxes
- * may read the previous front at (x-dx,y-dy). The FB must still contain
- * these pixels for fallback when presentation history is unavailable. */
+// MOVE extends the original prefix. after fills, the next moves boxes
+// may read the previous front at (x-dx,y-dy). the FB must still contain
+// these pixels for fallback when presentation history is unavailable
 #define OS_DRM_MOVE 0x43fc6441U
 #define OS_DRM_BOXES 60U
 struct os_drm_compose {

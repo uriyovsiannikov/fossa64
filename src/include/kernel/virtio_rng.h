@@ -23,20 +23,20 @@ enum virtio_rng_result {
 	VIRTIO_RNG_TRANSPORT_FAILURE
 };
 
-/* Candidate identity for the only supported transport: QEMU's transitional
- * PCI I/O entropy device (1af4:1005). This does not validate BAR assignment
- * or imply source trust/entropy quality. */
+// candidate identity for the only supported transport: QEMU's transitional
+// PCI I/O entropy device (1af4:1005). this does not validate BAR assignment
+// or imply source trust/entropy quality
 bool virtio_rng_matches_device(const struct pci_device_info *device);
 enum virtio_rng_result virtio_rng_init(
 	const struct pci_device_info *device);
 bool virtio_rng_available(void);
-/* Single outstanding caller; bounded polling. On every non-OK result,
- * *received is zero and output is unchanged. A successful read can be short.
- * capacity zero is a successful no-op; capacity is capped at 256 bytes. */
+// single outstanding caller; bounded polling. on every non OK result,
+// *received is zero and output is unchanged. a successful read can be short.
+// capacity zero is a successful no op; capacity is capped at 256 bytes
 enum virtio_rng_result virtio_rng_read(void *output, size_t capacity,
 	size_t *received);
-/* Stops requests and releases DMA only after reset and bus-master shutdown
- * are verified. Otherwise it leaves device-visible allocations retained. */
+// stops requests and releases DMA only after reset and bus master shutdown
+// are verified. otherwise it leaves device visible allocations retained
 enum virtio_rng_result virtio_rng_shutdown(void);
 
 #endif

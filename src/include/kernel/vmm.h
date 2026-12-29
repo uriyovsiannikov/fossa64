@@ -20,8 +20,8 @@ struct private_mapping {
 };
 
 struct address_space {
-	/* Mapping mutations and user-copy page lifetime; never taken by NMI.
-	 * Acquire before the lifecycle lock. Object lifetime belongs to caller. */
+	// mapping mutations and user copy page lifetime; never taken by NMI.
+	// acquire before the lifecycle lock. object lifetime belongs to caller
 	struct spinlock user_lock;
 	uint64_t root_physical;
 	uint64_t shm_next_address;
@@ -36,11 +36,11 @@ struct address_space {
 #define PRIVATE_MAP_USABLE_START (PRIVATE_MAP_ARENA_START + 4096ULL)
 #define PRIVATE_MAP_USABLE_END (PRIVATE_MAP_ARENA_END - 4096ULL)
 
-/* The top 1 GiB of vmalloc is reserved for bounded PCI MMIO leases. */
+// the top 1 GiB of vmalloc is reserved for bounded PCI MMIO leases
 #define VMM_DEVICE_WINDOW_SIZE (1ULL << 30)
 
-/* A 1 GiB kernel-module arena placed close enough to kernel text for x86-64
- * PC-relative relocations to reach exported kernel symbols. */
+// a 1 GiB kernel module arena placed close enough to kernel text for x86-64
+// PC relative relocations to reach exported kernel symbols
 #define VMM_MODULE_ARENA_START 0xffffffffa0000000ULL
 #define VMM_MODULE_ARENA_END 0xffffffffe0000000ULL
 
@@ -94,11 +94,11 @@ vmm_private_unmap_length_matches(uint64_t mapped_size, uint64_t length)
 
 bool vmm_init(const struct boot_info *info);
 bool vmm_init_secondary(void);
-/* Boot only. A reserved code frame has no direct mapping and must never
- * be returned to the general allocator. */
+// boot only. a reserved code frame has no direct mapping and must never
+// be returned to the general allocator
 bool vmm_reserve_code_frames(size_t count);
-/* Stage in the module arena as RW/NX. Finish either cancels the staging
- * reservation or permanently seals its verified contents as RX. */
+// stage in the module arena as RW/NX. finish either cancels the staging
+// reservation or permanently seals its verified contents as RX
 bool vmm_stage_code(uint64_t address);
 bool vmm_finish_code(uint64_t address, bool publish);
 bool vmm_map_page(struct address_space *space, uint64_t virtual_address,
@@ -108,13 +108,13 @@ bool vmm_unmap_page(struct address_space *space, uint64_t virtual_address,
 int vmm_shm_create(struct address_space *space, uint64_t size,
 	uint64_t *base_out);
 int vmm_shm_install(struct address_space *space, struct shm_object *view, uint64_t *base);
-/* Retain a readable shared mapping by its exact base. The caller must
- * release the returned object after use, including on error. */
+// retain a readable shared mapping by its exact base. the caller must
+// release the returned object after use, including on error
 struct shm_object *vmm_shm_acquire(struct address_space *space, uint64_t base,
 	uint64_t bytes);
 int vmm_shm_unmap(struct address_space *space, uint64_t base, uint64_t length);
 int vmm_shm_detach(struct address_space *space, uint64_t base);
-/* Nonzero slots hold retained text frames. Ownership transfers only on success. */
+// nonzero slots hold retained text frames. ownership transfers only on success
 int vmm_map_library(struct address_space *space, uint64_t size,
 	const uint64_t *text, uint64_t *base_out);
 int vmm_private_map_protected(struct address_space *space, uint64_t size,
@@ -148,8 +148,8 @@ uint64_t vmm_vmalloc_start(void);
 uint64_t vmm_vmalloc_end(void);
 uint64_t vmm_vmalloc_device_start(void);
 uint64_t vmm_vmalloc_device_end(void);
-/* Accepts a range wholly covered by Limine RESERVED memory or wholly absent
- * from the memory map; all overlaps with described RAM/boot memory are denied. */
+// accepts a range wholly covered by Limine RESERVED memory or wholly absent
+// from the memory map; all overlaps with described RAM/boot memory are denied
 bool vmm_physical_range_mmio_safe(uint64_t physical_address, uint64_t length);
 
 bool vmm_read_user_u32(const struct address_space *space, uint64_t address,

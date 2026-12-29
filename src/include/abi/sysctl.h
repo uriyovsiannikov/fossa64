@@ -15,8 +15,8 @@ enum os_sysctl_kind {
 	OS_SYSCTL_BYTES
 };
 
-/* One registry for the numeric MIB, public names and value types.
- * vm.freepages is a native 64-bit count of currently free physical frames. */
+// one registry for the numeric MIB, public names and value types.
+// vm.freepages is a native 64 bit count of currently free physical frames
 #define OS_SYSCTL_NODES(X) \
 	X(KERN_OSTYPE, CTL_KERN, 1, "kern.ostype", OS_SYSCTL_STRING) \
 	X(KERN_OSRELEASE, CTL_KERN, 2, "kern.osrelease", OS_SYSCTL_STRING) \

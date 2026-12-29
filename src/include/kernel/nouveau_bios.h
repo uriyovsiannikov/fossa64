@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
+// SPDX-License-Identifier: BSD-2-Clause
 #ifndef KERNEL_NOUVEAU_BIOS_H
 #define KERNEL_NOUVEAU_BIOS_H
 
@@ -122,7 +122,7 @@ struct nouveau_bios_report {
 	enum nouveau_bios_status pramin_status;
 	struct nouveau_bios_capture_info pramin_capture;
 	uint32_t prom_control_before, prom_control_target;
-	/* Acquisition diagnostics; pure parsers leave these zero. */
+	// acquisition diagnostics; pure parsers leave these zero
 	uint32_t display_fuse, vram_pointer, window_before, window_target;
 	uint8_t acquisition_flags;
 	uint16_t i2c_offset;
@@ -136,18 +136,18 @@ struct nouveau_bios_report {
 typedef bool (*nouveau_bios_reader)(void *context, uint32_t offset,
 	uint8_t *data, size_t length);
 
-/* Pure parsers. Header parsing needs the PCIR/NPDE header, not the full image. */
+// pure parsers. header parsing needs the PCIR/NPDE header, not the full image
 bool nouveau_bios_image_header(const uint8_t *data, size_t size,
 	struct nouveau_bios_image *image);
-/* A complete, bounded prefix can be useful when VRAM lacks later ROM images.
- * success means at least one full image; info.complete reports the last flag. */
+// a complete, bounded prefix can be useful when VRAM lacks later ROM images.
+// success means at least one full image; info.complete reports the last flag
 bool nouveau_bios_capture_ex(nouveau_bios_reader reader, void *context,
 	uint8_t *data, size_t capacity, size_t *size,
 	struct nouveau_bios_capture_info *info);
 enum nouveau_bios_status nouveau_bios_parse(const uint8_t *data, size_t size,
 	struct nouveau_bios_report *report);
 
-/* Boot-only GP107 sources; caller owns the sized BAR0 claim. */
+// boot only GP107 sources; caller owns the sized BAR0 claim
 enum nouveau_bios_status nouveau_bios_pramin_probe(
 	const struct pci_device_lease *claim, const struct pci_bar_resource *bar,
 	struct nouveau_bios_report *report);

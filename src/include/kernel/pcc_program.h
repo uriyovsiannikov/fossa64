@@ -32,10 +32,10 @@ struct pcc_program {
 	struct pcc_instruction code[PCC_LIMIT];
 };
 
-/* Private scratch space, never a published program. Failure clears count. */
+// private scratch space, never a published program. failure clears count
 bool pcc_verify(struct pcc_program *out, const void *image, size_t size);
 bool pcc_verify_syscalls(struct pcc_program *out, const void *image, size_t size);
-/* Only evaluate a private or immutable successfully verified program. */
+// only evaluate a private or immutable successfully verified program
 bool pcc_evaluate(const struct pcc_program *program, const uint8_t *data,
     size_t length);
 

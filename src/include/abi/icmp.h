@@ -6,7 +6,7 @@
 
 #define OS_ICMP_ECHO_PAYLOAD_MAX 32U
 
-/* IPv4 octets are in network order; integers use native byte order. */
+// IPv4 octets are in network order; integers use native byte order
 struct os_icmp_echo_request {
 	uint8_t destination[4];
 	uint16_t identifier;

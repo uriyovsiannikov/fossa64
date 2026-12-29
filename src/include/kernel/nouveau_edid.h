@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
+// SPDX-License-Identifier: BSD-2-Clause
 #ifndef KERNEL_NOUVEAU_EDID_H
 #define KERNEL_NOUVEAU_EDID_H
 #include <stdbool.h>
@@ -12,7 +12,7 @@ struct nouveau_edid_mode {
 	uint16_t width, height;
 	uint32_t refresh_millihz, clock_khz;
 	bool interlaced, preferred;
-	/* Exact progressive DTD timing; enumerated standard/CTA modes may lack it. */
+	// exact progressive DTD timing; enumerated standard/CTA modes may lack it
 	uint16_t hsync_start, hsync_end, htotal;
 	uint16_t vsync_start, vsync_end, vtotal;
 	bool detailed, hsync_positive, vsync_positive;
@@ -33,8 +33,8 @@ enum nouveau_ddc_status {
 	NOUVEAU_DDC_BUSY, NOUVEAU_DDC_NACK, NOUVEAU_DDC_TIMEOUT,
 	NOUVEAU_DDC_IO, NOUVEAU_DDC_RESTORE, NOUVEAU_DDC_EDID_INVALID
 };
-/* Registers use absolute BAR0 offsets. Delay failure cancels the probe.
- * Pure transport is injectable so tests exercise protocol and cleanup. */
+// registers use absolute BAR0 offsets. delay failure cancels the probe.
+// pure transport is injectable so tests exercise protocol and cleanup
 struct nouveau_ddc_io {
 	void *context;
 	uint32_t (*read)(void *context, uint32_t reg);

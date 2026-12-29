@@ -47,43 +47,43 @@ struct kernel_module_snapshot_entry {
 	char name[KERNEL_MODULE_NAME_MAX + 1U];
 };
 
-/* Validates the bounded x86-64 ELF64 ET_REL subset accepted for kernel
- * modules. This does not allocate, relocate, or execute the object. */
+// validates the bounded x86-64 ELF64 ET_REL subset accepted for kernel
+// modules. this does not allocate, relocate, or execute the object
 enum kernel_module_error kernel_module_validate(const void *image,
 	size_t image_size, struct kernel_module_info *info);
-/* Adds an explicitly exported kernel symbol. Names are immutable and duplicate
- * exports are rejected. */
+// adds an explicitly exported kernel symbol. names are immutable and duplicate
+// exports are rejected
 bool kernel_module_export_symbol(const char *name, const void *address);
-/* Applies supported ELF64 RELA entries to caller-placed alloc sections. The
- * section array is indexed by ELF section number and points at writable
- * staging memory. All entries are resolved and range-checked before writes. */
+// applies supported ELF64 RELA entries to caller placed alloc sections. the
+// section array is indexed by ELF section number and points at writable
+// staging memory. all entries are resolved and range checked before writes
 enum kernel_module_error kernel_module_relocate(const void *image,
 	size_t image_size, struct kernel_module_section_memory *sections,
 	size_t section_count);
-/* Loads a named module from an in-memory ELF object and calls module_init().
- * The image must remain readable only for the duration of this call. */
+// loads a named module from an in memory ELF object and calls module_init().
+// the image must remain readable only for the duration of this call
 enum kernel_module_error kernel_module_load(const char *name,
 	const void *image, size_t image_size);
-/* Boot-only, after PMM/VMM setup and before SMP. The restricted PCC
- * format has no symbol lookup, relocations or module_init callback. */
+// boot only, after PMM/VMM setup and before SMP. the restricted PCC
+// format has no symbol lookup, relocations or module_init callback
 bool kernel_module_prepare_pcc(bool native, bool seal);
 enum kernel_module_error kernel_module_install_pcc(const void *image, size_t size,
     bool require_ipv4_arp);
-/* One-way transition on the boot CPU after trusted driver setup and
- * before user processes start. Late loads may only add RX restrictions. */
+// one way transition on the boot CPU after trusted driver setup and
+// before user processes start. late loads may only add RX restrictions
 bool kernel_module_seal(void);
 bool kernel_module_sealed(void);
 struct fd_object;
-/* Read, validate and load from an open file at its current offset. The caller
- * retains the file reference. Metadata is read from that same open object. */
+// read, validate and load from an open file at its current offset. the caller
+// retains the file reference. metadata is read from that same open object
 enum kernel_module_error kernel_module_load_file(const char *name,
 	struct fd_object *file);
-/* Load a regular module file through the kernel VFS after root is mounted. */
+// load a regular module file through the kernel VFS after root is mounted
 enum kernel_module_error kernel_module_load_path(const char *name,
 	const char *path);
-/* Calls optional module_prepare_unload() first. A nonzero return keeps the
- * module loaded and skips module_fini and unmapping. Preparation must leave
- * the module usable if it refuses. */
+// calls optional module_prepare_unload() first. a nonzero return keeps the
+// module loaded and skips module_fini and unmapping. preparation must leave
+// the module usable if it refuses
 enum kernel_module_error kernel_module_unload(const char *name);
 size_t kernel_module_snapshot(struct kernel_module_snapshot_entry *entries,
 	size_t capacity);

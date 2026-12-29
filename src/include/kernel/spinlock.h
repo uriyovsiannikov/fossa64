@@ -10,12 +10,10 @@ struct spinlock {
 #define SPINLOCK_INITIALIZER { 0 }
 #define SPINLOCK_IRQ_ENABLED (1ULL << 9)
 
-/*
- * Disable local maskable interrupts before spinning so an interrupt handler
- * cannot deadlock on a lock held by the code it interrupted. NMI handlers must
- * not acquire these locks. Locks are non-recursive and use acquire/release
- * ordering for communication between CPUs.
- */
+// disable local maskable interrupts before spinning so an interrupt handler
+// cannot deadlock on a lock held by the code it interrupted. NMI handlers must
+// not acquire these locks. locks are non recursive and use acquire/release
+// ordering for communication between CPUs
 static inline uint64_t
 spinlock_lock_irqsave(struct spinlock *lock)
 {

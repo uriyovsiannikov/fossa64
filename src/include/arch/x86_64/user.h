@@ -12,7 +12,7 @@ struct user_kernel_return {
 	uint64_t stack_pointer;
 	uint64_t status;
 };
-/* Assembly entry helpers: one outstanding user entry per logical CPU. */
+// assembly entry helpers: one outstanding user entry per logical CPU
 void arch_user_context_save(uint64_t stack_pointer);
 struct user_kernel_return arch_user_context_return(uint64_t status);
 

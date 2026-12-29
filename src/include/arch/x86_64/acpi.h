@@ -51,10 +51,10 @@ int acpi_parse_mcfg(const void *table, size_t table_size,
 	struct acpi_mcfg_region *regions, size_t capacity, size_t *count);
 size_t acpi_mcfg_regions(struct acpi_mcfg_region *regions, size_t capacity);
 struct boot_info;
-/* Copy a firmware record wholly contained in one ACPI NVS region. */
+// copy a firmware record wholly contained in one ACPI NVS region
 bool acpi_nvs_read(const struct boot_info *boot, uint64_t address,
 	void *destination, size_t length);
-/* Returning from either transition means firmware did not complete it. */
+// returning from either transition means firmware did not complete it
 void acpi_poweroff(void);
 void acpi_reboot(void);
 bool acpi_init(uint64_t rsdp_physical, struct acpi_madt_info *info);

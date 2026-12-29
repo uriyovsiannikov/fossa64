@@ -1,8 +1,8 @@
 #ifndef KERNEL_ERRNO_H
 #define KERNEL_ERRNO_H
 
-/* Native kernel error numbers. Keep existing ABI assignments stable.
- * ENOSYS is 78; libc adapters translate it to their public errno value. */
+// native kernel error numbers. keep existing ABI assignments stable.
+// ENOSYS is 78; libc adapters translate it to their public errno value
 #define EPERM 1
 #define ENOENT 2
 #define ESRCH 3

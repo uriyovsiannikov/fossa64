@@ -4,7 +4,7 @@
 #include "abi/syscall.h"
 #include "kernel/fd.h"
 
-/* Duplicate case labels reject duplicate assignments at compile time. */
+// duplicate case labels reject duplicate assignments at compile time
 static inline void
 syscall_validate_numbers(void)
 {

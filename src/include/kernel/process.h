@@ -44,8 +44,8 @@ int process_getcwd(char *buffer, size_t capacity);
 int process_resolve_path(const char *path, char *output, size_t capacity);
 int process_info_snapshot(struct os_process_info *entries, size_t capacity);
 void process_syscall_retry_begin(void);
-/* Snapshot readiness before a local I/O attempt; publish a wait only if
- * no event intervened. Local waits retain a kernel syscall continuation. */
+// snapshot readiness before a local I/O attempt; publish a wait only if
+// no event intervened. local waits retain a kernel syscall continuation
 void process_channel_wait_begin(void);
 struct interrupt_frame *process_block_local_on_channel(
 	struct interrupt_frame *frame, void *channel);

@@ -16,10 +16,10 @@ enum boot_entropy_result {
 	BOOT_ENTROPY_INVALID
 };
 
-/* Copies at most BOOT_ENTROPY_MAX_VALUES Limine words to kernel-owned output.
- * Limine labels this source best-effort; every non-error result is untrusted
- * and must not be used as a cryptographic seed without a separate policy. On
- * failure, a non-null output is cleared; a non-null value_count is set to zero. */
+// copies at most BOOT_ENTROPY_MAX_VALUES Limine words to kernel owned output.
+// Limine labels this source best effort; every non error result is untrusted
+// and must not be used as a cryptographic seed without a separate policy. on
+// failure, a non null output is cleared; a non null value_count is set to zero
 enum boot_entropy_result boot_entropy_inspect(
 	const struct limine_entropy_response *response,
 	uint64_t hhdm_offset,

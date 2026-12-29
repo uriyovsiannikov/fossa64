@@ -6,7 +6,7 @@
 #include "arch/x86_64/pci.h"
 #include "kernel/nouveau_bios.h"
 
-/* NVKM architecture ordering is significant to the strap decoder. */
+// NVKM architecture ordering is significant to the strap decoder
 enum nouveau_card_type {
 	NV_04 = 0x04, NV_10 = 0x10, NV_11 = 0x11, NV_20 = 0x20,
 	NV_30 = 0x30, NV_40 = 0x40, NV_50 = 0x50, NV_C0 = 0xc0,
@@ -51,8 +51,8 @@ bool nouveau_identify(uint32_t boot0, struct nouveau_identity *identity);
 uint32_t nouveau_crystal_khz(const struct nouveau_identity *identity,
 	uint32_t strap);
 bool nouveau_matches_device(const struct pci_device_info *device);
-/* Synchronous, boot-only diagnostic. No persistent device ownership or DMA.
- * BAR sizing temporarily changes PCI config and verifies its restoration. */
+// synchronous, boot only diagnostic. no persistent device ownership or DMA.
+// BAR sizing temporarily changes PCI config and verifies its restoration
 void nouveau_boot_probe(bool bios_enabled, bool edid_enabled, bool display_enabled);
 
 #endif

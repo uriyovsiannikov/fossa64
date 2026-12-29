@@ -14,8 +14,7 @@ struct gpt_table {
 	bool backup, degraded;
 	struct gpt_partition partitions[GPT_ENTRY_MAX];
 };
-/* Read-only validation. Zero means no protective GPT; errors publish nothing.
- */
+// read only validation. zero means no protective GPT; errors publish nothing
 int gpt_read(struct block_device *disk, struct gpt_table *table);
 int gpt_rescan(struct block_device *disk);
 void gpt_discover(void);

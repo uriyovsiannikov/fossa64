@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Scheduler tick source and conversions share one frequency. */
+// scheduler tick source and conversions share one frequency
 #define TIMER_TICK_HZ 100U
 #define TIMER_TICK_NS (1000000000ULL / TIMER_TICK_HZ)
 _Static_assert(1000000000ULL % TIMER_TICK_HZ == 0, "timer ticks must divide a second");
@@ -14,12 +14,12 @@ uint64_t timer_tsc_frequency(void);
 uint64_t timer_ticks(void);
 void timer_set_realtime_epoch(uint64_t seconds);
 bool timer_realtime_epoch(uint64_t *seconds);
-/* Per-CPU scheduler tick count; AP counts use the AP idle LAPIC timer. */
+// per CPU scheduler tick count; AP counts use the AP idle LAPIC timer
 uint64_t timer_jiffies(void);
 uint64_t timer_monotonic_ns(void);
 uint32_t timer_ap_initial_count(void);
-/* Wait only outside locks/guards, after timer_init. Temporarily enables
- * interrupts and restores the caller's interrupt-enable state on return. */
+// wait only outside locks/guards, after timer_init. temporarily enables
+// interrupts and restores the caller's interrupt enable state on return
 void timer_wait_for_interrupt(void);
 
 #endif

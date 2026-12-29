@@ -21,12 +21,12 @@ bool pmm_free_contiguous(uint64_t physical_address, size_t page_count);
 bool pmm_dma_pin_contiguous(uint64_t physical_address, size_t page_count);
 bool pmm_dma_unpin_contiguous(uint64_t physical_address, size_t page_count);
 bool pmm_page_is_allocated(uint64_t physical_address);
-/* Boot-only reservation of an allocated frame. Permanent code pages may
- * not be freed, passed to DMA or reused as ordinary allocated memory. */
+// boot only reservation of an allocated frame. permanent code pages may
+// not be freed, passed to DMA or reused as ordinary allocated memory
 bool pmm_reserve_code(uint64_t physical_address);
 bool pmm_is_code(uint64_t physical_address);
 uint64_t pmm_total_pages(void);
-/* Full usable frames, excluding reserved memory and physical address holes. */
+// full usable frames, excluding reserved memory and physical address holes
 uint64_t pmm_usable_pages(void);
 uint64_t pmm_free_pages(void);
 

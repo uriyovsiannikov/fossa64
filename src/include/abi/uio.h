@@ -5,7 +5,7 @@
 
 #define OS_IOV_MAX 16U
 
-/* User virtual address and byte count, copied once by readv/writev. */
+// user virtual address and byte count, copied once by readv/writev
 struct os_iovec {
 	uint64_t base;
 	uint64_t length;

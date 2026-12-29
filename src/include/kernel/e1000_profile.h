@@ -16,8 +16,8 @@ struct e1000_qemu_resources {
 	struct pci_bar_resource register_io;
 };
 
-/* Validates the explicit QEMU 82540EM profile only. It does not size a BAR
- * generically or authorize mapping until pci_mmio_map validates the range. */
+// validates the explicit QEMU 82540EM profile only. it does not size a BAR
+// generically or authorize mapping until pci_mmio_map validates the range
 bool e1000_qemu_profile_validate(const struct pci_device_info *device,
 	struct e1000_qemu_resources *resources);
 

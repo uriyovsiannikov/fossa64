@@ -6,7 +6,7 @@
 #define OS_CLOCK_REALTIME 0U
 #define OS_CLOCK_MONOTONIC 1U
 
-/* Shared by clock_gettime, nanosleep requests and interrupted remainders. */
+// shared by clock_gettime, nanosleep requests and interrupted remainders
 struct os_timespec {
 	int64_t tv_sec;
 	int64_t tv_nsec;

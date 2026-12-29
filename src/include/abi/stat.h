@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Fixed-width native file metadata shared by FSTAT and FSTATAT. */
+// fixed width native file metadata shared by FSTAT and FSTATAT
 #define OS_S_IFMT 0170000U
 #define OS_S_IFREG 0100000U
 #define OS_S_IFDIR 0040000U

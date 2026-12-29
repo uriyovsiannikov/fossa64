@@ -1,7 +1,7 @@
 #ifndef ABI_FCNTL_H
 #define ABI_FCNTL_H
 
-/* Native OPENAT flags and F_GETFL/F_SETFL status bits. */
+// native OPENAT flags and F_GETFL/F_SETFL status bits
 #define OS_O_RDONLY 0U
 #define OS_O_WRONLY 1U
 #define OS_O_RDWR 2U

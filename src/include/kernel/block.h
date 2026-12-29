@@ -26,9 +26,9 @@ struct block_device {
 	const struct block_device_operations *operations;
 	void *context;
 	bool registered;
-	/* Raw device writes must not bypass a mounted filesystem. */
+	// raw device writes must not bypass a mounted filesystem
 	bool mounted;
-	/* Auto-format candidates must come from matching GPT copies. */
+	// auto format candidates must come from matching GPT copies
 	bool gpt_installable;
 	struct block_device *parent;
 	uint64_t first_sector;
@@ -55,7 +55,7 @@ int block_read(struct block_device *device, uint64_t first_sector,
 int block_write(struct block_device *device, uint64_t first_sector,
 	uint32_t sector_count, const void *buffer);
 int block_flush(struct block_device *device);
-/* Flush root devices once; partitions share their parent's cache. */
+// flush root devices once; partitions share their parent's cache
 int block_flush_all(void);
 
 #endif

@@ -1,8 +1,8 @@
 #ifndef KERNEL_DRIVER_API_H
 #define KERNEL_DRIVER_API_H
 
-/* Public kernel interface for in-tree and loadable device drivers. Bump the
- * major version when an exported structure or function contract changes. */
+// public kernel interface for in tree and loadable device drivers. bump the
+// major version when an exported structure or function contract changes
 #define KERNEL_DRIVER_API_MAJOR 2U
 #define KERNEL_DRIVER_API_MINOR 27U
 #define KERNEL_DRIVER_API_VERSION \
@@ -17,21 +17,21 @@
 #include "kernel/netdev.h"
 #include "abi/wlan.h"
 
-/* Registration pins the device and control callback for this boot. */
+// registration pins the device and control callback for this boot
 typedef void (*wlan_control_fn)(const struct wlan_request *, struct wlan_status *);
 bool kernel_driver_wlan_attach(struct net_device *device, wlan_control_fn control);
 bool kernel_wlan_control(const struct wlan_request *request, struct wlan_status *status);
 
 uint32_t kernel_driver_api_version(void);
-/* Synchronous callback. The image is valid only during the call. */
+// synchronous callback. the image is valid only during the call
 typedef bool (*driver_firmware_consumer)(const uint8_t *image, size_t size,
     void *context);
 bool kernel_driver_firmware(const char *name, driver_firmware_consumer consume,
     void *context);
-/* Kernel boot only; this function is not exported to modules. */
+// kernel boot only; this function is not exported to modules
 bool kernel_driver_api_export(void);
-/* Publishes a running NIC to the boot network profile. Successful attachment
- * retains its callbacks for the rest of this boot; the module must refuse unload. */
+// publishes a running NIC to the boot network profile. successful attachment
+// retains its callbacks for the rest of this boot; the module must refuse unload
 bool kernel_driver_network_attach(struct net_device *device);
 
 #endif

@@ -7,8 +7,8 @@
 
 #define SILLICONFS_BLOCK_SIZE 4096U
 
-/* Inode block map: 12 direct entries, one single-indirect table and one
- * double-indirect table, each table holding SILLICONFS_BLOCK_SIZE / 4 entries. */
+// inode block map: 12 direct entries, one single indirect table and one
+// double indirect table, each table holding SILLICONFS_BLOCK_SIZE / 4 entries
 #define SILLICONFS_DIRECT_BLOCKS 12U
 #define SILLICONFS_INDIRECT_BLOCKS (SILLICONFS_BLOCK_SIZE / 4U)
 #define SILLICONFS_MAX_FILE_BLOCKS \
@@ -26,7 +26,7 @@ struct silliconfs_device {
 	    const void *block);
 };
 
-/* Returns zero and a referenced root vnode on success, negative errno on error. */
+// returns zero and a referenced root vnode on success, negative errno on error
 int silliconfs_mount(const struct silliconfs_device *device,
 	struct vnode **root);
 

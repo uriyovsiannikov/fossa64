@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
+// SPDX-License-Identifier: BSD-2-Clause
 #ifndef KERNEL_NOUVEAU_VRAM_POOL_H
 #define KERNEL_NOUVEAU_VRAM_POOL_H
 #include <stdbool.h>
@@ -11,9 +11,9 @@ struct nouveau_vram_slot {
 	uint64_t generation;
 	bool reserved;
 };
-/* Software range accounting only. An initialized pool is noncopyable and
- * caller-serialized. Capacity/exclusions do NOT prove firmware relinquished
- * memory. Only an owning lifecycle may upload to its allocations. */
+// software range accounting only. an initialized pool is noncopyable and
+// caller serialized. capacity/exclusions do NOT prove firmware relinquished
+// memory. only an owning lifecycle may upload to its allocations
 struct nouveau_vram_pool {
 	uint64_t size, next_generation;
 	struct nouveau_vram_slot slots[NOUVEAU_VRAM_RANGES];
@@ -24,9 +24,9 @@ struct nouveau_vram_allocation {
 	uint64_t generation;
 	uint8_t slot;
 };
-/* Zero-initialize once. Reinitializing a live pool is forbidden. GP102 VGA
- * head 256KiB and VBIOS tail 1MiB are always excluded. Extra exclusions may
- * overlap each other, e.g. scanout overlaps the VGA head. */
+// zero initialize once. reinitializing a live pool is forbidden. GP102 VGA
+// head 256KiB and VBIOS tail 1MiB are always excluded. extra exclusions may
+// overlap each other, e.g. scanout overlaps the VGA head
 bool nouveau_vram_pool_init(struct nouveau_vram_pool *pool, uint64_t size,
 	const struct nouveau_vram_range *excluded, size_t count);
 bool nouveau_vram_pool_reserve(struct nouveau_vram_pool *pool,

@@ -5,7 +5,7 @@
 
 #define OS_TCP_DIAG 0x4f01U
 
-/* Read-only Fossa64 TCP socket snapshot (IPPROTO_TCP). */
+// read only Fossa64 TCP socket snapshot (IPPROTO_TCP)
 struct os_tcp_diag {
 	uint32_t state;
 	uint32_t receive_window;

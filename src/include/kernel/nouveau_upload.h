@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
+// SPDX-License-Identifier: BSD-2-Clause
 #ifndef KERNEL_NOUVEAU_UPLOAD_H
 #define KERNEL_NOUVEAU_UPLOAD_H
 #include "kernel/nouveau_vram_pool.h"
@@ -17,8 +17,8 @@ struct nouveau_upload_io {
 	void *context;
 	bool (*read32)(void *,uint64_t address,uint32_t *value);
 	bool (*write32)(void *,uint64_t address,uint32_t value);
-	/* Must attest real engine/VRAM ownership and no firmware/channel access.
-	 * A logical range allocation alone must NOT make this return true. */
+	// must attest real engine/VRAM ownership and no firmware/channel access.
+	// a logical range allocation alone must NOT make this return true
 	bool (*owns)(void *,uint64_t address,uint64_t size);
 };
 struct nouveau_upload {
@@ -29,21 +29,21 @@ struct nouveau_upload {
 	uint32_t *backup;
 	const struct nouveau_upload_io *io;
 };
-/* Takes responsibility for the allocation only on successful backup. Caller
- * must keep io, backup and pool alive until finish. All objects are noncopyable.
- * Backup is caller storage of exactly range.size bytes, <=64KiB. */
+// takes responsibility for the allocation only on successful backup. caller
+// must keep io, backup and pool alive until finish. all objects are noncopyable.
+// backup is caller storage of exactly range.size bytes, <=64KiB
 enum nouveau_upload_status nouveau_upload_save(struct nouveau_upload *,
 	const struct nouveau_upload_io *,struct nouveau_vram_allocation allocation,
 	uint32_t *backup,size_t length);
-/* Write + read-back the complete image; any failure automatically restores
- * and verifies the backup. Failure to restore quarantines the transaction. */
+// write + read back the complete image; any failure automatically restores
+// and verifies the backup. failure to restore quarantines the transaction
 enum nouveau_upload_status nouveau_upload_image(struct nouveau_upload *,const uint32_t *image);
 enum nouveau_upload_status nouveau_upload_restore(struct nouveau_upload *);
-/* Pin BEFORE binding to hardware (also before a potentially failed bind).
- * Unpin only after hardware unbind + verified stop of ALL consumers. */
+// pin BEFORE binding to hardware (also before a potentially failed bind).
+// unpin only after hardware unbind + verified stop of ALL consumers
 bool nouveau_upload_pin(struct nouveau_upload *);
 bool nouveau_upload_unpin(struct nouveau_upload *);
-/* Free logical allocation only after verified restoration (or no writes).
- * Does not free the caller's backup or io. */
+// free logical allocation only after verified restoration (or no writes).
+// does not free the caller's backup or io
 bool nouveau_upload_finish(struct nouveau_upload *);
 #endif

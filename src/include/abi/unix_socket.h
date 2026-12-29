@@ -20,9 +20,9 @@ struct os_unix_ucred {
 	uint32_t gid;
 };
 
-/* Native stream message interface; descriptor arrays contain signed FD numbers.
- * Receives replace descriptor_count with the installed count. All addresses
- * are user virtual addresses and all structure fields have fixed widths. */
+// native stream message interface; descriptor arrays contain signed FD numbers.
+// receives replace descriptor_count with the installed count. all addresses
+// are user virtual addresses and all structure fields have fixed widths
 #define OS_UNIX_RIGHTS_MAX 16U
 #define OS_UNIX_MSG_PEEK 0x01U
 #define OS_UNIX_MSG_CLOEXEC 0x02U

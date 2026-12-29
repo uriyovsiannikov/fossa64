@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
+// SPDX-License-Identifier: BSD-2-Clause
 #ifndef KERNEL_NOUVEAU_DISPLAY_H
 #define KERNEL_NOUVEAU_DISPLAY_H
 #include "kernel/nouveau_edid.h"
@@ -43,7 +43,7 @@ struct nouveau_display_snapshot {
 };
 
 typedef bool (*nouveau_display_reader)(void *context, uint32_t reg, uint32_t *value);
-/* Pure read-only NVKM state capture. No write callback is accepted. */
+// pure read only NVKM state capture. no write callback is accepted
 bool nouveau_display_snapshot(nouveau_display_reader read, void *context,
 	struct nouveau_display_snapshot *snapshot);
 
@@ -58,9 +58,9 @@ struct nouveau_display_plan {
 	uint8_t count, connector, head, sor, link;
 	struct nouveau_edid_mode mode;
 };
-/* Build the timing/output/scaler portion only. This is not a submit-ready
- * transaction: core instance/RAMHT, surface context, notifier and supervisor
- * lifetime must be implemented before any UPDATE or channel activation. */
+// build the timing/output/scaler portion only. this is not a submit ready
+// transaction: core instance/RAMHT, surface context, notifier and supervisor
+// lifetime must be implemented before any UPDATE or channel activation
 enum nouveau_display_plan_status nouveau_display_plan(
 	const struct nouveau_display_snapshot *snapshot,
 	const struct nouveau_dcb_output *output, const struct nouveau_edid_mode *mode,
@@ -74,8 +74,8 @@ void nouveau_display_probe_bios_log(const struct pci_device_lease *claim,
 
 #define NOUVEAU_SURFACE_PLAN_WORDS 9U
 struct nouveau_surface_plan { uint32_t words[NOUVEAU_SURFACE_PLAN_WORDS]; };
-/* CPU-only pitch/RGB surface methods. Address is relative to a VRAM context
- * spanning [0,vram_size). This neither allocates VRAM nor grants ownership. */
+// CPU only pitch/RGB surface methods. address is relative to a VRAM context
+// spanning [0,vram_size). this neither allocates VRAM nor grants ownership
 bool nouveau_display_surface_plan(unsigned head, uint64_t address, uint64_t vram_size,
 	uint32_t dma_handle, const struct os_framebuffer_info *fb,
 	struct nouveau_surface_plan *plan);

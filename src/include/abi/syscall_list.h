@@ -1,5 +1,5 @@
-/* Intentionally unguarded: define OS_SYSCALL(name, number) before including.
- * Single list of native syscall assignments. Retired slots stay vacant. */
+// intentionally unguarded: define OS_SYSCALL(name, number) before including.
+// single list of native syscall assignments. retired slots stay vacant
 OS_SYSCALL(SYSCALL_GET_ABI_VERSION, 0)
 OS_SYSCALL(SYSCALL_EXIT, 1)
 OS_SYSCALL(SYSCALL_GETPID, 2)

@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-/* Byte count currently queued on a Unix stream socket. */
+// byte count currently queued on a Unix stream socket
 #define OS_FIONREAD 0x541BU
 #define OS_TCGETS 0x5401U
 #define OS_TCSETS 0x5402U
@@ -23,13 +23,13 @@ struct os_winsize {
 };
 
 _Static_assert(sizeof(struct os_winsize) == 8, "terminal window ABI size");
-/* Temporarily suppress framebuffer rendering of console output for a GUI session. */
+// temporarily suppress framebuffer rendering of console output for a GUI session
 #define OS_TIOCSFB 0x4f530003U
-/* Claim (1) or release (0) raw input for the active console graphics session. */
+// claim (1) or release (0) raw input for the active console graphics session
 #define OS_TIOCSINPUT 0x4f530004U
-/* Synchronous shared framebuffer presentation on a console descriptor. */
+// synchronous shared framebuffer presentation on a console descriptor
 #define OS_TIOCPRESENT 0x4f530005U
-/* Graphics owner only. Returns a wrapping uint32_t scanout frame count. */
+// graphics owner only. returns a wrapping uint32_t scanout frame count
 #define OS_TIOCGFRAME 0x4f530006U
 
 #endif

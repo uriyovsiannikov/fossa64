@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-/* GPT stores the first three UUID fields in little-endian byte order. */
+// GPT stores the first three UUID fields in little endian byte order
 static inline bool
 uuid_parse(const char *text, size_t length, uint8_t wire[16])
 {

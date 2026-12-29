@@ -22,30 +22,30 @@ struct pci_mmio_lease {
 	uint16_t slot;
 };
 
-/* BAR size is accepted only when its source has supplied a validated,
- * nonzero aperture. */
+// BAR size is accepted only when its source has supplied a validated,
+// nonzero aperture
 bool pci_bar_resource_valid(const struct pci_bar_resource *resource);
 bool pci_mmio_range_calculate(const struct pci_bar_resource *resource,
 	uint64_t offset, size_t length, struct pci_mmio_range *range);
-/* Mapping accepts only the exact BAR sized under this active device claim
- * and pins the claim until the mapping is released. */
+// mapping accepts only the exact BAR sized under this active device claim
+// and pins the claim until the mapping is released
 bool pci_mmio_map(const struct pci_device_lease *device,
 	const struct pci_bar_resource *resource, uint64_t offset, size_t length,
 	struct pci_mmio_lease *lease);
-/* Maps an MMIO range without granting kernel writes through that lease. */
+// maps an MMIO range without granting kernel writes through that lease
 bool pci_mmio_map_readonly(const struct pci_device_lease *device,
 	const struct pci_bar_resource *resource, uint64_t offset, size_t length,
 	struct pci_mmio_lease *lease);
-/* For firmware device tables outside BAR space. The caller must validate
- * the assignment. The VMM rejects overlap with non-reserved memory. */
+// for firmware device tables outside BAR space. the caller must validate
+// the assignment. the VMM rejects overlap with non reserved memory
 bool pci_firmware_map_readonly(const struct pci_device_lease *device,
 	const struct pci_bar_resource *resource, uint64_t address, size_t length,
 	struct pci_mmio_lease *lease);
 struct boot_info;
-/* Signature, log, ADS, private data, BCS0 and CT. Round both limits
- * out to complete 512-entry GSM mapping pages, including guards. */
-/* The firmware plane on 7d51 starts at 0xfe600000 and covers
- * 0xfee00000. Reserve the DMA source below it, outside scanout slots. */
+// signature, log, ADS, private data, BCS0 and CT. round both limits
+// out to complete 512 entry GSM mapping pages, including guards
+// the firmware plane on 7d51 starts at 0xfe600000 and covers
+// 0xfee00000. reserve the DMA source below it, outside scanout slots
 #define ARL_GUC_FW_BASE    0xfc000000U
 #define ARL_GUC_FW_GUARD   (ARL_GUC_FW_BASE / 4096U - 1)
 #define ARL_GUC_FW_COUNT   514U
@@ -54,8 +54,8 @@ struct boot_info;
 #define ARL_GUC_FIRST_PAGE 0x11e00U
 #define ARL_GUC_END_PAGE   0x13200U
 
-/* Alternate ranges above the 2 GiB scanout limit, separated on a
- * GSM page boundary. Keep ADS and the DMA source 64 KiB aligned. */
+// alternate ranges above the 2 GiB scanout limit, separated on a
+// GSM page boundary. keep ADS and the DMA source 64 KiB aligned
 #define ARL_GUC_ALT_FIRST 0x80000U
 #define ARL_GUC_ALT_SPLIT 0x88000U
 #define ARL_GUC_ALT_END   0x89000U
@@ -77,7 +77,7 @@ arl_guc_fw_range(uint32_t first, size_t count)
 	    arl_guc_range(first, count, ARL_GUC_ALT_FW, ARL_GUC_ALT_END));
 }
 
-/* Only guarded GGTT windows on the claimed Arrow Lake-P display. */
+// only guarded GGTT windows on the claimed Arrow Lake-P display
 bool pci_arl_p_gsm_window(const struct pci_device_lease *device,
 	const struct pci_bar_resource *bar, const struct boot_info *boot,
 	uint64_t gsm, uint32_t first, size_t count, struct pci_mmio_lease *lease);
