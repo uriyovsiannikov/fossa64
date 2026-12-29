@@ -1872,8 +1872,9 @@ process_sigreturn(struct interrupt_frame *frame, uint64_t *error)
 
 static int read_executable_image(struct vnode *, void **, size_t *);
 
-static bool
-load_program(const void *image, size_t size, struct elf_loaded_image *loaded)
+static int
+load_program(const void *image, size_t size, struct elf_loaded_image *loaded,
+    struct process_group *caller, bool set_id)
 {
 	struct elf_load_plan plan;
 	struct vnode *node;
@@ -1882,7 +1883,16 @@ load_program(const void *image, size_t size, struct elf_loaded_image *loaded)
 	bool ok;
 
 	if (!elf_image_validate(image, size, &plan))
-		return false;
+		return ENOEXEC;
+	/* Check the note from the private executable snapshot before reading
+	 * the interpreter or building address spaces. Inherited restrictions
+	 * must not hide a missing proof or make a weaker one conform. */
+	if (caller && !pcc_syscall_refines(&plan.syscalls, &caller->exec_contract, NULL)) {
+		caller->rejected_images++;
+		return EPERM;
+	}
+	if (set_id && plan.syscalls.active)
+		return EPERM;
 	if (plan.interp_base) {
 		/* Old programs prefer the current loader on upgraded systems.
 		 * Only a missing file on an old root permits the former path. */
@@ -1890,18 +1900,18 @@ load_program(const void *image, size_t size, struct elf_loaded_image *loaded)
 		if (rc == -ENOENT && plan.legacy_interpreter)
 			rc = vfs_lookup(ELF_LEGACY_RTLD_PATH, &node);
 		if (rc)
-			return false;
+			return ENOEXEC;
 		ok = node->type == VNODE_REGULAR && !node->uid && !(node->mode & 022) &&
 		    vfs_access(node, 0, 0, VFS_ACCESS_EXEC) &&
 		    !read_executable_image(node, &interp, &length);
 		vnode_put(node);
 		if (!ok)
-			return false;
+			return ENOEXEC;
 	}
 	ok = elf_image_load(image, size, interp, length, loaded);
 	if (interp)
 		(void)kheap_free(interp);
-	return ok;
+	return ok ? 0 : ENOEXEC;
 }
 
 static uint64_t
@@ -1921,7 +1931,7 @@ process_run_elf_internal(const void *image, size_t image_size,
 	loaded_image = kheap_alloc(sizeof(*loaded_image));
 	root->kernel_stack = kheap_alloc(PROCESS_KERNEL_STACK_SIZE);
 	if (loaded_image == NULL || root->kernel_stack == NULL ||
-	    !load_program(image, image_size, loaded_image)) {
+	    load_program(image, image_size, loaded_image, NULL, false)) {
 		if (loaded_image != NULL)
 			(void)kheap_free(loaded_image);
 		if (root->kernel_stack != NULL)
@@ -2298,7 +2308,7 @@ process_thread_create(struct interrupt_frame *frame, uint64_t *error)
 
 static struct interrupt_frame *
 replace_process_image(struct interrupt_frame *frame, const void *image,
-	size_t image_size, uint64_t invalid_elf_error, uint64_t *error,
+	size_t image_size, uint64_t *error,
 	size_t argc, const char *const argv[], size_t envc,
     const char *const envp[], const char *name,
 	const struct os_credentials *exec_credentials, bool set_id)
@@ -2316,26 +2326,13 @@ replace_process_image(struct interrupt_frame *frame, const void *image,
 		return frame;
 	}
 	replacement = kheap_alloc(sizeof(*replacement));
-	if (replacement == NULL || !load_program(image, image_size,
-	    replacement)) {
-		if (replacement != NULL)
-			(void)kheap_free(replacement);
-		*error = invalid_elf_error;
+	if (replacement == NULL) {
+		*error = ENOMEM;
 		return frame;
 	}
-	/* Compare the note from the private executable snapshot before applying
-	 * inherited syscall restrictions. They must never hide a missing proof
-	 * or turn a weaker image into an apparently conforming one. */
-	if (!pcc_syscall_refines(&replacement->plan.syscalls,
-	    &process->group->exec_contract, NULL)) {
-		process->group->rejected_images++;
-		release_loaded_image(replacement);
-		*error = EPERM;
-		return frame;
-	}
-	if (set_id && replacement->plan.syscalls.active) {
-		release_loaded_image(replacement);
-		*error = EPERM;
+	*error = load_program(image, image_size, replacement, process->group, set_id);
+	if (*error) {
+		(void)kheap_free(replacement);
 		return frame;
 	}
 	if (!map_process_stack(replacement, true, &stack_top, argc, argv, envc, envp)) {
@@ -2501,7 +2498,7 @@ process_exec_path_env(struct interrupt_frame *frame, const char *path,
 		return frame;
 	}
 	result = replace_process_image(frame, image, image_size,
-	    ENOEXEC, error, argc, argv, envc, envp, canonical, &credentials, set_id);
+	    error, argc, argv, envc, envp, canonical, &credentials, set_id);
 	(void)kheap_free(image);
 	return result;
 }
