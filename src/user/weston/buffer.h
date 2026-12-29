@@ -1,5 +1,5 @@
-#ifndef OPENSILLICON_WESTON_BUFFER_H
-#define OPENSILLICON_WESTON_BUFFER_H
+#ifndef FOSSA64_WESTON_BUFFER_H
+#define FOSSA64_WESTON_BUFFER_H
 #include <wayland-client.h>
 
 struct surface_buffer {

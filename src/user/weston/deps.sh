@@ -10,7 +10,7 @@ c = '$cc'
 ar = 'ar'
 strip = 'strip'
 [host_machine]
-system = 'opensillicon'
+system = 'fossa64'
 cpu_family = 'x86_64'
 cpu = 'x86_64'
 endian = 'little'
@@ -34,7 +34,7 @@ ninja -C xkb libxkbcommon.a
 mkdir -p pc
 cat >pc/zlib.pc <<PC
 Name: zlib
-Description: OpenSillicon zlib
+Description: Fossa64 zlib
 Version: $(awk '/^#define ZLIB_VERSION / { gsub(/"/,"",$3);print $3 }' ../../tools/pkg/repo/_src/twm/deps/libz/zlib.h)
 Libs: -L$build/../libz -lz
 Cflags: -I$build/../../tools/pkg/repo/_src/twm/deps/libz

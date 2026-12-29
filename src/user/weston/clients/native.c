@@ -26,7 +26,7 @@ int os_create_anonymous_file(off_t size)
 	return fd;
 }
 
-/* OpenSillicon PTYs are anonymous pairs without TIOCSCTTY. */
+/* Fossa64 PTYs are anonymous pairs without TIOCSCTTY. */
 int login_tty(int slave)
 {
 	for (int i = 0; i < 3; i++)

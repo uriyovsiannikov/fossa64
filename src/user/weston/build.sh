@@ -31,7 +31,7 @@ cat >gen/config.h <<'CONFIG'
 #define LIBWESTON_MODULEDIR "/lib/weston"
 #define PACKAGE_VERSION "10.0.1"
 #define PACKAGE_STRING "weston 10.0.1"
-#define BUILD_ID "OpenSillicon"
+#define BUILD_ID "Fossa64"
 #define WESTON_SHELL_CLIENT "weston-desktop-shell"
 CONFIG
 cp gen/config.h "$wl/config.h"

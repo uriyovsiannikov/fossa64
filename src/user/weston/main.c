@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
-#include <sys/opensillicon.h>
+#include <sys/fossa64.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -781,7 +781,7 @@ static int output_init(struct weston_compositor *ec)
 	if (weston_compositor_load_backend(ec, WESTON_BACKEND_HEADLESS, &config.base))
 		return -1;
 	const struct weston_windowed_output_api *api = weston_windowed_output_get_api(ec);
-	if (!api || api->create_head(ec, "OpenSillicon") < 0)
+	if (!api || api->create_head(ec, "Fossa64") < 0)
 		return -1;
 	struct weston_head *head = weston_compositor_iterate_heads(ec, NULL);
 	struct weston_output *out = weston_compositor_create_output_with_head(ec, head);

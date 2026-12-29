@@ -161,7 +161,7 @@ int demo_client(int check)
 	xdg_surface_add_listener(xdg, &surface_events, NULL);
 	top = xdg_surface_get_toplevel(xdg);
 	xdg_toplevel_add_listener(top, &window_events, NULL);
-	xdg_toplevel_set_title(top, "OpenSillicon");
+	xdg_toplevel_set_title(top, "Fossa64");
 	wl_surface_commit(window);
 	while (!configured)
 		if (wl_display_dispatch(d) < 0)

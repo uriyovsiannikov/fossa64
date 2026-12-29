@@ -1,5 +1,5 @@
-#ifndef OPENSILLICON_WESTON_UI_H
-#define OPENSILLICON_WESTON_UI_H
+#ifndef FOSSA64_WESTON_UI_H
+#define FOSSA64_WESTON_UI_H
 #include "buffer.h"
 
 void label(uint32_t *pixels, int width, int height, int x, int y,
