@@ -926,6 +926,7 @@ static int pcc_register_check(void)
 static int pcc_limit_check(void)
 {
  CHECK(setgid(1000)==0 && setuid(1000)==0);
+ CHECK(!os_pcc_require_exec(pcc_allow_all,sizeof pcc_allow_all));
  /* Keep the probe's own calls unrestricted. These slots are unassigned. */
  for(unsigned i=0;i<OS_PCC_GUARD_LIMIT;i++)
   CHECK(!pcc_bit_test(200+i,1,1,OS_PCC_SET));
@@ -937,6 +938,7 @@ static int pcc_limit_check(void)
  CHECK(before.guard_count==OS_PCC_GUARD_LIMIT && before.denied_calls==0);
  /* The probe note adds one openat guard. Reject it before switching images. */
  char *args[]={"pcc-probe","plain",NULL};
+ CHECK(os_pcc_check_exec("/bin/libc-test")==-1 && errno==E2BIG);
  CHECK(execv("/bin/libc-test",args)==-1 && errno==E2BIG);
  CHECK(sysctlbyname("kern.pcc",&after,&n,NULL,0)==0 && n==sizeof after);
  CHECK(!memcmp(&before,&after,sizeof before));
@@ -947,6 +949,7 @@ static int pcc_limit_check(void)
  CHECK(!pcc_bit_test(200,1,1,OS_PCC_CLEAR));
  CHECK(!pcc_bit_test(SYSCALL_OPENAT,18,8,OS_PCC_CLEAR));
  args[1]="combined";
+ CHECK(!os_pcc_check_exec("/bin/libc-test"));
  execv("/bin/libc-test",args);
  return 1;
 }
