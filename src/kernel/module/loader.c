@@ -48,6 +48,7 @@ struct loaded_module {
 
 static struct loaded_module modules[MODULE_LIMIT];
 static struct spinlock module_lock = SPINLOCK_INITIALIZER;
+static bool sealed;
 static bool name_valid(const char *name, size_t *length);
 
 static bool
@@ -351,18 +352,18 @@ reserve_module(const char *name, size_t name_length, struct loaded_module **out)
 	return KERNEL_MODULE_OK;
 }
 
-enum kernel_module_error
-kernel_module_install_pcc(const void *image, size_t size)
+static enum kernel_module_error
+install_filter(const char *name, size_t length, const void *image, size_t size,
+    bool additional)
 {
-	static const char name[] = "pcc-rx";
 	struct loaded_module *module;
 	struct pcc_program program = {0};
 	uint64_t physical;
 	_Static_assert(sizeof(struct pcc_text) <= PAGE_SIZE, "PCC text fits one page");
 
-	if (pcc_active())
-		return KERNEL_MODULE_ALREADY_LOADED;
-	enum kernel_module_error result = reserve_module(name, sizeof(name) - 1, &module);
+	if (additional && pcc_snapshot().additional >= PCC_EXTRA_LIMIT)
+		return KERNEL_MODULE_POLICY_FULL;
+	enum kernel_module_error result = reserve_module(name, length, &module);
 	if (result != KERNEL_MODULE_OK)
 		return result;
 	const size_t slot = (size_t)(module - modules);
@@ -384,13 +385,13 @@ kernel_module_install_pcc(const void *image, size_t size)
 	if (!vmm_map_page(vmm_kernel_address_space(), base, physical, VMM_EXEC))
 		goto release;
 	uint64_t flags = spinlock_lock_irqsave(&module_lock);
-	if (!pcc_publish_native(&program, (pcc_entry)(uintptr_t)base, false)) {
+	if (!pcc_publish_native(&program, (pcc_entry)(uintptr_t)base, additional)) {
 		spinlock_unlock_irqrestore(&module_lock, flags);
 		uint64_t unmapped;
 		if (!vmm_unmap_page(vmm_kernel_address_space(), base, &unmapped) ||
 		    unmapped != physical)
 			return KERNEL_MODULE_BUSY;
-		result = KERNEL_MODULE_BUSY;
+		result = KERNEL_MODULE_POLICY_FULL;
 		goto release;
 	}
 	module->pinned = true;
@@ -403,6 +404,30 @@ release:
 abandon:
 	(void)unmap_and_free(module, slot);
 	return result;
+}
+
+enum kernel_module_error
+kernel_module_install_pcc(const void *image, size_t size)
+{
+	static const char name[] = "pcc-rx";
+	if (pcc_active())
+		return KERNEL_MODULE_ALREADY_LOADED;
+	return install_filter(name, sizeof(name) - 1, image, size, false);
+}
+
+bool
+kernel_module_seal(void)
+{
+	if (sealed || !pcc_active())
+		return false;
+	sealed = true;
+	return true;
+}
+
+bool
+kernel_module_sealed(void)
+{
+	return sealed;
 }
 
 enum kernel_module_error
@@ -426,6 +451,10 @@ kernel_module_load(const char *name, const void *object, size_t image_size)
 	uint64_t lock_flags;
 	if (!name_valid(name, &name_length) || image == NULL)
 		return KERNEL_MODULE_INVALID_ARGUMENT;
+	/* In sealed mode never fall back to the general ELF loader, even if
+	 * a certificate is absent or invalid. The filename is not a trust tag. */
+	if (sealed)
+		return install_filter(name, name_length, object, image_size, true);
 	error = kernel_module_validate(image, image_size, &info);
 	if (error != KERNEL_MODULE_OK)
 		return error;
@@ -602,7 +631,7 @@ kernel_module_unload(const char *name)
 		spinlock_unlock_irqrestore(&module_lock, flags);
 		return KERNEL_MODULE_NOT_FOUND;
 	}
-	if (!module->loaded || module->pinned) {
+	if (sealed || !module->loaded || module->pinned) {
 		spinlock_unlock_irqrestore(&module_lock, flags);
 		return KERNEL_MODULE_BUSY;
 	}

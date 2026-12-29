@@ -304,6 +304,9 @@ errno_from_module(enum kernel_module_error error)
 	case KERNEL_MODULE_ALREADY_LOADED: return 17U;
 	case KERNEL_MODULE_NOT_FOUND: return 2U;
 	case KERNEL_MODULE_BUSY: return 16U;
+	case KERNEL_MODULE_POLICY_FULL: return ENOSPC;
+	case KERNEL_MODULE_INVALID_PROOF:
+	case KERNEL_MODULE_CODE_MISMATCH: return ENOEXEC;
 	case KERNEL_MODULE_INIT_FAILED: return 6U;
 	case KERNEL_MODULE_IO_ERROR: return 5U;
 	case KERNEL_MODULE_UNSUPPORTED:

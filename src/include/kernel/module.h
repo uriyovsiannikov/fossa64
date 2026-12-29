@@ -26,7 +26,8 @@ enum kernel_module_error {
 	KERNEL_MODULE_BUSY,
 	KERNEL_MODULE_IO_ERROR,
 	KERNEL_MODULE_INVALID_PROOF,
-	KERNEL_MODULE_CODE_MISMATCH
+	KERNEL_MODULE_CODE_MISMATCH,
+	KERNEL_MODULE_POLICY_FULL
 };
 
 struct kernel_module_info {
@@ -66,6 +67,10 @@ enum kernel_module_error kernel_module_load(const char *name,
 /* Boot-only, after PMM/VMM setup and before SMP. The restricted PCC
  * format has no symbol lookup, relocations or module_init callback. */
 enum kernel_module_error kernel_module_install_pcc(const void *image, size_t size);
+/* One-way transition on the boot CPU after trusted driver setup and
+ * before user processes start. Late loads may only add RX restrictions. */
+bool kernel_module_seal(void);
+bool kernel_module_sealed(void);
 struct fd_object;
 /* Read, validate and load from an open file at its current offset. The caller
  * retains the file reference. Metadata is read from that same open object. */
