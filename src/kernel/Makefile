@@ -827,16 +827,24 @@ check-pcc-native-net: check-ovmf pcc-native-iso
 	python3 src/tools/check_pcc_net.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
 		$(BUILD_DIR)/opensillicon-pcc-native.iso x86_64 $(PCC_CONTRACT)
 
-$(BUILD_DIR)/pcc-seal-probe.elf: src/tools/pcc_seal_probe.c $(LIBC_ARCHIVE) \
+$(BUILD_DIR)/pcc-seal-probe.elf: src/tools/pcc_seal_probe.c
+$(BUILD_DIR)/pcc-service-probe.elf: src/tools/pcc_service_probe.c
+$(BUILD_DIR)/pcc-seal-probe.elf $(BUILD_DIR)/pcc-service-probe.elf: $(LIBC_ARCHIVE) \
 		src/user/thirdparty/musl/opensillicon/linker.ld | $(BUILD_DIR)
 	$(BUILD_DIR)/musl/sysroot/bin/musl-gcc -O2 -Wall -Wextra -Werror \
 		-fno-stack-protector -mno-red-zone -Isrc/include -static -no-pie \
-		-Wl,-T,src/user/thirdparty/musl/opensillicon/linker.ld -Wl,--build-id=none $< -o $@
+		-Wl,-T,src/user/thirdparty/musl/opensillicon/linker.ld -Wl,--build-id=none $(filter %.c,$^) -o $@
 
-.PHONY: check-pcc-seal
-check-pcc-seal: check-ovmf $(BUILD_DIR)/pcc-seal-probe.elf $(BUILD_DIR)/kernel.elf \
+.PHONY: check-pcc-seal check-pcc-services
+check-pcc-seal check-pcc-services: check-ovmf $(BUILD_DIR)/kernel.elf \
 		$(BUILD_DIR)/modules/e1000.ko $(BUILD_DIR)/populate_root $(BUILD_DIR)/shell.elf \
 		$(BUILD_DIR)/initramfs.cpio $(BUILD_DIR)/ld-opensillicon.so.1 \
 		$(LIBC_BUILD_DIR)/libc.so.1 $(BUILD_DIR)/rescue-sh.elf
+check-pcc-seal: $(BUILD_DIR)/pcc-seal-probe.elf
 	python3 -B src/tools/check_pcc_seal.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
 		$(BUILD_DIR)/pcc-seal-probe.elf
+
+check-pcc-services: $(BUILD_DIR)/pcc-service-probe.elf $(BUILD_DIR)/init.elf \
+		$(BUILD_DIR)/coreutils/svctl.elf
+	python3 -B src/tools/check_pcc_services.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
+		$(BUILD_DIR)/pcc-service-probe.elf
