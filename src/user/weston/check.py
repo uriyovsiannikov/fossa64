@@ -88,7 +88,10 @@ try:
                      'Missing MSI fallback diagnosis')
         run_command('pciconf -g')
         wait_for(lambda: b'i915: absent or disabled' in log.read_bytes(), 'Expected QEMU VGA')
-    run_command('weston')
+    # Exercise Wayland, the terminal and its shell under the packaged policy.
+    # Keep the second launch and the display-specific tests as plain controls.
+    restricted = not (bcs or drm or flip)
+    run_command('pccrun -f /etc/pcc/localipc.psc weston' if restricted else 'weston')
     wait_for(lambda: b'weston: desktop ready' in log.read_bytes(), 'Panel failed')
     wait_for(lambda: b'weston: shared framebuffer active' in log.read_bytes(),
              'No successful shared framebuffer presentation')
@@ -112,6 +115,8 @@ try:
     monitor('sendkey f12')
     wait_for(lambda: b'/% ' in log.read_bytes().split(b'F12 exits)')[-1],
              'F12 did not return to sh')
+    if restricted:
+        print('WESTON_PCC_PASS: desktop, terminal and shell under localipc')
     run_command('weston --check')
     wait_for(lambda: b'WESTON_PASS' in log.read_bytes(), 'Second session failed')
     if bcs:
