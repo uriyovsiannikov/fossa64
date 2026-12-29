@@ -375,7 +375,8 @@ kernel_module_install_pcc(const void *image, size_t size)
 	enum pcc_check checked = pcc_verify_native(image, size, &program, text);
 	if (checked != PCC_VALID) {
 		result = checked == PCC_INVALID_ELF ? KERNEL_MODULE_INVALID_ELF :
-		    KERNEL_MODULE_MALFORMED_SECTION;
+		    checked == PCC_INVALID_PROOF ? KERNEL_MODULE_INVALID_PROOF :
+		    KERNEL_MODULE_CODE_MISMATCH;
 		goto release;
 	}
 	/* Only the verified text goes into the executable module mapping.

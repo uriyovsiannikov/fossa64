@@ -609,9 +609,19 @@ _start(void)
 	/* Native text needs a fresh physical page and an RX mapping. Require
 	 * the exact requested engine, even if a valid VM image is supplied. */
 	if (native_pcc) {
-		if (!info.pcc_filter || kernel_module_install_pcc(info.pcc_filter->address,
-		    info.pcc_filter->size) != KERNEL_MODULE_OK) {
-			klog("pcc: missing or invalid native RX module, halting\n");
+		enum kernel_module_error result = info.pcc_filter ?
+		    kernel_module_install_pcc(info.pcc_filter->address,
+		    info.pcc_filter->size) : KERNEL_MODULE_NOT_FOUND;
+		if (result != KERNEL_MODULE_OK) {
+			klog("pcc: native RX module rejected: ");
+			switch (result) {
+			case KERNEL_MODULE_NOT_FOUND: klog("missing module"); break;
+			case KERNEL_MODULE_INVALID_ELF: klog("invalid ELF layout"); break;
+			case KERNEL_MODULE_INVALID_PROOF: klog("invalid proof"); break;
+			case KERNEL_MODULE_CODE_MISMATCH: klog("code mismatch"); break;
+			default: klog("installation failed"); break;
+			}
+			klog(", halting\n");
 			kernel_halt();
 		}
 		klog("pcc: verified native RX module installed\n");
