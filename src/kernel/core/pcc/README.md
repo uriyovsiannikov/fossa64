@@ -249,9 +249,24 @@ restart=never
 pcc=netcalls
 ```
 
-PID 1 snapshots the bytes and checks the certificate in a temporary child.
+Add `pcc_exec=NAME` to require a matching or stronger note on every
+executable launched by the service. It uses the same directory and file
+rules. Both options may be used together. For example, a second one-shot
+service can read the hosts file under two independent restrictions.
+
+```ini
+command=/bin/pcccat /etc/hosts
+uid=1000
+gid=1000
+restart=never
+pcc=netcalls
+pcc_exec=readopen
+```
+
+PID 1 snapshots the bytes and checks both certificates in a temporary child.
 The service child sets its credentials, prepares its environment and
-installs that snapshot before exec. The configured restrictions also
+installs the execution contract first, followed by the syscall filter.
+The configured restrictions also
 apply to a console's rescue shell. Installation failure stops the child.
 Check `/var/log/services/policy-check.log` as root for the effective mask.
 
@@ -259,7 +274,10 @@ A restart uses the last accepted snapshot. As root, use `svctl reload`
 after editing a policy and `svctl restart policy-check` to run a fresh
 process. Reload does not change running processes. A bad certificate
 rejects the reload and leaves the current configuration intact. A valid
-certificate may still deny a syscall needed for startup.
+certificate may still deny a syscall needed for startup. The kernel
+checks the actual executable at launch. An otherwise valid contract
+can prevent startup if the program lacks a matching proof. In particular,
+the standard shell and its rescue fallback have no embedded certificate.
 
 ## Scope and tests
 
