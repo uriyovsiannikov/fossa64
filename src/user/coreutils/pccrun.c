@@ -154,6 +154,7 @@ main(int argc, char **argv)
 	else {
 		fputs("usage: pccrun -l | -s | -S\n"
 		    "       pccrun -e required.psc -S\n"
+		    "       pccrun -e required.psc -c /path/to/executable\n"
 		    "       pccrun (-d names | -a names | -f file.psc | -e required.psc) command [args...]\n"
 		    "-e requires matching executable notes on this and every subsequent exec.\n"
 		    "names are comma-separated. -a requires execve and includes exit, exit_group and sigreturn.\n",
@@ -168,6 +169,18 @@ main(int argc, char **argv)
 	}
 	if (contract && argc == 4 && !strcmp(argv[3], "-S"))
 		return status(true);
+	if (contract && !strcmp(argv[3], "-c")) {
+		if (argc != 5) {
+			fputs("pccrun: -c requires exactly one executable path\n", stderr);
+			return 2;
+		}
+		if (os_pcc_check_exec(argv[4]) < 0) {
+			perror(argv[4]);
+			return 1;
+		}
+		printf("%s: executable proof accepted\n", argv[4]);
+		return fflush(stdout) == EOF;
+	}
 	execvp(argv[3], argv + 3);
 	int code = errno == ENOENT ? 127 : 126;
 	perror(argv[3]);
