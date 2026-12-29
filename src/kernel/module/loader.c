@@ -316,6 +316,37 @@ find_entry_points(const uint8_t *image, size_t image_size,
 	return *init != NULL;
 }
 
+/* Reserve a name and a virtual address slot before any allocation. Only
+ * the reserving caller can publish or abandon this slot while !loaded. */
+static enum kernel_module_error
+reserve_module(const char *name, size_t name_length, struct loaded_module **out)
+{
+	struct loaded_module *module = NULL;
+	uint64_t lock_flags;
+	size_t slot;
+	lock_flags = spinlock_lock_irqsave(&module_lock);
+	for (slot = 0; slot < MODULE_LIMIT; slot++) {
+		if (modules[slot].busy && module_name_equal(&modules[slot], name)) {
+			spinlock_unlock_irqrestore(&module_lock, lock_flags);
+			return KERNEL_MODULE_ALREADY_LOADED;
+		}
+		if (!modules[slot].busy && module == NULL) {
+			module = &modules[slot];
+		}
+	}
+	if (module == NULL) {
+		spinlock_unlock_irqrestore(&module_lock, lock_flags);
+		return KERNEL_MODULE_NO_MEMORY;
+	}
+	*module = (struct loaded_module){.busy = true};
+	for (size_t i = 0; i < name_length; i++)
+		module->name[i] = name[i];
+	module->name[name_length] = '\0';
+	spinlock_unlock_irqrestore(&module_lock, lock_flags);
+	*out = module;
+	return KERNEL_MODULE_OK;
+}
+
 enum kernel_module_error
 kernel_module_load(const char *name, const void *object, size_t image_size)
 {
@@ -364,26 +395,10 @@ kernel_module_load(const char *name, const void *object, size_t image_size)
 	page_count = (cursor + PAGE_SIZE - 1U) / PAGE_SIZE;
 	if (page_count > MODULE_MAX_SIZE / PAGE_SIZE)
 		return KERNEL_MODULE_NO_MEMORY;
-	lock_flags = spinlock_lock_irqsave(&module_lock);
-	for (slot = 0; slot < MODULE_LIMIT; slot++) {
-		if (modules[slot].busy && module_name_equal(&modules[slot], name)) {
-			spinlock_unlock_irqrestore(&module_lock, lock_flags);
-			return KERNEL_MODULE_ALREADY_LOADED;
-		}
-		if (!modules[slot].busy && module == NULL) {
-			module = &modules[slot];
-		}
-	}
-	if (module == NULL) {
-		spinlock_unlock_irqrestore(&module_lock, lock_flags);
-		return KERNEL_MODULE_NO_MEMORY;
-	}
+	error = reserve_module(name, name_length, &module);
+	if (error != KERNEL_MODULE_OK)
+		return error;
 	slot = (size_t)(module - modules);
-	*module = (struct loaded_module){.busy = true};
-	for (size_t i = 0; i < name_length; i++)
-		module->name[i] = name[i];
-	module->name[name_length] = '\0';
-	spinlock_unlock_irqrestore(&module_lock, lock_flags);
 	module->page_count = page_count;
 	module->physical_pages = kheap_alloc(page_count * sizeof(uint64_t));
 	module->page_flags = kheap_alloc(page_count);
