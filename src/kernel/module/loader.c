@@ -383,8 +383,16 @@ kernel_module_install_pcc(const void *image, size_t size)
 	 * No writable module alias, dynamic linking or relocation pass. */
 	if (!vmm_map_page(vmm_kernel_address_space(), base, physical, VMM_EXEC))
 		goto release;
-	pcc_publish_native(&program, (pcc_entry)(uintptr_t)base);
 	uint64_t flags = spinlock_lock_irqsave(&module_lock);
+	if (!pcc_publish_native(&program, (pcc_entry)(uintptr_t)base, false)) {
+		spinlock_unlock_irqrestore(&module_lock, flags);
+		uint64_t unmapped;
+		if (!vmm_unmap_page(vmm_kernel_address_space(), base, &unmapped) ||
+		    unmapped != physical)
+			return KERNEL_MODULE_BUSY;
+		result = KERNEL_MODULE_BUSY;
+		goto release;
+	}
 	module->pinned = true;
 	module->loaded = true;
 	spinlock_unlock_irqrestore(&module_lock, flags);

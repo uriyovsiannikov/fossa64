@@ -15,6 +15,7 @@ struct pcc_stats {
 	size_t instructions;
 	unsigned int max_steps;
 	bool native;
+	unsigned int additional;
 	uint64_t accepted, dropped;
 };
 

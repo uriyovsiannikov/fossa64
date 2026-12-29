@@ -4,6 +4,7 @@
 #include "kernel/pcc_program.h"
 
 #define PCC_BLOCK_SIZE 16U
+#define PCC_EXTRA_LIMIT 4U
 
 struct pcc_text {
 	uint8_t block[PCC_LIMIT][PCC_BLOCK_SIZE];
@@ -23,8 +24,9 @@ enum pcc_check pcc_verify_native(const void *image, size_t size,
 
 typedef unsigned int (*pcc_entry)(const uint8_t *, size_t);
 
-/* Loader only, before starting packet processing. The entry must point
- * to the verified RX mapping and remain pinned for the boot lifetime. */
-void pcc_publish_native(const struct pcc_program *program, pcc_entry entry);
+/* Loader only. The first policy is set before SMP. The module lock
+ * serializes later additions. Every published entry must stay pinned. */
+bool pcc_publish_native(const struct pcc_program *program, pcc_entry entry,
+    bool additional);
 
 #endif
