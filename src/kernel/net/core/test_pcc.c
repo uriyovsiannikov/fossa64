@@ -67,6 +67,69 @@ receive(struct net_device *dev, size_t budget, struct netbuf_ref *out,
 }
 
 static void
+test_bad_batch(void);
+
+enum rx_fault { DUPLICATE, INVALID, DEVICE_OWNED, HOLE, TOO_MANY, ERROR_WITH_PACKETS };
+
+static int
+broken_receive(struct net_device *dev, size_t budget, struct netbuf_ref *out,
+    size_t capacity, size_t *count)
+{
+	enum rx_fault fault = *(enum rx_fault *)dev->driver_context;
+	assert(capacity == 4 && budget == 4);
+	assert(netbuf_alloc(NETBUF_OWNER_CORE, &batch[0]));
+	assert(netbuf_alloc(NETBUF_OWNER_CORE, &batch[3]));
+	out[0] = batch[0];
+	out[3] = batch[3];
+	out[1] = (struct netbuf_ref){.slot = UINT16_MAX, .generation = 1};
+	assert(netbuf_alloc(NETBUF_OWNER_CORE, &batch[2]));
+	out[2] = batch[2];
+	*count = 4;
+	switch (fault) {
+	case DUPLICATE:
+		out[1] = out[0];
+		break;
+	case INVALID:
+		break;
+	case DEVICE_OWNED:
+		assert(netbuf_alloc(NETBUF_OWNER_DEVICE, &batch[1]));
+		out[1] = batch[1];
+		break;
+	case HOLE:
+		out[1] = (struct netbuf_ref){0};
+		break;
+	case TOO_MANY:
+		*count = SIZE_MAX;
+		break;
+	case ERROR_WITH_PACKETS:
+		return NET_DEVICE_IO_ERROR;
+	}
+	return NET_DEVICE_OK;
+}
+
+static void
+test_bad_batch(void)
+{
+	const struct net_device_ops ops = { .receive = broken_receive };
+	struct net_device dev = { .operations = &ops, .state = NET_DEVICE_UP };
+	struct pcc_stats before = pcc_snapshot();
+	struct netbuf_ref out[4];
+	size_t n;
+	for (enum rx_fault fault = DUPLICATE; fault <= ERROR_WITH_PACKETS; fault++) {
+		dev.driver_context = &fault;
+		assert(net_device_receive(&dev, 4, out, 4, &n) == NET_DEVICE_BAD_DRIVER_CONTRACT);
+		assert(n == 0);
+		for (unsigned i = 0; i < 4; i++)
+			if (i != 1)
+				assert(!netbuf_data(batch[i], NETBUF_OWNER_CORE));
+		if (fault == DEVICE_OWNED)
+			assert(netbuf_release(batch[1], NETBUF_OWNER_DEVICE));
+	}
+	struct pcc_stats after = pcc_snapshot();
+	assert(before.accepted == after.accepted && before.dropped == after.dropped);
+}
+
+static void
 test_batch(void)
 {
 	const struct net_device_ops ops = { .receive = receive };
@@ -75,6 +138,7 @@ test_batch(void)
 	size_t n;
 
 	assert(netbuf_pool_init());
+	test_bad_batch();
 	for (unsigned round = 0; round < NETBUF_POOL_CAPACITY; round++) {
 		assert(net_device_receive(&dev, 4, out, 4, &n) == NET_DEVICE_OK);
 		assert(n == 2);
