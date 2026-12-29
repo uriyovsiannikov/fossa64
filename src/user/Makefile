@@ -114,9 +114,10 @@ IWL_FW_FILES = $(if $(IWL_FW_DIR),$(addprefix $(IWL_FW_DIR)/,iwlwifi-bz-b0-hr-b0
 SERVICE_CONFIGS ?= $(wildcard src/user/init/*.conf)
 
 PSC_POLICIES := $(addprefix $(BUILD_DIR)/pcc/,netcalls.psc readopen.psc)
-$(BUILD_DIR)/pcc/%.psc: src/user/pcc/%.filter src/tools/packers/pcc.py src/include/abi/syscall_list.h
+$(BUILD_DIR)/pcc/%.psc: src/user/pcc/%.filter src/tools/packers/pcc.py \
+		src/include/abi/syscall_list.h $(BUILD_DIR)/pcc-check
 	@mkdir -p $(@D)
-	python3 src/tools/packers/pcc.py --syscalls $< $@
+	$(call assemble_checked_policy,--syscalls,,$<,$@)
 
 ROOT_PAYLOAD = $(RUNTIME_FILES) $(BUILD_DIR)/kernel-boot.elf $(BUILD_DIR)/initramfs.cpio \
 		src/limine/BOOTX64.EFI $(BUILD_DIR)/init.elf $(BUILD_DIR)/shell.elf \
