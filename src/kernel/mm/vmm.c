@@ -239,12 +239,23 @@ validate_layout(const struct boot_info *info)
 	return true;
 }
 
+static void
+enable_page_protection(void)
+{
+	uint32_t efer_low, efer_high;
+
+	__asm__ volatile ("rdmsr" : "=a" (efer_low), "=d" (efer_high) :
+	    "c" (0xc0000080U));
+	efer_low |= 1U << 11;
+	__asm__ volatile ("wrmsr" : : "c" (0xc0000080U), "a" (efer_low),
+	    "d" (efer_high));
+	__asm__ volatile ("mov %%cr0, %%rax; or $0x10000, %%rax; mov %%rax, %%cr0"
+	    : : : "rax", "memory");
+}
+
 bool
 vmm_init(const struct boot_info *info)
 {
-	uint32_t efer_low;
-	uint32_t efer_high;
-
 	if (initialized || info == NULL || info->memmap == NULL ||
 	    info->memmap->entry_count == 0 || info->memmap->entries == NULL ||
 	    info->hhdm_offset == 0)
@@ -259,13 +270,7 @@ vmm_init(const struct boot_info *info)
 	}
 	hhdm_offset = info->hhdm_offset;
 	physical_memory_map = info->memmap;
-	__asm__ volatile ("rdmsr" : "=a" (efer_low), "=d" (efer_high) :
-	    "c" (0xc0000080U));
-	efer_low |= 1U << 11;
-	__asm__ volatile ("wrmsr" : : "c" (0xc0000080U), "a" (efer_low),
-	    "d" (efer_high));
-	__asm__ volatile ("mov %%cr0, %%rax; or $0x10000, %%rax; mov %%rax, %%cr0"
-	    : : : "rax", "memory");
+	enable_page_protection();
 	kernel_space.root_physical = read_cr3();
 	__atomic_store_n(&fallback_active_space, &kernel_space, __ATOMIC_RELEASE);
 	initialized = true;
