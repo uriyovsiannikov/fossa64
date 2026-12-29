@@ -31,6 +31,13 @@ os_pcc_require_exec(const void *image, size_t size)
 }
 
 int
+os_pcc_check_exec(const char *path)
+{
+	return __syscall_ret(__os_native_call(SYSCALL_PCC_CHECK_EXEC,
+	    (long)path, 0, 0, 0, 0, 0));
+}
+
+int
 os_power_control(unsigned int command)
 {
 	return __syscall_ret(__os_native_call(SYSCALL_POWER_CONTROL, command, 0, 0, 0, 0, 0));
