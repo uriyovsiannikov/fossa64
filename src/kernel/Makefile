@@ -792,6 +792,10 @@ check-pcc: | $(BUILD_DIR)
 	$(BUILD_DIR)/test-pcc-notes
 	$(CC) $(PCC_TEST_CFLAGS) src/kernel/mm/test_pcc_paging.c -o $(BUILD_DIR)/test-pcc-paging
 	$(BUILD_DIR)/test-pcc-paging
+	$(CC) $(PCC_TEST_CFLAGS) -Isrc/limine -DKERNEL_SPINLOCK_HOST_TEST \
+		src/kernel/mm/test_pcc_pmm.c src/kernel/mm/pmm.c src/kernel/core/boot/boot.c \
+		-o $(BUILD_DIR)/test-pcc-pmm
+	$(BUILD_DIR)/test-pcc-pmm
 
 .PHONY: check-pcc-native
 check-pcc-native: | $(BUILD_DIR)
