@@ -1219,15 +1219,20 @@ restrict_from_user(struct pcc_syscalls *policy, uint64_t image, uint64_t size)
 	return pcc_syscall_restrict(policy, copy, size) ? 0 : -EINVAL;
 }
 
+static bool
+pcc_can_install(const struct process *caller)
+{
+	/* Only the BSP creates threads. A single live context can replace
+	 * its own bitmap without racing a sibling's local syscall entry. */
+	return caller && process_table_owned_here() &&
+	    process_group_active_contexts(caller->group) == 1;
+}
+
 int
 process_install_pcc(uint64_t image, uint64_t size, bool exec_contract)
 {
 	struct process *caller = current_process;
-
-	/* Only the BSP creates threads. A single live context can replace
-	 * its own bitmap without racing a sibling's local syscall entry. */
-	if (!caller || !process_table_owned_here() ||
-	    process_group_active_contexts(caller->group) != 1)
+	if (!pcc_can_install(caller))
 		return -EBUSY;
 	struct pcc_syscalls *target = exec_contract ? &caller->group->exec_contract :
 	    &caller->group->syscalls;
@@ -2527,11 +2532,15 @@ process_check_exec_contract(const char *path)
 int
 process_check_launch(const char *path, uint64_t image, uint64_t size)
 {
-	if (!current_process)
-		return -EINVAL;
+	struct process *caller = current_process;
+	if (!pcc_can_install(caller))
+		return -EBUSY;
 	/* Model the install and the later exec separately. A filter may
 	 * deny further preflight queries as soon as it takes effect. */
-	struct pcc_syscalls launcher = current_process->group->syscalls;
+	struct pcc_syscalls launcher = caller->group->syscalls;
+	const uint64_t args[OS_PCC_ARGUMENTS] = {image, size};
+	if (!pcc_syscall_permits(&launcher, SYSCALL_PCC_RESTRICT, args))
+		return -EPERM;
 	int rc = restrict_from_user(&launcher, image, size);
 	if (rc)
 		return rc;
