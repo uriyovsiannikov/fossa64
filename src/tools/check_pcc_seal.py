@@ -1,44 +1,17 @@
 """Exercise late module policy through the actual syscall and driver paths."""
 from pathlib import Path
 import os
-import shutil
-import subprocess
 import sys
 import tempfile
 
 from check_pcc_net import guest, send_frames, wait_for
 from packers.pcc import assemble, native_object
-
-
-def run(*args, **kwargs):
-    subprocess.run(args, check=True, stdout=subprocess.DEVNULL, **kwargs)
+from pcc_guest import package, prepare, run
 
 
 def build(work, init):
-    build = Path("src/build")
-    iso = work / "iso"
-    boot = iso / "boot"
-    boot.mkdir(parents=True)
-    (iso / "EFI/BOOT").mkdir(parents=True)
-    shutil.copyfile("src/limine/BOOTX64.EFI", iso / "EFI/BOOT/BOOTX64.EFI")
-    shutil.copyfile("src/limine/limine-uefi-cd.bin", boot / "limine-uefi-cd.bin")
-    for name in ("kernel.elf", "initramfs.cpio"):
-        shutil.copyfile(build / name, boot / name)
     program = assemble(Path("src/kernel/net/core/ethernet.filter").read_text(), ipv4_arp=True)
     base = native_object(program)
-    (iso / "limine.conf").write_text("""timeout: 0
-/PCC seal test
-    protocol: limine
-    path: boot():/boot/kernel.elf
-    module_path: boot():/boot/initramfs.cpio
-    module_string: initramfs
-    module_path: boot():/boot/root.img
-    module_string: live-root
-    module_path: boot():/boot/base.ko
-    module_string: net/pcc
-    cmdline: pcc=native pcc_seal pcc_ipv4_arp
-    resolution: 1024x768x32
-""")
     # Include a plain, otherwise loadable kernel module as a negative control.
     run(os.environ.get("CC", "gcc"), "-ffreestanding", "-fno-stack-protector",
         "-fno-pie", "-fno-asynchronous-unwind-tables", "-mno-red-zone", "-mcmodel=kernel",
@@ -54,21 +27,12 @@ def build(work, init):
         changed[index] = 0
         (work / (name + ".ko")).write_bytes(changed)
     (work / "oversize.ko").write_bytes(bytes(4097))
-    modules = [build / "modules/e1000.ko", *sorted(work.glob("*.ko"))]
-    root = boot / "root.img"
-    run(sys.executable, "src/tools/packers/mksilliconfs.py", root, "--inodes", "1024",
-        "--reserve-mib", "32", "--size-from", init, *modules)
-    run(build / "populate_root", root, init, build / "shell.elf", "--runtime",
-        build / "ld-opensillicon.so.1", build / "musl/sysroot/lib/libc.so.1",
-        build / "rescue-sh.elf", *(arg for mod in modules for arg in ("--module", mod)))
+    iso = prepare(work, init, modules=sorted(work.glob("*.ko")), extra_options="""
+    module_path: boot():/boot/base.ko
+    module_string: net/pcc
+    cmdline: pcc=native pcc_seal pcc_ipv4_arp
+""")
     return iso, base
-
-
-def package(iso, image, policy):
-    (iso / "boot/base.ko").write_bytes(policy)
-    run(os.environ.get("XORRISO", "xorriso"), "-as", "mkisofs", "-R", "-r", "-J",
-        "--efi-boot", "boot/limine-uefi-cd.bin", "-efi-boot-part", "--efi-boot-image",
-        "--protective-msdos-label", iso, "-o", image)
 
 
 if __name__ == "__main__":
@@ -78,13 +42,15 @@ if __name__ == "__main__":
         iso, policy = build(root, probe)
         # A completely valid v1 object must not satisfy the required v2 policy.
         downgrade = root / "downgrade.iso"
-        package(iso, downgrade, native_object(assemble("accept")))
+        (iso / "boot/base.ko").write_bytes(native_object(assemble("accept")))
+        package(iso, downgrade)
         log = root / "downgrade.log"
         with guest(qemu, cpu, firmware, downgrade, log) as (vm, _):
             wait_for(vm, log, b"pcc: native RX module rejected: invalid proof")
         print("PCC seal: rejected a valid basic proof for a stronger contract")
         image = root / "test.iso"
-        package(iso, image, policy)
+        (iso / "boot/base.ko").write_bytes(policy)
+        package(iso, image)
         log = root / "serial.log"
         with guest(qemu, cpu, firmware, image, log) as (vm, host):
             for stage in range(5):
