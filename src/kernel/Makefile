@@ -769,7 +769,7 @@ PCC_TEST_CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include $(PCC_TEST_E
 .PHONY: check-pcc-all
 check-pcc-all: override PCC_SOURCE := src/kernel/net/core/ethernet.filter
 check-pcc-all: check-pcc check-pcc-native check-pcc-boot check-pcc-native-boot \
-		check-pcc-net check-pcc-native-net check-pcc-seal check-pcc-services \
+		check-pcc-net check-pcc-native-net check-pcc-seal check-pcc-services check-pcc-init \
 		musl-check musl-system-check
 
 .PHONY: check-pcc-sanitize
@@ -848,11 +848,14 @@ $(BUILD_DIR)/pcc-seal-probe.elf $(BUILD_DIR)/pcc-service-probe.elf: $(LIBC_ARCHI
 		-fno-stack-protector -mno-red-zone -Isrc/include -static -no-pie \
 		-Wl,-T,src/user/thirdparty/musl/opensillicon/linker.ld -Wl,--build-id=none $(filter %.c,$^) -o $@
 
-.PHONY: check-pcc-seal check-pcc-services
-check-pcc-seal check-pcc-services: check-ovmf $(BUILD_DIR)/kernel.elf \
+.PHONY: check-pcc-seal check-pcc-services check-pcc-init
+check-pcc-seal check-pcc-services check-pcc-init: check-ovmf $(BUILD_DIR)/kernel.elf \
 		$(BUILD_DIR)/modules/e1000.ko $(BUILD_DIR)/populate_root $(BUILD_DIR)/shell.elf \
 		$(BUILD_DIR)/initramfs.cpio $(BUILD_DIR)/ld-opensillicon.so.1 \
 		$(LIBC_BUILD_DIR)/libc.so.1 $(BUILD_DIR)/rescue-sh.elf
+check-pcc-init:
+	python3 -B src/tools/check_pcc_init.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" "$(CC)"
+
 check-pcc-seal: $(BUILD_DIR)/pcc-seal-probe.elf
 	python3 -B src/tools/check_pcc_seal.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
 		$(BUILD_DIR)/pcc-seal-probe.elf
