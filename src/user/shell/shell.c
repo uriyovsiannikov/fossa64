@@ -780,11 +780,11 @@ main(int argc, char **argv)
 	/* Prompts and editor redraws must reach the terminal before read/fork. */
 	setvbuf(stdout, NULL, _IONBF, 0);
 	if (getenv("TERM") == NULL && setenv("TERM", "xterm", 0) != 0) {
-		fputs("OpenSillicon shell: cannot initialize TERM\n", stdout);
+		fputs("Fossa64 shell: cannot initialize TERM\n", stdout);
 		return 1;
 	}
 	if (getcwd(current_directory, sizeof(current_directory)) == NULL) {
-		fputs("OpenSillicon shell: getcwd failed\n", stdout);
+		fputs("Fossa64 shell: getcwd failed\n", stdout);
 		_exit(1);
 	}
 	if (argc == 3 && strcmp(argv[1], "-c") == 0) {
@@ -829,7 +829,7 @@ main(int argc, char **argv)
 				continue;
 			if (result == -ENODEV) {
 				if (!waiting_for_keyboard) {
-					fputs("\nOpenSillicon shell: no keyboard controller available\n", stdout);
+					fputs("\nFossa64 shell: no keyboard controller available\n", stdout);
 					waiting_for_keyboard = true;
 				}
 				const struct timespec delay = {.tv_sec = 1};
