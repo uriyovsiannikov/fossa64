@@ -1,6 +1,6 @@
 # Nouveau: начало порта NVKM
 
-Первая аппаратная цель — **GeForce GTX 1050 Ti / Pascal GP107 (NV137)**.
+Первая аппаратная цель - **GeForce GTX 1050 Ti / Pascal GP107 (NV137)**.
 Реализованы распознавание GPU, чтение VBIOS/DCB и начальное чтение EDID по
 I2C/AUX. Добавлены чтение состояния дисплея и подготовка блока таймингов.
 Добавлена подготовка instance/RAMHT/DMA-объектов в памяти ОС.
@@ -48,7 +48,7 @@ I2C/AUX. Добавлены чтение состояния дисплея и п
   управление I2C/AUX и autodpcd восстанавливаются после пробы. Настройки
   транзакции/передачи AUX сохраняются без повторного запуска старой команды;
   volatile status/RX data не восстанавливаются. Ожидания ограничены,
-  бюджет задержек — 200 мс на попытку плюс отдельная ограниченная очистка.
+  бюджет задержек - 200 мс на попытку плюс отдельная ограниченная очистка.
   Перед пробой проверяется наличие часов с достаточным разрешением.
 - `edid.c`: EDID 1.x, manufacturer/product/name, базовые detailed/standard/
   established timings, CTA detailed timings и распространённые VIC
@@ -112,7 +112,7 @@ BIOS в VRAM. Ограничения snapshot: до 1 МиБ, до 64 образ
 VRAM-копии диагностируется, но само по себе не запрещает чтение DCB.
 PROM fallback требует BAR0 от 4 МиБ. PCI ROM/ACPI fallback пока отсутствуют.
 
-DCB описывает возможности платы. HPD в выводе — идентификатор линии из
+DCB описывает возможности платы. HPD в выводе - идентификатор линии из
 прошивки, а не текущее состояние подключения. Успешное чтение EDID относится
 к моменту загрузочной пробы; hotplug пока не обслуживается. Исполнение VBIOS
 init-скриптов, DPCD/link training и переключение видеорежимов не выполняются.
@@ -148,7 +148,7 @@ CCB и I2C/AUX источники сохранены в `upstream/i2c/` с `SHA2
 
 Дисплейные исходники и определения методов сохранены в `upstream/display/`
 с `SHA256SUMS`. Адаптация `display.c` сохраняет MIT-лицензию upstream;
-PCI-обвязка — BSD-2-Clause. Основные источники:
+PCI-обвязка - BSD-2-Clause. Основные источники:
 
 - [GP102 core/channel](https://kernel.googlesource.com/pub/scm/linux/kernel/git/torvalds/linux/+/refs/tags/v6.12/drivers/gpu/drm/nouveau/nvkm/engine/disp/gp102.c)
 - [GF119 head/SOR/supervisor](https://kernel.googlesource.com/pub/scm/linux/kernel/git/torvalds/linux/+/refs/tags/v6.12/drivers/gpu/drm/nouveau/nvkm/engine/disp/gf119.c)
@@ -156,7 +156,7 @@ PCI-обвязка — BSD-2-Clause. Основные источники:
 - [Timing conversion](https://kernel.googlesource.com/pub/scm/linux/kernel/git/torvalds/linux/+/refs/tags/v6.12/drivers/gpu/drm/nouveau/dispnv50/head.c)
 - [Head timing methods](https://kernel.googlesource.com/pub/scm/linux/kernel/git/torvalds/linux/+/refs/tags/v6.12/drivers/gpu/drm/nouveau/dispnv50/head907d.c)
 
-Нативный PCI-слой — BSD-2-Clause. LinuxKPI с фиктивно успешными реализациями
+Нативный PCI-слой - BSD-2-Clause. LinuxKPI с фиктивно успешными реализациями
 операций для этого этапа не требуется.
 
 ## Проверка на оборудовании
@@ -249,14 +249,14 @@ staging на GTX 1050 Ti (`HOST=0x3403`). У base channel 0 `ctrl=0x40000088`,
 `vram.c` переносит read transport `nv50_instobj_rd32_slow` из NVKM v6.12
 `subdev/instmem/nv50.c`. Чтение ограничено 64 КиБ за вызов, проверяются
 40-битные адреса, границы ёмкости и выравнивание. Переход через границу
-1-МиБ окна поддерживается. Единственная запись — регистр окна `0x1700`;
+1-МиБ окна поддерживается. Единственная запись - регистр окна `0x1700`;
 исходное значение восстанавливается с read-back при любом выходе после
 попытки изменения. Ошибка восстановления требует остановки native probe.
 Caller обязан держать исключительный PCI claim и не менять окно параллельно.
 
 `vram_pci.c` исследует 64-КиБ firmware display instance, если `0x610010`
 соответствует известному формату VRAM/64-КиБ alignment. PRAMIN aperture
-`0x700000..0x7fffff` отображается только для чтения; `0x1700` — writable.
+`0x700000..0x7fffff` отображается только для чтения; `0x1700` - writable.
 До разбора памяти прошивки окно уже восстановлено. В журнале `FWINST`
 показывает адрес/первые DWORD, `FWCTX` ищет ненулевые context handles из
 снимка дисплея в известном 4-КиБ RAMHT layout. Если firmware использует иной
@@ -284,7 +284,7 @@ allocation, cleanup, исходное значение окна и неизме�
    пользовательский интерфейс для Mesa/libdrm Nouveau.
 
 Полный DRM/GEM/TTM/KMS, `/dev/dri`, ускорение 2D/3D, reclocking и управление
-питанием на этом этапе отсутствуют. Порядок выше — план переноса, а не
+питанием на этом этапе отсутствуют. Порядок выше - план переноса, а не
 утверждение о готовности этих подсистем.
 
 ## GOP на второй PCI aperture
@@ -296,7 +296,7 @@ FWINST было пропущено. Состояние base surfaces по-пре
 
 Проверяются обе PCI memory apertures GP107: BAR1 и BAR3. В NVKM
 `subdev/bar/gf100.c` вторая называется BAR2, но создаётся по PCI index 3;
-индексы 2/4 — старшие половины 64-битных BAR. Отказ sizing BAR1 не мешает
+индексы 2/4 - старшие половины 64-битных BAR. Отказ sizing BAR1 не мешает
 проверке BAR3. Полный span framebuffer должен находиться внутри aperture.
 `BARMAP` читает, не меняя, BAR VM instance pointers 0x1704/0x1714 и status
 0x1710 по `gf100.c`/`gm107.c`. Даже совпадение BAR3 не доказывает прямую
@@ -314,7 +314,7 @@ halve, недопустимый диапазон и partial mapping/allocation c
 
 Фото подтвердило PCI BAR3 `0xa0000000`, 32 МиБ, framebuffer offset 16 МиБ;
 BAR1 context=0, BAR3 context=0x40000000. В опубликованном NVIDIA GM107
-`dev_bus.h` бит 31 — MODE (0 physical / 1 virtual), бит 30 — DEBUG_CYA.
+`dev_bus.h` бит 31 - MODE (0 physical / 1 virtual), бит 30 - DEBUG_CYA.
 Поэтому ранняя надпись disabled/unsupported была неточной: это physical
 mode без VM instance. Эти регистры не следует интерпретировать как PDB.
 Источник: NVIDIA open-gpu-kernel-modules tag 570.124.04,
@@ -332,7 +332,7 @@ mode без VM instance. Эти регистры не следует интер�
 
 Каждая GPU-выборка читается через PRAMIN; окно восстанавливается перед
 повторным CPU-чтением тех же пикселей. Изменившиеся пиксели дают unstable,
-однотонные данные — inconclusive. Только совпадающие неоднородные выборки
+однотонные данные - inconclusive. Только совпадающие неоднородные выборки
 дают sample match. Совпадение не доказывает соответствие всего диапазона,
 активный scanout или владение VRAM. Регистры BAR mode и поверхность не
 изменяются; PRAMIN register восстанавливается даже при отказе чтения.
@@ -568,7 +568,7 @@ Control для плана читается именно из выбранног�
 биты control другого банка не подставляются. Тест воспроизводит entry и
 limits с фотографии аппаратного лога, перемещая вложенный указатель в
 синтетический ROM. Это проверка разбора/расчёта, не аппаратного modeset.
-Никакие записи или ожидание lock не выполняются; actual_khz — расчётное
+Никакие записи или ожидание lock не выполняются; actual_khz - расчётное
 значение, не аппаратное измерение частоты.
 
 Эталонный тест использует синтетические ограничения: для 148500 кГц
