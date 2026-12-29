@@ -114,7 +114,7 @@ keyboard_change(ULONG event, UX_HOST_CLASS_HID_CLIENT *client)
 			ux_host_class_hid_keyboard_ioctl(instance,
 			    UX_HID_KEYBOARD_IOCTL_DISABLE_KEYS_DECODE, NULL);
 			keyboard->instance = instance;
-			klog("usbx keyboard ready\n");
+			klog("USB: keyboard ready\n");
 			return;
 		}
 		if (event == UX_HID_CLIENT_REMOVAL && keyboard->instance == instance) {
@@ -178,7 +178,7 @@ mouse_change(ULONG event, UX_HOST_CLASS_HID_CLIENT *client)
 		struct usb_mouse *mouse = &mice[i];
 		if (event == UX_HID_CLIENT_INSERTION && mouse->instance == NULL) {
 			*mouse = (struct usb_mouse){ .instance = instance };
-			klog("usbx mouse ready\n");
+			klog("USB: mouse ready\n");
 			return;
 		}
 		if (event == UX_HID_CLIENT_REMOVAL && mouse->instance == instance) {
@@ -218,20 +218,7 @@ device_change(ULONG event, UX_HOST_CLASS *class, VOID *instance)
 	if (event == UX_HID_CLIENT_INSERTION || event == UX_HID_CLIENT_REMOVAL) {
 		keyboard_change(event, instance);
 		mouse_change(event, instance);
-	} else if (event == UX_DEVICE_DISCONNECTION) {
-		klog("usbx device disconnected\n");
-	} else if (event == UX_DEVICE_CONNECTION) {
-		UX_DEVICE *device = instance;
-		if (device->ux_device_descriptor.bNumConfigurations != 0 &&
-		    device->ux_device_first_configuration != UX_NULL) {
-			klog("usbx enumerated VID ");
-			klog_u64(device->ux_device_descriptor.idVendor);
-			klog(" PID ");
-			klog_u64(device->ux_device_descriptor.idProduct);
-			klog(" root port ");
-			klog_u64(UX_DEVICE_PORT_LOCATION_GET(device) + 1U);
-			klog("\n");
-		}
+
 	}
 	return UX_SUCCESS;
 }
@@ -396,23 +383,19 @@ usb_host_record_controller(const struct pci_device_info *device)
 	    device->subclass != USB_PCI_SUBCLASS_USB)
 		return;
 
-	const char *kind;
 	switch (device->programming_interface) {
-	case 0x00: kind = "UHCI"; break;
-	case 0x10: kind = "OHCI"; break;
-	case 0x20: kind = "EHCI"; break;
+	case 0x00:
+	case 0x10:
+	case 0x20:
+		break;
 	case 0x30:
-		kind = "xHCI";
 		if (xhci_count < UX_MAX_HCD)
 			xhci_devices[xhci_count++] = *device;
 		break;
-	default: return;
+	default:
+		return;
 	}
-
 	controller_count++;
-	klog("usb pci host controller detected: ");
-	klog(kind);
-	klog("\n");
 }
 
 ALIGN_TYPE
@@ -441,10 +424,8 @@ usb_host_init(void)
 {
 	if (initialized)
 		return true;
-	if (controller_count == 0) {
-		klog("no usb pci host controller found\n");
+	if (controller_count == 0)
 		return true;
-	}
 
 	/* A BSP-owned pool for the host core. An HCD must provide DMA storage
 	 * separately, using the kernel DMA API for its hardware buffers. */
@@ -474,7 +455,7 @@ usb_host_init(void)
 		    ux_host_class_storage_entry);
 
 	if (status != UX_SUCCESS) {
-		klog("usbx initialization status ");
+		klog("USB: initialization status ");
 		klog_u64(status);
 		klog("\n");
 		/* Registration only allocates from this pool. No HCD, worker,
@@ -486,11 +467,10 @@ usb_host_init(void)
 	}
 
 	initialized = true;
-	klog("usbx host core ready\n");
 	for (size_t i = 0; i < xhci_count; i++)
 		if (xhci_attach(&xhci_devices[i], (unsigned int)i))
 			active = true;
 	if (!active)
-		klog("usb has no active host controller\n");
+		klog("USB: no active host controller\n");
 	return true;
 }
