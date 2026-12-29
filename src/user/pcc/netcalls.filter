@@ -1,0 +1,23 @@
+# Deny dedicated socket and network calls. Close inherited sockets separately
+# before launching the program, since plain read/write still work on them.
+short 1 deny
+syscall socket deny
+syscall socketpair deny
+syscall unix_sendmsg deny
+syscall unix_recvmsg deny
+syscall getsockname deny
+syscall getpeername deny
+syscall socket_kind deny
+syscall bind deny
+syscall connect deny
+syscall udp_send deny
+syscall udp_sendto deny
+syscall udp_recvfrom deny
+syscall listen deny
+syscall accept deny
+syscall shutdown deny
+syscall getsockopt deny
+syscall setsockopt deny
+syscall icmp_echo deny
+accept
+deny: drop
