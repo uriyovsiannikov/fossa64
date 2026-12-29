@@ -129,9 +129,15 @@ pcc_verify(struct pcc_program *out, const void *image, size_t size)
 }
 
 bool
-pcc_install(const void *image, size_t size)
+pcc_install(const void *image, size_t size, bool require_ipv4_arp)
 {
-	return !installed.count && pcc_verify(&installed, image, size);
+	if (installed.count || !pcc_verify(&installed, image, size))
+		return false;
+	if (require_ipv4_arp && !installed.ipv4_arp) {
+		installed.count = 0;
+		return false;
+	}
+	return true;
 }
 
 bool
@@ -205,6 +211,7 @@ pcc_snapshot(void)
 	struct pcc_stats stats = {
 		.instructions = installed.count,
 		.native = native != NULL,
+		.ipv4_arp = installed.ipv4_arp,
 		.additional = __atomic_load_n(&extra_count, __ATOMIC_ACQUIRE),
 		.max_steps = installed.count ? installed.code[0].rank : 0,
 		.accepted = __atomic_load_n(&accepted, __ATOMIC_RELAXED),

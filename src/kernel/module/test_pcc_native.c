@@ -65,7 +65,7 @@ main(int argc, char **argv)
 	size_t size = read_file(argv[1], image, sizeof(storage) - 1);
 	size_t proof_size = read_file(argv[2], proof, sizeof(proof));
 	assert(size > proof_size && !memcmp(image + size - proof_size, proof, proof_size));
-	assert(pcc_install(proof, proof_size));
+	assert(pcc_install(proof, proof_size, proof[3] == 2));
 	test_object(image, size, proof_size);
 
 	size_t page = (size_t)sysconf(_SC_PAGESIZE);

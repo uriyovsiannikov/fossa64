@@ -533,9 +533,11 @@ _start(void)
 	kernel_info_set_bootargs(boot_cmdline());
 	bool native_pcc = boot_has_option("pcc=native");
 	bool seal_modules = boot_has_option("pcc_seal");
-	if (!native_pcc && (info.pcc_filter || boot_has_option("pcc=required") || seal_modules)) {
+	bool require_ipv4_arp = boot_has_option("pcc_ipv4_arp");
+	if (!native_pcc && (info.pcc_filter || boot_has_option("pcc=required") ||
+	    seal_modules || require_ipv4_arp)) {
 		if (!info.pcc_filter || !pcc_install(info.pcc_filter->address,
-		    info.pcc_filter->size)) {
+		    info.pcc_filter->size, require_ipv4_arp)) {
 			klog("pcc: missing or invalid RX proof, halting\n");
 			kernel_halt();
 		}
@@ -612,7 +614,7 @@ _start(void)
 	if (native_pcc) {
 		enum kernel_module_error result = info.pcc_filter ?
 		    kernel_module_install_pcc(info.pcc_filter->address,
-		    info.pcc_filter->size) : KERNEL_MODULE_NOT_FOUND;
+		    info.pcc_filter->size, require_ipv4_arp) : KERNEL_MODULE_NOT_FOUND;
 		if (result != KERNEL_MODULE_OK) {
 			klog("pcc: native RX module rejected: ");
 			switch (result) {

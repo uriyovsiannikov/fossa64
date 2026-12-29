@@ -354,10 +354,13 @@ reserve_module(const char *name, size_t name_length, struct loaded_module **out)
 	return KERNEL_MODULE_OK;
 }
 
+enum filter_kind { BOOT_FILTER, BOOT_IPV4_ARP, EXTRA_FILTER };
+
 static enum kernel_module_error
 install_filter(const char *name, size_t length, const void *image, size_t size,
-    bool additional)
+    enum filter_kind kind)
 {
+	bool additional = kind == EXTRA_FILTER;
 	struct loaded_module *module;
 	struct pcc_program program = {0};
 	uint64_t physical;
@@ -376,6 +379,8 @@ install_filter(const char *name, size_t length, const void *image, size_t size,
 	struct pcc_text *text = (void *)(uintptr_t)(vmm_hhdm_offset() + physical);
 	memset(text, 0xcc, PAGE_SIZE);
 	enum pcc_check checked = pcc_verify_native(image, size, &program, text);
+	if (checked == PCC_VALID && kind == BOOT_IPV4_ARP && !program.ipv4_arp)
+		checked = PCC_INVALID_PROOF;
 	if (checked != PCC_VALID) {
 		result = checked == PCC_INVALID_ELF ? KERNEL_MODULE_INVALID_ELF :
 		    checked == PCC_INVALID_PROOF ? KERNEL_MODULE_INVALID_PROOF :
@@ -409,12 +414,13 @@ abandon:
 }
 
 enum kernel_module_error
-kernel_module_install_pcc(const void *image, size_t size)
+kernel_module_install_pcc(const void *image, size_t size, bool require_ipv4_arp)
 {
 	static const char name[] = "pcc-rx";
 	if (pcc_active())
 		return KERNEL_MODULE_ALREADY_LOADED;
-	return install_filter(name, sizeof(name) - 1, image, size, false);
+	return install_filter(name, sizeof(name) - 1, image, size,
+	    require_ipv4_arp ? BOOT_IPV4_ARP : BOOT_FILTER);
 }
 
 bool
@@ -456,7 +462,7 @@ kernel_module_load(const char *name, const void *object, size_t image_size)
 	/* In sealed mode never fall back to the general ELF loader, even if
 	 * a certificate is absent or invalid. The filename is not a trust tag. */
 	if (sealed)
-		return install_filter(name, name_length, object, image_size, true);
+		return install_filter(name, name_length, object, image_size, EXTRA_FILTER);
 	error = kernel_module_validate(image, image_size, &info);
 	if (error != KERNEL_MODULE_OK)
 		return error;

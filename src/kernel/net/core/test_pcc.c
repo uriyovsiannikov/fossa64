@@ -97,10 +97,10 @@ main(int argc, char **argv)
 	fclose(f);
 	assert(pcc_accept(frame, 0));
 	assert(!pcc_active() && !pcc_snapshot().accepted);
-	assert(!pcc_install(NULL, sizeof(image)));
-	assert(!pcc_install(image, 4 + 129 * 8));
+	assert(!pcc_install(NULL, sizeof(image), false));
+	assert(!pcc_install(image, 4 + 129 * 8, false));
 	for (size_t size = 0; size < sizeof(image); size++)
-		assert(!pcc_install(image, size));
+		assert(!pcc_install(image, size, false));
 
 	/* Corrupt one field at a time in the real assembler's output. */
 	static const struct { unsigned offset; uint8_t value; } bad[] = {
@@ -114,11 +114,13 @@ main(int argc, char **argv)
 	for (size_t i = 0; i < sizeof(bad)/sizeof(bad[0]); i++) {
 		uint8_t *field = &image[bad[i].offset], saved = *field;
 		*field = bad[i].value;
-		assert(!pcc_install(image, sizeof(image)));
+		assert(!pcc_install(image, sizeof(image), false));
 		*field = saved;
 	}
-	assert(pcc_install(image, sizeof(image)));
-	assert(!pcc_install(image, sizeof(image)));
+	assert(!pcc_install(image, sizeof(image), true));
+	assert(!pcc_active());
+	assert(pcc_install(image, sizeof(image), false));
+	assert(!pcc_install(image, sizeof(image), false));
 	memset(image, 0, sizeof(image));
 	frame[12] = 8;
 	for (size_t len = 0; len < sizeof(frame); len++)
