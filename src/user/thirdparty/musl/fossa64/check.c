@@ -923,13 +923,26 @@ static int pcc_register_check(void)
  return 0;
 }
 
+static int pcc_try_launch(const void *image, size_t size)
+{
+ return os_pcc_check_launch("/bin/libc-test",image,size);
+}
+
 static int pcc_limit_check(void)
 {
  CHECK(setgid(1000)==0 && setuid(1000)==0);
  CHECK(!os_pcc_require_exec(pcc_allow_all,sizeof pcc_allow_all));
  /* Keep the probe's own calls unrestricted. These slots are unassigned. */
- for(unsigned i=0;i<OS_PCC_GUARD_LIMIT;i++)
+ for(unsigned i=0;i<OS_PCC_GUARD_LIMIT-1;i++)
   CHECK(!pcc_bit_test(200+i,1,1,OS_PCC_SET));
+ /* A new pair consumes the last slot and conflicts with the note. Reusing
+  * an existing pair leaves room. Neither check may change this process. */
+ CHECK(!os_pcc_check_exec("/bin/libc-test"));
+ CHECK(pcc_bit_rule(pcc_try_launch,200+OS_PCC_GUARD_LIMIT-1,1,1,OS_PCC_SET)==-1 &&
+       errno==E2BIG);
+ CHECK(!pcc_bit_rule(pcc_try_launch,200,1,1,OS_PCC_SET));
+ CHECK(!os_pcc_check_exec("/bin/libc-test"));
+ CHECK(!pcc_bit_test(200+OS_PCC_GUARD_LIMIT-1,1,1,OS_PCC_SET));
  CHECK(__os_raw(200,0,0,0,0,0,0)==-78);
  CHECK(pcc_bit_test(200+OS_PCC_GUARD_LIMIT,1,1,OS_PCC_SET)==-1 && errno==EINVAL);
  struct os_pcc_status before,after;
@@ -939,6 +952,7 @@ static int pcc_limit_check(void)
  /* The probe note adds one openat guard. Reject it before switching images. */
  char *args[]={"pcc-probe","plain",NULL};
  CHECK(os_pcc_check_exec("/bin/libc-test")==-1 && errno==E2BIG);
+ CHECK(!pcc_bit_rule(pcc_try_launch,200,1,1,OS_PCC_CLEAR));
  CHECK(execv("/bin/libc-test",args)==-1 && errno==E2BIG);
  CHECK(sysctlbyname("kern.pcc",&after,&n,NULL,0)==0 && n==sizeof after);
  CHECK(!memcmp(&before,&after,sizeof before));
