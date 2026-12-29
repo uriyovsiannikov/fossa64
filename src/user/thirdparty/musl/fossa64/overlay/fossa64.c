@@ -1,4 +1,4 @@
-/* Translate musl's Linux syscall vocabulary to Fossa64 ABI v36.
+/* Translate musl's Linux syscall vocabulary to the native Fossa64 ABI.
  * Never forward unknown numbers: the two number spaces overlap. */
 #define _GNU_SOURCE
 #include <errno.h>
