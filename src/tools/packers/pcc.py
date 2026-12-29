@@ -217,7 +217,8 @@ def native_object(proof):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--syscalls", action="store_true", help="emit a PSC v1 syscall filter")
+    parser.add_argument("--syscalls", action="store_true",
+                        help="emit a PSC syscall filter (v2 when require is used)")
     parser.add_argument("--native", action="store_true", help="emit an x86-64 PCC object")
     parser.add_argument("--ipv4-arp", action="store_true",
                         help="also prove that accept implies an IPv4 or ARP EtherType")
