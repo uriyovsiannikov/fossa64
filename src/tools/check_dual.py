@@ -148,6 +148,7 @@ def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, befor
             if mode == "installed":
                 wait_for(b"Welcome to Fossa64!", 90)
                 wait_for(b"Initializing init")
+                wait_for(b"/% ")
                 return
             wait_for(b"BdsDxe: starting")
             time.sleep(2)
