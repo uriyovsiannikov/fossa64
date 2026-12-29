@@ -472,8 +472,8 @@ main(int argc, char **argv)
 	}
 	{
 		static const char passwd[] =
-		    "root:*:0:0:OpenSillicon root:/:/bin/sh\n"
-		    "user:*:1000:1000:OpenSillicon user:/home/user:/bin/sh\n";
+		    "root:*:0:0:Fossa64 root:/:/bin/sh\n"
+		    "user:*:1000:1000:Fossa64 user:/home/user:/bin/sh\n";
 		static const char group[] = "root:*:0:\nuser:*:1000:\n";
 		static const char hosts[] = "127.0.0.1 localhost\n";
 		static const char pkg_conf[] = "https://packages.chipset.bond\n";
