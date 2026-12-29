@@ -283,7 +283,7 @@ int main(int argc, char **argv)
 	if (verify_manifest(&archive, &release)) goto done;
 	unsigned running_major = 0, running_minor = 0;
 	(void)running_driver_api(&running_major, &running_minor);
-	printf("Verified OpenSillicon kernel release %s (driver ABI %u.%u)\n",
+	printf("Verified Fossa64 kernel release %s (driver ABI %u.%u)\n",
 	    release.version, running_major, running_minor);
 	if (!strcmp(argv[1], "check")) { result = 0; goto done; }
 	char esp_path[64];
