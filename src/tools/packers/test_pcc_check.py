@@ -75,15 +75,14 @@ def check(checker, work):
     expect(1, "invalid required policy", "--requires", required, "--syscalls", files)
     reader = policy("reader").read_bytes()
     current = note(reader)
-    legacy = note(reader, b"OpenSillicon\0")
-    for data in (current, legacy):
-        image = emit("reader.elf", executable(data))
-        expect(0, "guards=1", "--elf", image)
-        expect(0, "guards=1", "--requires", files, "--elf", image)
-        expect(0, "guards=1", "--requires", net, "--elf", image)
-        expect(1, "candidate permits OPENAT", "--requires", deny, "--elf", image)
+    image = emit("reader.elf", executable(current))
+    expect(0, "guards=1", "--elf", image)
+    expect(0, "guards=1", "--requires", files, "--elf", image)
+    expect(0, "guards=1", "--requires", net, "--elf", image)
+    expect(1, "candidate permits OPENAT", "--requires", deny, "--elf", image)
     expect(1, "missing executable policy", "--elf", emit("plain", executable(b"")))
-    for bad in (current + legacy, current[:-1], note(strong), note(reader, b"wrong\0")):
+    for bad in (current + current, current[:-1], note(strong), note(reader, b"fossa64\0"),
+                note(reader, b"Fossa64"), note(reader, b"Fossa64\0more\0")):
         expect(1, "invalid executable", "--elf", emit("bad-note", executable(bad)))
     expect(1, "Ethernet proof", "--rx", files)
     expect(1, "invalid PSC", "--syscalls", net, emit("mandatory", b"PSC" + assemble("drop")[3:]))
