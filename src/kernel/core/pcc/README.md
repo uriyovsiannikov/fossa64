@@ -282,6 +282,21 @@ Success does not predict every runtime result. The actual register
 values of a guarded `execve`, interpreter and library dependencies,
 and any calls made by the program are outside this check.
 
+For an offline check, supply a launcher certificate followed by the
+linked program. The checker reads both files without executing either.
+
+```sh
+make check-pcc-userspace
+src/build/pcc-check --launch src/build/pcc/netcalls.psc src/build/coreutils/cat.elf
+src/build/pcc-check --requires src/build/pcc/readopen.psc --launch src/build/pcc/netcalls.psc src/build/coreutils/pcccat.elf
+```
+
+The report describes the intersection of the filter and the main
+executable's note. A required proof must hold for the note alone.
+File access uses the host's read permissions. The checker has no access
+to the target process's credentials, counters or inherited restrictions.
+The same options work with `/bin/pcc-check` in a guest.
+
 ## Apply a policy to a service
 
 Set `pcc=netcalls` in a service file under `/etc/service.d/` to load
@@ -320,8 +335,8 @@ This order permits the filter to block the preflight syscall.
 A missing required proof, a weaker or invalid proof, a blocked launch
 or an oversized guard table rejects the configuration, leaving a working
 service intact on reload. At startup the service child sets its credentials,
-prepares its
-environment and installs the contract followed by the syscall filter.
+prepares its environment and installs the contract followed by the syscall
+filter.
 The restrictions also apply to a console's rescue shell.
 Installation failure stops the child.
 Check `/var/log/services/policy-check.log` as root for the effective mask.
@@ -357,10 +372,12 @@ of `openat` flags with the reference interpreter.
 uses two-CPU QEMU guests to test static and dynamic executables, early
 constructors, failure rollback, fork, exec and threads. `make musl-system-check`
 drives the live console through the public `pccrun` interface.
+`make check-pcc-userspace` checks every main ELF in the root build
+against the kernel's loader rules and an example launcher policy.
 `make check-pcc-init` checks PID 1 with a valid note, a wrong owner,
-a corrupted rank, duplicate proofs and a policy on the runtime loader.
-A control image
-changes only the loader note type to verify handling of unrelated notes.
+a foreign interpreter, a corrupted rank, duplicate proofs and a policy
+on the runtime loader. A control image changes only the loader note
+type to verify handling of unrelated notes.
 `make check-pcc-services` exercises real init and svctl with a disposable
 root, including a failed policy reload and a subsequent restart.
 Use `make -j4 check-pcc-all` to run the full suite including Ethernet.
