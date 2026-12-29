@@ -1354,7 +1354,7 @@ $(filter %.info,$(XMMS_SOURCES)): ;
 
 $(XMMS_BUILD)/xmms: $(XMMS_SOURCES) $(SHARED_LIBC) $(LIBZ_ARCHIVE) \
 		$(BUILD_DIR)/x11/.apps-ready $(DYNAMIC_CRT)
-	python3 $(XMMS_DIR)/opensillicon/build.py
+	python3 $(XMMS_DIR)/fossa64/build.py
 
 $(XMMS_BUILD)/sources.tar.gz: $(XMMS_SOURCES)
 	mkdir -p $(@D)
