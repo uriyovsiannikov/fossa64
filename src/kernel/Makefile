@@ -732,6 +732,13 @@ check-pcc: | $(BUILD_DIR)
 		$(addprefix src/kernel/net/core/,test_pcc.c pcc.c netdev.c netbuf.c) -o $(BUILD_DIR)/test-pcc
 	$(BUILD_DIR)/test-pcc $(BUILD_DIR)/test.pcc
 
+.PHONY: check-pcc-native
+check-pcc-native: | $(BUILD_DIR)
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include \
+		src/kernel/module/test_pcc_native.c src/kernel/module/pcc_native.c \
+		src/kernel/net/core/pcc.c -o $(BUILD_DIR)/test-pcc-native
+	python3 -B src/tools/packers/test_pcc_native.py $(BUILD_DIR)/test-pcc-native
+
 .PHONY: check-pcc-boot
 check-pcc-boot: check-ovmf pcc-iso
 	python3 src/tools/check_pcc.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
