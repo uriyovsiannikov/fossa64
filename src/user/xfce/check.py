@@ -130,9 +130,10 @@ try:
     enter('exit')
     frame('notification', lambda f: f.desktop() and f.file_icon())
     click(38, 0)
-    # Keep a lingering launcher tooltip from covering the Home icon.
-    monitor('mouse_move 0 300')
     frame('thunar', lambda f: f.count(180, 160, 440, 340, 'ffffff') > 100000)
+    # Wait for the launch before leaving the button. On TCG pointer
+    # motion can otherwise be coalesced with the release into a drag.
+    monitor('mouse_move 0 300')
     monitor('sendkey alt-f4')
     wait_for(lambda: Frame().desktop(), 'close Thunar')
     click(-125, -300)
