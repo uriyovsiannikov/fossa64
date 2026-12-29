@@ -7,6 +7,8 @@ port="$root/src/user/thirdparty/musl/fossa64"
 mkdir -p "$build/source" "$build/obj"
 exec 9>"$build/.build.lock"
 flock 9
+# Remove the obsolete generated adapter before musl enumerates its sources.
+rm -f "$build/source/src/misc/opensillicon.c"
 # Preserve timestamps so repeated builds remain incremental.
 tar -C "$source" --exclude=./fossa64 -cf - . | tar -C "$build/source" -xf -
 # In shared libc _DYNAMIC belongs to libc, not the main TLS image.
@@ -20,7 +22,7 @@ cp -p "$port/overlay/openpty.c" "$build/source/src/misc/openpty.c"
 cp -p "$port/overlay/uname.c" "$build/source/src/misc/uname.c"
 cp -p "$port/overlay/resolvconf.c" "$build/source/src/network/resolvconf.c"
 cp -p "$port/overlay/syscall_arch.h" "$build/source/arch/x86_64/syscall_arch.h"
-cp -p "$port/overlay/opensillicon.c" "$port/overlay/thread.c" "$port/overlay/network.c" "$port/overlay/sysctl.c" "$port/overlay/icmp_echo.c" "$port/overlay/native_control.c" "$build/source/src/misc/"
+cp -p "$port/overlay/fossa64.c" "$port/overlay/thread.c" "$port/overlay/network.c" "$port/overlay/sysctl.c" "$port/overlay/icmp_echo.c" "$port/overlay/native_control.c" "$build/source/src/misc/"
 mkdir -p "$build/source/src/misc/x86_64"
 cp -p "$port/overlay/raw.s" "$port/overlay/cp.s" "$build/source/src/misc/x86_64/"
 # These Linux assembly entry points bypass syscall_arch.h.
@@ -52,7 +54,7 @@ fi
 # adapters must be recompiled when their shared kernel ABI changes.
 cat > fossa64-abi.mk <<EOF
 \$(ALL_OBJS) \$(AOBJS): config.mak
-obj/src/mman/shm_open.lo obj/src/conf/sysconf.lo obj/src/network/sendmmsg.lo obj/src/network/recvmmsg.lo obj/src/misc/openpty.lo obj/src/misc/opensillicon.lo obj/src/misc/thread.lo obj/src/misc/network.lo obj/src/misc/sysctl.lo obj/src/misc/uname.lo obj/src/misc/getrlimit.lo obj/src/misc/icmp_echo.lo obj/src/misc/native_control.lo obj/src/thread/x86_64/__unmapself.lo obj/src/network/resolvconf.lo: $(printf '%s ' "$root"/src/include/abi/*.h)
+obj/src/mman/shm_open.lo obj/src/conf/sysconf.lo obj/src/network/sendmmsg.lo obj/src/network/recvmmsg.lo obj/src/misc/openpty.lo obj/src/misc/fossa64.lo obj/src/misc/thread.lo obj/src/misc/network.lo obj/src/misc/sysctl.lo obj/src/misc/uname.lo obj/src/misc/getrlimit.lo obj/src/misc/icmp_echo.lo obj/src/misc/native_control.lo obj/src/thread/x86_64/__unmapself.lo obj/src/network/resolvconf.lo: $(printf '%s ' "$root"/src/include/abi/*.h)
 EOF
 make -f Makefile -f fossa64-abi.mk -j"${JOBS:-4}" > build.log 2>&1 || { tail -60 build.log; exit 1; }
 make install > install.log 2>&1
