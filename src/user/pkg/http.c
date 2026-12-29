@@ -73,28 +73,14 @@ static int ready(int fd, short events, long long deadline)
 		return 0;
 	}
 }
-static ssize_t receive(int fd, struct pkg_tls *tls, void *p, size_t size, long long deadline)
+
+static int parse_repository(const char *repo, char host[128], char port[6])
 {
-	if (tls != NULL)
-		return pkg_tls_read(tls, p, size);
-	if (size > 4096)
-		size = 4096;
-	for (;;) {
-		if (ready(fd, POLLIN, deadline) < 0)
-			return -1;
-		ssize_t n = read(fd, p, size);
-		if (n < 0 && (errno == EAGAIN || errno == EINTR))
-			continue;
-		return n;
-	}
-}
-static int parse_repository(const char *repo, char host[128], char port[6], int *tls)
-{
-	int secure = strncmp(repo, "https://", 8) == 0;
-	if (!secure) return 0;
-	*tls = secure;
-	strcpy(port, secure ? "443" : "80");
-	const char *start = repo + (secure ? 8 : 7);
+	static const char scheme[] = "https://";
+	if (strncmp(repo, scheme, sizeof(scheme) - 1) != 0)
+		return 0;
+	strcpy(port, "443");
+	const char *start = repo + sizeof(scheme) - 1;
 	size_t n = strlen(start);
 	if (n && start[n - 1] == '/')
 		n--;
@@ -131,22 +117,21 @@ static int parse_repository(const char *repo, char host[128], char port[6], int 
 int pkg_http_repository_valid(const char *repo)
 {
 	char host[128], port[6];
-	int secure;
-	return parse_repository(repo, host, port, &secure);
+	return parse_repository(repo, host, port);
 }
 
 uint8_t *pkg_http_get(const char *repo, const char *path, size_t limit,
     size_t *length, bool show_progress)
 {
 	char host[128], port[6], request[512], header[8193];
-	int fd = -1, secure;
+	int fd = -1;
 	struct pkg_tls *tls = NULL;
 	const char *stage = "TCP connect";
 	uint8_t *body = NULL;
 	size_t content_length = 0, received = 0;
 	bool progress = false;
 	struct addrinfo *addresses = NULL;
-	if (!parse_repository(repo, host, port, &secure)) {
+	if (!parse_repository(repo, host, port)) {
 		fprintf(stderr, "pkg: invalid repository URL (use https://host[:port])\n");
 		errno = EINVAL;
 		return NULL;
@@ -191,11 +176,10 @@ uint8_t *pkg_http_get(const char *repo, const char *path, size_t limit,
 			goto failed;
 		}
 	}
-	if (secure) {
-		stage = "TLS handshake";
-		tls = pkg_tls_connect(fd, host, deadline);
-		if (tls == NULL) goto failed;
-	}
+	stage = "TLS handshake";
+	tls = pkg_tls_connect(fd, host, deadline);
+	if (tls == NULL)
+		goto failed;
 	int rn = snprintf(request, sizeof(request),
 			  "GET %s HTTP/1.1\r\nHost: %s:%s\r\nAccept-Encoding: "
 			  "identity\r\nConnection: close\r\n\r\n",
@@ -207,8 +191,7 @@ uint8_t *pkg_http_get(const char *repo, const char *path, size_t limit,
 	while (sent < (size_t)rn) {
 		if (ready(fd, POLLOUT, deadline) < 0)
 			goto failed;
-		ssize_t r = tls ? pkg_tls_write(tls, request + sent, (size_t)rn - sent) :
-		    write(fd, request + sent, (size_t)rn - sent);
+		ssize_t r = pkg_tls_write(tls, request + sent, (size_t)rn - sent);
 		if (r < 0 && (errno == EAGAIN || errno == EINTR))
 			continue;
 		if (r <= 0)
@@ -223,8 +206,7 @@ uint8_t *pkg_http_get(const char *repo, const char *path, size_t limit,
 			errno = EOVERFLOW;
 			goto failed;
 		}
-		ssize_t r =
-		    receive(fd, tls, header + used, sizeof(header) - 1 - used, deadline);
+		ssize_t r = pkg_tls_read(tls, header + used, sizeof(header) - 1 - used);
 		if (r <= 0) {
 			if (r == 0)
 				errno = EIO;
@@ -302,11 +284,8 @@ uint8_t *pkg_http_get(const char *repo, const char *path, size_t limit,
 		now = milliseconds();
 		if (now < 0)
 			goto failed;
-		deadline = now + BODY_IDLE_TIMEOUT_MS;
-		if (tls)
-			pkg_tls_set_deadline(tls, deadline);
-		ssize_t r =
-		    receive(fd, tls, body + received, content_length - received, deadline);
+		pkg_tls_set_deadline(tls, now + BODY_IDLE_TIMEOUT_MS);
+		ssize_t r = pkg_tls_read(tls, body + received, content_length - received);
 		if (r <= 0) {
 			if (r == 0)
 				errno = EIO;
