@@ -1,7 +1,4 @@
-#include <sys/sysctl.h>
 #include <sys/un.h>
-#include <sys/disk.h>
-#include <sys/ioctl.h>
 #include <sys/fossa64.h>
 #include <dirent.h>
 #include <errno.h>
@@ -67,60 +64,6 @@ static struct service reloaded[MAX_SERVICES];
 static size_t service_count;
 static int listener = -1;
 static int client = -1;
-static struct service saved_console;
-static struct service *installer_console;
-
-static void
-configure_installer_console(void)
-{
-	char command[1024];
-	size_t n = sizeof(command);
-	if (sysctlbyname("kern.bootargs", command, &n, NULL, 0) != 0 || n == 0)
-		return;
-	int requested = 0;
-	for (char *p = command; *p;) {
-		while (*p == ' ' || *p == '\t' || *p == '\n')
-			p++;
-		char *end = p;
-		while (*end && *end != ' ' && *end != '\t' && *end != '\n')
-			end++;
-		if (end - p == 14 && memcmp(p, "installer-dual", 14) == 0)
-			requested = 2;
-		else if (!requested && end - p == 9 && memcmp(p, "installer", 9) == 0)
-			requested = 1;
-		p = end;
-	}
-	if (!requested)
-		return;
-	int fd = open("/dev/ram0", O_RDONLY);
-	if (fd < 0)
-		return;
-	struct os_disk_partinfo info;
-	int live = ioctl(fd, DIOCGPARTINFO, &info) == 0 &&
-	    (info.flags & OS_DISK_MOUNTED);
-	close(fd);
-	if (!live)
-		return;
-	size_t count = 0;
-	for (size_t i = 0; i < service_count; i++)
-		if (services[i].enabled && services[i].console) {
-			installer_console = &services[i];
-			count++;
-		}
-	if (count != 1) {
-		installer_console = NULL;
-		return;
-	}
-	saved_console = *installer_console;
-	memset(
-	    installer_console->command, 0, sizeof(installer_console->command));
-	strcpy(installer_console->command, "/bin/scinstall");
-	if (requested == 2)
-		strcpy(installer_console->command + sizeof("/bin/scinstall"), "--dual");
-	installer_console->argc = requested;
-	installer_console->uid = installer_console->gid = 0;
-	installer_console->policy = RESTART_NEVER;
-}
 
 static void
 report(const char *name, const char *message)
@@ -445,8 +388,6 @@ reload_services(uint64_t now)
 {
 	size_t count;
 
-	if (installer_console != NULL)
-		return "reload unavailable during installation\n";
 	if (!read_services(reloaded, &count))
 		return "invalid service configuration; reload rejected\n";
 	for (size_t i = 0; i < service_count; i++) {
@@ -660,15 +601,6 @@ reap_services(uint64_t now)
 		for (size_t i = 0; i < service_count; i++) {
 			struct service *service = &services[i];
 			if (service->state.pid == pid) {
-				if (service == installer_console) {
-					*service = saved_console;
-					installer_console = NULL;
-					service->state.pending = service->enabled;
-					service->state.deadline = now;
-					report("installer",
-					    "returned; restoring user console");
-					break;
-				}
 				schedule_after_exit(service, WEXITSTATUS(status), now);
 				break;
 			}
@@ -855,7 +787,6 @@ _Noreturn void
 service_manager(void)
 {
 	(void)read_services(services, &service_count);
-	configure_installer_console();
 	listener = open_listener();
 	if (listener < 0)
 		report("svctl", "cannot open control socket");
