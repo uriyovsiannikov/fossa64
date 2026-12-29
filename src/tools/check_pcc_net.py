@@ -23,15 +23,17 @@ def wait_for(vm, log, pattern, start=0, timeout=60):
     raise RuntimeError(f"missing {pattern!r} in {data[-1000:]!r}")
 
 
-def counters(vm, log, engine):
+def counters(vm, log, engine, contract):
     offset = log.stat().st_size
     for char in "netconf -p\n":
         key = {" ": "spc", "-": "minus", "\n": "ret"}.get(char, char)
         vm.stdin.write(f"sendkey {key} 10\n".encode())
         vm.stdin.flush()
         time.sleep(0.06)
+    mode = "sealed" if engine == "x86_64" else "normal"
+    expected = f"engine={engine} contract={contract} additional=0 modules={mode}"
     result = wait_for(vm, log, rb"pcc rx=verified instructions=7 max_steps=5 "
-                      rb"accepted=(\d+) dropped=(\d+) engine=" + engine.encode(), offset, 15)
+                      rb"accepted=(\d+) dropped=(\d+) " + re.escape(expected.encode()), offset, 15)
     return tuple(map(int, result.groups()))
 
 
@@ -65,12 +67,12 @@ def send_frames(host, types):
         host.sendall(struct.pack("!I", len(frame)) + frame)
 
 
-def check(qemu, cpu, firmware, image, engine, log):
+def check(qemu, cpu, firmware, image, engine, contract, log):
     with guest(qemu, cpu, firmware, image, log) as (vm, host):
         wait_for(vm, log, b"/% ")
-        before = counters(vm, log, engine)
+        before = counters(vm, log, engine, contract)
         send_frames(host, (0x0800, 0x86DD, 0x0806, 0x8100, 0x88B5))
-        after = counters(vm, log, engine)
+        after = counters(vm, log, engine, contract)
         if (after[0] - before[0], after[1] - before[1]) != (2, 3):
             raise AssertionError(f"unexpected RX counters: {before} -> {after}")
         print(f"PCC {engine} QEMU e1000: two frames passed, three dropped")

@@ -782,11 +782,11 @@ check-pcc-native-boot: check-ovmf pcc-native-iso
 check-pcc-net check-pcc-native-net: override PCC_SOURCE := src/kernel/net/core/ethernet.filter
 check-pcc-net: check-ovmf pcc-iso
 	python3 src/tools/check_pcc_net.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
-		$(BUILD_DIR)/opensillicon-pcc.iso vm
+		$(BUILD_DIR)/opensillicon-pcc.iso vm $(PCC_CONTRACT)
 
 check-pcc-native-net: check-ovmf pcc-native-iso
 	python3 src/tools/check_pcc_net.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
-		$(BUILD_DIR)/opensillicon-pcc-native.iso x86_64
+		$(BUILD_DIR)/opensillicon-pcc-native.iso x86_64 $(PCC_CONTRACT)
 
 $(BUILD_DIR)/pcc-seal-probe.elf: src/tools/pcc_seal_probe.c $(LIBC_ARCHIVE) \
 		src/user/thirdparty/musl/opensillicon/linker.ld | $(BUILD_DIR)
