@@ -11,4 +11,12 @@ bool pcc_install(const void *image, size_t size);
 bool pcc_active(void);
 bool pcc_accept(const uint8_t *frame, size_t length);
 
+struct pcc_stats {
+	size_t instructions;
+	unsigned int max_steps;
+	uint64_t accepted, dropped;
+};
+
+struct pcc_stats pcc_snapshot(void);
+
 #endif

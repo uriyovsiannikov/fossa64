@@ -55,6 +55,7 @@ main(int argc, char **argv)
 	assert(fgetc(f) == EOF);
 	fclose(f);
 	assert(pcc_accept(frame, 0));
+	assert(!pcc_active() && !pcc_snapshot().accepted);
 	assert(!pcc_install(NULL, sizeof(image)));
 	assert(!pcc_install(image, 4 + 129 * 8));
 	for (size_t size = 0; size < sizeof(image); size++)
@@ -87,6 +88,10 @@ main(int argc, char **argv)
 		assert(pcc_accept(frame, 14) == (type == 0x0800 || type == 0x0806));
 	}
 	test_batch();
+	struct pcc_stats stats = pcc_snapshot();
+	assert(stats.instructions == 7 && stats.max_steps == 5);
+	assert(stats.accepted == 2 + 2 * NETBUF_POOL_CAPACITY);
+	assert(stats.dropped == 65534 + sizeof(frame) + 2 * NETBUF_POOL_CAPACITY);
 	puts("PCC: proof rejection, all EtherTypes and RX ownership passed");
 	return 0;
 }

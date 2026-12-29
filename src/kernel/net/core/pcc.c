@@ -14,6 +14,7 @@ struct instruction {
 
 static struct instruction program[PCC_LIMIT];
 static size_t count;
+static uint64_t accepted, dropped;
 
 static uint16_t
 read16(const uint8_t *p)
@@ -90,11 +91,9 @@ pcc_active(void)
 	return count != 0;
 }
 
-bool
-pcc_accept(const uint8_t *frame, size_t length)
+static bool
+evaluate(const uint8_t *frame, size_t length)
 {
-	if (!count)
-		return true;
 	if (!frame)
 		return false;
 	size_t pc = 0;
@@ -116,4 +115,25 @@ pcc_accept(const uint8_t *frame, size_t length)
 		}
 	}
 	return false;
+}
+
+bool
+pcc_accept(const uint8_t *frame, size_t length)
+{
+	if (!count)
+		return true;
+	bool pass = evaluate(frame, length);
+	__atomic_fetch_add(pass ? &accepted : &dropped, 1, __ATOMIC_RELAXED);
+	return pass;
+}
+
+struct pcc_stats
+pcc_snapshot(void)
+{
+	return (struct pcc_stats){
+		.instructions = count,
+		.max_steps = count ? program[0].rank : 0,
+		.accepted = __atomic_load_n(&accepted, __ATOMIC_RELAXED),
+		.dropped = __atomic_load_n(&dropped, __ATOMIC_RELAXED)
+	};
 }
