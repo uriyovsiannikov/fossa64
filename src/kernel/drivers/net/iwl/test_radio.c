@@ -20,16 +20,18 @@ static void test_mcc(struct iwl_radio_config cfg)
 {
 	struct iwl_nvm n;
 	uint8_t data[IWL_NVM_BYTES] = {[8]=3, [12]=1, [16]=3, [20]=1, [24]=51,
-	    [28 + 8*4]=1, [28 + 13*4]=1, [28 + 18*4]=1, [28 + 42*4]=1};
+	    [28 + 8*4]=9, [28 + 13*4]=1, [28 + 18*4]=1, [28 + 42*4]=1};
 	uint8_t profile[20 + 51*4] = {[4]='S', [5]='U', [16]=51,
 	    [20 + 8*4]=9, [20 + 13*4]=9, [20 + 18*4]=25, [20 + 42*4]=5};
 	assert(iwl_decode_nvm(&cfg, data, sizeof(data), &n) && !n.mcc_supported);
+	assert(iwl_channel_policy(&n, 9, NULL) == WLAN_CH_UNSUPPORTED);
 	assert(!iwl_mcc_response(&n, profile, sizeof(profile)));
 	cfg.lar = true;
 	cfg.mcc_cmd = cfg.mcc_notice = 1;
 	cfg.mcc_response = 5;
 	assert(iwl_decode_nvm(&cfg, data, sizeof(data), &n) && n.mcc_supported);
 	assert(n.count == 4 && n.channels[3] == 149 && n.index[3] == 42);
+	assert(iwl_channel_policy(&n, 9, NULL) == WLAN_CH_PENDING);
 	for (size_t len = 0; len < sizeof(profile); len++)
 		assert(!iwl_mcc_response(&n, profile, len));
 	assert(iwl_mcc_response(&n, profile, sizeof(profile)));
@@ -107,7 +109,7 @@ int main(void)
 	frame[12] = 2;
 	iwl_collect_mpdu(&scan,&n,frame,sizeof(frame));
 	assert(scan.count == 1);
-	// BR Keenetic on channel 10, heard while scanning channel 9
+	// a beacon from channel 10, heard while scanning channel 9
 	struct iwl_nvm overlap = {.count=2, .channels={9,10}};
 	uint8_t beacon[132] = {[0]=44, [12]=3, [42]=9, [64]=0x80,
 	    [80]=2, [101]=3, [102]='a','p','1',3,1,10,61,22,10};

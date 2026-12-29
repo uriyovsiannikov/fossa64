@@ -34,6 +34,8 @@ iwl_channel_policy(const struct iwl_nvm *n, uint8_t channel, uint8_t *flags)
 	}
 	if (flags)
 		*flags = f;
+	if (n->lar && !n->country[0])
+		return n->mcc_supported ? WLAN_CH_PENDING : WLAN_CH_UNSUPPORTED;
 	if (!(f & CHANNEL_VALID))
 		return WLAN_CH_DISABLED;
 	if (channel == 14)
@@ -42,7 +44,7 @@ iwl_channel_policy(const struct iwl_nvm *n, uint8_t channel, uint8_t *flags)
 		return WLAN_CH_RADAR;
 	if (f & CHANNEL_ACTIVE)
 		return WLAN_CH_OK;
-	if (n->lar && n->country[0] && (f & CHANNEL_ALLOW_20))
+	if (n->lar && (f & CHANNEL_ALLOW_20))
 		return WLAN_CH_OK;
 	return WLAN_CH_PASSIVE;
 }
