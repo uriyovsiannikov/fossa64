@@ -515,13 +515,18 @@ select_disk:
 	}
 	if (error)
 		goto failed;
-	note("Target: %s | %s | serial=%s | %llu bytes\n", path, model, ident,
-	    (unsigned long long)d.io.bytes);
+	if (ui_active())
+		ui_reset();
+	note("Disk     %s    %llu MiB    %s\n", path,
+	    (unsigned long long)(d.io.bytes >> 20), model);
+	note("Serial   %s\n", ident);
 	if (dual) {
-		for (unsigned i = 0; i < targets.menu.count; i++) {
-			char id[37];
-			uuid_format(targets.menu.entries[i].uuid, id);
-			note("EFI %.8s %s\n", id, targets.menu.entries[i].path);
+		if (!ui_active()) {
+			for (unsigned i = 0; i < targets.menu.count; i++) {
+				char id[37];
+				uuid_format(targets.menu.entries[i].uuid, id);
+				note("EFI %.8s %s\n", id, targets.menu.entries[i].path);
+			}
 		}
 		note("Limine: %u additional entries%s\n", targets.menu.count,
 		    targets.menu.truncated ? " (scan limit reached)" : "");
@@ -535,11 +540,12 @@ select_disk:
 		note("Format root: %s (%llu MiB)\n", root_path,
 		    (unsigned long long)(targets.root.media_bytes >> 20));
 	} else
-		note("New GPT, EFI 512 MiB, SilliconFS %llu MiB, %u inodes\n",
-		    (unsigned long long)(plan.root_sectors * d.io.sector >> 20), inodes);
+		note("Erase every partition and create a new GPT.\n"
+		    "New EFI  512 MiB     New Fossa64  %llu MiB\n",
+		    (unsigned long long)(plan.root_sectors * d.io.sector >> 20));
 	note(
-	    "Source: %u entries, %llu file bytes\n",
-	    (unsigned)tree.count, (unsigned long long)tree.file_bytes);
+	    "System   %u entries, %llu MiB to copy and verify\n",
+	    (unsigned)tree.count, (unsigned long long)((tree.file_bytes + 1048575) >> 20));
 	if (preview) {
 		note("Preview complete; no partition or filesystem writes.\n");
 		storage_close(&d);
@@ -562,6 +568,11 @@ select_disk:
 	} else {
 		note("To confirm, type: %s\nConfirmation: ", confirmation);
 		confirmed = !line(answer, sizeof(answer)) && !strcmp(answer, confirmation);
+	}
+	if (confirmed == UI_REVIEW_BACK) {
+		storage_close(&d);
+		install_tree_free(&tree);
+		goto select_disk;
 	}
 	if (confirmed <= 0) {
 		ui_close();
@@ -693,7 +704,9 @@ select_disk:
 	    "INSTALLATION COMPLETE: %s\nRemove the Live USB before booting the installed system.\n",
 	    path);
 	if (dual)
-		note("UEFI: select %s /EFI/BOOT/BOOTX64.EFI\n", esp_path);
+		note("UEFI: select %s /EFI/BOOT/BOOTX64.EFI\n"
+		    "Firmware boot order is unchanged. Use the boot menu to choose Fossa64.\n",
+		    esp_path);
 	bool reboot_now;
 	if (ui_active()) {
 		reboot_now = ui_reboot();

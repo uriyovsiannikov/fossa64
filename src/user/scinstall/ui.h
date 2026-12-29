@@ -33,6 +33,7 @@ void ui_reset(void);
 void ui_note(const char *);
 void ui_progress(const char *label, size_t done, size_t total);
 void ui_clear_progress(void);
+#define UI_REVIEW_BACK 2
 /* 1 confirms, 0 cancels, negative errno reports a read failure. */
 int ui_confirm(const char *phrase, enum install_mode mode);
 bool ui_reboot(void);

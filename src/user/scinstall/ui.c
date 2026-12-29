@@ -334,7 +334,7 @@ ui_confirm(const char *phrase, enum install_mode mode)
 		attron(COLOR_PAIR(2) | A_BOLD);
 		row(height - 6, prompt);
 		attroff(COLOR_PAIR(2) | A_BOLD);
-		row(height - 2, "Enter: confirm   Esc: cancel");
+		row(height - 2, "Enter: confirm   Left: start over   Esc: cancel");
 		row(height - 5, answer);
 		move(top + height - 5, left + 2 + (int)length);
 		refresh();
@@ -351,6 +351,10 @@ ui_confirm(const char *phrase, enum install_mode mode)
 		}
 		if (key == ERR) {
 			confirmed = -errno;
+			break;
+		}
+		if (key == KEY_LEFT) {
+			confirmed = UI_REVIEW_BACK;
 			break;
 		}
 		if (key == 27)
