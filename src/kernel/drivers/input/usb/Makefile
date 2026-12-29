@@ -20,7 +20,7 @@ USBX_CFLAGS := $(KERNEL_CFLAGS) -fno-builtin -DUX_INCLUDE_USER_DEFINE_FILE \
 $(BUILD_DIR)/usbx/%.o: $(USBX_ROOT)/%.c $(USBX_PORT)/ux_port.h $(USBX_PORT)/ux_user.h
 	mkdir -p $(@D)
 	$(CC) $(USBX_CFLAGS) -c $< -o $@
-$(BUILD_DIR)/usbx/host.o: $(USBX_PORT)/host.c | $(BUILD_DIR)
+$(BUILD_DIR)/usbx/fossa64/host.o: $(USBX_PORT)/host.c | $(BUILD_DIR)
 	mkdir -p $(@D)
 	$(CC) $(USBX_CFLAGS) -c $< -o $@
 
@@ -28,11 +28,11 @@ $(BUILD_DIR)/usbx/host.o: $(USBX_PORT)/host.c | $(BUILD_DIR)
 usbx: $(BUILD_DIR)/usbx/libusbx.a
 $(BUILD_DIR)/usbx/libusbx.a: $(USBX_OBJECTS)
 	$(AR) rcs $@ $^
-$(BUILD_DIR)/usbx/xhci.o: $(USBX_PORT)/xhci.c | $(BUILD_DIR)
+$(BUILD_DIR)/usbx/fossa64/xhci.o: $(USBX_PORT)/xhci.c | $(BUILD_DIR)
 	mkdir -p $(@D)
 	$(CC) $(USBX_CFLAGS) -c $< -o $@
 
-USBX_KERNEL_OBJECTS := $(BUILD_DIR)/usbx/host.o $(BUILD_DIR)/usbx/xhci.o
+USBX_KERNEL_OBJECTS := $(BUILD_DIR)/usbx/fossa64/host.o $(BUILD_DIR)/usbx/fossa64/xhci.o
 -include $(USBX_OBJECTS:.o=.d) $(USBX_KERNEL_OBJECTS:.o=.d)
 
 .PHONY: check-usb-mouse
