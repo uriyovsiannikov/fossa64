@@ -52,11 +52,7 @@ uint32_t nouveau_crystal_khz(const struct nouveau_identity *identity,
 	uint32_t strap);
 bool nouveau_matches_device(const struct pci_device_info *device);
 /* Synchronous, boot-only diagnostic. No persistent device ownership or DMA.
- * BAR sizing temporarily changes PCI config and verifies its restoration.
- * Result is initialized on every call. OK means chip identification succeeded;
- * optional GP107 VBIOS errors are separate in bios_status when bios_attempted. */
-enum nouveau_probe_status nouveau_probe(const struct pci_device_info *device,
-	struct nouveau_probe_result *result);
+ * BAR sizing temporarily changes PCI config and verifies its restoration. */
 void nouveau_boot_probe(bool bios_enabled, bool edid_enabled, bool display_enabled);
 
 #endif

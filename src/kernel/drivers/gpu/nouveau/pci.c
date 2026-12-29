@@ -87,13 +87,6 @@ out:
 	return status;
 }
 
-enum nouveau_probe_status
-nouveau_probe(const struct pci_device_info *device,
-	struct nouveau_probe_result *result)
-{
-	return probe_internal(device, result, true, true, true);
-}
-
 static void
 log_hex(uint64_t value, unsigned int digits)
 {
