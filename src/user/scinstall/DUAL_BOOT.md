@@ -58,15 +58,15 @@ The EFI formatter also requires a start LBA that fits in 32 bits.
 ## Install from Live USB
 
 1. Build with `make live-iso` and boot `src/build/fossa64-live.iso` in UEFI mode.
-2. Select **Fossa64 Dual Boot (prepared partitions)**. The separate
-   **erase whole disk** entry destroys existing partitions.
+2. At the Live shell prompt run `scinstall --dual`. Omitting `--dual`
+   selects whole-disk installation, which erases the disk on confirmation.
 3. Select the disk. Compare both proposed device names and sizes with the
    Linux layout. Cancel if either target contains data you need.
 4. Type the displayed confirmation only after checking both targets. The
    installer formats those partitions, copies and verifies files and
    installs Limine on the dedicated EFI partition. It preserves the GPT.
 
-From a root console on the Live RAM system, `scinstall --dual -N /dev/nvme0n1`
+From the Live console, `scinstall --dual -N /dev/nvme0n1`
 previews the plan. `scinstall --dual --text` runs the interactive text mode.
 
 ## Limine menu

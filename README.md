@@ -41,6 +41,17 @@ writable disk. To build just the image, run `make live-iso`. The result is
 `src/build/fossa64-live.iso`. Set `OVMF_CODE=/path/to/OVMF_CODE.fd` if the
 firmware is installed in a nonstandard location.
 
+To install, boot the **Fossa64 Live** ISO with the target disk attached.
+Run `scinstall` at the normal shell prompt. **Confirming the whole-disk
+installation erases the selected disk.** For an existing GPT layout, follow
+the [partition preparation guide](src/user/scinstall/DUAL_BOOT.md) and run
+`scinstall --dual`. Both modes show a plan and require typed confirmation.
+Use `scinstall -N /dev/nvme0n1` to preview a whole-disk plan without writing.
+
+Read the kernel and module boot log with `cat /tmp/btlog.log`. Add `verbose`
+to the Limine kernel command line to show messages on the boot screen and
+include additional hardware diagnostics.
+
 ```sh
 make run-gui   # QEMU window with the framebuffer console
 make run       # serial console
