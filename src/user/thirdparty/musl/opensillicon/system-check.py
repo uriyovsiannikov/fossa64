@@ -55,6 +55,8 @@ with tempfile.TemporaryDirectory(prefix='musl-qmp-') as temporary:
                     if 'error' in response:
                         raise RuntimeError(response)
             command('qmp_capabilities')
+            pcc_allow = ('pccrun -a execve,openat,read,lseek,close,map_library,mmap,mprotect,'
+                         'set_fs_base,set_tid_address,write,writev,sysctl ')
             for line, expected in [
                 ('svctl list', 'console: running pid='),
                 ('host localhost', 'localhost has address 127.0.0.1'),
@@ -81,6 +83,9 @@ with tempfile.TemporaryDirectory(prefix='musl-qmp-') as temporary:
                 ('pccrun -s', 'pcc syscalls=off denied_calls=0 blocked=none'),
                 ('pccrun -d unlink,mkdir pccrun -s', 'pcc syscalls=restricted denied_calls=0 blocked=MKDIR,UNLINK'),
                 ('pccrun -d sysctl pccrun -s', 'pccrun: kern.pcc: Operation not permitted'),
+                ('pccrun -a write /bin/true', 'pccrun: allow list must include execve'),
+                (pcc_allow + '/bin/uname', 'OpenSillicon\n'),
+                (pcc_allow + '/bin/mkdir /tmp/pcc-test', 'mkdir: cannot create: /tmp/pcc-test: Operation not permitted'),
                 ('pccrun -d mkdir mkdir /tmp/pcc-test', 'mkdir: cannot create: /tmp/pcc-test: Operation not permitted'),
                 ('pccrun -d unlink,mkdir mkdir /tmp/pcc-test', 'mkdir: cannot create: /tmp/pcc-test: Operation not permitted'),
                 ('pccrun -d mkdir pccrun -d unlink mkdir /tmp/pcc-test', 'mkdir: cannot create: /tmp/pcc-test: Operation not permitted'),
@@ -157,7 +162,8 @@ with tempfile.TemporaryDirectory(prefix='musl-qmp-') as temporary:
             ]:
                 offset = len(log.read_text(errors='replace'))
                 for char in line + '\n':
-                    key = {' ': 'spc', '\n': 'ret', '\t': 'tab', '/': 'slash', '-': 'minus', '.': 'dot', ',': 'comma', ':': 'shift-semicolon'}.get(char, char)
+                    key = {' ': 'spc', '\n': 'ret', '\t': 'tab', '/': 'slash', '-': 'minus',
+                           '_': 'shift-minus', '.': 'dot', ',': 'comma', ':': 'shift-semicolon'}.get(char, char)
                     if 'A' <= char <= 'Z':
                         key = 'shift-' + char.lower()
                     command('human-monitor-command', {'command-line': 'sendkey ' + key + ' 1'})
