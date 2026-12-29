@@ -1,0 +1,9 @@
+# Let openat acquire read-only descriptors. Forbid creation, truncation,
+# append and both write access modes (native flags in abi/fcntl.h).
+# Already open descriptors and other filesystem operations are unaffected.
+short 49 deny
+syscall openat check
+accept
+check: require 2 0x643 0 deny
+accept
+deny: drop
