@@ -8,7 +8,7 @@
 #include <unistd.h>
 
 static const char *const names[256] = {
-#define OS_SYSCALL(name, number) [number] = #name + sizeof("SYSCALL_") - 1,
+#define OS_SYSCALL(name, number) [number] = &(#name)[sizeof("SYSCALL_") - 1],
 #include "abi/syscall_list.h"
 #undef OS_SYSCALL
 };
