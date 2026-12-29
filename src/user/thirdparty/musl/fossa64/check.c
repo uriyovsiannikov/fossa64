@@ -1008,6 +1008,23 @@ static int pcc_contract_child(void)
  return 1;
 }
 
+static int pcc_preflight_mode(const char *path, mode_t mode, int expected)
+{
+ CHECK(chmod(path,mode)==0);
+ pid_t child=fork(); CHECK(child>=0);
+ if(!child) {
+  if(setgid(1000) || setuid(1000) ||
+     os_pcc_require_exec(pcc_allow_all,sizeof pcc_allow_all)) _exit(112);
+  if(mode==0111 && (open(path,O_RDONLY)!=-1 || errno!=EACCES)) _exit(113);
+  int result=os_pcc_check_exec(path);
+  if(expected ? (result!=-1 || errno!=expected) : result!=0) _exit(114);
+  _exit(pcc_contract_status(1,0,0));
+ }
+ int status;
+ CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==0);
+ return 0;
+}
+
 static int pcc_preflight_change(const char *path)
 {
  CHECK(!os_pcc_require_exec(pcc_allow_all,sizeof pcc_allow_all));
@@ -1054,6 +1071,10 @@ static int pcc_check(void)
  CHECK(pcc_status_check(0,0)==0);
  puts("PSC_PASS: unprivileged restrictions, fork, exec and pthread inheritance");
  const char *path="/bin/libc-test";
+ CHECK(!pcc_preflight_mode(path,0111,0));
+ CHECK(!pcc_preflight_mode(path,0644,EACCES));
+ CHECK(!pcc_preflight_mode(path,04755,EPERM));
+ CHECK(!pcc_preflight_mode(path,02755,EPERM));
  CHECK(chmod(path,04755)==0 && pcc_exec_case(0,EPERM)==0);
  CHECK(chmod(path,02755)==0 && pcc_exec_case(0,EPERM)==0);
  CHECK(chmod(path,0755)==0);
