@@ -76,13 +76,14 @@ def _assemble(source, ipv4_arp, syscalls):
                 if arguments and arg != 0:
                     raise ValueError(f"pc {pc}: use require to test arguments")
             case [4 | 5 as op, arg, value, label]:
-                if code[labels.get(label, 0)] != ["drop"] if labels.get(label, n) < n else True:
-                    raise ValueError(f"pc {pc}: requirement must target drop")
+                pass
             case _:
                 raise ValueError(f"pc {pc}: invalid instruction")
         target = labels.get(label, n)
         if target >= n or pc + 1 >= n:
             raise ValueError(f"pc {pc}: missing branch destination")
+        if op in (4, 5) and code[target] != ["drop"]:
+            raise ValueError(f"pc {pc}: requirement must target drop")
         if not 0 <= value <= 255 or not 0 <= arg <= 65535:
             raise ValueError(f"pc {pc}: operand out of range")
         records.append((op, value, arg, target))
