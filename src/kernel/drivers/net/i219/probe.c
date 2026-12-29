@@ -75,13 +75,6 @@ report(const volatile uint32_t *registers)
 		klog("i219: no valid MAC in receive address register 0\n");
 		return;
 	}
-	klog("i219: MAC=");
-	for (unsigned int i = 0; i < 6; i++) {
-		if (i != 0)
-			klog(":");
-		log_hex(i < 4 ? low >> (8 * i) : high >> (8 * (i - 4)), 2);
-	}
-	klog("\n");
 }
 
 /* The CNP PHY exposes its basic Clause 22 registers at address 2.

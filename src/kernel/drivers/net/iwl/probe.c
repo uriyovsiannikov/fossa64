@@ -389,13 +389,15 @@ read_identity(const volatile uint32_t *csr, struct firmware_target *target)
 	}
 	target->mac_id = (uint16_t)revision;
 	target->rf = (radio >> 12) & 0xfff;
-	klog("iwlprobe: HW_REV=");
-	log_register(revision);
-	klog(" HW_RF_ID=");
-	log_register(radio);
-	klog(" GP_CNTRL=");
-	log_register(control);
-	klog("\n");
+	if (requested("verbose")) {
+		klog("iwlprobe: HW_REV=");
+		log_register(revision);
+		klog(" HW_RF_ID=");
+		log_register(radio);
+		klog(" GP_CNTRL=");
+		log_register(control);
+		klog("\n");
+	}
 	return true;
 }
 
@@ -448,23 +450,25 @@ inspect_firmware(const uint8_t *image, size_t size, void *context)
 		klog("iwlprobe: invalid or unsupported runtime TLVs\n");
 		return false;
 	}
-	klog("iwlprobe: firmware API ");
-	klog_u64(fw.major);
-	klog(" build ");
-	log_register(fw.minor);
-	klog(" patch ");
-	klog_u64(fw.patch);
-	klog(" ALIVE version=");
-	klog_u64(fw.alive_version);
-	klog(" IML bytes=");
-	klog_u64(fw.iml_size);
-	klog(" sections LMAC=");
-	klog_u64(fw.count[IWL_LMAC]);
-	klog(" UMAC=");
-	klog_u64(fw.count[IWL_UMAC]);
-	klog(" paging=");
-	klog_u64(fw.count[IWL_PAGING]);
-	klog("\n");
+	if (requested("verbose")) {
+		klog("iwlprobe: firmware API ");
+		klog_u64(fw.major);
+		klog(" build ");
+		log_register(fw.minor);
+		klog(" patch ");
+		klog_u64(fw.patch);
+		klog(" ALIVE version=");
+		klog_u64(fw.alive_version);
+		klog(" IML bytes=");
+		klog_u64(fw.iml_size);
+		klog(" sections LMAC=");
+		klog_u64(fw.count[IWL_LMAC]);
+		klog(" UMAC=");
+		klog_u64(fw.count[IWL_UMAC]);
+		klog(" paging=");
+		klog_u64(fw.count[IWL_PAGING]);
+		klog("\n");
+	}
 
 	static struct iwl_stage stage;
 	if (!dma_identity_addressing_available()) {
