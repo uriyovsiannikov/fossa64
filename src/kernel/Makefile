@@ -701,12 +701,23 @@ $(BUILD_DIR)/pcc-check: src/tools/pcc_check.c src/kernel/module/pcc_native.c \
 pcc-iso: $(BUILD_DIR)/opensillicon-pcc.iso
 pcc-native-iso: $(BUILD_DIR)/opensillicon-pcc-native.iso
 
-# Reassemble even when switching to an older source with PCC_SOURCE=.
-pcc-filter: $(PCC_SOURCE) src/tools/packers/pcc.py | $(BUILD_DIR)
-	python3 src/tools/packers/pcc.py $(PCC_PROOF_FLAG) "$(PCC_SOURCE)" $(BUILD_DIR)/rx.pcc
+# Only replace the last usable artifact after the kernel checker accepts
+# the assembler's output. Parameters are mode, contract flag, source, output.
+define assemble_checked_policy
+	@set -eu; tmp=$$(mktemp "$(4).tmp.XXXXXX"); \
+	trap 'rm -f "$$tmp"' EXIT HUP INT TERM; \
+	python3 src/tools/packers/pcc.py $(filter-out --rx,$(1)) $(2) "$(3)" "$$tmp"; \
+	$(BUILD_DIR)/pcc-check $(1) $(2) "$$tmp"; \
+	chmod 644 "$$tmp"; mv -f "$$tmp" "$(4)"
+endef
 
-pcc-native-filter: $(PCC_SOURCE) src/tools/packers/pcc.py | $(BUILD_DIR)
-	python3 src/tools/packers/pcc.py --native $(PCC_PROOF_FLAG) "$(PCC_SOURCE)" $(BUILD_DIR)/rx.pcc.ko
+# Reassemble even when switching to an older source with PCC_SOURCE=.
+pcc-filter pcc-native-filter: $(PCC_SOURCE) src/tools/packers/pcc.py $(BUILD_DIR)/pcc-check
+pcc-filter:
+	$(call assemble_checked_policy,--rx,$(PCC_PROOF_FLAG),$(PCC_SOURCE),$(BUILD_DIR)/rx.pcc)
+
+pcc-native-filter:
+	$(call assemble_checked_policy,--native,$(PCC_PROOF_FLAG),$(PCC_SOURCE),$(BUILD_DIR)/rx.pcc.ko)
 
 PCC_IMAGES := $(BUILD_DIR)/opensillicon-pcc.iso $(BUILD_DIR)/opensillicon-pcc-native.iso
 $(BUILD_DIR)/opensillicon-pcc.iso: private PCC_FILE := rx.pcc
