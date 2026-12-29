@@ -32,7 +32,7 @@ LIBC_CFLAGS := -D_GNU_SOURCE= -std=c11 -O2 -ffreestanding -fno-builtin -fno-stac
 	-Wall -Wextra -Werror -nostdinc -Isrc/include -isystem src/build/musl/sysroot/include -Isrc/user/thirdparty/musl/fossa64/overlay \
 	-isystem $(shell $(CC) -print-file-name=include)
 
-KERNEL_CFLAGS := -std=c11 -O2 -g -ffreestanding -fno-stack-protector \
+KERNEL_CFLAGS := -std=c11 -O2 -g -ffile-prefix-map=$(CURDIR)=. -ffreestanding -fno-stack-protector \
 	-fno-pic -fno-pie -m64 -mno-red-zone -mcmodel=kernel \
 	-mgeneral-regs-only \
 	-Wall -Wextra -Werror -MMD -MP -Isrc/limine -Isrc/include \
