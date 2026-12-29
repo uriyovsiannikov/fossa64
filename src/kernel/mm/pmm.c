@@ -17,6 +17,8 @@ struct pmm_state {
 	uint64_t usable_count;
 	uint64_t search_hint;
 	struct pmm_metadata_range metadata[2];
+	uint64_t code[PMM_CODE_FRAME_MAX];
+	size_t code_count;
 	const struct limine_memmap_response *memmap;
 	bool initialized;
 };
@@ -83,13 +85,23 @@ reserve_metadata_pages(struct pmm_metadata_range *range, uint64_t start,
 	}
 }
 
+bool
+pmm_is_code(uint64_t address)
+{
+	size_t count = __atomic_load_n(&pmm.code_count, __ATOMIC_ACQUIRE);
+	for (size_t i = 0; i < count; i++)
+		if (pmm.code[i] == address)
+			return true;
+	return false;
+}
+
 static bool
-page_is_metadata(uint64_t address)
+page_is_reserved(uint64_t address)
 {
 	for (size_t i = 0; i < sizeof(pmm.metadata) / sizeof(pmm.metadata[0]); i++)
 		if (address >= pmm.metadata[i].start && address < pmm.metadata[i].end)
 			return true;
-	return false;
+	return pmm_is_code(address);
 }
 
 static bool
@@ -252,7 +264,7 @@ pmm_free_page_locked(uint64_t physical_address)
 	uint64_t frame;
 
 	if (!pmm.initialized || (physical_address & (PMM_PAGE_SIZE - 1)) != 0 ||
-	    page_is_metadata(physical_address) || !page_is_usable(physical_address))
+	    page_is_reserved(physical_address) || !page_is_usable(physical_address))
 		return false;
 	frame = physical_address / PMM_PAGE_SIZE;
 	if (frame >= pmm.frame_count || !bit_is_set(pmm.used, frame) ||
@@ -274,9 +286,27 @@ pmm_page_is_allocated(uint64_t physical_address)
 	    (physical_address & (PMM_PAGE_SIZE - 1)) == 0 &&
 	    frame < pmm.frame_count && bit_is_set(pmm.used, frame) &&
 	    page_is_usable(physical_address) &&
-	    !page_is_metadata(physical_address);
+	    !page_is_reserved(physical_address);
 	spinlock_unlock_irqrestore(&pmm_lock, flags);
 	return allocated;
+}
+
+bool
+pmm_reserve_code(uint64_t address)
+{
+	uint64_t flags = spinlock_lock_irqsave(&pmm_lock);
+	uint64_t frame = address / PMM_PAGE_SIZE;
+	size_t n = __atomic_load_n(&pmm.code_count, __ATOMIC_RELAXED);
+	bool valid = pmm.initialized && n < PMM_CODE_FRAME_MAX &&
+	    (address & (PMM_PAGE_SIZE - 1)) == 0 && frame < pmm.frame_count &&
+	    bit_is_set(pmm.used, frame) && !pmm.dma_pins[frame] &&
+	    page_is_usable(address) && !page_is_reserved(address);
+	if (valid) {
+		pmm.code[n] = address;
+		__atomic_store_n(&pmm.code_count, n + 1, __ATOMIC_RELEASE);
+	}
+	spinlock_unlock_irqrestore(&pmm_lock, flags);
+	return valid;
 }
 
 bool
@@ -299,7 +329,7 @@ pmm_dma_pin_contiguous(uint64_t physical_address, size_t page_count)
 		if (!bit_is_set(pmm.used, first + i) ||
 		    pmm.dma_pins[first + i] == UINT16_MAX ||
 		    !page_is_usable(address) ||
-		    page_is_metadata(address)) {
+		    page_is_reserved(address)) {
 			valid = false;
 			goto out;
 		}
@@ -456,7 +486,7 @@ pmm_free_contiguous_locked(uint64_t physical_address, size_t page_count)
 
 		if (!bit_is_set(pmm.used, first + i) ||
 		    pmm.dma_pins[first + i] != 0 || !page_is_usable(address) ||
-		    page_is_metadata(address))
+		    page_is_reserved(address))
 			return false;
 	}
 	for (i = 0; i < count; i++)

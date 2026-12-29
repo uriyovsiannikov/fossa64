@@ -346,7 +346,8 @@ vmm_reserve_code_frame(uint64_t *physical)
 	uint64_t address = hhdm_offset + page;
 	uint64_t *leaf = address >= hhdm_offset && !(address & (PAGE_SIZE - 1)) ?
 	    kernel_leaf(address, true, false) : NULL;
-	if (!leaf || (*leaf & (PTE_ADDRESS | PTE_PRESENT)) != (page | PTE_PRESENT)) {
+	if (!leaf || (*leaf & (PTE_ADDRESS | PTE_PRESENT)) != (page | PTE_PRESENT) ||
+	    !pmm_reserve_code(page)) {
 		(void)pmm_free_page(page);
 		return false;
 	}

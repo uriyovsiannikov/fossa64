@@ -9,6 +9,7 @@
 #include "kernel/boot.h"
 
 #define PMM_PAGE_SIZE 4096ULL
+#define PMM_CODE_FRAME_MAX 8U
 
 bool pmm_init(const struct boot_info *info,
 	struct bootstrap_allocator *bootstrap);
@@ -20,6 +21,10 @@ bool pmm_free_contiguous(uint64_t physical_address, size_t page_count);
 bool pmm_dma_pin_contiguous(uint64_t physical_address, size_t page_count);
 bool pmm_dma_unpin_contiguous(uint64_t physical_address, size_t page_count);
 bool pmm_page_is_allocated(uint64_t physical_address);
+/* Boot-only reservation of an allocated frame. Permanent code pages may
+ * not be freed, passed to DMA or reused as ordinary allocated memory. */
+bool pmm_reserve_code(uint64_t physical_address);
+bool pmm_is_code(uint64_t physical_address);
 uint64_t pmm_total_pages(void);
 /* Full usable frames, excluding reserved memory and physical address holes. */
 uint64_t pmm_usable_pages(void);
