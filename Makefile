@@ -24,13 +24,18 @@ check-ovmf:
 		exit 1; \
 	}
 
-run: check-ovmf iso $(ROOT_IMAGE)
-	$(QEMU) -machine q35 -cpu $(QEMU_CPU) -m 1024M -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -cdrom $(BUILD_DIR)/fossa64.iso \
-		-drive file=$(ROOT_IMAGE),if=none,id=rootdisk,format=raw \
-		-device ide-hd,drive=rootdisk,bus=ide.0 \
-		-netdev user,id=net0,net=10.15.3.0/24,host=10.15.3.2,dhcpstart=10.15.3.15 \
-		-device e1000,netdev=net0,id=e1000,mac=52:54:00:15:03:01 \
-		-serial stdio -display none
+QEMU_MACHINE = -machine q35 -cpu $(QEMU_CPU) -m 1024M \
+	-drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)"
+QEMU_NETWORK := -netdev user,id=net0,net=10.15.3.0/24,host=10.15.3.2,dhcpstart=10.15.3.15 \
+	-device e1000,netdev=net0,id=e1000,mac=52:54:00:15:03:01
+qemu_disk = -drive file="$(1)",if=none,id=rootdisk,format=raw -device ide-hd,drive=rootdisk,bus=ide.0
+
+run: $(ROOT_IMAGE)
+run: private DISPLAY_FLAGS := -display none
+run-gui: private DISPLAY_FLAGS := -smp 8 -nic none -display gtk
+run run-gui: check-ovmf iso
+	$(QEMU) $(QEMU_MACHINE) -cdrom $(BUILD_DIR)/fossa64.iso \
+		$(call qemu_disk,$(ROOT_IMAGE)) $(DISPLAY_FLAGS) $(QEMU_NETWORK) -serial stdio
 
 run-live: check-ovmf live-iso
 .PHONY: run-pcc run-pcc-native run-pcc-disk run-pcc-native-disk
@@ -47,21 +52,11 @@ $(BUILD_DIR)/pcc-root.img: | $(LIVE_ROOT_IMAGE)
 
 run-pcc-disk: check-ovmf pcc-disk-iso $(PCC_DISK)
 run-pcc-native-disk: check-ovmf pcc-native-disk-iso $(PCC_DISK)
-run-pcc-disk run-pcc-native-disk: private PCC_DRIVE = -drive file="$(PCC_DISK)",if=none,id=rootdisk,format=raw -device ide-hd,drive=rootdisk,bus=ide.0
+run-pcc-disk run-pcc-native-disk: private PCC_DRIVE = $(call qemu_disk,$(PCC_DISK))
 run-live run-pcc run-pcc-native run-pcc-disk run-pcc-native-disk:
-	$(QEMU) -machine q35 -cpu $(QEMU_CPU) -m 1024M -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" \
+	$(QEMU) $(QEMU_MACHINE) -smp 2 \
 		-cdrom $(BUILD_DIR)/fossa64-$(patsubst run-%,%,$@).iso \
-		$(PCC_DRIVE) \
-		-netdev user,id=net0,net=10.15.3.0/24,host=10.15.3.2,dhcpstart=10.15.3.15 \
-		-device e1000,netdev=net0,id=e1000,mac=52:54:00:15:03:01 -serial stdio
-
-run-gui: check-ovmf iso
-	$(QEMU) -machine q35 -cpu $(QEMU_CPU) -m 1024M -smp 8 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -cdrom $(BUILD_DIR)/fossa64.iso \
-		-drive file=$(ROOT_IMAGE),if=none,id=rootdisk,format=raw \
-		-device ide-hd,drive=rootdisk,bus=ide.0 -nic none \
-		-netdev user,id=net0,net=10.15.3.0/24,host=10.15.3.2,dhcpstart=10.15.3.15 \
-		-device e1000,netdev=net0,id=e1000,mac=52:54:00:15:03:01 \
-		-serial stdio -display gtk
+		$(PCC_DRIVE) $(QEMU_NETWORK) -serial stdio
 
 clean:
 	rm -rf $(BUILD_DIR)
