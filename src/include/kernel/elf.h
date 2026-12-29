@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "kernel/pcc_syscall.h"
 #include "kernel/vmm.h"
 
 #define ELF_RTLD_PATH "/libexec/ld-opensillicon.so.1"
@@ -21,6 +22,7 @@ struct elf_segment_plan {
 };
 
 struct elf_load_plan {
+	struct pcc_syscalls syscalls;
 	uint64_t interp_base;
 	uint64_t entry;
 	uint64_t program_header_address;

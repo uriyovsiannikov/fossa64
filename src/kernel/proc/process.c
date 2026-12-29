@@ -517,7 +517,8 @@ process_group_create(struct address_space *address_space,
 	if (group == NULL)
 		return NULL;
 	group->references = 1;
-	group->syscalls = (struct pcc_syscalls){0};
+	group->syscalls = loaded_image ? loaded_image->plan.syscalls :
+	    (struct pcc_syscalls){0};
 	group->real_timer_deadline = 0;
 	group->real_timer_interval = 0;
 	group->pending_signals = 0;
@@ -2249,7 +2250,7 @@ replace_process_image(struct interrupt_frame *frame, const void *image,
 	size_t image_size, uint64_t invalid_elf_error, uint64_t *error,
 	size_t argc, const char *const argv[], size_t envc,
     const char *const envp[], const char *name,
-	const struct os_credentials *exec_credentials)
+	const struct os_credentials *exec_credentials, bool set_id)
 {
 	struct process *process = current_process;
 	struct process_group *replacement_group;
@@ -2269,6 +2270,11 @@ replace_process_image(struct interrupt_frame *frame, const void *image,
 		if (replacement != NULL)
 			(void)kheap_free(replacement);
 		*error = invalid_elf_error;
+		return frame;
+	}
+	if (set_id && replacement->plan.syscalls.active) {
+		release_loaded_image(replacement);
+		*error = EPERM;
 		return frame;
 	}
 	if (!map_process_stack(replacement, true, &stack_top, argc, argv, envc, envp)) {
@@ -2297,7 +2303,8 @@ replace_process_image(struct interrupt_frame *frame, const void *image,
 	replacement_group->pid = old_group->pid;
 	replacement_group->parent = old_group->parent;
 	replacement_group->credentials = old_group->credentials;
-	replacement_group->syscalls = old_group->syscalls;
+	replacement_group->syscalls = pcc_syscall_intersect(old_group->syscalls,
+	    &replacement->plan.syscalls);
 	replacement_group->file_creation_mask = old_group->file_creation_mask;
 	replacement_group->real_timer_deadline = old_group->real_timer_deadline;
 	replacement_group->real_timer_interval = old_group->real_timer_interval;
@@ -2405,7 +2412,8 @@ process_exec_path_env(struct interrupt_frame *frame, const char *path,
 	}
 	/* A self-selected filter must never control a set-ID program's ability
 	 * to drop privileges or perform its own security checks. */
-	if (current_process->group->syscalls.active && (executable->mode & 06000U)) {
+	bool set_id = (executable->mode & 06000U) != 0;
+	if (current_process->group->syscalls.active && set_id) {
 		vnode_put(executable);
 		*error = EPERM;
 		return frame;
@@ -2423,7 +2431,7 @@ process_exec_path_env(struct interrupt_frame *frame, const char *path,
 		return frame;
 	}
 	result = replace_process_image(frame, image, image_size,
-	    ENOEXEC, error, argc, argv, envc, envp, canonical, &credentials);
+	    ENOEXEC, error, argc, argv, envc, envp, canonical, &credentials, set_id);
 	(void)kheap_free(image);
 	return result;
 }

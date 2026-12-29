@@ -13,6 +13,7 @@
 #define ELF_PROGRAM_LOAD 1U
 #define ELF_PROGRAM_DYNAMIC 2U
 #define ELF_PROGRAM_INTERPRETER 3U
+#define ELF_PROGRAM_NOTE 4U
 #define ELF_PROGRAM_TLS 7U
 #define ELF_PROGRAM_PHDR 6U
 #define ELF_PROGRAM_GNU_STACK 0x6474e551U
@@ -66,6 +67,7 @@ reset_loaded_image(struct elf_loaded_image *loaded)
 	loaded->address_space.private_mappings = NULL;
 	loaded->address_space.next = NULL;
 	loaded->entry = 0;
+	loaded->plan.syscalls = (struct pcc_syscalls){0};
 	loaded->plan.program_header_address = 0;
 	loaded->plan.program_header_entry_size = 0;
 	loaded->plan.program_header_count = 0;
@@ -88,6 +90,7 @@ copy_plan(struct elf_load_plan *destination, const struct elf_load_plan *source)
 {
 	size_t i;
 
+	destination->syscalls = source->syscalls;
 	destination->interp_base = source->interp_base;
 	destination->entry = source->entry;
 	destination->program_header_address = source->program_header_address;
@@ -122,6 +125,7 @@ validate(const void *image, size_t image_size,
 	struct elf_load_plan *plan, bool rtld)
 {
 	const uint8_t *bytes = image;
+	size_t remaining_notes = image_size;
 	uint64_t bias, dyn_addr = 0, dyn_offset = 0, dyn_size = 0;
 	uint64_t program_offset;
 	uint64_t program_table_size;
@@ -161,6 +165,7 @@ validate(const void *image, size_t image_size,
 	    program_table_size, image_size))
 		return false;
 	bias = rtld ? RTLD_BASE : (read_u16(bytes + 16) == 3 ? PIE_BASE : 0);
+	plan->syscalls = (struct pcc_syscalls){0};
 	plan->interp_base = 0;
 	if (read_u64(bytes + 24) > UINT64_MAX - bias)
 		return false;
@@ -195,6 +200,17 @@ validate(const void *image, size_t image_size,
 		if (virtual_address > UINT64_MAX - bias)
 			return false;
 		virtual_address += bias;
+		if (type == ELF_PROGRAM_NOTE) {
+			/* Bound total work even if several headers alias the same
+			 * bytes. Only the main executable may carry a policy. */
+			if (file_size > remaining_notes ||
+			    !range_in_file(offset, file_size, image_size) ||
+			    !pcc_syscall_notes(&plan->syscalls, bytes + offset,
+			    file_size, alignment) || (rtld && plan->syscalls.active))
+				return false;
+			remaining_notes -= file_size;
+			continue;
+		}
 		if (type == ELF_PROGRAM_INTERPRETER) {
 			if (rtld || plan->interp_base || file_size != sizeof(ELF_RTLD_PATH) ||
 			    !range_in_file(offset, file_size, image_size))
