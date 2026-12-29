@@ -777,7 +777,9 @@ static void *pcc_worker(void *arg)
  for(unsigned i=0;i<PCC_ITERATIONS;i++)
   if(!pcc_is_restricted()) return NULL;
  if(os_pcc_restrict(pcc_allow_all,sizeof pcc_allow_all)!=-1 || errno!=EBUSY ||
-    os_pcc_require_exec(pcc_allow_all,sizeof pcc_allow_all)!=-1 || errno!=EBUSY)
+    os_pcc_require_exec(pcc_allow_all,sizeof pcc_allow_all)!=-1 || errno!=EBUSY ||
+    os_pcc_check_launch("/bin/libc-test",pcc_allow_all,sizeof pcc_allow_all)!=-1 ||
+    errno!=EBUSY)
   return NULL;
  return arg;
 }
@@ -999,6 +1001,24 @@ static int pcc_contract_child(void)
  CHECK(os_pcc_check_launch(NULL,pcc_allow_all,sizeof pcc_allow_all)==-1 && errno==EFAULT);
  CHECK(!os_pcc_check_launch("/sbin/init",pcc_allow_all,sizeof pcc_allow_all));
  CHECK(!pcc_status_check(0,0));
+ pid_t guarded=fork(); CHECK(guarded>=0);
+ if(!guarded) {
+  /* The size guard accepts a 52-byte program but rejects a 12-byte one.
+   * Previewing a blocked install must not count as dispatching it. */
+  if(pcc_bit_test(SYSCALL_PCC_RESTRICT,9,8,OS_PCC_CLEAR) ||
+     pcc_try_launch(pcc_allow_all,sizeof pcc_allow_all)!=-1 || errno!=EPERM ||
+     pcc_bit_rule(pcc_try_launch,SYSCALL_OPENAT,17,1,OS_PCC_CLEAR)) _exit(115);
+  struct os_pcc_status info;
+  size_t n=sizeof info;
+  if(sysctlbyname("kern.pcc",&info,&n,NULL,0) || info.denied_calls ||
+     info.guard_count!=1 || info.guards[0].number!=SYSCALL_PCC_RESTRICT) _exit(116);
+  if(os_pcc_restrict(pcc_allow_all,sizeof pcc_allow_all)!=-1 || errno!=EPERM ||
+     sysctlbyname("kern.pcc",&info,&n,NULL,0) || info.denied_calls!=1) _exit(117);
+  _exit(0);
+ }
+ int guard_result;
+ CHECK(waitpid(guarded,&guard_result,0)==guarded && WIFEXITED(guard_result) &&
+       !WEXITSTATUS(guard_result));
  CHECK(os_pcc_require_exec(NULL,sizeof pcc_allow_all)==-1 && errno==EFAULT);
  CHECK(os_pcc_require_exec(pcc_allow_all,5)==-1 && errno==EINVAL);
  CHECK(os_pcc_check_exec("/bin/libc-test")==-1 && errno==EINVAL);
