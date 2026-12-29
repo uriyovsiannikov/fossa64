@@ -1,6 +1,6 @@
 # Proof-carrying Ethernet filters
 
-The optional PCC live images load a mandatory filter before SMP and driver
+The optional PCC boot images load a mandatory filter before SMP and driver
 startup. The boot CPU copies and checks the program before publishing it.
 A missing or rejected filter halts boot. Ordinary images without a filter
 or PCC options keep the existing receive path.
@@ -13,6 +13,21 @@ It uses a separate certificate format and can run without an RX policy.
 | `make run-live` | No filter | Normal |
 | `make run-pcc` | `pcc=required`, bytecode interpreter | Normal |
 | `make run-pcc-native` | `pcc=native pcc_seal`, verified x86-64 | Additional restrictions only |
+| `make run-pcc-disk` | Bytecode, writable disk | Normal |
+| `make run-pcc-native-disk` | Verified x86-64, writable disk | Additional restrictions only |
+
+Both `-disk` targets share `src/build/pcc-root.img`. On first use the
+build initializes it from the current live root. Later builds leave the
+guest's files intact, including old userspace binaries. The ordinary
+`src/build/root.img` is separate. `make clean` removes files under
+`src/build`, so keep important data outside that directory. Select an
+existing raw SilliconFS image with `PCC_DISK=/path/to/guest.img`. QEMU
+opens it for writing.
+
+The `pcc-disk-iso` and `pcc-native-disk-iso` targets build just the boot
+media. The proof stays on the boot ISO and is checked on every boot.
+Use `make check-pcc-disk` to exercise both engines with one disposable
+disk, first via AHCI and then via NVMe.
 
 ## Try it
 
