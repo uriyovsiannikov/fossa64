@@ -1,10 +1,28 @@
 """Black-box checks of the offline verifier with both proof producers."""
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
 
 from pcc import assemble, assemble_syscalls, native_object
+
+
+def note(policy, owner=b"Fossa64\0"):
+    return (struct.pack("<III", len(owner), len(policy), 0x505343) +
+            owner + bytes(-len(owner) % 4) + policy + bytes(-len(policy) % 4))
+
+
+def executable(notes):
+    # A minimal, non-executed ET_EXEC. Headers and entry point are in one
+    # RX segment, followed by the PT_NOTE payload. No section table needed.
+    address, offset = 0x400000, 180
+    size = offset + len(notes)
+    header = struct.pack("<16sHHIQQQIHHHHHH", b"\x7fELF\x02\x01\x01", 2, 62, 1,
+                         address + 176, 64, 0, 0, 64, 56, 2, 0, 0, 0)
+    load = struct.pack("<II6Q", 1, 5, 0, address, 0, size, size, 4096)
+    info = struct.pack("<II6Q", 4, 4, offset, address + offset, 0, len(notes), len(notes), 4)
+    return header + load + info + b"\xcc" * 4 + notes
 
 
 def check(checker, work):
@@ -55,6 +73,18 @@ def check(checker, work):
     expect(1, "candidate permits OPENAT[106](0x0, 0x0, 0x0,", "--requires", deny,
            "--syscalls", files)
     expect(1, "invalid required policy", "--requires", required, "--syscalls", files)
+    reader = policy("reader").read_bytes()
+    current = note(reader)
+    legacy = note(reader, b"OpenSillicon\0")
+    for data in (current, legacy):
+        image = emit("reader.elf", executable(data))
+        expect(0, "guards=1", "--elf", image)
+        expect(0, "guards=1", "--requires", files, "--elf", image)
+        expect(0, "guards=1", "--requires", net, "--elf", image)
+        expect(1, "candidate permits OPENAT", "--requires", deny, "--elf", image)
+    expect(1, "missing executable policy", "--elf", emit("plain", executable(b"")))
+    for bad in (current + legacy, current[:-1], note(strong), note(reader, b"wrong\0")):
+        expect(1, "invalid executable", "--elf", emit("bad-note", executable(bad)))
     expect(1, "Ethernet proof", "--rx", files)
     expect(1, "invalid PSC", "--syscalls", net, emit("mandatory", b"PSC" + assemble("drop")[3:]))
     print("PCC checker: domains, contracts, rejected objects and PSC intersections passed")
