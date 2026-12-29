@@ -792,7 +792,7 @@ src/tools/pkg/repo/_pkges/hello-1.0.0.spkg: $(BUILD_DIR)/pkg/hello-system-stage/
 		'Hello program for Fossa64'
 
 # X11, NetSurf and Doom builds belong to package targets, not the base root graph.
-# Doom (doomgeneric) with the X11 back-end from opensillicon/.
+# Doom (doomgeneric) with the X11 back-end from fossa64/.
 DOOM_DIR := src/tools/pkg/repo/_src/doom
 DOOM_BUILD_DIR := $(BUILD_DIR)/doom
 DOOM_RESX ?= 320
@@ -809,14 +809,14 @@ DOOM_VENDOR_SOURCES := dummy am_map doomdef doomstat dstrings d_event d_items \
 	statdump st_lib st_stuff s_sound tables v_video wi_stuff w_checksum \
 	w_file w_main w_wad z_zone w_file_stdc i_input i_video doomgeneric
 DOOM_OBJECTS := $(addprefix $(DOOM_BUILD_DIR)/,$(addsuffix .o,$(DOOM_VENDOR_SOURCES))) \
-	$(DOOM_BUILD_DIR)/doomgeneric_opensillicon.o
+	$(DOOM_BUILD_DIR)/doomgeneric_fossa64.o
 
 # Upstream is C89-era code: keep its warnings visible but do not let them fail
 # the build.  Doom prints floats through varargs, so SSE must stay enabled like
 # the other X11 clients; only the kernel and the core libc are SSE-free.
 DOOM_CFLAGS := $(filter-out -mno-sse -mno-sse2 -mno-mmx -msoft-float,$(LIBC_CFLAGS)) \
 	-Wno-error -I$(DOOM_DIR)/doomgeneric -I$(X11_PREFIX)/include \
-	-idirafter /usr/include -DOPEN_SILLICON \
+	-idirafter /usr/include -DFOSSA64 \
 	-DDOOMGENERIC_RESX=$(DOOM_RESX) -DDOOMGENERIC_RESY=$(DOOM_RESY)
 
 X11_DOOM_LIBS := $(X11_PREFIX)/lib/libX11.a $(X11_PREFIX)/lib/libxcb.a \
@@ -829,8 +829,8 @@ $(DOOM_BUILD_DIR)/%.o: $(DOOM_DIR)/doomgeneric/%.c \
 		$(wildcard $(DOOM_DIR)/doomgeneric/*.h) | $(DOOM_BUILD_DIR)
 	$(CC) $(DOOM_CFLAGS) -c $< -o $@
 
-$(DOOM_BUILD_DIR)/doomgeneric_opensillicon.o: \
-		$(DOOM_DIR)/opensillicon/doomgeneric_opensillicon.c \
+$(DOOM_BUILD_DIR)/doomgeneric_fossa64.o: \
+		$(DOOM_DIR)/fossa64/doomgeneric_fossa64.c \
 		$(wildcard $(DOOM_DIR)/doomgeneric/*.h) | $(DOOM_BUILD_DIR)
 	$(CC) $(DOOM_CFLAGS) -c $< -o $@
 
