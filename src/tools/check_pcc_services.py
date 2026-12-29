@@ -8,6 +8,19 @@ from packers.pcc import assemble_syscalls
 from pcc_guest import BUILD, package, prepare
 
 
+def check_no_services(qemu, cpu, firmware, root):
+    root = root / "no-config"
+    iso = prepare(root, BUILD / "init.elf")
+    image = root / "test.iso"
+    package(iso, image)
+    log = root / "serial.log"
+    with guest(qemu, cpu, firmware, image, log) as (vm, _):
+        wait_for(vm, log, rb"init: /etc/service\.d: cannot check directory")
+        if b"/% " in log.read_bytes():
+            raise RuntimeError("an unconfigured console started")
+    print("PCC services: missing configuration reported without a fallback console")
+
+
 def check(qemu, cpu, firmware, probe, root):
     controller = root / "controller.conf"
     controller.write_text("command=/bin/libc-test controller\nuid=0\ngid=0\nconsole=yes\n")
@@ -62,6 +75,7 @@ def check_contract(qemu, cpu, firmware, root, name, executable, required, valid,
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
         check(*sys.argv[1:], Path(work))
+        check_no_services(*sys.argv[1:4], Path(work))
         flags = Path("src/user/pcc/readopen.filter").read_text()
         deny = "short 1 d\nsyscall openat d\naccept\nd: drop"
         for case in (("matching", "pcccat.elf", flags, True),
