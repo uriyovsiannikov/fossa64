@@ -1134,7 +1134,7 @@ HTOP_STAGE := $(BUILD_DIR)/htop/stage
 HTOP_NCURSES_COPYING := $(BUILD_DIR)/nano/deps/ncurses-6.5/COPYING
 HTOP_SOURCES := $(wildcard $(HTOP_DIR)/upstream/*.[ch] \
 	$(HTOP_DIR)/upstream/generic/*.[ch] $(HTOP_DIR)/upstream/unsupported/*.[ch] \
-	$(HTOP_DIR)/upstream/opensillicon/*.[ch]) $(HTOP_DIR)/upstream/Makefile.am
+	$(HTOP_DIR)/fossa64/*.[ch]) $(HTOP_DIR)/upstream/Makefile.am
 
 $(BUILD_DIR)/htop/htop: $(HTOP_SOURCES) $(HTOP_DIR)/build.sh $(NCURSES_ARCHIVE) \
 		$(SHARED_LIBC) $(DYNAMIC_CRT) \
