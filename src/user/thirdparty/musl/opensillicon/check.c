@@ -844,14 +844,15 @@ static int pcc_child_check(void)
  return 0;
 }
 
-static int pcc_require_bit(unsigned char nr, unsigned char offset, unsigned char bit)
+static int pcc_bit_test(unsigned char nr, unsigned char offset,
+                        unsigned char bit, unsigned char operation)
 {
  const unsigned char code[]={
   'P','S','C',2,
   OS_PCC_SHORT,0,OS_PCC_INPUT_SIZE,0,5,4,0,0,
   OS_PCC_EQUAL,nr,0,0,3,3,OS_PCC_INPUT_SIZE,0,
   OS_PCC_ACCEPT,0,0,0,0,1,OS_PCC_INPUT_SIZE,0,
-  OS_PCC_SET,bit,offset,0,5,2,OS_PCC_INPUT_SIZE,0,
+  operation,bit,offset,0,5,2,OS_PCC_INPUT_SIZE,0,
   OS_PCC_ACCEPT,0,0,0,0,1,OS_PCC_INPUT_SIZE,0,
   OS_PCC_DROP,0,0,0,0,1,0,0
  };
@@ -869,7 +870,7 @@ static int pcc_argument_check(int after_exec)
  for(unsigned i=0;i<OS_PCC_ARGUMENTS;i++) {
   /* Unique high bits distinguish registers and expose truncation to 32 bits. */
   args[i]=1ULL<<(58+i);
-  if(!after_exec) CHECK(!pcc_require_bit(SYSCALL_GET_ABI_VERSION,8+8*i,4U<<i));
+  if(!after_exec) CHECK(!pcc_bit_test(SYSCALL_GET_ABI_VERSION,8+8*i,4U<<i,OS_PCC_SET));
  }
  CHECK(pcc_call_with_args(args)==SYSCALL_ABI_VERSION);
  for(unsigned i=0;i<OS_PCC_ARGUMENTS;i++) {
@@ -913,9 +914,9 @@ static int pcc_limit_check(void)
  CHECK(setgid(1000)==0 && setuid(1000)==0);
  /* Keep the probe's own calls unrestricted. These slots are unassigned. */
  for(unsigned i=0;i<OS_PCC_GUARD_LIMIT;i++)
-  CHECK(!pcc_require_bit(200+i,1,1));
+  CHECK(!pcc_bit_test(200+i,1,1,OS_PCC_SET));
  CHECK(__os_raw(200,0,0,0,0,0,0)==-78);
- CHECK(pcc_require_bit(200+OS_PCC_GUARD_LIMIT,1,1)==-1 && errno==EINVAL);
+ CHECK(pcc_bit_test(200+OS_PCC_GUARD_LIMIT,1,1,OS_PCC_SET)==-1 && errno==EINVAL);
  struct os_pcc_status before,after;
  size_t n=sizeof before;
  CHECK(sysctlbyname("kern.pcc",&before,&n,NULL,0)==0 && n==sizeof before);
