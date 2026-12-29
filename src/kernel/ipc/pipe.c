@@ -225,19 +225,6 @@ pipe_write_try(struct fd_object *object, const void *buffer, size_t length,
 	return pipe_object_write(object->context, 0, buffer, length, write_length);
 }
 
-void *
-pipe_wait_channel(struct fd_object *object, unsigned int operation)
-{
-	if (!pipe_is_read_endpoint(object) && !pipe_is_write_endpoint(object))
-		return NULL;
-	struct pipe_endpoint *endpoint = object->context;
-	if (operation == PIPE_READ_WAIT && endpoint->end == PIPE_END_READ)
-		return &endpoint->pipe->read_wait_channel;
-	if (operation == PIPE_WRITE_WAIT && endpoint->end == PIPE_END_WRITE)
-		return &endpoint->pipe->write_wait_channel;
-	return NULL;
-}
-
 static uint32_t
 pipe_poll(void *context, uint32_t events)
 {

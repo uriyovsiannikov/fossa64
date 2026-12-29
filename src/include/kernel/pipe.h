@@ -8,8 +8,6 @@
 #include "kernel/fd.h"
 
 #define PIPE_CAPACITY 4096U
-#define PIPE_READ_WAIT 0U
-#define PIPE_WRITE_WAIT 1U
 
 struct pipe_buffer {
 	uint8_t bytes[PIPE_CAPACITY];
@@ -35,6 +33,5 @@ int pipe_read_to(struct fd_object *object, size_t length, pipe_copy_function cop
 	void *context, size_t *read_length);
 int pipe_write_try(struct fd_object *object, const void *buffer,
 	size_t length, size_t *write_length);
-void *pipe_wait_channel(struct fd_object *object, unsigned int operation);
 
 #endif
