@@ -23,8 +23,27 @@ def types_after_test(offset, value):
     return 0x3f, 0x3f
 
 
+def lower_requirement(words):
+    """Split a 64-bit masked equality into clear/set tests on input bytes."""
+    if len(words) != 5:
+        raise ValueError("expected require ARG MASK VALUE drop_label")
+    arg, mask, value = (int(s, 0) for s in words[1:4])
+    if not 0 <= arg < 6 or not 0 < mask < 1 << 64 or value < 0 or value & ~mask:
+        raise ValueError("invalid argument index, mask or required value")
+    for byte in range(8):
+        for op, bits in [(4, mask & ~value), (5, value)]:
+            selected = (bits >> (byte * 8)) & 255
+            if selected:
+                yield [op, 1 + 8 * arg + byte, selected, words[4]]
+
+
 def assemble(source, ipv4_arp=False):
+    return _assemble(source, ipv4_arp, False)
+
+
+def _assemble(source, ipv4_arp, syscalls):
     labels, code = {}, []
+    arguments = False
     for line, raw in enumerate(source.splitlines(), 1):
         words = raw.partition("#")[0].split()
         if not words:
@@ -34,7 +53,10 @@ def assemble(source, ipv4_arp=False):
             if not name.isidentifier() or name in labels:
                 raise ValueError(f"line {line}: invalid or duplicate label")
             labels[name] = len(code)
-        if words:
+        if syscalls and words[:1] == ["require"]:
+            code.extend(lower_requirement(words))
+            arguments = True
+        elif words:
             code.append(words)
     n = len(code)
     if not 1 <= n <= 128:
@@ -51,6 +73,11 @@ def assemble(source, ipv4_arp=False):
                 op, value, arg = 2, 0, int(length, 0)
             case ["eq", offset, byte, label]:
                 op, value, arg = 3, int(byte, 0), int(offset, 0)
+                if arguments and arg != 0:
+                    raise ValueError(f"pc {pc}: use require to test arguments")
+            case [4 | 5 as op, arg, value, label]:
+                if code[labels.get(label, 0)] != ["drop"] if labels.get(label, n) < n else True:
+                    raise ValueError(f"pc {pc}: requirement must target drop")
             case _:
                 raise ValueError(f"pc {pc}: invalid instruction")
         target = labels.get(label, n)
@@ -82,7 +109,7 @@ def assemble(source, ipv4_arp=False):
     types = [0x3f] + [0] * (n - 1)
     for pc in reversed(order):
         op, value, arg, _ = records[pc]
-        if op == 3 and arg >= minimum[pc]:
+        if op >= 3 and arg >= minimum[pc]:
             raise ValueError(f"pc {pc}: unproved read at offset {arg}")
         if ipv4_arp and op == 1 and (minimum[pc] < 14 or types[pc] & ~3):
             raise ValueError(f"pc {pc}: accept not proved to be IPv4 or ARP")
@@ -90,7 +117,8 @@ def assemble(source, ipv4_arp=False):
         for (dst, bound), mask in zip(edges[pc], allowed):
             minimum[dst] = min(minimum[dst], max(minimum[pc], bound))
             types[dst] |= types[pc] & mask
-    proof = bytearray(b"PCC\x02" if ipv4_arp else b"PCC\x01")
+    magic = b"PSC" if syscalls else b"PCC"
+    proof = bytearray(magic + bytes([2 if arguments or ipv4_arp else 1]))
     for pc, record in enumerate(records):
         proof.extend(struct.pack("<BBHBBH", *record, rank[pc], minimum[pc]))
         if ipv4_arp:
@@ -111,19 +139,37 @@ def assemble_syscalls(source):
                 raise ValueError(f"invalid syscall comparison: {line}")
             words[pos:pos + 2] = ["eq", "0", str(ids[words[pos + 1].upper()])]
         lines.append(" ".join(words))
-    proof = assemble("\n".join(lines))
+    proof = _assemble("\n".join(lines), False, True)
     code = list(struct.iter_unpack("<BBHBBH", proof[4:]))
-    for required in ("EXIT", "EXIT_GROUP", "SIGRETURN"):
+    mandatory = {ids[name]: name for name in ("EXIT", "EXIT_GROUP", "SIGRETURN")}
+    size = 49 if proof[3] == 2 else 1
+    guards = 0
+    for number in range(256):
         pc = 0
+        clear, required = [0] * 6, [0] * 6
         while True:
             op, value, arg, target, _, _ = code[pc]
             if op == 0:
-                raise ValueError(f"policy denies mandatory syscall {required}")
-            if op == 1:
+                if number in mandatory:
+                    raise ValueError(f"policy denies mandatory syscall {mandatory[number]}")
                 break
-            take = 1 < arg if op == 2 else ids[required] == value
+            if op == 1:
+                if not any(a & b for a, b in zip(clear, required)):
+                    guards += sum(bool(a | b) for a, b in zip(clear, required))
+                break
+            if op in (4, 5):
+                if number in mandatory:
+                    raise ValueError(f"policy guards mandatory syscall {mandatory[number]}")
+                index, byte = divmod(arg - 1, 8)
+                bits = clear if op == 4 else required
+                bits[index] |= value << (8 * byte)
+                pc += 1
+                continue
+            take = size < arg if op == 2 else number == value
             pc = target if take else pc + 1
-    return b"PSC\x01" + proof[4:]
+    if guards > 16:
+        raise ValueError("policy requires more than 16 syscall argument guards")
+    return proof
 
 
 def native_object(proof):
