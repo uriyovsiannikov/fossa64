@@ -383,5 +383,7 @@ a foreign interpreter, a corrupted rank, duplicate proofs and a policy
 on the runtime loader. A control image changes only the loader note
 type to verify handling of unrelated notes.
 `make check-pcc-services` exercises real init and svctl with a disposable
-root, including a failed policy reload and a subsequent restart.
+root, including a failed policy reload and a subsequent restart. It also
+denies `map_library` to the console and checks that a child of the static
+rescue shell still has the configured syscall and argument restrictions.
 Use `make -j4 check-pcc-all` to run the full suite including Ethernet.
