@@ -32,7 +32,9 @@ pkg_config_libdir = ['$d/pc', '$d/sysroot/usr/lib/pkgconfig', '$d/sysroot/usr/sh
 c_args = ['-I$d/include', '-I$d/sysroot/usr/include', '-I$d/../../include', '-U__linux__', '-Ulinux', '-U__linux']
 c_link_args = ['-L$d/sysroot/usr/lib', '-Wl,--allow-shlib-undefined']
 CROSS
-meson setup --reconfigure --cross-file cross.ini --prefix=/usr --buildtype=release \
+setup=()
+if [[ -f build-x/meson-private/coredata.dat ]]; then setup+=(--reconfigure); fi
+meson setup "${setup[@]}" --cross-file cross.ini --prefix=/usr --buildtype=release \
     --wrap-mode=nodownload -Dxorg=false -Dxnest=false -Dxvfb=true -Dglx=false \
     -Dglamor=false -Ddrm=false -Ddri1=false -Ddri2=false -Ddri3=false \
     -Dmitshm=false -Dudev=false -Dudev_kms=false -Dhal=false -Dsha1=libcrypto \

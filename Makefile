@@ -68,3 +68,4 @@ include src/user/thirdparty/musl/fossa64/Makefile
 
 include tests/boot.mk
 include src/user/weston/Makefile
+include src/user/xfce/Makefile
