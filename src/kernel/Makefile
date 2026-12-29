@@ -661,8 +661,17 @@ $(BUILD_DIR)/initramfs.cpio: src/tools/packers/mkinitramfs.py $(INITRAMFS_INPUTS
 
 live-iso: $(BUILD_DIR)/opensillicon-live.iso
 
+PCC_SOURCE ?= src/kernel/net/core/ethernet.filter
+.PHONY: pcc-iso pcc-filter
+pcc-iso: $(BUILD_DIR)/opensillicon-pcc.iso
+
+# Reassemble even when switching to an older source with PCC_SOURCE=.
+pcc-filter: $(PCC_SOURCE) src/tools/packers/pcc.py | $(BUILD_DIR)
+	python3 src/tools/packers/pcc.py "$(PCC_SOURCE)" $(BUILD_DIR)/rx.pcc
+
+$(BUILD_DIR)/opensillicon-pcc.iso: pcc-filter $(LIVE_ROOT_IMAGE)
 $(BUILD_DIR)/opensillicon-live.iso: $(LIVE_ROOT_IMAGE)
-$(BUILD_DIR)/opensillicon.iso $(BUILD_DIR)/opensillicon-live.iso: \
+$(BUILD_DIR)/opensillicon.iso $(BUILD_DIR)/opensillicon-live.iso $(BUILD_DIR)/opensillicon-pcc.iso: \
 		$(BUILD_DIR)/kernel.elf $(BUILD_DIR)/initramfs.cpio \
 		src/limine/BOOTX64.EFI src/limine/limine-uefi-cd.bin src/kernel/Makefile
 	@set -eu; tree=$$(mktemp -d '$(ISO_ROOT).XXXXXX'); \
@@ -675,12 +684,17 @@ $(BUILD_DIR)/opensillicon.iso $(BUILD_DIR)/opensillicon-live.iso: \
 	cp $(BUILD_DIR)/initramfs.cpio "$$tree/boot/initramfs.cpio"; \
 	entry() { \
 		printf '/ %s\n    protocol: limine\n    path: boot():/boot/kernel.elf\n    module_path: boot():/boot/initramfs.cpio\n    module_string: initramfs\n    resolution: %s\n' "$$1" "$${3:-1920x1080x32}"; \
-		if [ '$(@F)' = opensillicon-live.iso ]; then \
+		if [ '$(@F)' != opensillicon.iso ]; then \
 			printf '    module_path: boot():/boot/root.img\n    module_string: live-root\n'; \
 		fi; \
 		if [ -n "$$2" ]; then printf '    cmdline: %s\n' "$$2"; fi; \
 	}; \
-	if [ '$(@F)' = opensillicon-live.iso ]; then \
+	if [ '$(@F)' = opensillicon-pcc.iso ]; then \
+		cp '$(LIVE_ROOT_IMAGE)' "$$tree/boot/root.img"; \
+		cp '$(BUILD_DIR)/rx.pcc' "$$tree/boot/rx.pcc"; \
+		{ printf 'timeout: 0\n'; entry 'OpenSillicon Live (PCC)' 'pcc=required'; \
+		  printf '    module_path: boot():/boot/rx.pcc\n    module_string: net/pcc\n'; } > "$$tree/limine.conf"; \
+	elif [ '$(@F)' = opensillicon-live.iso ]; then \
 		cp '$(LIVE_ROOT_IMAGE)' "$$tree/boot/root.img"; \
 		{ printf 'timeout: 10\n'; entry 'OpenSillicon Live' '$(if $(IWL_FW_FILES),iwl-wlan)'; \
 		  if [ -n '$(IWL_FW_FILES)' ]; then \
