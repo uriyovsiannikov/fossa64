@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 
-from pcc import assemble, assemble_syscalls, native_object
+from packers.pcc import assemble, assemble_syscalls, native_object
 
 
 def note(policy, owner=b"Fossa64\0"):

@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from pcc import assemble, assemble_syscalls, native_object
+from packers.pcc import assemble, assemble_syscalls, native_object
 
 
 class ProofTests(unittest.TestCase):

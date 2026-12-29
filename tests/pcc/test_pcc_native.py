@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 
-from pcc import assemble, native_object
+from packers.pcc import assemble, native_object
 
 
 def examples():
