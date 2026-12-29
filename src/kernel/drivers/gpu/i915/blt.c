@@ -78,7 +78,7 @@ i915_blt_begin(struct i915_blt_batch *b, const struct i915_gt_info *gt,
 }
 
 static bool
-emit(struct i915_blt_batch *b, const struct os_framebuffer_damage *r, uint32_t color)
+emit(struct i915_blt_batch *b, const struct os_framebuffer_damage *r, uint32_t color, bool fill)
 {
 	if (!b || !b->ready || b->sealed)
 		return false;
@@ -94,6 +94,17 @@ emit(struct i915_blt_batch *b, const struct os_framebuffer_damage *r, uint32_t c
 	    r->width > b->dst.width - r->x || r->height > b->dst.height - r->y)
 		return false;
 	unsigned start = b->used;
+	if (fill) {
+		if (emit_clear(&rq, b->dst.address, r->height * PAGE_SIZE, color, false))
+			return false;
+		/* Linear FAST_COLOR encodes byte pitch minus one. Retain the
+		 * emitter's MOCS, memory type and aligned destination base. */
+		u32 *cmd = &b->words[start];
+		cmd[1] = (cmd[1] & XY_FAST_COLOR_BLT_MOCS_MASK) | (b->dst.pitch - 1);
+		cmd[2] = (r->y << 16) | r->x;
+		cmd[3] = ((r->y + r->height) << 16) | (r->x + r->width);
+		return true;
+	}
 	if (emit_copy(&rq, b->dst.address, b->src.address, r->height * PAGE_SIZE))
 		return false;
 	/* Replace migration's 4K rows with linear XRGB8888 screen coordinates.
@@ -110,13 +121,39 @@ emit(struct i915_blt_batch *b, const struct os_framebuffer_damage *r, uint32_t c
 bool
 i915_blt_clear(struct i915_blt_batch *b, uint32_t color)
 {
-	return emit(b, NULL, color);
+	return emit(b, NULL, color, true);
+}
+
+bool
+i915_blt_fill(struct i915_blt_batch *b, struct os_framebuffer_damage rect, uint32_t color)
+{
+	return emit(b, &rect, color, true);
 }
 
 bool
 i915_blt_copy(struct i915_blt_batch *b, struct os_framebuffer_damage rect)
 {
-	return emit(b, &rect, 0);
+	return emit(b, &rect, 0, false);
+}
+
+/* The opposite target is the last latched surface. The two private
+ * objects have identical geometry and never overlap, even on a short drag. */
+bool
+i915_blt_move(struct i915_blt_batch *b, struct os_framebuffer_damage r, int16_t dx, int16_t dy)
+{
+	if (!b || (b->dst.address != I915_BLT_DST && b->dst.address != I915_BLT_DST2))
+		return false;
+	int64_t x = (int64_t)r.x - dx, y = (int64_t)r.y - dy;
+	if (x < 0 || y < 0 || x + r.width > b->dst.width || y + r.height > b->dst.height)
+		return false;
+	unsigned start = b->used;
+	if (!i915_blt_copy(b, r))
+		return false;
+	uint32_t *cmd = b->words + start;
+	cmd[6] = ((uint32_t)y << 16) | (uint32_t)x;
+	cmd[7] = b->dst.pitch;
+	cmd[8] = b->dst.address == I915_BLT_DST ? I915_BLT_DST2 : I915_BLT_DST;
+	return true;
 }
 
 bool

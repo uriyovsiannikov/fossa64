@@ -313,7 +313,7 @@ check-i915: | $(BUILD_DIR)
 	$(CC) $(I915_CHECK_FLAGS) $(I915_DIR)/test_blt.c $(I915_DIR)/blt.c $(I915_DIR)/lrc.c -o $(BUILD_DIR)/test-i915-blt
 	$(BUILD_DIR)/test-i915-blt
 	$(CC) $(I915_CHECK_FLAGS) -ffunction-sections -fdata-sections -Wl,--gc-sections \
-		-DKERNEL_SPINLOCK_HOST_TEST $(I915_DIR)/test_scanout.c $(I915_DIR)/blt.c $(I915_DIR)/lrc.c $(I915_DIR)/ppgtt.c $(I915_DIR)/display.c $(I915_DIR)/flip.c $(I915_DIR)/gem.c $(I915_DIR)/kms.c $(I915_DIR)/panel.c $(I915_RECT) $(I915_DIR)/scanout.c $(I915_DIR)/bind.c src/kernel/mm/shm.c \
+		-DKERNEL_SPINLOCK_HOST_TEST $(I915_DIR)/test_scanout.c $(I915_DIR)/cursor.c $(I915_DIR)/blt.c $(I915_DIR)/lrc.c $(I915_DIR)/ppgtt.c $(I915_DIR)/display.c $(I915_DIR)/flip.c $(I915_DIR)/gem.c $(I915_DIR)/kms.c $(I915_DIR)/panel.c $(I915_RECT) $(I915_DIR)/scanout.c $(I915_DIR)/bind.c src/kernel/mm/shm.c \
 		src/kernel/tty/fb/framebuffer_blit.c -o $(BUILD_DIR)/test-i915-scanout
 	$(BUILD_DIR)/test-i915-scanout
 	$(CC) $(I915_CHECK_FLAGS) $(I915_DIR)/test_aux.c $(I915_DIR)/aux.c -o $(BUILD_DIR)/test-i915-aux
@@ -322,7 +322,7 @@ check-i915: | $(BUILD_DIR)
 	$(BUILD_DIR)/test-i915
 	$(CC) $(I915_CHECK_FLAGS) -DKERNEL_SPINLOCK_HOST_TEST -ffunction-sections -Wl,--gc-sections \
 		$(I915_DIR)/test_pci.c $(I915_DIR)/wopcm.c $(I915_DIR)/guc.c $(I915_DIR)/guc_dma.c $(I915_DIR)/guc_ads.c $(I915_DIR)/guc_stage.c $(I915_DIR)/blt.c $(I915_DIR)/lrc.c $(I915_DIR)/ppgtt.c src/kernel/tty/fb/framebuffer_blit.c $(I915_RECT) $(I915_DIR)/bind.c $(I915_DIR)/scanout.c \
-		$(I915_CHECK_SRC) $(I915_DIR)/irq.c $(I915_DIR)/flip.c $(I915_DIR)/frame.c $(I915_DIR)/vbt.c $(I915_DIR)/aux.c $(I915_DIR)/dpcd.c $(I915_DIR)/drm_dp.c src/kernel/drivers/bus/pci/pci.c \
+		$(I915_CHECK_SRC) $(I915_DIR)/irq.c $(I915_DIR)/flip.c $(I915_DIR)/frame.c $(I915_DIR)/cursor.c $(I915_DIR)/vbt.c $(I915_DIR)/aux.c $(I915_DIR)/dpcd.c $(I915_DIR)/drm_dp.c src/kernel/drivers/bus/pci/pci.c \
 		src/kernel/drivers/bus/pci/pci_resource.c -o $(BUILD_DIR)/test-i915-pci
 	$(BUILD_DIR)/test-i915-pci
 	$(BUILD_DIR)/test-i915-pci --synthetic
@@ -376,6 +376,12 @@ check-i915: | $(BUILD_DIR)
 	$(BUILD_DIR)/test-i915-pci --damage-tail
 	$(BUILD_DIR)/test-i915-pci --damage-stall
 	$(BUILD_DIR)/test-i915-pci --bcs-present
+	$(BUILD_DIR)/test-i915-pci --bcs-msi
+	$(BUILD_DIR)/test-i915-pci --frame-auth-loss
+	$(BUILD_DIR)/test-i915-pci --frame-stall
+	$(BUILD_DIR)/test-i915-pci --frame-reset
+	$(BUILD_DIR)/test-i915-pci --frame-short
+	$(BUILD_DIR)/test-i915-pci --frame-close-timeout
 	$(BUILD_DIR)/test-i915-pci --flip
 	$(BUILD_DIR)/test-i915-pci --irq-timeout
 	$(BUILD_DIR)/test-i915-pci --irq-loss
@@ -598,7 +604,7 @@ KERNEL_OBJECTS := $(BUILD_DIR)/main.o $(BUILD_DIR)/boot.o $(BUILD_DIR)/boot_entr
 	$(BUILD_DIR)/ioapic.o $(BUILD_DIR)/reset.o $(BUILD_DIR)/ahci.o $(BUILD_DIR)/nvme.o $(BUILD_DIR)/block.o \
 	$(BUILD_DIR)/block_silliconfs.o $(BUILD_DIR)/gpt.o $(BUILD_DIR)/root_device.o $(BUILD_DIR)/mount.o \
 	$(BUILD_DIR)/pci.o $(BUILD_DIR)/pci_resource.o $(BUILD_DIR)/dma.o \
-	$(BUILD_DIR)/i915_wopcm.o $(BUILD_DIR)/i915_guc_stage.o $(BUILD_DIR)/i915_guc_ads.o $(BUILD_DIR)/i915_guc_dma.o $(BUILD_DIR)/i915_guc.o $(BUILD_DIR)/i915_lrc.o $(BUILD_DIR)/i915_ppgtt.o $(BUILD_DIR)/i915_blt.o $(BUILD_DIR)/i915_gt.o $(BUILD_DIR)/i915_kms.o $(BUILD_DIR)/i915_gem.o $(BUILD_DIR)/i915_drm_rect.o $(BUILD_DIR)/i915_drm_dp.o $(BUILD_DIR)/i915_dpcd.o $(BUILD_DIR)/i915_aux.o $(BUILD_DIR)/i915_display.o $(BUILD_DIR)/i915_vbt.o $(BUILD_DIR)/i915_frame.o $(BUILD_DIR)/i915_link.o $(BUILD_DIR)/i915_panel.o $(BUILD_DIR)/i915_ggtt.o $(BUILD_DIR)/i915_scanout.o $(BUILD_DIR)/i915_irq.o $(BUILD_DIR)/i915_flip.o $(BUILD_DIR)/i915_bind.o $(BUILD_DIR)/i915_pci.o \
+	$(BUILD_DIR)/i915_wopcm.o $(BUILD_DIR)/i915_guc_stage.o $(BUILD_DIR)/i915_guc_ads.o $(BUILD_DIR)/i915_guc_dma.o $(BUILD_DIR)/i915_guc.o $(BUILD_DIR)/i915_lrc.o $(BUILD_DIR)/i915_ppgtt.o $(BUILD_DIR)/i915_blt.o $(BUILD_DIR)/i915_gt.o $(BUILD_DIR)/i915_kms.o $(BUILD_DIR)/i915_gem.o $(BUILD_DIR)/i915_drm_rect.o $(BUILD_DIR)/i915_drm_dp.o $(BUILD_DIR)/i915_dpcd.o $(BUILD_DIR)/i915_aux.o $(BUILD_DIR)/i915_display.o $(BUILD_DIR)/i915_vbt.o $(BUILD_DIR)/i915_frame.o $(BUILD_DIR)/i915_cursor.o $(BUILD_DIR)/i915_link.o $(BUILD_DIR)/i915_panel.o $(BUILD_DIR)/i915_ggtt.o $(BUILD_DIR)/i915_scanout.o $(BUILD_DIR)/i915_irq.o $(BUILD_DIR)/i915_flip.o $(BUILD_DIR)/i915_bind.o $(BUILD_DIR)/i915_pci.o \
 	$(BUILD_DIR)/nouveau_device.o $(BUILD_DIR)/nouveau_pci.o \
 	$(BUILD_DIR)/nouveau_bios.o $(BUILD_DIR)/nouveau_bios_shadow.o \
 	$(BUILD_DIR)/nouveau_edid.o $(BUILD_DIR)/nouveau_ddc.o $(BUILD_DIR)/nouveau_ddc_pci.o \

@@ -59,3 +59,38 @@ void __wrap_i915_vblank_watchdog(void)
 	drm_vblank_signal(true, ++test_sequence, timer_monotonic_ns());
 }
 #endif
+
+#ifndef TEST_FLIP_EVENTS
+#include "abi/drm.h"
+#include "kernel/errno.h"
+#include "kernel/framebuffer_device.h"
+#include "kernel/shm.h"
+#include "kernel/vmm.h"
+#include "blt.h"
+
+/* Test-only CPU reference for the 1024x768 QEMU output. Keep the
+ * compositor's deferred pixels untouched, as the real BCS path does. */
+int __wrap_i915_compose(const struct shm_object *src, const struct os_framebuffer_present *update,
+    const struct os_drm_compose *plan)
+{
+	if (update->pitch != SHM_PAGE_SIZE || src->page_count != 768 ||
+	    !i915_partition_valid(plan, 1024, 768))
+		return -EINVAL;
+	struct shm_object *out;
+	if (!shm_object_create(768, &out))
+		return -ENOMEM;
+	uint64_t base = vmm_hhdm_offset();
+	for (unsigned i = 0; i < plan->count; i++) {
+		const struct drm_clip_rect *r = &plan->boxes[i];
+		for (unsigned y = r->y1; y < r->y2; y++) {
+			uint32_t *dst = (void *)(base + out->pages[y]);
+			const uint32_t *row = (void *)(base + src->pages[y]);
+			for (unsigned x = r->x1; x < r->x2; x++)
+				dst[x] = i < plan->fills ? plan->color : row[x];
+		}
+	}
+	int rc = framebuffer_device_present_object(update, out);
+	shm_object_release(out);
+	return rc;
+}
+#endif

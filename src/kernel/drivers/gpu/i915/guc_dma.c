@@ -35,10 +35,13 @@ i915_guc_dma_build(struct i915_guc_dma *uncore, const struct i915_guc_info *g,
 	*uncore = (struct i915_guc_dma){0};
 	/* Model the root GT slot in a 4 GiB GGTT. Reserve the low 8 MiB
 	 * even on platforms with a smaller firmware partition. */
-	if ((fw_addr | rsa_addr) & 4095U || fw_addr != ARL_GUC_FW_BASE ||
+	if ((fw_addr | rsa_addr) & 4095U || fw_addr < (8U << 20) ||
 	    rsa_addr < (8U << 20) || rsa_addr > fw_addr - 4096U ||
 	    g->signature_bytes != 384 || g->dma_bytes <= sizeof(struct uc_css_header) ||
 	    (g->dma_bytes & 3) || g->dma_bytes > (2U << 20) - g->signature_bytes)
+		return false;
+	unsigned pages = (g->dma_bytes + g->signature_bytes + 4095U) / 4096U;
+	if (!arl_guc_fw_range(fw_addr / 4096U - 1, pages + 2))
 		return false;
 
 	struct intel_uc_fw image = {

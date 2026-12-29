@@ -203,7 +203,7 @@ verify_data(const struct i915_buffer *pool, const struct i915_buffer *data,
 	return !table(pool, DIRECTORY)[dir + (data->pinned + ENTRIES - 1) / ENTRIES];
 }
 
-/* One immutable address space per boot. Both scanout targets have distinct
+/* One immutable address space per context. Both scanout targets have distinct
  * addresses, so alternating planes never requires changing a live PTE. */
 bool
 i915_present_map(struct i915_buffer *pool, const struct i915_buffer *src,
@@ -214,7 +214,7 @@ i915_present_map(struct i915_buffer *pool, const struct i915_buffer *src,
 	unsigned count = DATA_PTS;
 	for (unsigned i = 0; i < 3; i++) {
 		const struct i915_buffer *b = buffers[i];
-		if (!b->object || !b->pinned || b->pinned > 8192 ||
+		if ((i && b->imported) || !b->object || !b->pinned || b->pinned > 8192 ||
 		    b->pinned != b->object->page_count || b->pitch != src->pitch ||
 		    b->height != src->height || b->pinned != src->pinned)
 			return false;

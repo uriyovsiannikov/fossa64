@@ -437,7 +437,10 @@ info_i915(struct kernel_info_report *node)
 	    !append_text(node, g->reset_status) || !append_text(node, "\n")))
 		return -EINVAL;
 	if (g->pin_status && (!append_text(node, "GuC memory: ") ||
-	    !append_text(node, g->pin_status) || !append_text(node, "\n")))
+	    !append_text(node, g->pin_status) ||
+	    (g->staged && (!append_text(node, " fw_page=") || !append_u64(node, g->fw_base / 4096) ||
+	    !append_text(node, " ads_page=") || !append_u64(node, g->ads_base / 4096))) ||
+	    !append_text(node, "\n")))
 		return -EINVAL;
 	if (g->upload_status && (!append_text(node, "GuC upload: ") ||
 	    !append_text(node, g->upload_status) || !append_text(node, "\n")))
@@ -476,6 +479,7 @@ info_i915(struct kernel_info_report *node)
 	    (!append_text(node, "pipe A vblank MSI: ") ||
 	    !append_text(node, enabled ? "enabled" : "off") ||
 	    !append_text(node, " interrupts=") || !append_u64(node, vblanks) ||
+	    !append_text(node, " (") || !append_text(node, i915_vblank_status()) || !append_text(node, ")") ||
 	    !append_text(node, "\n")))
 		return -EINVAL;
 	struct i915_flip_stats stats;
@@ -489,7 +493,51 @@ info_i915(struct kernel_info_report *node)
 	    (stats.bcs && (!append_text(node, " BCS0 completed=") ||
 	    !append_u64(node, stats.bcs_completed) ||
 	    (stats.copy_error && (!append_text(node, " copy_error=") ||
-	    !append_text(node, stats.copy_error))))) ||
+	    !append_text(node, stats.copy_error))) ||
+	    !append_text(node, "\npipe A intervals: one=") || !append_u64(node, stats.one_period) ||
+	    !append_text(node, " two=") || !append_u64(node, stats.two_periods) ||
+	    !append_text(node, " other=") || !append_u64(node, stats.other_gaps) ||
+	    (stats.sampled && (!append_text(node, "\npipe A avg_us: samples=") ||
+	    !append_u64(node, stats.sampled) || !append_text(node, " outside=") ||
+	    !append_u64(node, stats.outside_ns / stats.sampled / 1000) ||
+	    !append_text(node, " guard=") || !append_u64(node, stats.guard_ns / stats.sampled / 1000) ||
+	    !append_text(node, " stage=") || !append_u64(node, stats.stage_ns / stats.sampled / 1000) ||
+	    !append_text(node, " submit=") || !append_u64(node, stats.submit_ns / stats.sampled / 1000) ||
+	    !append_text(node, " overlap=") || !append_u64(node, stats.overlap_ns / stats.sampled / 1000) ||
+	    !append_text(node, " wait=") || !append_u64(node, stats.wait_ns / stats.sampled / 1000) ||
+	    !append_text(node, " latch=") || !append_u64(node, stats.latch_ns / stats.sampled / 1000))) ||
+	    (!append_text(node, "\nBCS0 contexts: opened=") ||
+	    !append_u64(node, stats.registrations) || !append_text(node, " updates=") ||
+	    !append_u64(node, stats.updates) || !append_text(node, " wraps=") ||
+	    !append_u64(node, stats.wraps) || !append_text(node, " closed=") ||
+	    !append_u64(node, stats.retirements)) ||
+	    !append_text(node, "\nBCS0 staging: cpu_bytes=") ||
+	    !append_u64(node, stats.upload_bytes) || !append_text(node, " direct_bytes=") ||
+	    !append_u64(node, stats.direct_bytes) || !append_text(node, " seeds=") ||
+	    !append_u64(node, stats.staging_seeds) ||
+	    !append_text(node, " fills=") || !append_u64(node, stats.fill_rects) ||
+	    !append_text(node, " fill_pixels=") || !append_u64(node, stats.fill_pixels) ||
+	    !append_text(node, " direct_fills=") || !append_u64(node, stats.direct_fills) ||
+	    !append_text(node, " move_pixels=") || !append_u64(node, stats.move_pixels) ||
+	    (stats.cursor_status && (!append_text(node, "\npipe A cursor: ") ||
+	    !append_text(node, stats.cursor_status) || !append_text(node, " moves=") ||
+	    !append_u64(node, stats.cursor_moves) || !append_text(node, " images=") ||
+	    !append_u64(node, stats.cursor_images) || !append_text(node, " buf=0x") ||
+	    !append_hex(node, stats.cursor_buf, 8) || !append_text(node, " wm=0x") ||
+	    !append_hex(node, stats.cursor_wm, 8))) ||
+	    (stats.guc.polls && (!append_text(node, "\nGuC before frame: reset=0x") ||
+	    !append_hex(node, stats.guc.reset, 8) || !append_text(node, " DMA=0x") ||
+	    !append_hex(node, stats.guc.dma, 8) || !append_text(node, " status=0x") ||
+	    !append_hex(node, stats.guc.status, 8) || !append_text(node, " polls=") ||
+	    !append_u64(node, stats.guc.polls))) ||
+	    (stats.guc.phase && (!append_text(node, "\nGuC G2H phase=") ||
+	    !append_text(node, stats.guc.phase) || !append_text(node, " head/tail=") ||
+	    !append_u64(node, stats.guc.head) || !append_text(node, "/") ||
+	    !append_u64(node, stats.guc.tail) || !append_text(node, " header=0x") ||
+	    !append_hex(node, stats.guc.header, 8) || !append_text(node, " HXG=0x") ||
+	    !append_hex(node, stats.guc.hxg, 8) || !append_text(node, " data=0x") ||
+	    !append_hex(node, stats.guc.data, 8) || !append_text(node, " notices=") ||
+	    !append_u64(node, stats.guc.notices))))) ||
 	    !append_text(node, "\n")))
 		return -EINVAL;
 	if (s->vbt.version) {
@@ -601,6 +649,13 @@ info_i915(struct kernel_info_report *node)
 	    !append_u64(node, !!m->candidate[0] + !!m->candidate[1]) ||
 	    !append_text(node, " nonzero_windows=") ||
 	    !append_u64(node, m->uninitialized_windows) || !append_text(node, "\n")))
+		return -EINVAL;
+	if (m->mapped_pages && (!append_text(node, "GGTT profile=") ||
+	    !append_u64(node, m->scanout_profile) || !append_text(node, " malformed=") ||
+	    !append_u64(node, m->malformed_pages) || !append_text(node, " guarded=") ||
+	    !append_u64(node, m->guarded_runs) || !append_text(node, " longest=") ||
+	    !append_u64(node, m->longest_eligible) || !append_text(node, " need=") ||
+	    !append_u64(node, s->verified_pages + 2) || !append_text(node, "\n")))
 		return -EINVAL;
 	if (m->mapped_pages && !m->opaque_local_pages &&
 	    (!append_text(node, "DSM referenced_pages=") ||

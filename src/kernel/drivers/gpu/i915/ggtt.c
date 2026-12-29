@@ -171,19 +171,30 @@ malformed(uint64_t pte)
 	return (pte & PTE_ADDR) >= ((pte & PTE_LOCAL) ? DSM_BASE + (128ULL << 20) : 64ULL << 30);
 }
 
-#define FW_GUARD (ARL_GUC_FW_BASE / 4096U - 1)
-#define RSA_GUARD (I915_GUC_ADS_BASE / 4096U - I915_GUC_LOG_PAGES - 2)
-static uint64_t fw_saved[514], rsa_saved[ARL_GUC_END_PAGE - RSA_GUARD];
+#define FW_GUARD ARL_GUC_FW_GUARD
+#define RSA_GUARD ARL_GUC_RSA_GUARD
+_Static_assert(RSA_GUARD == I915_GUC_ADS_BASE / 4096U - I915_GUC_LOG_PAGES - 2,
+    "PCI and GuC data reservations must agree");
+static uint64_t fw_saved[ARL_GUC_FW_COUNT], rsa_saved[ARL_GUC_END_PAGE - RSA_GUARD];
+static uint64_t alt_saved[ARL_GUC_ALT_END - ARL_GUC_ALT_FIRST];
 static uint64_t plane_saved[2][8194];
 static uint32_t plane_guard[2];
+static uint64_t cursor_saved[I915_CURSOR_ENTRIES];
+static uint32_t cursor_guard;
 
 const uint64_t *
 i915_window_snapshot(unsigned first, size_t count)
 {
-	if (first == FW_GUARD && count <= sizeof(fw_saved) / 8)
-		return fw_saved;
-	if (first == RSA_GUARD && count <= sizeof(rsa_saved) / 8)
-		return rsa_saved;
+	if (first && first == cursor_guard && count == I915_CURSOR_ENTRIES)
+		return cursor_saved;
+	if (first >= ARL_GUC_ALT_FIRST && first < ARL_GUC_ALT_END &&
+	    count <= ARL_GUC_ALT_END - first)
+		return &alt_saved[first - ARL_GUC_ALT_FIRST];
+	if (first >= FW_GUARD && first < FW_GUARD + ARL_GUC_FW_COUNT &&
+	    count <= FW_GUARD + ARL_GUC_FW_COUNT - first)
+		return &fw_saved[first - FW_GUARD];
+	if (first >= RSA_GUARD && first < ARL_GUC_END_PAGE && count <= ARL_GUC_END_PAGE - first)
+		return &rsa_saved[first - RSA_GUARD];
 	for (unsigned i = 0; i < 2; i++)
 		if (first && first == plane_guard[i] && count <= 8194)
 			return plane_saved[i];
@@ -203,6 +214,9 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 	    s->gt.step == 4 && !s->gt.estimated && s->surface == 0xfe600000 &&
 	    s->pitch == 12480 && s->height == 2080 && s->verified_pages == 6338 &&
 	    s->stolen_bytes == (128ULL << 20) && s->reserved_bytes == (4ULL << 20);
+	unsigned next_plane = 65536, tail_run = 0;
+	cursor_guard = 0;
+	result->scanout_profile = profile;
 	plane_guard[0] = plane_guard[1] = 0;
 	uint32_t first = s->surface / PAGE_BYTES;
 	uint32_t pages = s->stolen_bytes / PAGE_BYTES;
@@ -231,15 +245,34 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 				 * exactly, rejecting all other non-malformed entries. */
 				bool eligible = !pte || invalid;
 				uint64_t original = eligible ? pte : UINT64_MAX;
+				if (index >= ARL_GUC_ALT_FIRST && index < ARL_GUC_ALT_END)
+					alt_saved[index - ARL_GUC_ALT_FIRST] = original;
 				if (index >= FW_GUARD && index - FW_GUARD < sizeof(fw_saved) / 8)
 					fw_saved[index - FW_GUARD] = original;
 				if (index >= RSA_GUARD && index < ARL_GUC_END_PAGE)
 					rsa_saved[index - RSA_GUARD] = original;
-				if (saved < 2 && eligible && index >= 65536 && index < 524288 &&
-				    (index < ARL_GUC_FIRST_PAGE || index >= ARL_GUC_END_PAGE) &&
-				    (streak || !(index % 512))) {
+				/* Use only spare PTEs in the last GSM page already leased
+				 * for a primary surface. Never displace a scanout candidate. */
+				if (saved && !cursor_guard && index < next_plane) {
+					if (!eligible)
+						tail_run = 0;
+					else {
+						cursor_saved[tail_run++] = pte;
+						if (tail_run == I915_CURSOR_ENTRIES)
+							cursor_guard = index + 1 - tail_run;
+					}
+				} else
+					tail_run = 0;
+				if (saved < 2 && eligible && index >= next_plane && index < 524288 &&
+				    (index < ARL_GUC_FIRST_PAGE || index >= ARL_GUC_END_PAGE)) {
 					plane_saved[saved][streak++] = pte;
+					if (streak > result->longest_eligible)
+						result->longest_eligible = streak;
 					if (streak == s->verified_pages + 2) {
+						/* Guards may start mid-page. Never share a GSM
+						 * page between independent writable leases. */
+						next_plane = (index + 512U) & ~511U;
+						result->guarded_runs = saved + 1;
 						plane_guard[saved++] = index + 1 - streak;
 						streak = 0;
 					}
@@ -307,6 +340,7 @@ scan_entries(const struct pci_device_lease *claim, const struct pci_bar_resource
 	    result->mapped_pages > 480000 && result->mapped_pages < 570000 &&
 	    result->opaque_local_pages > 220000 && result->opaque_local_pages < 290000) {
 		result->uninitialized_windows = true;
+		result->cursor_guard = cursor_guard;
 		for (unsigned i = 0; i < 2; i++)
 			result->candidate[i] = plane_guard[i] + 1;
 	}

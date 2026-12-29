@@ -46,7 +46,8 @@ struct intel_uncore {
 	const struct pci_device_lease *owner;
 	const struct pci_bar_resource *bar;
 	bool authenticated, retired;
-	u32 frame_seqno, sent, received;
+	u32 frame_seqno, completed_seqno, slot, sent, received;
+	u64 frame_root;
 	u16 fence;
 	volatile u32 *reset_request, *write_regs, *pm;
 	const struct i915_guc_upload *upload;
@@ -257,16 +258,65 @@ reset_idle_guc(struct intel_uncore *uc, struct i915_guc_info *g)
 #include "guc_ct.h"
 #include "upstream/drivers/gpu/drm/i915/gt/uc/abi/guc_klvs_abi.h.inc"
 
+enum ct_state {
+	CT_READY, CT_PENDING, CT_RESET, CT_DMA, CT_INVALID, CT_AUTH_FAILED, CT_FAILED
+};
+
+static enum ct_state
+ct_sample(struct intel_uncore *uc, struct i915_frame_probe *p)
+{
+	bool success = false;
+	p->polls++;
+	p->dma = p->status = UINT32_MAX; /* Not sampled after an earlier failure. */
+	p->reset = *uc->reset;
+	if (p->reset)
+		return CT_RESET;
+	p->dma = intel_uncore_read(uc, DMA_CTRL);
+	if (uc->invalid)
+		return CT_INVALID;
+	if (p->dma)
+		return CT_DMA;
+	bool done = guc_load_done(uc, &p->status, &success);
+	if (uc->invalid)
+		return CT_INVALID;
+	if (p->status & GS_MIA_IN_RESET)
+		return CT_RESET;
+	if ((p->status & GS_AUTH_STATUS_MASK) != GS_AUTH_STATUS_GOOD ||
+	    REG_FIELD_GET(GS_BOOTROM_MASK, p->status) == INTEL_BOOTROM_STATUS_RSA_FAILED)
+		return CT_AUTH_FAILED;
+	if (!done)
+		return CT_PENDING;
+	return success ? CT_READY : CT_FAILED;
+}
+
 static bool
 ct_ready(struct intel_uncore *uc)
 {
-	u32 status;
-	bool success = false;
-	return !*uc->reset && !intel_uncore_read(uc, DMA_CTRL) &&
-	    guc_load_done(uc, &status, &success) && success && !uc->invalid &&
-	    !(status & GS_MIA_IN_RESET) &&
-	    (status & GS_AUTH_STATUS_MASK) == GS_AUTH_STATUS_GOOD &&
-	    REG_FIELD_GET(GS_BOOTROM_MASK, status) != INTEL_BOOTROM_STATUS_RSA_FAILED;
+	struct i915_frame_probe p = {0};
+	return ct_sample(uc, &p) == CT_READY;
+}
+
+/* Forcewake acknowledgement alone does not establish GuC readiness.
+ * Only wait before submission, while authenticated and with DMA idle.
+ * Never retry a command or attempt a reset with live scanout mappings. */
+static const char *
+frame_ready(struct intel_uncore *uc, struct i915_frame_probe *p)
+{
+	*p = (struct i915_frame_probe){0};
+	uint64_t start = timer_monotonic_ns();
+	do {
+		switch (ct_sample(uc, p)) {
+		case CT_READY: return NULL;
+		case CT_RESET: return "GT or GuC reset before frame";
+		case CT_DMA: return "GuC DMA busy before frame";
+		case CT_INVALID: return uc->lost ? "frame forcewake lost" : "invalid frame MMIO";
+		case CT_AUTH_FAILED: return "GuC authentication lost before frame";
+		case CT_FAILED: return "GuC firmware fault before frame";
+		case CT_PENDING: break;
+		}
+		__asm__ volatile ("pause");
+	} while (p->polls < 100000 && timer_monotonic_ns() - start < 2000000ULL);
+	return "GuC ready timeout before frame";
 }
 
 /* Boot has a single mailbox owner and holds both forcewake domains.
@@ -398,7 +448,7 @@ bcs_wait_copy(struct intel_uncore *uc, struct i915_guc_info *g)
 			g->copies_verified++;
 			return seqno == 1 ? "4096 bytes verified" : "damage verified";
 		}
-		if (seqno != g->copies_verified)
+		if (seqno != (uc->frame_seqno ? uc->completed_seqno : g->copies_verified))
 			return "unexpected completion value";
 		if (timer_monotonic_ns() - start >= 100000000ULL)
 			break;
@@ -469,16 +519,166 @@ bcs_arbitration(struct intel_uncore *uc)
 	return pci_mmio_release(&lease) && ok;
 }
 
+/* A tail snapshot can contain multiple messages. Validate the entire
+ * snapshot before publishing a new head. Only log flush notifications
+ * are unsolicited here (logging and relay disabled). Never treat one
+ * as a scheduling acknowledgement or consume an unknown event. */
+static const char *
+context_events(struct intel_uncore *uc, struct i915_frame_probe *probe,
+    const char *phase, u32 read, u32 tail, u32 expected, bool *done, u32 *notices)
+{
+	*done = false;
+	*notices = 0;
+	while (read != tail) {
+		u32 available = (tail + G2H_WORDS - read) % G2H_WORDS;
+		ct_sync(g2h_word(uc->pool, read));
+		u32 header = *g2h_word(uc->pool, read);
+		u32 len = header & GUC_CTB_MSG_0_NUM_DWORDS;
+		u32 event = 0, data = 0;
+		if (available >= 2 && len) {
+			ct_sync(g2h_word(uc->pool, read + 1));
+			event = *g2h_word(uc->pool, read + 1);
+		}
+		if (available >= 3 && len >= 2) {
+			ct_sync(g2h_word(uc->pool, read + 2));
+			data = *g2h_word(uc->pool, read + 2);
+		}
+		if (probe) {
+			probe->phase = phase;
+			probe->head = read;
+			probe->tail = tail;
+			probe->header = header;
+			probe->hxg = event;
+			probe->data = data;
+		}
+		if (!len || len >= available ||
+		    (header & (GUC_CTB_MSG_0_FORMAT | GUC_CTB_MSG_0_RESERVED)))
+			return "invalid context message length or format";
+		u32 action = event & GUC_HXG_EVENT_MSG_0_ACTION;
+		bool valid = (event & GUC_HXG_MSG_0_ORIGIN) &&
+		    REG_FIELD_GET(GUC_HXG_MSG_0_TYPE, event) == GUC_HXG_TYPE_EVENT;
+		if (valid && action == INTEL_GUC_ACTION_NOTIFY_FLUSH_LOG_BUFFER_TO_FILE &&
+		    len == 1 && probe) {
+			if (++*notices > 8 - probe->notices)
+				return "too many GuC log notifications";
+		} else {
+			bool schedule = expected == INTEL_GUC_ACTION_SCHED_CONTEXT_MODE_DONE;
+			u32 payload = schedule ? G2H_LEN_DW_SCHED_CONTEXT_MODE_SET :
+			    G2H_LEN_DW_DEREGISTER_CONTEXT;
+			if (valid && action == INTEL_GUC_ACTION_CONTEXT_RESET_NOTIFICATION)
+				return "GuC context reset";
+			if (valid && action == INTEL_GUC_ACTION_ENGINE_FAILURE_NOTIFICATION)
+				return "GuC engine failure";
+			if (!expected || *done)
+				return "unexpected context message";
+			if (!valid || action != expected || len != 1 + payload || data != 1)
+				return schedule ? "invalid scheduling event" : "invalid deregistration event";
+			*done = true;
+		}
+		read = (read + 1 + len) % G2H_WORDS;
+	}
+	return NULL;
+}
+
+/* Write only the next pair of cache lines. The previous request may
+ * still be executing its interrupt and arbitration epilogue. */
+static bool
+advance_frame(struct intel_uncore *uc)
+{
+	volatile u32 *regs = bcs_page(uc->pool, I915_BCS_DATA_PAGES + I915_LRC_REGS);
+	u32 *ring = (u32 *)bcs_page(uc->pool, I915_BCS_DATA_PAGES + I915_LRC_RING);
+	unsigned next = (uc->slot + 1) % I915_FRAME_SLOTS;
+	ct_sync(regs);
+	if (regs[CTX_RING_TAIL] != uc->slot * I915_FRAME_STRIDE + I915_BCS_FIRST_TAIL ||
+	    bcs_seqno(uc->pool) != uc->completed_seqno ||
+	    !i915_lrc_frame_slot(ring, uc->upload->bcs_lrc, next, uc->frame_seqno))
+		return false;
+	for (unsigned i = 0; i < I915_FRAME_STRIDE; i += 64)
+		ct_sync(ring + (next * I915_FRAME_STRIDE + i) / sizeof(u32));
+	regs[CTX_RING_TAIL] = next * I915_FRAME_STRIDE + I915_BCS_FIRST_TAIL;
+	ct_sync(regs);
+	uc->slot = next;
+	return true;
+}
+
+enum context_op { BOOT_TRIAL, OPEN_FRAME, NEXT_FRAME, CLOSE_FRAMES };
+
+enum { REGISTER, ENABLE, UPDATE1, UPDATE2, DISABLE, DEREGISTER };
+static const char *const phases[] = {"register", "enable", "update1", "update2", "disable", "deregister"};
+
+struct context_request {
+	volatile struct guc_ct_buffer_desc *tx, *rx;
+	u32 previous, cursor, read;
+	unsigned phase;
+	uint64_t start;
+};
+
+/* Single BSP owner. These descriptors belong to the retained CT pool. */
+static struct context_request live_request;
+
+static const char *
+wait_context(struct intel_uncore *uc, struct i915_frame_probe *probe,
+    struct context_request *request)
+{
+	volatile struct guc_ct_buffer_desc *tx = request->tx, *rx = request->rx;
+	u32 previous = request->previous, cursor = request->cursor, read = request->read;
+	unsigned phase = request->phase;
+	uint64_t start = request->start;
+	bool schedule = phase == ENABLE || phase == DISABLE;
+	bool update = phase == UPDATE1 || phase == UPDATE2;
+	for (unsigned poll = 0; ; poll++) {
+		if (!ct_ready(uc))
+			return "GT changed during context request";
+		ct_sync(tx);
+		ct_sync(rx);
+		u32 head = tx->head, tail = rx->tail;
+		if (tx->status || rx->status || tx->tail != cursor ||
+		    (head != previous && head != cursor) || rx->head != read ||
+		    tail >= 4 * SZ_4K / sizeof(u32))
+			return "invalid context descriptor";
+		if (tail != read) {
+			u32 expected = schedule ? INTEL_GUC_ACTION_SCHED_CONTEXT_MODE_DONE :
+			    phase == DEREGISTER ? INTEL_GUC_ACTION_DEREGISTER_CONTEXT_DONE : 0;
+			bool done;
+			u32 notices;
+			const char *error = context_events(uc, probe, phases[phase], read, tail,
+			    expected, &done, &notices);
+			if (error)
+				return error;
+			if (!done || head == cursor) {
+				read = tail;
+				rx->head = read;
+				ct_sync(rx);
+				if (probe)
+					probe->notices += notices;
+				if (done)
+					break;
+			}
+		}
+		if ((phase == REGISTER || update) && head == cursor)
+			break;
+		if (poll >= 2000000 || timer_monotonic_ns() - start >= 100000000ULL) {
+			static const char *const errors[] = {"registration timeout",
+			    "enable timeout", "update timeout", "update timeout", "disable timeout", "deregistration timeout"};
+			return errors[phase];
+		}
+		__asm__ volatile ("pause");
+	}
+	request->read = read;
+	return NULL;
+}
+
 /* One outstanding fast request. Registration has no reply. For a single
  * LRC with a populated ring, MODE_SET(ENABLE) also submits the batch.
  * Requests and events span at most two lines each, including ring wrap. */
 static const char *
-bcs_register_trial(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *notify,
+bcs_exchange(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *notify,
     volatile struct guc_ct_buffer_desc *tx, volatile struct guc_ct_buffer_desc *rx,
-    volatile u32 *send)
+    volatile u32 *send, struct i915_frame_probe *probe, enum context_op op)
 {
-	enum { REGISTER, ENABLE, UPDATE1, UPDATE2, DISABLE, DEREGISTER };
-	bool frame = uc->frame_seqno != 0;
+	bool frame = op != BOOT_TRIAL;
+	unsigned first_phase = op == NEXT_FRAME ? UPDATE1 : op == CLOSE_FRAMES ? DISABLE : REGISTER;
+	unsigned last_phase = op == OPEN_FRAME ? ENABLE : op == NEXT_FRAME ? UPDATE1 : DEREGISTER;
 	uc->retired = false;
 	u16 fence = frame ? uc->fence : 2;
 	bool copy = uc->upload->copy_bcs;
@@ -487,14 +687,14 @@ bcs_register_trial(struct intel_uncore *uc, struct i915_guc_info *g, volatile u3
 	if (!frame && copy && (uc->pool->pinned < I915_GUC_CT_PAGES + I915_BCS_PAGES ||
 	    bcs_seqno(uc->pool) || !bcs_data_matches(uc->pool, 0)))
 		return "copy preflight failed";
-	if (copy && !bcs_arbitration(uc))
+	if (first_phase == REGISTER && copy && !bcs_arbitration(uc))
 		return "BCS0 arbitration unavailable";
-	for (unsigned phase = REGISTER; phase <= DEREGISTER; phase++) {
+	for (unsigned phase = first_phase; phase <= last_phase; phase++) {
 		if (!frame && phase == REGISTER)
 			klog("i915: BCS0 registering context\n");
 		bool schedule = phase == ENABLE || phase == DISABLE;
 		bool update = phase == UPDATE1 || phase == UPDATE2;
-		if (update && (frame || !uc->upload->damage_bcs || g->copies_verified != phase - ENABLE))
+		if (update && !frame && (!uc->upload->damage_bcs || g->copies_verified != phase - ENABLE))
 			continue;
 		if (schedule && !copy)
 			continue;
@@ -502,8 +702,23 @@ bcs_register_trial(struct intel_uncore *uc, struct i915_guc_info *g, volatile u3
 		ct_sync(rx);
 		if (!pci_arl_p_display_current(uc->owner) || !ct_ready(uc) ||
 		    tx->status || rx->status || tx->head != previous ||
-		    tx->tail != previous || rx->head != read || rx->tail != read)
+		    tx->tail != previous || rx->head != read)
 			return "context queues changed";
+		u32 pending = rx->tail;
+		if (pending >= G2H_WORDS)
+			return "invalid pending context tail";
+		if (pending != read) {
+			bool done;
+			u32 notices;
+			const char *error = context_events(uc, probe, phases[phase], read, pending, 0, &done, &notices);
+			if (error)
+				return error;
+			read = pending;
+			rx->head = read;
+			ct_sync(rx);
+			if (probe)
+				probe->notices += notices;
+		}
 		if (phase == REGISTER && frame) {
 			if (!++fence)
 				fence = 1;
@@ -525,7 +740,9 @@ bcs_register_trial(struct intel_uncore *uc, struct i915_guc_info *g, volatile u3
 				return "context encoding failed";
 			ct_sync(send + previous);
 			ct_sync(send + (cursor + I915_H2G_WORDS - 1) % I915_H2G_WORDS);
-			if (update && !bcs_advance(uc, g->copies_verified)) {
+			if (update && frame && !advance_frame(uc))
+				return "display ring advance failed";
+			if (update && !frame && !bcs_advance(uc, g->copies_verified)) {
 				g->copy_status = "ring advance failed";
 				cursor = previous;
 				phase = UPDATE2;
@@ -547,59 +764,28 @@ bcs_register_trial(struct intel_uncore *uc, struct i915_guc_info *g, volatile u3
 		ct_sync(tx);
 		*notify = GUC_SEND_TRIGGER;
 		uint64_t start = timer_monotonic_ns();
-		for (unsigned poll = 0; ; poll++) {
-			if (!ct_ready(uc))
-				return "GT changed during context request";
-			ct_sync(tx);
-			ct_sync(rx);
-			u32 head = tx->head, tail = rx->tail;
-			if (tx->status || rx->status || tx->tail != cursor ||
-			    (head != previous && head != cursor) || rx->head != read ||
-			    tail >= 4 * SZ_4K / sizeof(u32))
-				return "invalid context descriptor";
-			if (tail != read) {
-				u32 payload = schedule ? G2H_LEN_DW_SCHED_CONTEXT_MODE_SET :
-				    G2H_LEN_DW_DEREGISTER_CONTEXT;
-				if (phase == REGISTER || update || tail != (read + 2 + payload) % G2H_WORDS)
-					return "unexpected context message";
-				volatile u32 *header_ptr = g2h_word(uc->pool, read);
-				volatile u32 *id = g2h_word(uc->pool, read + 2);
-				ct_sync(header_ptr);
-				ct_sync(id);
-				u32 header = *header_ptr, event = *g2h_word(uc->pool, read + 1);
-				u32 expected = schedule ? INTEL_GUC_ACTION_SCHED_CONTEXT_MODE_DONE :
-				    INTEL_GUC_ACTION_DEREGISTER_CONTEXT_DONE;
-				if ((header & ~GUC_CTB_MSG_0_FENCE) != 1 + payload ||
-				    !(event & GUC_HXG_MSG_0_ORIGIN) ||
-				    REG_FIELD_GET(GUC_HXG_MSG_0_TYPE, event) != GUC_HXG_TYPE_EVENT ||
-				    (event & GUC_HXG_EVENT_MSG_0_ACTION) != expected || *id != 1)
-					return schedule ? "invalid scheduling event" : "invalid deregistration event";
-				if (head == cursor) {
-					read = tail;
-					rx->head = read;
-					ct_sync(rx);
-					break;
-				}
-			}
-			if ((phase == REGISTER || update) && head == cursor)
-				break;
-			if (poll >= 2000000 || timer_monotonic_ns() - start >= 100000000ULL) {
-				static const char *const errors[] = {"registration timeout",
-				    "enable timeout", "update timeout", "update timeout", "disable timeout", "deregistration timeout"};
-				return errors[phase];
-			}
-			__asm__ volatile ("pause");
+		struct context_request request = {tx, rx, previous, cursor, read, phase, start};
+		/* Hand off only the final live submission. Registration, boot
+		 * trials and teardown still consume their replies inline. */
+		if ((op == OPEN_FRAME || op == NEXT_FRAME) && phase == last_phase) {
+			live_request = request;
+			uc->fence = fence;
+			return NULL;
 		}
+		const char *error = wait_context(uc, probe, &request);
+		if (error)
+			return error;
+		read = request.read;
 		previous = cursor;
-		/* Even a failed copy needs disable and deregister. Never unpin. */
+		/* Boot continues through teardown. Live errors stop further submissions. */
 		if (phase == ENABLE || update)
 			g->copy_status = bcs_wait_copy(uc, g);
 	}
-	uc->retired = true;
+	uc->retired = last_phase == DEREGISTER;
 	uc->sent = cursor;
 	uc->received = read;
 	uc->fence = fence;
-	return "deregistration confirmed, execution off";
+	return frame ? NULL : "deregistration confirmed, execution off";
 }
 
 /* A valid reply proves that the GuC read the request. The H2G head
@@ -724,7 +910,7 @@ ct_exchange(struct intel_uncore *uc, struct i915_guc_info *g, volatile u32 *noti
 				    2, 1, g->bcs_lrc) && cursor == 16) {
 					ct_sync(send);
 					g->bcs_status = uc->upload->register_bcs ?
-					    bcs_register_trial(uc, g, notify, tx, rx, send) :
+					    bcs_exchange(uc, g, notify, tx, rx, send, NULL, BOOT_TRIAL) :
 					    "pinned, registration staged, submission off";
 				} else {
 					g->bcs_status = "pinned, registration encoding failed";
@@ -905,7 +1091,7 @@ sample(struct intel_uncore *uc, struct i915_guc_info *g)
 }
 
 /* One BSP presentation owner. Retain the successful boot mappings, but
- * take forcewake only around each synchronous submission. Both the PCI
+ * hold forcewake from submission through completion. Both the PCI
  * lease and wake descriptor passed to the boot probe were stack values. */
 static struct {
 	struct intel_uncore uc;
@@ -927,59 +1113,122 @@ i915_bcs_claim(struct pci_device_lease *owner, struct pci_bar_resource *bar)
 	return true;
 }
 
-const char *
-i915_bcs_submit_frame(u64 root)
+static const char *
+finish_exchange(struct i915_flip_stats *stats, enum context_op op, const char *error)
 {
 	struct intel_uncore *uc = &presenter.uc;
+	const struct primary_wake *w = uc->wake;
+	live_request = (struct context_request){0};
+	*w->render = __MASKED_FIELD(FORCEWAKE_KERNEL, 0);
+	*w->gt = __MASKED_FIELD(FORCEWAKE_KERNEL, 0);
+	if (!wait_ack(w, false))
+		return "forcewake release timeout";
+	if (error)
+		return error;
+	if (op == CLOSE_FRAMES) {
+		stats->retirements++;
+	} else {
+		uc->completed_seqno = uc->frame_seqno;
+		if (op == OPEN_FRAME)
+			stats->registrations++;
+		else {
+			stats->updates++;
+			if (!uc->slot)
+				stats->wraps++;
+		}
+	}
+	presenter.active = true;
+	return NULL;
+}
+
+static const char *
+frame_exchange(u64 root, struct i915_flip_stats *stats, enum context_op op)
+{
+	struct intel_uncore *uc = &presenter.uc;
+	struct i915_frame_probe *probe = &stats->guc;
 	if (!presenter.active)
 		return "GuC channel inactive";
-	/* On any uncertain completion, never write this context again. */
+	/* Any uncertain completion poisons this channel. Never rebuild a live
+	 * context, switch its PPGTT, or recycle its pinned memory on error. */
 	presenter.active = false;
-	if (!uc->retired || !pci_arl_p_display_current(uc->owner) ||
-	    !wake_matches(uc->wake, false) || uc->frame_seqno == UINT32_MAX)
+	if (!pci_arl_p_display_current(uc->owner) || !wake_matches(uc->wake, false) ||
+	    (op != CLOSE_FRAMES && uc->frame_seqno == UINT32_MAX) ||
+	    (op == NEXT_FRAME && root != uc->frame_root))
 		return "context, PCI or forcewake preflight failed";
-	u32 *image[I915_LRC_PAGES];
-	for (unsigned i = 0; i < I915_LRC_PAGES; i++)
-		image[i] = (u32 *)bcs_page(uc->pool, I915_BCS_DATA_PAGES + i);
-	if (!i915_lrc_build(&i915_boot_snapshot()->gt, root, uc->upload->bcs_lrc,
-	    image, ++uc->frame_seqno))
-		return "LRC build failed";
-	for (unsigned i = 0; i < I915_LRC_PAGES; i++)
-		for (unsigned j = 0; j < SZ_4K / sizeof(u32); j += 16)
-			__asm__ volatile ("clflush (%0)" :: "r"(image[i] + j) : "memory");
-	__asm__ volatile ("mfence" ::: "memory");
+	if (op == OPEN_FRAME) {
+		uc->slot = uc->completed_seqno = 0;
+		uc->frame_root = root;
+		u32 *image[I915_LRC_PAGES];
+		for (unsigned i = 0; i < I915_LRC_PAGES; i++)
+			image[i] = (u32 *)bcs_page(uc->pool, I915_BCS_DATA_PAGES + i);
+		if (!i915_lrc_build(&i915_boot_snapshot()->gt, root, uc->upload->bcs_lrc,
+		    image, ++uc->frame_seqno))
+			return "LRC build failed";
+		for (unsigned i = 0; i < I915_LRC_PAGES; i++)
+			for (unsigned j = 0; j < SZ_4K / sizeof(u32); j += 16)
+				__asm__ volatile ("clflush (%0)" :: "r"(image[i] + j) : "memory");
+		__asm__ volatile ("mfence" ::: "memory");
+	} else if (op == NEXT_FRAME) {
+		uc->frame_seqno++;
+	}
 
 	const struct primary_wake *w = uc->wake;
 	*w->gt = __MASKED_FIELD(FORCEWAKE_KERNEL, FORCEWAKE_KERNEL);
 	*w->render = __MASKED_FIELD(FORCEWAKE_KERNEL, FORCEWAKE_KERNEL);
-	const char *error = NULL;
-	if (!wait_ack(w, true))
-		error = "forcewake timeout";
-	else if (!ct_ready(uc))
-		error = "GuC unavailable before frame";
-	else if (bcs_seqno(uc->pool))
+	const char *error = wait_ack(w, true) ? frame_ready(uc, probe) : "forcewake timeout";
+	if (!error && bcs_seqno(uc->pool) != uc->completed_seqno)
 		error = "stale frame breadcrumb";
-	else {
+	if (!error) {
 		size_t first = uc->pool->pinned - I915_GUC_CT_PAGES;
 		const u64 *pages = uc->pool->object->pages + first;
 		uintptr_t base = vmm_hhdm_offset();
 		volatile u8 *desc = (void *)(base + pages[0]);
 		struct i915_guc_info result = {0};
-		const char *context = bcs_register_trial(uc, &result, presenter.notify, (volatile void *)desc,
-		    (volatile void *)(desc + 2048), (void *)(base + pages[1]));
-		if (!uc->retired)
-			error = context;
-		else if (result.copies_verified != 1)
-			error = result.copy_status ? result.copy_status : "missing frame completion";
+		error = bcs_exchange(uc, &result, presenter.notify, (volatile void *)desc,
+		    (volatile void *)(desc + 2048), (void *)(base + pages[1]), probe, op);
+		if (!error && !ct_ready(uc))
+			error = "GuC unavailable after frame";
+	}
+	if (!error && op != CLOSE_FRAMES)
+		return NULL; /* Keep forcewake and the sole ring slot until finish. */
+	return finish_exchange(stats, op, error);
+}
+
+const char *
+i915_bcs_finish_frame(struct i915_flip_stats *stats)
+{
+	struct intel_uncore *uc = &presenter.uc;
+	if (!live_request.tx)
+		return "no pending frame";
+	enum context_op op = live_request.phase == ENABLE ? OPEN_FRAME : NEXT_FRAME;
+	const char *error = wait_context(uc, &stats->guc, &live_request);
+	if (!error) {
+		uc->sent = live_request.cursor;
+		uc->received = live_request.read;
+		struct i915_guc_info result = {0};
+		const char *status = bcs_wait_copy(uc, &result);
+		if (!result.copies_verified)
+			error = status;
 		else if (!ct_ready(uc))
 			error = "GuC unavailable after frame";
 	}
-	*w->render = __MASKED_FIELD(FORCEWAKE_KERNEL, 0);
-	*w->gt = __MASKED_FIELD(FORCEWAKE_KERNEL, 0);
-	if (!wait_ack(w, false))
-		return "forcewake release timeout";
-	presenter.active = !error;
-	return error;
+	return finish_exchange(stats, op, error);
+}
+
+const char *
+i915_bcs_submit_frame(u64 root, struct i915_flip_stats *stats)
+{
+	return frame_exchange(root, stats, presenter.uc.retired ? OPEN_FRAME : NEXT_FRAME);
+}
+
+const char *
+i915_bcs_end_frames(struct i915_flip_stats *stats)
+{
+	if (live_request.tx)
+		return "frame still pending";
+	if (!presenter.active || presenter.uc.retired)
+		return NULL;
+	return frame_exchange(0, stats, CLOSE_FRAMES);
 }
 
 void

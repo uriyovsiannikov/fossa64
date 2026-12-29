@@ -18,6 +18,7 @@ struct irq_state {
 	uint32_t old_mask, sequence;
 	uint64_t count, last_ns;
 	bool running, installed;
+	const char *status;
 };
 static struct irq_state irq;
 
@@ -63,13 +64,14 @@ raw_reg_write(void *ctx, i915_reg_t r, uint32_t value)
 /* The master and display gates were off and pipe IER was zero on entry.
  * Keep the vector registered for late messages even after a failure. */
 static void
-quiesce(void)
+quiesce(const char *reason)
 {
 	raw_reg_write(&irq, DG1_MSTR_TILE_INTR, 0);
 	raw_reg_write(&irq, GEN11_DISPLAY_INT_CTL, 0);
 	raw_reg_write(&irq, GEN8_DE_PIPE_IER(0), 0);
 	raw_reg_write(&irq, GEN8_DE_PIPE_IMR(0), irq.old_mask);
 	(void)raw_reg_read(&irq, GEN8_DE_PIPE_IMR(0));
+	__atomic_store_n(&irq.status, reason, __ATOMIC_RELEASE);
 	__atomic_store_n(&irq.running, false, __ATOMIC_RELEASE);
 	drm_vblank_signal(false, 0, 0);
 }
@@ -94,9 +96,14 @@ display_interrupt(struct interrupt_frame *frame)
 	uint32_t seq;
 	uint64_t now = timer_monotonic_ns();
 	/* A stuck source must not starve the timer or the console. */
-	if (!i915_frame_counter(&seq) || (irq.count &&
-	    (seq == irq.sequence || now - irq.last_ns < 1000000ULL)))
-		goto stop;
+	if (!i915_vblank_sequence(&seq)) {
+		quiesce("plane changed");
+		goto done;
+	}
+	if (irq.count && (seq == irq.sequence || now - irq.last_ns < 1000000ULL)) {
+		quiesce("duplicate or rapid interrupt");
+		goto done;
+	}
 	irq.sequence = seq;
 	irq.last_ns = now;
 	__atomic_add_fetch(&irq.count, 1, __ATOMIC_RELEASE);
@@ -106,7 +113,7 @@ display_interrupt(struct interrupt_frame *frame)
 	(void)raw_reg_read(&irq, DG1_MSTR_TILE_INTR);
 	goto done;
 stop:
-	quiesce();
+	quiesce("unexpected interrupt source");
 done:
 	lapic_eoi();
 	return frame;
@@ -118,7 +125,14 @@ i915_vblank_watchdog(void)
 {
 	if (__atomic_load_n(&irq.running, __ATOMIC_ACQUIRE) && irq.count >= 2 &&
 	    timer_monotonic_ns() - irq.last_ns > 100000000ULL)
-		quiesce();
+		quiesce("delivery lost");
+}
+
+const char *
+i915_vblank_status(void)
+{
+	const char *status = __atomic_load_n(&irq.status, __ATOMIC_ACQUIRE);
+	return status ? status : "not requested";
 }
 
 uint64_t
@@ -136,7 +150,10 @@ i915_irq_start(const struct pci_device_lease *owner, const struct pci_bar_resour
 	static struct pci_mmio_lease tile_map, de_map;
 	volatile void *tile, *de;
 	uint32_t sequence;
-	if (irq.installed || !timer_tsc_frequency() || lapic_id() >= 255 ||
+	if (irq.installed)
+		return false;
+	irq.status = "preflight or mapping failed";
+	if (!timer_tsc_frequency() || lapic_id() >= 255 ||
 	    !i915_frame_counter(&sequence) || !pci_arl_p_display_current(owner) ||
 	    !pci_mmio_map(owner, bar, TILE_BASE, 0x14, &tile_map))
 		return false;
@@ -146,20 +163,25 @@ i915_irq_start(const struct pci_device_lease *owner, const struct pci_bar_resour
 		goto drop;
 	irq.tile = tile;
 	irq.de = de;
+	irq.status = "interrupt tree busy";
 	if (raw_reg_read(&irq, DG1_MSTR_TILE_INTR) ||
 	    raw_reg_read(&irq, GEN11_GFX_MSTR_IRQ) ||
 	    raw_reg_read(&irq, GEN11_DISPLAY_INT_CTL) ||
 	    raw_reg_read(&irq, GEN8_DE_PIPE_IER(0)) ||
-	    raw_reg_read(&irq, GEN8_DE_PIPE_IIR(0)) ||
-	    !interrupt_register_handler(PCI_ARL_DISPLAY_VECTOR, display_interrupt))
+	    raw_reg_read(&irq, GEN8_DE_PIPE_IIR(0)))
+		goto drop;
+	irq.status = "vector unavailable";
+	if (!interrupt_register_handler(PCI_ARL_DISPLAY_VECTOR, display_interrupt))
 		goto drop;
 	irq.installed = true;
 	irq.old_mask = raw_reg_read(&irq, GEN8_DE_PIPE_IMR(0));
+	irq.status = "PCI MSI unavailable";
 	if (!pci_arl_p_msi_enable(owner, lapic_id()))
 		goto drop;
 	raw_reg_write(&irq, GEN8_DE_PIPE_IMR(0), irq.old_mask & ~GEN8_PIPE_VBLANK);
 	raw_reg_write(&irq, GEN8_DE_PIPE_IER(0), GEN8_PIPE_VBLANK);
 	raw_reg_write(&irq, GEN11_DISPLAY_INT_CTL, ENABLE);
+	irq.status = "pipe A";
 	__atomic_store_n(&irq.running, true, __ATOMIC_RELEASE);
 	dg1_master_intr_enable(&irq);
 	uint64_t start = timer_monotonic_ns();
@@ -172,7 +194,8 @@ i915_irq_start(const struct pci_device_lease *owner, const struct pci_bar_resour
 			return true;
 		__asm__ volatile ("pause");
 	}
-	quiesce();
+	if (__atomic_load_n(&irq.running, __ATOMIC_ACQUIRE))
+		quiesce("startup timeout");
 	(void)pci_arl_p_msi_disable(owner);
 drop:
 	(void)pci_mmio_release(&de_map);

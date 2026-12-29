@@ -35,6 +35,8 @@ static int
 drm_user_ioctl(struct fd_object *fd, uint64_t request, uint64_t address)
 {
 	union {
+		struct os_drm_cursor cursor;
+		struct os_drm_compose compose;
 		struct drm_mode_card_res resources;
 		struct drm_mode_get_connector connector;
 		struct drm_mode_get_encoder encoder;
@@ -53,6 +55,13 @@ drm_user_ioctl(struct fd_object *fd, uint64_t request, uint64_t address)
 	size_t size;
 	bool output = true, query = false;
 	switch (request) {
+	case OS_DRM_CURSOR: size = sizeof(arg.cursor); break;
+	case OS_DRM_COMPOSE:
+		size = __builtin_offsetof(struct os_drm_compose, moves);
+		arg.compose.moves = 0;
+		arg.compose.dx = arg.compose.dy = 0;
+		break;
+	case OS_DRM_MOVE: size = sizeof(arg.compose); break;
 	case DRM_IOCTL_MODE_GETRESOURCES: size = sizeof(arg.resources); query = true; break;
 	case DRM_IOCTL_MODE_GETCONNECTOR: size = sizeof(arg.connector); query = true; break;
 	case DRM_IOCTL_MODE_GETENCODER: size = sizeof(arg.encoder); query = true; break;
@@ -79,6 +88,21 @@ drm_user_ioctl(struct fd_object *fd, uint64_t request, uint64_t address)
 	}
 	if (!vmm_copy_from_user(vmm_active_address_space(), &arg, address, size))
 		return -EFAULT;
+	if (request == OS_DRM_CURSOR) {
+		if (arg.cursor.op != OS_CURSOR_SET)
+			return arg.cursor.pixels ? -EINVAL : drm_cursor(fd, &arg.cursor, NULL);
+		if (!tty_console_graphics_owned(process_current_pid()))
+			return -EPERM;
+		uint32_t *image = kheap_alloc(16384);
+		if (!image)
+			return -ENOMEM;
+		int rc = vmm_copy_from_user(vmm_active_address_space(), image, arg.cursor.pixels, 16384) ?
+		    drm_cursor(fd, &arg.cursor, image) : -EFAULT;
+		kheap_free(image);
+		return rc;
+	}
+	if (request == OS_DRM_COMPOSE || request == OS_DRM_MOVE)
+		return drm_compose(fd, &arg.compose);
 	if (request == DRM_IOCTL_MODE_DIRTYFB) {
 		struct drm_clip_rect clips[OS_FB_MAX_DAMAGE];
 		uint32_t n = arg.dirty.num_clips;

@@ -7,7 +7,7 @@
 #define I915_GUC_ADS_BASE 0x12000000U
 unsigned i915_guc_ads_pages(uint32_t private_bytes);
 /* Returned storage is valid until the next boot-time build. */
-const void *i915_guc_ads_build(const struct i915_gt_info *, uint32_t private_bytes,
+const void *i915_guc_ads_build(const struct i915_gt_info *, uint32_t base, uint32_t private_bytes,
     size_t *length);
 
 enum { I915_GUC_LOG_PAGES = 275 };
@@ -36,7 +36,9 @@ struct i915_buffer;
 struct i915_binding;
 struct pci_bar_resource;
 bool i915_bcs_claim(struct pci_device_lease *, struct pci_bar_resource *);
-const char *i915_bcs_submit_frame(uint64_t root);
+const char *i915_bcs_submit_frame(uint64_t root, struct i915_flip_stats *stats);
+const char *i915_bcs_finish_frame(struct i915_flip_stats *stats);
+const char *i915_bcs_end_frames(struct i915_flip_stats *stats);
 void i915_guc_pin_trial(const struct pci_device_lease *, const struct pci_bar_resource *,
     const struct boot_info *, uint64_t gsm, struct i915_snapshot *, enum i915_probe_mode mode);
 void i915_wopcm_probe(const struct pci_device_lease *, const struct pci_bar_resource *,

@@ -40,9 +40,12 @@ bool i915_bcs_registration(volatile uint32_t *ring, uint32_t head, uint32_t *tai
 
 /* One full frame and two overlapping updates in the private 64x16 test. */
 enum { I915_BCS_STEPS = 3, I915_BCS_BATCH_STRIDE = 64, I915_BCS_RING_STRIDE = 96, I915_BCS_FIRST_TAIL = 88 };
+enum { I915_FRAME_STRIDE = 128, I915_FRAME_SLOTS = 4096 / I915_FRAME_STRIDE };
+bool i915_lrc_frame_slot(uint32_t *ring, uint32_t base, unsigned slot, uint32_t seqno);
 extern const struct os_framebuffer_damage i915_bcs_damage[I915_BCS_STEPS];
 bool i915_lrc_copy_slot(uint32_t *ring, uint32_t base, unsigned slot, uint32_t seqno);
 struct i915_buffer;
+struct shm_object;
 enum { I915_BCS_SRC_PAGE = 7, I915_BCS_DST_PAGE, I915_BCS_WA_PAGE, I915_BCS_DATA_PAGES, I915_BCS_PAGES = I915_BCS_DATA_PAGES + I915_LRC_PAGES };
 bool i915_present_map(struct i915_buffer *, const struct i915_buffer *, const struct i915_buffer *);
 bool i915_present_batch(struct i915_buffer *, const struct i915_blt_batch *);
@@ -55,9 +58,18 @@ bool i915_blt_stage(struct i915_buffer *pool, const struct i915_buffer *pair,
 bool i915_blt_begin(struct i915_blt_batch *, const struct i915_gt_info *,
     struct i915_blt_surface src, struct i915_blt_surface dst);
 bool i915_blt_clear(struct i915_blt_batch *, uint32_t color);
+bool i915_blt_fill(struct i915_blt_batch *, struct os_framebuffer_damage, uint32_t color);
 bool i915_blt_copy(struct i915_blt_batch *, struct os_framebuffer_damage rect);
+bool i915_blt_move(struct i915_blt_batch *, struct os_framebuffer_damage, int16_t dx, int16_t dy);
 bool i915_blt_present(struct i915_blt_batch *, const struct os_framebuffer_present *,
     const struct os_framebuffer_present *);
+bool i915_partition_valid(const struct os_drm_compose *, uint32_t, uint32_t);
+bool i915_stage_partition(struct i915_blt_batch *, struct i915_buffer *, const struct shm_object *,
+    const struct os_framebuffer_present *, const struct os_framebuffer_present *,
+    const struct os_drm_compose *, struct i915_flip_stats *);
+bool i915_stage_frame(struct i915_blt_batch *, struct i915_buffer *, const struct shm_object *,
+    const struct os_framebuffer_present *, const struct os_framebuffer_present *,
+    bool seed, struct i915_flip_stats *);
 bool i915_blt_end(struct i915_blt_batch *);
 
 #endif

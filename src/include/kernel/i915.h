@@ -49,7 +49,10 @@ struct i915_memory {
 	uint32_t mapped_pages, unique_dsm_pages, opaque_local_pages;
 	bool uninitialized_windows;
 	uint32_t malformed_pages;
+	uint32_t guarded_runs, longest_eligible;
+	bool scanout_profile;
 	uint32_t largest_zero_run, largest_unmapped_dsm_run;
+	uint32_t cursor_guard;
 	uint32_t candidate[2]; /* GGTT page indices, kernel only */
 	uint64_t flip_gsm; /* kernel only, explicit flip probe */
 	const char *buffer_status, *blt_status;
@@ -65,6 +68,7 @@ struct i915_guc_info {
 	struct intel_uc_fw_ver fw, api;
 	uint32_t dma_bytes, signature_bytes, private_bytes;
 	bool staged, retained;
+	uint32_t fw_base, ads_base;
 	const char *pin_status, *upload_status, *ct_status;
 	const char *ct_exchange, *bcs_status, *copy_status;
 	uint32_t bcs_lrc, copies_verified;
@@ -98,20 +102,40 @@ struct i915_snapshot {
 const struct i915_snapshot *i915_boot_snapshot(void);
 struct shm_object;
 struct os_framebuffer_present;
+struct os_drm_compose;
+int i915_compose(const struct shm_object *, const struct os_framebuffer_present *,
+    const struct os_drm_compose *);
 int i915_flip_present(const struct shm_object *, const struct os_framebuffer_present *);
 int i915_page_flip(const struct shm_object *, uint32_t pitch, uint32_t *sequence,
     uint64_t *timestamp_ns);
+struct i915_frame_probe {
+	uint32_t reset, dma, status, polls;
+	const char *phase;
+	uint32_t head, tail, header, hxg, data, notices;
+};
+struct os_drm_cursor;
+int i915_cursor_update(const struct shm_object *, const struct os_drm_cursor *, const uint32_t *);
 struct i915_flip_stats {
+	const char *cursor_status;
+	uint32_t cursor_buf, cursor_wm;
+	uint64_t cursor_moves, cursor_images;
+	struct i915_frame_probe guc;
 	uint64_t presented, page_flips, failures;
+	uint64_t sampled, outside_ns, guard_ns, stage_ns, submit_ns, overlap_ns, wait_ns, latch_ns;
+	uint64_t one_period, two_periods, other_gaps;
 	uint32_t last_sequence;
 	bool active, disabled, bcs;
 	const char *copy_error;
-	uint64_t bcs_completed;
+	uint64_t move_pixels, direct_bytes, direct_fills, upload_bytes, staging_seeds, fill_rects, fill_pixels;
+	bool last_fill;
+	uint64_t bcs_completed, registrations, updates, wraps, retirements;
 };
 bool i915_flip_stats(struct i915_flip_stats *);
 bool i915_flip_leave(const struct shm_object *);
 void i915_vblank_watchdog(void);
 bool i915_vblank_attach(void);
+bool i915_vblank_sequence(uint32_t *sequence);
+const char *i915_vblank_status(void);
 bool i915_irq_start(const struct pci_device_lease *, const struct pci_bar_resource *);
 uint64_t i915_vblank_count(bool *enabled);
 bool i915_bcs_present_active(void);

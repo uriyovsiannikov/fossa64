@@ -232,9 +232,28 @@ drm_framebuffer_id(struct fd_object *fd)
 	return id;
 }
 
+_Static_assert(sizeof(struct os_drm_cursor) == 24, "cursor ABI");
 int
-drm_dirty_framebuffer(struct fd_object *fd, uint32_t id,
-    const struct drm_clip_rect *clips, uint32_t count)
+drm_cursor(struct fd_object *fd, const struct os_drm_cursor *cmd, const uint32_t *pixels)
+{
+	if (!tty_console_graphics_owned(process_current_pid()))
+		return -EPERM;
+	struct drm_file *file = fd->context;
+	uint64_t flags = spinlock_lock_irqsave(&file->lock);
+	struct shm_object *object = file->fb;
+	if (!object || file->fb_serial != cmd->fb_id || !shm_object_retain(object))
+		object = NULL;
+	spinlock_unlock_irqrestore(&file->lock, flags);
+	if (!object)
+		return -ENOENT;
+	int result = i915_cursor_update(object, cmd, pixels);
+	shm_object_release(object);
+	return result;
+}
+
+static int
+present_clips(struct fd_object *fd, uint32_t id, const struct drm_clip_rect *clips,
+    uint32_t count, const struct os_drm_compose *plan)
 {
 	if (count > OS_FB_MAX_DAMAGE || (count && !clips))
 		return -EINVAL;
@@ -263,9 +282,29 @@ drm_dirty_framebuffer(struct fd_object *fd, uint32_t id,
 	spinlock_unlock_irqrestore(&file->lock, flags);
 	if (!object)
 		return -ENOENT;
-	int error = framebuffer_device_present_object(&req, object);
+	int error = plan ? i915_compose(object, &req, plan) :
+	    framebuffer_device_present_object(&req, object);
 	shm_object_release(object);
 	return error;
+}
+
+int
+drm_dirty_framebuffer(struct fd_object *fd, uint32_t id,
+    const struct drm_clip_rect *clips, uint32_t count)
+{
+	return present_clips(fd, id, clips, count, NULL);
+}
+
+_Static_assert(__builtin_offsetof(struct os_drm_compose, moves) == 0x3f4 &&
+    sizeof(struct os_drm_compose) == 0x3fc && OS_FB_MAX_DAMAGE == 64, "compose ABI");
+int
+drm_compose(struct fd_object *fd, const struct os_drm_compose *plan)
+{
+	if (!tty_console_graphics_owned(process_current_pid()))
+		return -EPERM;
+	if (!plan || !plan->damage_count)
+		return -EINVAL;
+	return present_clips(fd, plan->fb_id, plan->damage, plan->damage_count, plan);
 }
 
 _Static_assert(sizeof(struct drm_mode_crtc_page_flip) == 24, "PAGE_FLIP ABI");

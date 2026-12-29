@@ -47,8 +47,35 @@ struct boot_info;
 /* The firmware plane on 7d51 starts at 0xfe600000 and covers
  * 0xfee00000. Reserve the DMA source below it, outside scanout slots. */
 #define ARL_GUC_FW_BASE    0xfc000000U
+#define ARL_GUC_FW_GUARD   (ARL_GUC_FW_BASE / 4096U - 1)
+#define ARL_GUC_FW_COUNT   514U
+#define ARL_GUC_RSA_GUARD  (0x12000U - 277)
+#define ARL_GUC_STRIDE     16U
 #define ARL_GUC_FIRST_PAGE 0x11e00U
 #define ARL_GUC_END_PAGE   0x13200U
+
+/* Alternate ranges above the 2 GiB scanout limit, separated on a
+ * GSM page boundary. Keep ADS and the DMA source 64 KiB aligned. */
+#define ARL_GUC_ALT_FIRST 0x80000U
+#define ARL_GUC_ALT_SPLIT 0x88000U
+#define ARL_GUC_ALT_END   0x89000U
+#define ARL_GUC_ALT_RSA   (ARL_GUC_ALT_FIRST + (ARL_GUC_RSA_GUARD % ARL_GUC_STRIDE))
+#define ARL_GUC_ALT_FW    (ARL_GUC_ALT_SPLIT + ARL_GUC_STRIDE - 1)
+
+static inline bool
+arl_guc_range(uint32_t first, size_t count, uint32_t start, uint32_t end)
+{
+	return first >= start && first < end && !((first - start) % ARL_GUC_STRIDE) &&
+	    count <= end - first;
+}
+
+static inline bool
+arl_guc_fw_range(uint32_t first, size_t count)
+{
+	return count >= 3 && count <= ARL_GUC_FW_COUNT &&
+	    (arl_guc_range(first, count, ARL_GUC_FW_GUARD, ARL_GUC_FW_GUARD + ARL_GUC_FW_COUNT) ||
+	    arl_guc_range(first, count, ARL_GUC_ALT_FW, ARL_GUC_ALT_END));
+}
 
 /* Only guarded GGTT windows on the claimed Arrow Lake-P display. */
 bool pci_arl_p_gsm_window(const struct pci_device_lease *device,

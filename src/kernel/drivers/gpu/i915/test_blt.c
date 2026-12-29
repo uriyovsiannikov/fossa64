@@ -19,14 +19,21 @@ static void execute(void)
 	const uint32_t *end = p + batch.used;
 	while (end - p > 2) {
 		if (*p == 0x5110000e) {
-			assert(end - p >= 18 && p[1] == 0x02400fff && !p[2]);
-			assert(p[3] == ((N << 16) | 1024) && p[4] == output.address);
+			assert(end - p >= 18 && p[4] == output.address);
 			assert(!p[5] && p[6] == 0x80000000);
 			for (unsigned i = 8; i < 16; i++)
 				assert(!p[i]);
-			for (unsigned y = 0; y < H; y++)
-				for (unsigned x = 0; x < DST / 4; x++)
-					dst[y][x] = p[7];
+			unsigned pitch = (p[1] & 0x1fffff) + 1;
+			assert((p[1] & 0xffe00000) == 0x02400000);
+			unsigned x = p[2] & 65535, y = p[2] >> 16;
+			unsigned right = p[3] & 65535, bottom = p[3] >> 16;
+			if (pitch == 4096)
+				assert(!p[2] && bottom == N && right == 1024);
+			else
+				assert(pitch == DST && x < right && right <= W && y < bottom && bottom <= H);
+			for (; y < bottom; y++)
+				for (unsigned col = x; col < right; col++)
+					dst[(y * pitch / 4 + col) / (DST / 4)][(y * pitch / 4 + col) % (DST / 4)] = p[7];
 			p += 16;
 		} else {
 			assert(*p == 0x50800008 && end - p >= 12);
@@ -160,8 +167,21 @@ int main(void)
 			assert(dst[y][x] == (y && x >= 1019 && x < W ? src[y][x] : 0xabcdef01));
 
 	assert(i915_blt_begin(&batch, &mtl, input, output));
+	struct os_framebuffer_damage area = {1020, H - 3, W - 1020, 3};
+	assert(!i915_blt_fill(&batch, (struct os_framebuffer_damage){W, 0, 1, 1}, 0));
+	assert(!i915_blt_fill(&batch, (struct os_framebuffer_damage){1, 0, UINT32_MAX, 1}, 0));
+	assert(i915_blt_fill(&batch, area, 0xff135724) && i915_blt_end(&batch));
+	assert(!i915_blt_fill(&batch, area, 0));
+	execute();
+	for (unsigned y = H - 4; y < H; y++)
+		for (unsigned x = 1019; x < DST / 4; x++)
+			assert(dst[y][x] == (x >= W ? 0xabcdef01 :
+			    y >= H - 3 && x >= 1020 ? 0xff135724 : src[y][x]));
+
+	assert(i915_blt_begin(&batch, &mtl, input, output));
 	for (unsigned i = 0; i < 102; i++)
 		assert(i915_blt_copy(&batch, (struct os_framebuffer_damage){0, 0, W, 1}));
+	assert(!i915_blt_fill(&batch, area, 0) && batch.used == 1020);
 	assert(!i915_blt_clear(&batch, 0) && batch.used == 1020);
 	assert(i915_blt_end(&batch));
 	execute();

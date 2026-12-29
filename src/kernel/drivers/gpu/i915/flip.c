@@ -55,6 +55,12 @@ intact(const struct i915_flip *f, unsigned i)
 	return true;
 }
 
+static void
+publish_surfaces(struct i915_flip *f, uint32_t current, uint32_t target)
+{
+	__atomic_store_n(&f->irq_surfaces, ((uint64_t)target << 32) | current, __ATOMIC_RELEASE);
+}
+
 bool
 i915_flip_prepare(struct i915_flip *f)
 {
@@ -77,7 +83,26 @@ i915_flip_prepare(struct i915_flip *f)
 	    (f->boot + span > f->surface[0] && f->boot < f->surface[1] + span))
 		return false;
 	f->front = 2;
+	publish_surfaces(f, f->boot, f->boot);
 	return matches(f, f->boot);
+}
+
+/* The BSP can take vblank while arm() is waiting for SURFLIVE, or
+ * immediately after the latch but before front changes. Accept only the
+ * transition we published. This does not confirm the flip to userspace. */
+bool
+i915_flip_irq_sequence(const struct i915_flip *f, uint32_t *sequence)
+{
+	if (!f->pipe || !active(f))
+		return false;
+	uint64_t pair = __atomic_load_n(&f->irq_surfaces, __ATOMIC_ACQUIRE);
+	uint32_t current = pair, pending = pair >> 32;
+	uint32_t programmed = f->pipe[SURF], live = f->pipe[LIVE];
+	if (!((programmed == current && live == current) ||
+	    (programmed == pending && (live == current || live == pending))))
+		return false;
+	*sequence = f->pipe[FRAME];
+	return true;
 }
 
 /* Posting read plus a bounded wait. A frame edge alone does not prove
@@ -87,6 +112,8 @@ arm(struct i915_flip *f, uint32_t address)
 {
 	uint64_t start = timer_monotonic_ns();
 	uint32_t before = f->pipe[FRAME];
+	uint32_t current = f->front < 2 ? f->surface[f->front] : f->boot;
+	publish_surfaces(f, current, address);
 	f->pipe[SURF] = address;
 	for (unsigned i = 0; i < 500000; i++) {
 		if (f->pipe[SURF] != address || !active(f))
@@ -98,7 +125,9 @@ arm(struct i915_flip *f, uint32_t address)
 				continue;
 			if (!matches(f, address))
 				return false;
+			publish_surfaces(f, address, address);
 			f->sequence = sequence;
+			f->arm_ns = start;
 			f->timestamp_ns = timestamp;
 			return true;
 		}
@@ -147,12 +176,20 @@ i915_flip_show(struct i915_flip *f, uint64_t stream,
 		f->initialized = 0;
 	const struct os_framebuffer_present *history = f->initialized == 2 ? &f->previous : NULL;
 	if (f->copy) {
-		if (!intact(f, next) || !f->copy(next, source, update, history))
+		if (!f->finish || !intact(f, next) || !f->copy(next, source, update, history))
 			goto fail;
-	} else if (!i915_buffer_upload(&f->buffers[next], f->width, source, update, history)) {
-		return false;
+		/* The engine writes pixels, never GGTT. Check the target mapping
+		 * while BCS runs, then drain even if the mapping changed. */
+		bool valid = intact(f, next);
+		if (!f->finish() || !valid)
+			goto fail;
+	} else {
+		if (!i915_buffer_upload(&f->buffers[next], f->width, source, update, history))
+			return false;
+		if (!intact(f, next))
+			goto fail;
 	}
-	if (!intact(f, next) || !matches(f, current))
+	if (!matches(f, current))
 		goto fail;
 	f->stream = stream;
 	f->armed = true;

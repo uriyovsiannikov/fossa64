@@ -10,9 +10,24 @@
 
 /* Separate guarded DMA and RSA windows. Both must pass preflight before
  * reset, even when firmware chose a different plane placement. */
-#define FW_BASE ARL_GUC_FW_BASE
-#define LOG_BASE (I915_GUC_ADS_BASE - I915_GUC_LOG_PAGES * SHM_PAGE_SIZE)
-#define RSA_BASE (LOG_BASE - SHM_PAGE_SIZE)
+/* Search only the saved 7d51 profile. Skip past each protected entry,
+ * including either guard. A later change still aborts the whole trial. */
+static unsigned
+find_guard(unsigned first, unsigned end, unsigned count)
+{
+	for (unsigned at = first; at < end && count <= end - at;) {
+		const uint64_t *saved = i915_window_snapshot(at, count);
+		if (!saved)
+			break;
+		unsigned j = 0;
+		while (j < count && saved[j] != UINT64_MAX)
+			j++;
+		if (j == count)
+			return at;
+		at += (j / ARL_GUC_STRIDE + 1) * ARL_GUC_STRIDE;
+	}
+	return 0;
+}
 
 static struct i915_guc_upload plan;
 
@@ -21,11 +36,11 @@ stage_image(const struct i915_buffer *pool, const struct i915_guc_info *g,
     const uint8_t *src, const struct i915_gt_info *gt, const uint8_t *ads, size_t length)
 {
 	struct i915_guc_prepare *prep = &plan.prep;
-	if (!i915_guc_prepare(prep, gt, LOG_BASE, I915_GUC_ADS_BASE, plan.register_bcs) ||
-	    prep->writes[5].value != (I915_GUC_ADS_BASE >> 11))
+	if (!i915_guc_prepare(prep, gt, g->ads_base - I915_GUC_LOG_PAGES * SHM_PAGE_SIZE, g->ads_base, plan.register_bcs) ||
+	    prep->writes[5].value != (g->ads_base >> 11))
 		return false;
 	struct i915_guc_dma *dma = &plan.dma;
-	if (!i915_guc_dma_build(dma, g, FW_BASE, RSA_BASE))
+	if (!i915_guc_dma_build(dma, g, g->fw_base, g->ads_base - (I915_GUC_LOG_PAGES + 1) * SHM_PAGE_SIZE))
 		return false;
 	size_t bytes = g->dma_bytes + g->signature_bytes;
 	unsigned pages = (bytes + SHM_PAGE_SIZE - 1) / SHM_PAGE_SIZE;
@@ -33,8 +48,8 @@ stage_image(const struct i915_buffer *pool, const struct i915_guc_info *g,
 	unsigned end = first_ads + i915_guc_ads_pages(g->private_bytes);
 	if (pool->pinned != end + (plan.bcs_lrc ? I915_BCS_PAGES : 0) +
 	    (plan.ct_base ? I915_GUC_CT_PAGES : 0) ||
-	    dma->writes[0].value != RSA_BASE ||
-	    dma->writes[1].value != FW_BASE || dma->writes[2].value ||
+	    dma->writes[0].value != g->ads_base - (I915_GUC_LOG_PAGES + 1) * SHM_PAGE_SIZE ||
+	    dma->writes[1].value != g->fw_base || dma->writes[2].value ||
 	    dma->writes[5].value != g->dma_bytes)
 		return false;
 
@@ -97,25 +112,38 @@ stage(const struct boot_info *boot, struct i915_snapshot *s, enum i915_probe_mod
 
 	size_t bytes = g->dma_bytes + g->signature_bytes;
 	unsigned count = (bytes + SHM_PAGE_SIZE - 1) / SHM_PAGE_SIZE;
+	unsigned ads_pages = i915_guc_ads_pages(g->private_bytes);
+	unsigned extra = bcs ? I915_BCS_PAGES : 0;
+	unsigned data = 1 + I915_GUC_LOG_PAGES + ads_pages + extra + (ct ? I915_GUC_CT_PAGES : 0);
+	unsigned fw_guard = ARL_GUC_FW_GUARD, rsa_guard = ARL_GUC_RSA_GUARD;
+	if (keep && s->memory.uninitialized_windows && ads_pages) {
+		fw_guard = find_guard(fw_guard, fw_guard + ARL_GUC_FW_COUNT, count + 2);
+		rsa_guard = find_guard(rsa_guard, ARL_GUC_END_PAGE, data + 2);
+		if (!fw_guard)
+			fw_guard = find_guard(ARL_GUC_ALT_FW, ARL_GUC_ALT_END, count + 2);
+		if (!rsa_guard)
+			rsa_guard = find_guard(ARL_GUC_ALT_RSA, ARL_GUC_ALT_SPLIT, data + 2);
+		if (!fw_guard || !rsa_guard) {
+			g->status = !fw_guard ? "no guarded GuC firmware range" : "no guarded GuC data range";
+			return;
+		}
+	}
+	g->fw_base = (fw_guard + 1) * SHM_PAGE_SIZE;
+	g->ads_base = (rsa_guard + 2 + I915_GUC_LOG_PAGES) * SHM_PAGE_SIZE;
 	size_t length;
-	const uint8_t *ads = i915_guc_ads_build(&s->gt, g->private_bytes, &length);
+	const uint8_t *ads = i915_guc_ads_build(&s->gt, g->ads_base, g->private_bytes, &length);
 	if (!ads) {
 		g->status = "ADS size or GT capabilities unavailable";
 		return;
 	}
-	unsigned ads_pages = i915_guc_ads_pages(g->private_bytes);
-	/* Place the zeroed CT blob after ADS private data, inside the existing
-	 * guarded GGTT window. Keep the PCI lease limit unchanged. */
 	plan.register_bcs = registration;
 	plan.copy_bcs = copy;
 	plan.present = mode == I915_BCS_PRESENT;
 	plan.damage_bcs = mode == I915_BCS_DAMAGE || mode == I915_BCS_PRESENT;
-	unsigned extra = bcs ? I915_BCS_PAGES : 0;
-	plan.bcs_lrc = bcs ? I915_GUC_ADS_BASE +
+	plan.bcs_lrc = bcs ? g->ads_base +
 	    (ads_pages + I915_BCS_DATA_PAGES) * SHM_PAGE_SIZE : 0;
-	plan.ct_base = ct ? I915_GUC_ADS_BASE + (ads_pages + extra) * SHM_PAGE_SIZE : 0;
-	count += ads_pages + extra + (ct ? I915_GUC_CT_PAGES : 0);
-	if (!i915_buffer_create(&pool, SHM_PAGE_SIZE, count + 1 + I915_GUC_LOG_PAGES)) {
+	plan.ct_base = ct ? g->ads_base + (ads_pages + extra) * SHM_PAGE_SIZE : 0;
+	if (!i915_buffer_create(&pool, SHM_PAGE_SIZE, count + data)) {
 		g->status = "firmware pin failed";
 		return;
 	}
@@ -167,7 +195,7 @@ i915_guc_pin_trial(const struct pci_device_lease *owner, const struct pci_bar_re
 	g->pin_status = "skipped, staging failed";
 	if (!g->staged)
 		return;
-	const uint32_t first[] = {FW_BASE / SHM_PAGE_SIZE - 1, RSA_BASE / SHM_PAGE_SIZE - 1};
+	const uint32_t first[] = {g->fw_base / SHM_PAGE_SIZE - 1, g->ads_base / SHM_PAGE_SIZE - I915_GUC_LOG_PAGES - 2};
 	unsigned fw = (g->dma_bytes + g->signature_bytes + SHM_PAGE_SIZE - 1) / SHM_PAGE_SIZE;
 	g->pin_status = "GGTT mapping unavailable";
 	for (unsigned i = 0; i < 2; i++) {
@@ -183,7 +211,7 @@ i915_guc_pin_trial(const struct pci_device_lease *owner, const struct pci_bar_re
 		    i915_window_snapshot(first[i], w->count) : NULL;
 		if ((s->memory.uninitialized_windows && !w->original) ||
 		    !i915_window_unchanged(w)) {
-			g->pin_status = "GGTT slot occupied";
+			g->pin_status = i ? "GGTT data changed or occupied" : "GGTT firmware changed or occupied";
 			goto out;
 		}
 	}

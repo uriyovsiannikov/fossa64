@@ -48,6 +48,8 @@ static void test_dma(struct i915_guc_info info)
 		assert(trace.writes[i].value == values[i]);
 	}
 	assert(i915_guc_dma_build(&trace, &info, fw, fw - 4096));
+	assert(!i915_guc_dma_build(&trace, &info, fw + 4096, rsa));
+	assert(!i915_guc_dma_build(&trace, &info, fw + (2U << 20), rsa));
 	assert(!i915_guc_dma_build(&trace, &info, 0xfee00000, rsa));
 	assert(!i915_guc_dma_build(&trace, &info, fw, fw) && !trace.used);
 	assert(!i915_guc_dma_build(&trace, &info, fw, rsa + 1));
@@ -95,9 +97,9 @@ static void test_ads(void)
 	size_t len;
 	assert(i915_guc_ads_pages(0) == 9 && i915_guc_ads_pages(4097) == 11);
 	assert(i915_guc_ads_pages(8U << 20) == 2057 && !i915_guc_ads_pages(UINT32_MAX));
-	const uint8_t *p = i915_guc_ads_build(&gt, 4097, &len);
+	const uint32_t base = I915_GUC_ADS_BASE + 288 * 4096;
+	const uint8_t *p = i915_guc_ads_build(&gt, base, 4097, &len);
 	assert(p && len == 21692);
-	const uint32_t base = 0x12000000;
 	assert(word(p, 4100) == base + 4572 && word(p, 4104) == base + 4668);
 	assert(word(p, 4116 + 12) == base + 0x6000 && word(p, 4180 + 12) == 3712);
 	assert(word(p, 4244) == base + 0x9000);
@@ -110,10 +112,10 @@ static void test_ads(void)
 	for (unsigned i = 0; i < 16; i++)
 		assert(word(p, 5180 + 4*i) == (i == 3));
 	assert(word(p, 5252) == 64);
-	p = i915_guc_ads_build(&gt, 0, &len);
+	p = i915_guc_ads_build(&gt, I915_GUC_ADS_BASE, 0, &len);
 	assert(p && !word(p, 4244));
 	gt.doorbells_per_sqidi = 0;
-	assert(!i915_guc_ads_build(&gt, 0, &len) && !len);
+	assert(!i915_guc_ads_build(&gt, I915_GUC_ADS_BASE, 0, &len) && !len);
 }
 
 int main(int argc, char **argv)

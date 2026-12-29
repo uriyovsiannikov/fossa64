@@ -130,6 +130,35 @@ struct drm_clip_rect {
 	unsigned short y2;
 };
 
+/* Signed top-left coordinates. SET copies 64x64 premultiplied ARGB
+ * pixels synchronously. MOVE and HIDE have no pixel payload. */
+#define OS_DRM_CURSOR 0x40186442U
+enum { OS_CURSOR_HIDE, OS_CURSOR_SET, OS_CURSOR_MOVE };
+struct os_drm_cursor {
+	uint32_t fb_id, op;
+	int32_t x, y;
+	uint64_t pixels;
+};
+
+/* OpenSillicon private, synchronous XRGB8888 presentation. The first
+ * fills boxes use color, the rest read the dumb FB. Boxes partition the
+ * entire output, including unchanged areas needed to replay old damage.
+ * With count=fills=0 all pixels are in the FB. Success always means
+ * the target plane latched, including for partial damage.
+ * On failure materialize the fills and resubmit a complete ordinary FB. */
+#define OS_DRM_COMPOSE 0x43f46440U
+/* MOVE extends the original prefix. After fills, the next moves boxes
+ * may read the previous front at (x-dx,y-dy). The FB must still contain
+ * these pixels for fallback when presentation history is unavailable. */
+#define OS_DRM_MOVE 0x43fc6441U
+#define OS_DRM_BOXES 60U
+struct os_drm_compose {
+	uint32_t fb_id, color, fills, count, damage_count;
+	struct drm_clip_rect boxes[OS_DRM_BOXES], damage[64];
+	uint32_t moves;
+	int16_t dx, dy;
+};
+
 struct drm_mode_fb_cmd2 {
 	uint32_t fb_id;
 	uint32_t width;

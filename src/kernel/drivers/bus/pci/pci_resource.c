@@ -310,9 +310,11 @@ pci_arl_p_guc_window(const struct pci_device_lease *device,
 	const struct pci_bar_resource *bar, const struct boot_info *boot,
 	uint64_t gsm, uint32_t first, size_t count, struct pci_mmio_lease *lease)
 {
-	if (!((first == ARL_GUC_FW_BASE / PCI_RESOURCE_PAGE_SIZE - 1 && count <= 512 + 2) ||
-	    (first == 0x12000 - 276 - 1 && count >= 276 + 9 + 2 &&
-	    count <= 276 + 9 + 4096 + 2)))
+	/* Allow aligned subranges only, with both guards inside the reservation. */
+	bool data = count >= 276 + 9 + 2 && count <= 276 + 9 + 4096 + 2 &&
+	    (arl_guc_range(first, count, ARL_GUC_RSA_GUARD, ARL_GUC_END_PAGE) ||
+	    arl_guc_range(first, count, ARL_GUC_ALT_RSA, ARL_GUC_ALT_SPLIT));
+	if (!arl_guc_fw_range(first, count) && !data)
 		return false;
 	return arl_gsm_map(device, bar, boot, gsm, first, count, lease);
 }

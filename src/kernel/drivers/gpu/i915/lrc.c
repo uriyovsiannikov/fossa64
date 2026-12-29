@@ -137,20 +137,20 @@ i915_lrc_build(const struct i915_gt_info *gt, u64 root, u32 base,
 }
 
 /* Prebuild distinct slots. Only the LRC tail is advanced at submission. */
-bool
-i915_lrc_copy_slot(u32 *ring, u32 base, unsigned slot, u32 seqno)
+static bool
+emit_copy(u32 *ring, u32 base, unsigned offset, u32 batch, u32 seqno)
 {
 	_Static_assert(I915_BCS_STEPS * I915_BCS_RING_STRIDE <= PAGE_SIZE, "copy ring");
-	if (!ring || offset_in_page(ring) || slot >= I915_BCS_STEPS || !seqno ||
+	if (!ring || offset_in_page(ring) || offset > PAGE_SIZE - I915_BCS_RING_STRIDE || !seqno ||
 	    !base || !IS_ALIGNED(base, PAGE_SIZE) || base > UINT32_MAX - I915_LRC_PAGES * PAGE_SIZE)
 		return false;
 	struct intel_context ce = {I915_LRC_INDIRECT, base, NULL};
 	struct i915_request rq = {
 		.context = &ce, .fence.seqno = seqno,
-		.start = ring + slot * (I915_BCS_RING_STRIDE / sizeof(u32)),
+		.start = ring + offset / sizeof(u32),
 		.status = base + I915_LRC_STATUS * PAGE_SIZE,
 	};
-	if (xehp_emit_bb_start(&rq, I915_BLT_BATCH + slot * I915_BCS_BATCH_STRIDE, I915_BCS_BATCH_STRIDE, 0))
+	if (xehp_emit_bb_start(&rq, batch, I915_BCS_BATCH_STRIDE, 0))
 		return false;
 	/* gen12_emit_fini_breadcrumb_xcs, without scheduler-specific waits. */
 	u32 *cs = emit_xcs_breadcrumb(&rq, __gen8_emit_flush_dw(rq.next, 0, 0, 0));
@@ -159,6 +159,24 @@ i915_lrc_copy_slot(u32 *ring, u32 base, unsigned slot, u32 seqno)
 	u32 tail = intel_ring_offset(&rq, cs);
 	gen8_emit_wa_tail(&rq, cs);
 	return rq.wa_tail == I915_BCS_RING_STRIDE && tail == I915_BCS_FIRST_TAIL;
+}
+
+bool
+i915_lrc_copy_slot(u32 *ring, u32 base, unsigned slot, u32 seqno)
+{
+	return slot < I915_BCS_STEPS && emit_copy(ring, base, slot * I915_BCS_RING_STRIDE,
+	    I915_BLT_BATCH + slot * I915_BCS_BATCH_STRIDE, seqno);
+}
+
+bool
+i915_lrc_frame_slot(u32 *ring, u32 base, unsigned slot, u32 seqno)
+{
+	/* A fresh LRC is zeroed, so every gap after the WA tail remains
+	 * MI_NOOP, including the final padding before wrapping to slot 0. */
+	_Static_assert(I915_FRAME_SLOTS * I915_FRAME_STRIDE == PAGE_SIZE &&
+	    (unsigned)I915_FRAME_STRIDE >= I915_BCS_RING_STRIDE, "whole cache-aligned slots");
+	return slot < I915_FRAME_SLOTS &&
+	    emit_copy(ring, base, slot * I915_FRAME_STRIDE, I915_BLT_BATCH, seqno);
 }
 
 #include "guc_ct.h"

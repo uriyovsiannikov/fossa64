@@ -683,7 +683,7 @@ _start(void)
 		    (reset_guc && boot_has_option("i915=wopcm")) ||
 		    boot_has_option("i915=flip") || boot_has_option("i915=probe") ||
 		    boot_has_option("i915=memory") || boot_has_option("i915=aux") ||
-		    boot_has_option("i915=bind") || boot_has_option("i915_irq=msi"));
+		    boot_has_option("i915=bind") || (!bcs_present && boot_has_option("i915_irq=msi")));
 		if (wopcm)
 			klog(conflict ? "i915: conflicting modes, display probe only\n" :
 			    bcs_present ? "i915: guarded BCS0 presentation selected\n" :

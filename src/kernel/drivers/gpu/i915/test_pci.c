@@ -7,6 +7,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include "kernel/i915.h"
+#include "abi/drm.h"
 #include "kernel/errno.h"
 #include "guc.h"
 #include "arch/x86_64/interrupts.h"
@@ -31,7 +32,8 @@ static _Alignas(PAGE) uint64_t window[64 * PAGE / 8];
 static uint64_t pages[64];
 static bool writable_gsm, written[64], fail_second;
 static interrupt_handler handler;
-static uint32_t *tile, *de;
+static uint32_t *tile, *de, *irq_tile;
+static bool frame_msi;
 static bool timeout_irq, injecting, silent_irq;
 static unsigned eois, vblanks, losses;
 void drm_vblank_signal(bool valid, uint32_t seq, uint64_t ns)
@@ -56,10 +58,10 @@ bool interrupt_register_handler(uint8_t vector, interrupt_handler fn)
 static void inject_irq(uint32_t cause)
 {
 	struct interrupt_frame frame = {.vector = PCI_ARL_DISPLAY_VECTOR};
-	assert(tile[2] == 0x80000000 && de[0x200 / 4] == 0x80000000);
+	assert(irq_tile[2] == 0x80000000 && de[0x200 / 4] == 0x80000000);
 	assert(de[0x40c / 4] == 1 && !(de[0x404 / 4] & 1));
-	tile[2] |= 1;
-	tile[4] = 1U << 16;
+	irq_tile[2] |= 1;
+	irq_tile[4] = 1U << 16;
 	de[0x200 / 4] |= 1U << 16;
 	de[0x408 / 4] = cause;
 	injecting = true;
@@ -76,6 +78,11 @@ static bool changed_entry, invalid_local, opaque_local, fragmented, occupied;
 #define FRAME_PAGES ((FRAME_PITCH * 2080 + PAGE - 1) / PAGE)
 static unsigned allocations, pins, guc_pages;
 static enum i915_probe_mode mode = I915_DISPLAY;
+static unsigned fw_page = 0xfc000, ads_shift;
+static bool block_fw, relocate, frame_auth_loss, frame_stall, frame_reset, frame_short;
+static unsigned frame_wake_ticks, completion_delay;
+static uint32_t *pending_completion, pending_value;
+static bool close_timeout;
 static bool pinning_guc, presenting, runtime;
 static unsigned boot_surface = 0x200000;
 static void model_present_ct(void);
@@ -83,13 +90,13 @@ static unsigned fail_guc_pin;
 bool dma_identity_addressing_available(void) { return true; }
 bool shm_object_create(size_t count, struct shm_object **out)
 {
-	assert((runtime && ((count == FRAME_PAGES && allocations <= 3) || (count == 45 && allocations == 4))) || (count && count == guc_pages && !allocations) || (count == FRAME_PAGES && allocations < 2) || (count == 38 && allocations == 2));
+	assert((runtime && ((count == FRAME_PAGES && allocations <= 3) || (count == 45 && (allocations == 4 || allocations == 5)))) || (count && count == guc_pages && !allocations) || (count == FRAME_PAGES && allocations < 2) || (count == 38 && allocations == 2));
 	pinning_guc = count == guc_pages;
 	struct shm_object *o = calloc(1, sizeof(*o) + count * sizeof(uint64_t));
 	assert(o);
 	o->page_count = count;
 	for (size_t i = 0; i < count; i++)
-		o->pages[i] = 0x100000000ULL + (allocations * FRAME_PAGES + i) * PAGE;
+		o->pages[i] = 0x100000000ULL + ((allocations == 5 ? 6 : allocations) * FRAME_PAGES + i) * PAGE;
 	/* Scatter G2H pages 1 and 3. The boot response stays on page 0. */
 	if (presenting && pinning_guc && mode == I915_BCS_PRESENT) {
 		uint64_t last = o->pages[count - 1];
@@ -100,8 +107,22 @@ bool shm_object_create(size_t count, struct shm_object **out)
 	*out = o;
 	return true;
 }
+static bool reject_import;
+bool shm_object_retain(struct shm_object *o)
+{
+	assert(o->references == 1);
+	if (reject_import)
+		return false;
+	o->references++;
+	return true;
+}
 bool shm_object_release(struct shm_object *o)
 {
+	if (o->references) {
+		assert(o->references == 2);
+		o->references--;
+		return true;
+	}
 	assert(allocations);
 	free(o);
 	allocations--;
@@ -123,7 +144,7 @@ bool pmm_dma_unpin_contiguous(uint64_t address, size_t count)
 }
 static unsigned scan_pages;
 
-static _Alignas(PAGE) uint8_t test_ram[6 * FRAME_PAGES * PAGE];
+static _Alignas(PAGE) uint8_t test_ram[(6 * FRAME_PAGES + 45) * PAGE];
 uint64_t vmm_hhdm_offset(void) { return (uintptr_t)test_ram - 0x100000000ULL; }
 
 void framebuffer_device_set_refresh(uint32_t millihz)
@@ -277,6 +298,15 @@ static void emulate_mailbox(void)
 {
 	uint32_t *notify = &tile[0x1f0 / 4], *msg = &tile[0x240 / 4];
 	if (!*notify) {
+		if (pending_completion) {
+			assert((*wake_ack & *render_ack & 1) && *wake_req == 0x10001);
+			assert(frame_counter[(0x19c - 0x40) / 4] ==
+			    frame_counter[(0x1ac - 0x40) / 4]);
+		}
+		if (pending_completion && !--completion_delay) {
+			*pending_completion = pending_value;
+			pending_completion = NULL;
+		}
 		if (delayed_head && sends && ct_page(0)[512] == 2 && ++delayed_polls == 4)
 			ct_page(0)[0] = 3;
 		if (*msg == 0xb0000000)
@@ -327,9 +357,9 @@ static void emulate_upload(void)
 		assert(guc_status[0xee8 / 4] == 1); /* Gen12 pre-CT GGTT invalidation */
 		assert(guc_status[0x64 / 4] == 0x8602);
 		assert(guc_status[0x180 / 4 + 3] == (registration_mode() ? 0U : 0x4000U));
-		assert(guc_status[0x180 / 4 + 5] == (0x12000000 >> 11));
-		assert(guc_status[0x200 / 4] == (0x12000 - 276) * PAGE);
-		assert(dma_ctrl[-5] == 0xfc000000 && !dma_ctrl[-4]);
+		assert(guc_status[0x180 / 4 + 5] == ((0x12000000 + ads_shift * PAGE) >> 11));
+		assert(guc_status[0x200 / 4] == (0x12000 + ads_shift - 276) * PAGE);
+		assert(dma_ctrl[-5] == fw_page * PAGE && !dma_ctrl[-4]);
 		assert(dma_ctrl[-3] == 0x2000 && dma_ctrl[-2] == 0x70000);
 		assert(dma_ctrl[-1] == expected_dma);
 		*dma_ctrl = upload_case == DMA_TIMEOUT ? 0x11 : 0x10;
@@ -346,6 +376,7 @@ static unsigned reset_commands;
 static bool guc_occupied, dirty_gsm, firmware_mapping;
 static unsigned zero_run;
 
+static unsigned spacing;
 static uint64_t initial_pte(unsigned index)
 {
 	if (!dirty_gsm)
@@ -353,7 +384,19 @@ static uint64_t initial_pte(unsigned index)
 	if (zero_run && (index - 0x90000U < zero_run || index == 0x10201 ||
 	    index == 0x12001 || index == 0xfc000))
 		return 0;
-	if (index == 65536 || (firmware_mapping && index == 0x12000))
+	bool primary_data = index >= 0x12000 && index < ARL_GUC_END_PAGE;
+	bool alternate_data = index >= ARL_GUC_ALT_FIRST && index < ARL_GUC_ALT_SPLIT;
+	bool primary_fw = index >= ARL_GUC_FW_GUARD && index < ARL_GUC_FW_GUARD + ARL_GUC_FW_COUNT;
+	bool alternate_fw = index >= ARL_GUC_ALT_SPLIT && index < ARL_GUC_ALT_END;
+	if (spacing && index >= ARL_GUC_END_PAGE && index < 524288 &&
+	    !((index - ARL_GUC_END_PAGE) % spacing))
+		return 0x100000001ULL;
+	if (index == 65536 || (firmware_mapping && (primary_data || alternate_data) && !(index % 256)) ||
+	    (block_fw && (primary_fw || alternate_fw)) ||
+	    (relocate && (primary_fw || (primary_data && !(index % 256)) ||
+	    index == ARL_GUC_ALT_FW || index == ARL_GUC_ALT_RSA)) ||
+	    (!relocate && fw_page != 0xfc000 && index == ARL_GUC_FW_GUARD) ||
+	    (ads_shift && index == 0x12000))
 		return 0x100000001ULL;
 	return 0x9754200000000000ULL | (index * 0x92345ULL);
 }
@@ -389,6 +432,9 @@ uint64_t timer_monotonic_ns(void)
 		}
 		if (load_mode())
 			emulate_upload();
+		if (runtime && *wake_req == 0x10001 && ++frame_wake_ticks == 4 &&
+		    !frame_auth_loss && !frame_stall)
+			*guc_status = 0x8000f00a;
 		if (ct_mode() && tile)
 			emulate_mailbox();
 		if (wake_case == RENDER_LOST && ++wake_ticks >= 2)
@@ -414,7 +460,7 @@ uint64_t timer_monotonic_ns(void)
 		if ((mode == I915_FLIP || runtime) && old != *frame_counter)
 			frame_counter[(0x1ac - 0x40) / 4] = frame_counter[(0x19c - 0x40) / 4];
 		if (handler && !injecting && !timeout_irq && old != *frame_counter &&
-		    tile && (tile[2] & 0x80000000))
+		    irq_tile && (irq_tile[2] & 0x80000000))
 			inject_irq(1);
 		return time += 50000;
 	}
@@ -572,14 +618,15 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 	} else if (writable && pin_mode() && !runtime) {
 		assert(pa >= GSM_BASE && pa < GSM_BASE + 0x800000);
 		unsigned first = (pa - GSM_BASE) / 8;
-		assert((first >= 0x12000 - 512 && first < 0x12000 + 4106) ||
+		assert((first >= ARL_GUC_ALT_FIRST && first < ARL_GUC_ALT_END) ||
+		    (first >= 0x12000 - 512 && first < 0x12000 + 4106) ||
 		    (first >= 0xfc000 - 512 && first <= 0xfc000 + 512));
 		if (fail_second && first == 0x12000 - 512)
 			return false;
 		write_maps++;
 	} else if (writable) {
 		assert(runtime || writable_gsm || ((mode == I915_BIND || mode == I915_FLIP) && have_edid));
-		uint64_t left = GSM_BASE + (dirty_gsm ? 0x10200 : 0x10000) * 8;
+		uint64_t left = GSM_BASE + 0x10000 * 8;
 		uint64_t right = GSM_BASE + 0x13200 * 8;
 		assert((pa >= left && pa < left + 13 * PAGE) ||
 		    (pa >= right && pa < right + 13 * PAGE));
@@ -626,7 +673,10 @@ bool vmm_map_page(struct address_space *space, uint64_t va, uint64_t pa,
 		    wake_case == SMALL ? 0x7001 : 0x200001;
 		r[0x68 / 4] = wake_case == PRIVILEGED ? 1U << 29 : 0;
 	} else if (pa == REG_BASE + 0x190000) {
-		tile = r;
+		if (runtime || mode == I915_FLIP)
+			irq_tile = r;
+		else
+			tile = r;
 	} else if (pa == REG_BASE + 0x22000) {
 		assert(writable);
 	} else if (pa == REG_BASE + 0x44000) {
@@ -741,8 +791,12 @@ bool vmm_unmap_page(struct address_space *space, uint64_t va, uint64_t *pa)
 	}
 	if (*pa == REG_BASE)
 		wake_ack = render_ack = NULL;
-	if (*pa == REG_BASE + 0x190000)
-		tile = NULL;
+	if (*pa == REG_BASE + 0x190000) {
+		if (runtime || mode == I915_FLIP)
+			irq_tile = NULL;
+		else
+			tile = NULL;
+	}
 	if (*pa == REG_BASE + 0x44000)
 		de = NULL;
 	if (*pa == REG_BASE + 0x70000)
@@ -859,6 +913,8 @@ static void test_gsm_window(void)
 	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 0x11c00, 513, &mm));
 	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 0x13000, 512, &mm));
 	assert(!pci_arl_p_gsm_window(&lease, &bar, &info, GSM_BASE, 0xfc000, 512, &mm));
+	assert(!pci_arl_p_guc_window(&lease, &bar, &info, GSM_BASE, ARL_GUC_ALT_END - 17, 18, &mm));
+	assert(!pci_arl_p_guc_window(&lease, &bar, &info, GSM_BASE, ARL_GUC_ALT_SPLIT - 277, 287, &mm));
 	assert(!pci_arl_p_guc_window(&lease, &bar, &info, GSM_BASE, 0xfc000, 512, &mm));
 	assert(!pci_arl_p_guc_window(&lease, &bar, &info, GSM_BASE, 0xfbfff, 515, &mm));
 	assert(!pci_arl_p_guc_window(&lease, &bar, &info, GSM_BASE, 0x12000 - 277, 4384, &mm));
@@ -908,6 +964,8 @@ static void test_persistent_flip(void)
 	};
 	uint32_t sequence;
 	for (unsigned i = 0; i < 3; i++) {
+		if (i == 2)
+			frame_time += 8333333;
 		test_ram[2 * FRAME_PAGES * PAGE] = 42 + i;
 		assert(!i915_flip_present(src, &damage));
 		assert(i915_frame_counter(&sequence));
@@ -920,6 +978,7 @@ static void test_persistent_flip(void)
 	assert(!i915_page_flip(src, damage.pitch, &latched, &timestamp));
 	assert(timestamp && i915_frame_counter(&current) && current == latched);
 	assert(i915_flip_stats(&stats) && stats.active && !stats.disabled);
+	assert(stats.one_period == 1 && stats.two_periods == 1 && !stats.other_gaps);
 	assert(stats.presented == 4 && stats.page_flips == 1 && stats.last_sequence == latched);
 	assert(i915_flip_leave(src));
 	assert(i915_flip_stats(&stats) && !stats.active && !stats.failures &&
@@ -935,12 +994,12 @@ static void test_persistent_flip(void)
 	assert(i915_vblank_attach() == !timeout_irq);
 	uint64_t n = i915_vblank_count(&enabled);
 	if (timeout_irq) {
-		assert(!enabled && !n && !tile && !de && cfg[0x50 / 4] == 0x800005);
+		assert(!enabled && !n && !irq_tile && !de && cfg[0x50 / 4] == 0x800005);
 		struct interrupt_frame late = {0};
 		assert(handler(&late) == &late && eois == 1);
 	} else {
 		assert(enabled && n >= 2 && n == eois && n == vblanks);
-		assert(!tile[4] && !de[0x408 / 4]);
+		assert(!irq_tile[4] && !de[0x408 / 4]);
 		if (silent_irq) {
 			timeout_irq = true;
 			for (unsigned i = 0; i < 2100; i++)
@@ -950,7 +1009,7 @@ static void test_persistent_flip(void)
 			inject_irq(2);
 		}
 		assert(i915_vblank_count(&enabled) == n && !enabled && eois == n + !silent_irq);
-		assert(!(tile[2] & 0x80000000) && !de[0x40c / 4]);
+		assert(!(irq_tile[2] & 0x80000000) && !de[0x40c / 4]);
 		assert(de[0x404 / 4] == UINT32_MAX && de[0x408 / 4] == (silent_irq ? 0U : 2U));
 	}
 	assert(losses == 1);
@@ -971,7 +1030,7 @@ static void *model_page(uint64_t pa)
 {
 	assert(!(pa & (PAGE - 1)) && pa >= 0x100000000ULL);
 	uint64_t offset = pa - 0x100000000ULL;
-	assert((runtime ? offset / PAGE < 5 * FRAME_PAGES : offset / PAGE < guc_pages) && offset < sizeof(test_ram));
+	assert((runtime ? offset < sizeof(test_ram) : offset / PAGE < guc_pages) && offset < sizeof(test_ram));
 	return test_ram + offset;
 }
 
@@ -1070,22 +1129,58 @@ static void test_pinned_copy(void)
 
 static unsigned frame_jobs;
 static bool hang_frame;
+static unsigned session_jobs;
+enum { RESTART_AT = 2048, LAST_JOB = 3000 };
 static void model_frame(void)
 {
 	const uint32_t *regs = model_ggtt(ct_base - 5 * PAGE);
 	uint64_t root = ((uint64_t)regs[49] << 32) | regs[51];
 	const uint32_t *ring = model_ggtt(regs[9]);
-	assert(regs[7] == 88 && ring[19] == frame_jobs + 1);
+	unsigned slot = session_jobs % 32;
+	assert(regs[7] == 88 + 128 * slot);
+	ring += slot * 32;
+	assert(ring[19] == frame_jobs + 1 && ring[6] == 0x200000);
+	for (unsigned i = 24; i < 32; i++)
+		assert(!ring[i]);
 	const uint32_t *cmd = model_ppgtt(root, ring[6], false);
 	unsigned target = frame_jobs % 2;
 	assert(frame_counter[ (0x1ac - 0x40) / 4 ] !=
 	    i915_boot_snapshot()->memory.candidate[target] * PAGE);
 	for (unsigned n = 0; ; n++, cmd += 10) {
 		if (*cmd == 0x05000000) {
-			assert(n == (frame_jobs < 2 ? 1U : 2U));
+			assert(n == (frame_jobs == 3 ? 2 : 1));
 			break;
 		}
-		assert(n < 2 && cmd[0] == 0x50800008 && cmd[1] == (0x3000000 | FRAME_PITCH));
+		if (frame_jobs == 3 && !n) {
+			/* Move x=2 from the live first plane to x=3 in the second.
+			 * The following ordinary copy replays the prior damage. */
+			assert(cmd[0] == 0x50800008 && cmd[1] == (0x3000000 | FRAME_PITCH));
+			assert(cmd[2] == 3 && cmd[3] == 0x10004 && cmd[6] == 2);
+			assert(cmd[4] == 0xc000000 && cmd[8] == 0x8000000 && cmd[7] == FRAME_PITCH);
+			uint32_t *dst = model_ppgtt(root, cmd[4], true);
+			const uint32_t *front = model_ppgtt(root, cmd[8], true);
+			dst[3] = front[2];
+			continue;
+		}
+		if (!frame_jobs) {
+			assert(!n && cmd[0] == 0x5110000e && cmd[1] == (0x02400000 | (FRAME_PITCH - 1)));
+			assert(!cmd[2] && cmd[3] == (2080U << 16 | 3120));
+			assert(cmd[4] == 0x8000000 && !cmd[5] && cmd[6] == 0x80000000);
+			assert(cmd[7] == 0xff123456 && cmd[16] == 0x05000000);
+			for (unsigned off = 0; off < FRAME_PITCH * 2080; off += PAGE) {
+				uint32_t *dst = (void *)model_ppgtt(root, cmd[4] + off, true);
+				for (unsigned j = 0; j < PAGE && off + j < FRAME_PITCH * 2080; j += 4)
+					dst[j / 4] = cmd[7];
+			}
+			break;
+		}
+		if (session_jobs < 2)
+			assert(!cmd[2] && cmd[3] == (2080U << 16 | 3120));
+		else if (frame_jobs == 3)
+			assert(n == 1 && cmd[2] == 2 && cmd[3] == 0x10003);
+		else
+			assert(cmd[2] == frame_jobs - 1 && cmd[3] == (1U << 16 | (frame_jobs + 1)));
+		assert(n == (frame_jobs == 3) && cmd[0] == 0x50800008 && cmd[1] == (0x3000000 | FRAME_PITCH));
 		assert(cmd[4] == (target ? 0xc000000U : 0x8000000U));
 		assert(cmd[7] == FRAME_PITCH && cmd[8] == 0x4000000 && cmd[2] == cmd[6]);
 		unsigned x = cmd[2] & 65535, right = cmd[3] & 65535;
@@ -1097,7 +1192,7 @@ static void model_frame(void)
 				unsigned bytes = left < PAGE - in ? left : PAGE - in;
 				uint8_t *src = (void *)model_ppgtt(root, cmd[8] + page, false);
 				uint8_t *dst = (void *)model_ppgtt(root, cmd[4] + page, true);
-				assert(src == test_ram + 3 * FRAME_PAGES * PAGE + page);
+				assert(src == test_ram + (reject_import ? 3 : 5) * FRAME_PAGES * PAGE + page);
 				assert(dst == test_ram + (1 + target) * FRAME_PAGES * PAGE + page);
 				memcpy(dst + in, src + in, bytes);
 				offset += bytes;
@@ -1106,9 +1201,17 @@ static void model_frame(void)
 		}
 	}
 	uint32_t *done = model_ggtt(ring[17] & ~4U);
-	assert(!*done);
-	if (!hang_frame)
+	assert(*done == (session_jobs ? frame_jobs : 0));
+	session_jobs++;
+	if (session_jobs == 33) {
+		/* First reuse of slot zero. GuC retires the request before
+		 * the GPU publishes its breadcrumb. */
+		pending_completion = done;
+		pending_value = ring[19];
+		completion_delay = 3;
+	} else if (!hang_frame) {
 		*done = ring[19];
+	}
 	frame_jobs++;
 }
 
@@ -1123,6 +1226,18 @@ static void model_present_ct(void)
 	uint32_t *tx = ct_page(0), *rx = tx + 512, *send = ct_page(1);
 	static unsigned phase;
 	unsigned pos = tx[0], event = rx[0];
+	if (phase == 2 && send[(pos + 1) % 1024] == 0x20001000) {
+		assert(tx[1] == (pos + 3) % 1024 && (send[pos] & 255) == 2);
+		assert(send[(pos + 2) % 1024] == 1 && rx[1] == event);
+		tx[0] = tx[1];
+		model_frame();
+		if (session_jobs > 1) {
+			*model_g2h(event) = 1;
+			*model_g2h(event + 1) = 0x90008003;
+			rx[1] = (event + 2) % 4096;
+		}
+		return;
+	}
 	unsigned words = phase == 0 ? 13 : phase == 3 ? 3 : 4;
 	assert(tx[1] == (pos + words) % 1024 && rx[1] == event);
 	assert((send[pos] & 255) == words - 1);
@@ -1130,6 +1245,8 @@ static void model_present_ct(void)
 	assert(op == (phase == 0 ? 0x20004502U : phase == 3 ? 0x20004503U : 0x20001001U));
 	tx[0] = tx[1];
 	if (!phase) {
+		assert(!frame_jobs || frame_jobs == RESTART_AT);
+		session_jobs = 0;
 		assert(send[(pos + 11) % 1024] == ((ct_base - 6 * PAGE) | 0x11d));
 	} else {
 		assert(send[(pos + 2) % 1024] == 1);
@@ -1138,12 +1255,28 @@ static void model_present_ct(void)
 			if (phase == 1)
 				model_frame();
 		}
+		if (phase == 3 && close_timeout)
+			return;
+		/* Queue a log notification and the enable reply together.
+		 * The final frame still tests the original breadcrumb timeout. */
+		if (phase == 1 && frame_jobs == RESTART_AT + 1) {
+			*model_g2h(event) = 1;
+			*model_g2h(event + 1) = 0x90008003;
+			event += 2;
+		}
 		*model_g2h(event) = phase == 3 ? 2 : 3;
 		*model_g2h(event + 1) = phase == 3 ? 0x90004600 : 0x90001002;
 		*model_g2h(event + 2) = 1;
 		if (phase != 3)
 			*model_g2h(event + 3) = phase == 1;
-		rx[1] = (event + (phase == 3 ? 3 : 4)) % 4096;
+		event += phase == 3 ? 3 : 4;
+		if (phase == 1 && (frame_reset || frame_short)) {
+			*model_g2h(event) = 2;
+			*model_g2h(event + 1) = 0x90001008;
+			*model_g2h(event + 2) = 1;
+			event += frame_short ? 2 : 3;
+		}
+		rx[1] = event % 4096;
 	}
 	phase = (phase + 1) % 4;
 }
@@ -1152,35 +1285,159 @@ static void test_present_frames(void)
 {
 	runtime = true;
 	assert(i915_flip_attach(&device, &boot));
+	assert(guc_entry(65536) == initial_pte(65536));
+	assert(guc_entry(ARL_GUC_END_PAGE) == initial_pte(ARL_GUC_END_PAGE));
 	assert(i915_bcs_present_active());
+	if (frame_msi) {
+		assert(!mprotect(ecam, sizeof(ecam), PROT_READ | PROT_WRITE));
+		uint32_t *cfg = ecam + (2U << 15) / 4;
+		cfg[1] |= 1U << 20;
+		cfg[0x34 / 4] = 0x50;
+		cfg[0x50 / 4] = 0x800005;
+		assert(i915_vblank_attach());
+		assert(irq_tile && tile && irq_tile != tile);
+		assert(!mprotect(ecam, sizeof(ecam), PROT_READ));
+	}
 	struct shm_object *src = calloc(1, sizeof(*src) + FRAME_PAGES * sizeof(uint64_t));
 	assert(src);
 	src->page_count = FRAME_PAGES;
+	src->references = 1;
+	src->writable = true;
 	for (unsigned i = 0; i < FRAME_PAGES; i++)
 		src->pages[i] = 0x100000000ULL + (5 * FRAME_PAGES + i) * PAGE;
 	uint32_t *pixels = (void *)(test_ram + 5 * FRAME_PAGES * PAGE);
+	for (unsigned j = 0; j < 3120 * 2080; j++)
+		pixels[j] = 0xff123456;
 	struct os_framebuffer_present damage = {.pitch = 12480, .count = 1, .damage = {{0, 0, 1, 1}}};
-	/* Cross both CT rings. The final job writes the inactive buffer but
+	*guc_status = frame_auth_loss ? 0x4000f00a : 0x8000500a;
+	if (frame_auth_loss || frame_stall) {
+		assert(i915_flip_present(src, &damage) == -EAGAIN);
+		struct i915_flip_stats stats;
+		assert(i915_flip_stats(&stats) && stats.disabled && stats.failures == 1);
+		assert(!frame_jobs && !stats.bcs_completed && !stats.presented);
+		assert(!stats.guc.reset && !stats.guc.dma && stats.guc.status == *guc_status);
+		assert(frame_auth_loss ? stats.guc.polls == 1 : stats.guc.polls == 40);
+		assert(!strcmp(stats.copy_error, frame_auth_loss ?
+		    "GuC authentication lost before frame" : "GuC ready timeout before frame"));
+		assert(!(*wake_ack & 1) && !(*render_ack & 1));
+		free(src);
+		return;
+	}
+	if (frame_reset || frame_short) {
+		assert(i915_flip_present(src, &damage) == -EAGAIN);
+		struct i915_flip_stats stats;
+		assert(i915_flip_stats(&stats) && stats.disabled && !stats.presented);
+		assert(!strcmp(stats.copy_error, frame_short ?
+		    "invalid context message length or format" : "GuC context reset"));
+		assert(stats.guc.header == 2 && stats.guc.hxg == 0x90001008);
+		assert(stats.guc.data == (frame_short ? 0U : 1U));
+		assert(!strcmp(stats.guc.phase, "enable") && ct_page(0)[512] == 13);
+		assert(!(*wake_ack & 1) && !(*render_ack & 1));
+		free(src);
+		return;
+	}
+	if (close_timeout) {
+		assert(!i915_flip_present(src, &damage));
+		assert(i915_flip_leave(src));
+		struct i915_flip_stats end;
+		assert(i915_flip_stats(&end) && end.disabled && !end.active && end.failures == 1);
+		assert(end.registrations == 1 && !end.retirements);
+		assert(!strcmp(end.copy_error, "deregistration timeout"));
+		assert(src->references == 2 && allocations == 6);
+		assert(i915_flip_present(src, &damage) == -ENODEV);
+		assert(!(*wake_ack & 1) && !(*render_ack & 1));
+		free(src);
+		return;
+	}
+	/* Cross both CT rings and the engine ring, then restart Weston. The final job writes the inactive buffer but
 	 * withholds its breadcrumb, forcing a full firmware repaint. */
-	for (unsigned i = 0; i < 381; i++) {
+	for (unsigned i = 0; i <= LAST_JOB; i++) {
+		if (i == RESTART_AT) {
+			assert(i915_flip_leave(src));
+			struct i915_flip_stats end;
+			assert(i915_flip_stats(&end) && !end.active && !end.disabled);
+			assert(end.registrations == 1 && end.retirements == 1 && end.updates == i - 1);
+			assert(src->references == 1 && allocations == 5);
+			assert(pins == guc_pages + 3 * FRAME_PAGES + 45);
+			reject_import = !frame_msi;
+		}
 		damage.damage[0].x = i;
-		pixels[i] = 0x12340000 + i;
-		hang_frame = i == 380;
-		int result = i915_flip_present(src, &damage);
+		if (i)
+			pixels[i] = 0x12340000 + i;
+		hang_frame = i == LAST_JOB;
+		int result;
+		if (!i) {
+			struct os_drm_compose plan = {.fills = 1, .count = 1,
+			    .color = 0xff123456, .boxes = {{0, 0, 3120, 2080}}};
+			pixels[0] = 0;
+			result = i915_compose(src, &damage, &plan);
+			pixels[0] = plan.color;
+		} else if (i == 3) {
+			struct os_drm_compose move = {.moves = 1, .count = 3, .dx = 1,
+			    .boxes = {{3, 0, 4, 2080}, {0, 0, 3, 2080}, {4, 0, 3120, 2080}}};
+			pixels[3] = pixels[2];
+			result = i915_compose(src, &damage, &move);
+		} else if (i & 1) {
+			struct os_drm_compose sync = {0};
+			result = i915_compose(src, &damage, &sync);
+		} else
+			result = i915_flip_present(src, &damage);
 		assert(result == (hang_frame ? -EAGAIN : 0));
 		assert(frame_jobs == i + 1);
 		struct i915_flip_stats stats;
 		assert(i915_flip_stats(&stats) && stats.bcs && !!stats.copy_error == hang_frame);
+		assert(stats.one_period + stats.two_periods + stats.other_gaps ==
+		    i - (i >= RESTART_AT) - hang_frame);
+		assert(stats.sampled >= stats.one_period + stats.two_periods);
+		if (i == 100) {
+			assert(stats.sampled == 100 && stats.outside_ns && stats.guard_ns);
+			assert(stats.stage_ns && stats.submit_ns && stats.latch_ns);
+			assert(stats.overlap_ns && stats.wait_ns);
+			assert(i915_bcs_finish_frame(&stats)); /* No second retirement. */
+		}
+		assert(stats.direct_fills == 1 && stats.fill_rects == 1 && stats.fill_pixels == 3120 * 2080);
+		uint64_t full = (uint64_t)FRAME_PITCH * 2080;
+		uint64_t reads = i ? full + 8ULL * ((i < RESTART_AT ? i : RESTART_AT - 1) - 1) : 0;
+		if (!reject_import && i >= RESTART_AT)
+			reads += full + (i > RESTART_AT ? full + 8ULL * (i - RESTART_AT - 1) : 0);
+		assert(stats.move_pixels == (i >= 3));
+		assert(stats.direct_bytes == reads - 4 * stats.move_pixels);
+		assert(stats.staging_seeds == reject_import);
+		assert(stats.upload_bytes == (reject_import ? full + (i - RESTART_AT) * 4 : 0));
+		assert(src->references == (reject_import ? 1 : 2));
+		if (frame_msi) {
+			bool enabled;
+			uint64_t count = i915_vblank_count(&enabled);
+			assert(count == vblanks && count == eois);
+			assert(enabled == (i <= 2500));
+			if (i == 2500) {
+				assert(count >= i + 2 && !losses);
+				timeout_irq = true;
+				for (unsigned j = 0; j < 2200; j++)
+					(void)timer_monotonic_ns();
+				i915_vblank_watchdog();
+				assert(losses == 1 && !strcmp(i915_vblank_status(), "delivery lost"));
+			}
+		}
+		assert(stats.guc.notices == (i != 0) && !pending_completion);
+		assert(stats.registrations == 1 + (unsigned)(i >= RESTART_AT));
+		assert(stats.retirements == (i >= RESTART_AT));
+		assert(stats.updates + stats.registrations == stats.bcs_completed);
+		assert(stats.wraps == (i - hang_frame) / 32 - (i >= RESTART_AT));
+		assert(stats.guc.status == 0x8000f00a && (i ? stats.guc.polls == 1 : stats.guc.polls > 1));
 		if (hang_frame)
 			assert(!strcmp(stats.copy_error, "copy timeout"));
 		assert(stats.disabled == hang_frame && stats.failures == hang_frame);
 		assert(stats.bcs_completed == i + 1 - hang_frame && stats.presented == stats.bcs_completed);
 		const void *front = test_ram + (1 + i % 2) * FRAME_PAGES * PAGE;
 		assert(!memcmp(front, pixels, (i + 1) * 4));
+		if (i < 3)
+			assert(!memcmp(front, pixels, FRAME_PITCH * 2080));
 	}
 	assert(!i915_bcs_present_active() && i915_flip_present(src, &damage) == -ENODEV);
 	assert(frame_counter[(0x1ac - 0x40) / 4] == i915_boot_snapshot()->surface);
-	assert(allocations == 5 && pins == guc_pages + 3 * FRAME_PAGES + 45);
+	assert(allocations == (reject_import ? 5 : 6));
+	assert(pins == guc_pages + 3 * FRAME_PAGES + 45 + (reject_import ? 0 : FRAME_PAGES + 45));
 	free(src);
 }
 
@@ -1249,11 +1506,20 @@ static void test_guc_resident(unsigned fw)
 		assert(!i915_boot_snapshot()->memory.uninitialized_windows);
 		assert(!reset_commands && !write_maps);
 		ram->base = low;
+		/* One PTE short after each foreign mapping, then an exact fit
+		 * starting one entry into a GSM page. */
+		spacing = FRAME_PAGES + 2;
+		probe(true);
+		assert(i915_boot_snapshot()->memory.guarded_runs == 1);
+		assert(!reset_commands && !write_maps && !g->retained);
+		spacing++;
 		firmware_mapping = true;
 		probe(true);
 		assert(i915_boot_snapshot()->memory.uninitialized_windows);
-		assert(i915_boot_snapshot()->memory.candidate[0] == 65537 + 512);
-		assert(!reset_commands && !g->retained && !strcmp(g->pin_status, "GGTT slot occupied"));
+		assert(i915_boot_snapshot()->memory.candidate[0] == 65538);
+		assert(i915_boot_snapshot()->memory.cursor_guard == 65537 + FRAME_PAGES + 2);
+		assert(i915_boot_snapshot()->memory.candidate[1] == ARL_GUC_END_PAGE + 2);
+		assert(!reset_commands && !g->retained && !write_maps && !strcmp(g->status, "no guarded GuC data range"));
 		firmware_mapping = false;
 		/* Consecutive cleared entries still block the nonzero fallback. */
 		zero_run = 2;
@@ -1269,7 +1535,7 @@ static void test_guc_resident(unsigned fw)
 		probe(true);
 		assert(i915_boot_snapshot()->memory.largest_zero_run == 1);
 		assert(i915_boot_snapshot()->memory.uninitialized_windows);
-		assert(!reset_commands && !g->retained && !strcmp(g->pin_status, "GGTT slot occupied"));
+		assert(!reset_commands && !g->retained && !write_maps && !strcmp(g->status, "no guarded GuC data range"));
 		firmware_mapping = false;
 	}
 	fail_second = true;
@@ -1278,8 +1544,30 @@ static void test_guc_resident(unsigned fw)
 	fail_second = false;
 	guc_occupied = true;
 	probe(true);
-	assert(!reset_commands && !g->retained && !strcmp(g->pin_status, "GGTT slot occupied"));
+	assert(!reset_commands && !g->retained && !strcmp(g->pin_status, "GGTT data changed or occupied"));
 	guc_occupied = false;
+	if (presenting) {
+		/* Block the leading firmware guard and the original ADS page.
+		 * The first aligned replacement for each must survive rollback,
+		 * upload, context registration and the live presentation test. */
+		block_fw = true;
+		probe(true);
+		assert(!reset_commands && !write_maps && !g->retained &&
+		    !strcmp(g->status, "no guarded GuC firmware range"));
+		block_fw = false;
+		fw_page = 0xfc010;
+		ads_shift = 288;
+		guc_initial = 0x8000f000;
+		probe(true);
+		assert(!reset_commands && !g->retained && g->fw_base == fw_page * PAGE &&
+		    g->ads_base == (0x12000 + ads_shift) * PAGE);
+		/* Reproduce the notebook's exhausted primary range. Protect
+		 * the first alternate guards too, then run through live flips. */
+		relocate = true;
+		fw_page = ARL_GUC_ALT_FW + 1 + ARL_GUC_STRIDE;
+		ads_shift = ARL_GUC_ALT_RSA + 277 + ARL_GUC_STRIDE - 0x12000;
+		ct_base += ads_shift * PAGE;
+	}
 	guc_initial = 0x8000f000;
 	probe(true);
 	assert(!reset_commands && !g->retained && !strcmp(g->pin_status, "skipped, reset unconfirmed"));
@@ -1409,11 +1697,13 @@ static void test_guc_resident(unsigned fw)
 	assert(presenting || (!wake_req && !render_req && !gdrst && !dma_ctrl));
 	struct pci_device_lease other;
 	assert(!pci_device_claim(&device, &other));
-	const unsigned rsa = 0x12000 - 276;
-	assert(!guc_entry(0xfc000 - 1) && !guc_entry(0xfc000 + fw));
+	const unsigned rsa = 0x12000 + ads_shift - 276;
+	assert(g->fw_base == (fw_page) * PAGE);
+	assert(g->ads_base == (0x12000 + ads_shift) * PAGE);
+	assert(!guc_entry(fw_page - 1) && !guc_entry(fw_page + fw));
 	assert(!guc_entry(rsa - 1) && !guc_entry(rsa + guc_pages - fw));
 	for (unsigned i = 0; i < guc_pages; i++) {
-		unsigned index = i < fw ? 0xfc000 + i : rsa + i - fw;
+		unsigned index = i < fw ? fw_page + i : rsa + i - fw;
 		unsigned page = i;
 		if (presenting && (i == guc_pages - 3 || i == guc_pages - 1))
 			page = i == guc_pages - 3 ? guc_pages - 1 : guc_pages - 3;
@@ -1495,7 +1785,14 @@ int main(int argc, char **argv)
 			ct_case = CT_OK;
 		}
 	}
-	if (!strcmp(trial, "--bcs-present")) {
+	frame_auth_loss = !strcmp(trial, "--frame-auth-loss");
+	frame_stall = !strcmp(trial, "--frame-stall");
+	frame_reset = !strcmp(trial, "--frame-reset");
+	frame_short = !strcmp(trial, "--frame-short");
+	close_timeout = !strcmp(trial, "--frame-close-timeout");
+	frame_msi = !strcmp(trial, "--bcs-msi");
+	if (!strcmp(trial, "--bcs-present") || frame_msi || frame_auth_loss || frame_stall ||
+	    frame_reset || frame_short || close_timeout) {
 		presenting = bcs_trial = true;
 		copy_case = COPY_OK;
 		damage = DAMAGE_OK;
@@ -1583,7 +1880,7 @@ int main(int argc, char **argv)
 	for (unsigned i = 3 * PAGE; i < ads_start * PAGE; i++)
 		assert(!test_ram[i]);
 	size_t fixed;
-	const void *ads = i915_guc_ads_build(&s->gt, 4097, &fixed);
+	const void *ads = i915_guc_ads_build(&s->gt, I915_GUC_ADS_BASE, 4097, &fixed);
 	assert(ads && !memcmp(test_ram + ads_start * PAGE, ads, fixed));
 	for (unsigned i = ads_start * PAGE + fixed; i < guc_pages * PAGE; i++)
 		assert(!test_ram[i]);
@@ -1710,7 +2007,7 @@ int main(int argc, char **argv)
 		assert(!strcmp(s->guc.status, "DMA setup verified in RAM, upload off"));
 		assert(!strcmp(s->guc.wopcm_status, "locked, firmware fits"));
 		assert(!memcmp(test_ram, blob, s->guc.dma_bytes + s->guc.signature_bytes));
-		ads = i915_guc_ads_build(&s->gt, parsed.private_bytes, &fixed);
+		ads = i915_guc_ads_build(&s->gt, I915_GUC_ADS_BASE, parsed.private_bytes, &fixed);
 		assert(ads && !memcmp(test_ram + ads_start * PAGE, ads, fixed));
 		for (unsigned i = ads_start * PAGE + fixed; i < guc_pages * PAGE; i++)
 			assert(!test_ram[i]);

@@ -106,6 +106,17 @@ static void test_alloc(void)
 		assert(!i915_buffer_pte(&a, 0, &pte));
 	}
 	pin_limit = PAGE_COUNT;
+	struct shm_object *source;
+	assert(shm_object_create(6, &source));
+	assert(!i915_source_pin(&a, source, 4096, 5));
+	pin_limit = 3;
+	assert(!i915_source_pin(&a, source, 4096, 6));
+	assert(!pins && source->references == 1 && !a.object);
+	pin_limit = PAGE_COUNT;
+	assert(i915_source_pin(&a, source, 4096, 6));
+	assert(pins == 6 && source->references == 2 && !i915_buffer_pte(&a, 0, &pte));
+	assert(shm_object_release(source) && i915_buffer_release(&a));
+	assert(!allocs && !pins && !objects);
 	assert(i915_buffer_create(&a, 12544, 2080));
 	assert(!i915_buffer_create(&a, 12544, 2080));
 	assert(i915_buffer_create(&b, 12544, 2080));
@@ -156,6 +167,110 @@ static void test_damage(void)
 				    (x < WIDTH ? *pixel(src, req.pitch, x, y) : 0));
 		prev = req;
 	}
+	/* Bridge, overlap and containment, with an untouched gap at x=7. */
+	struct os_framebuffer_present partial = {.pitch = WIDTH * 4, .count = 6,
+	    .damage = {{0, 0, 2, 1}, {4, 0, 2, 1}, {2, 0, 2, 1},
+	    {5, 0, 2, 1}, {1, 0, 1, 1}, {8, 0, 1, 1}}};
+	for (unsigned x = 0; x < 9; x++)
+		*pixel(src, partial.pitch, x, 0) = 0xabcd;
+	uint32_t gap = *pixel(buffers->object, PITCH, 7, 0);
+	assert(i915_stage_upload(buffers, WIDTH, src, &partial, false) == 32);
+	for (unsigned x = 0; x < 9; x++)
+		assert(*pixel(buffers->object, PITCH, x, 0) == (x == 7 ? gap : 0xabcd));
+	partial.damage[5].width = UINT32_MAX;
+	assert(!i915_stage_upload(buffers, WIDTH, src, &partial, false));
+	/* A solid block crosses SHM pages. Replay it with a changed last
+	 * pixel to a second target after skipping the initial CPU upload. */
+	struct i915_gt_info gt = {.major = 12, .release = 74, .uc_index = 9};
+	struct i915_blt_surface from = {I915_BLT_SRC, 13, PITCH, WIDTH, HEIGHT}, to = from;
+	to.address = I915_BLT_DST;
+	struct i915_blt_batch batch;
+	struct i915_flip_stats stats = {0};
+	struct os_framebuffer_present block = {.pitch = WIDTH * 4, .count = 1,
+	    .damage = {{900, 0, 131, 3}}};
+	struct os_framebuffer_present dot = {.pitch = WIDTH * 4, .count = 1,
+	    .damage = {{0, 5, 1, 1}}};
+	for (unsigned y = 0; y < 3; y++)
+		for (unsigned x = 900; x < WIDTH; x++)
+			*pixel(src, block.pitch, x, y) = 0x11223344;
+	assert(i915_blt_begin(&batch, &gt, from, to));
+	assert(i915_stage_frame(&batch, buffers, src, &dot, &block, false, &stats));
+	assert(batch.used == 26 && batch.words[0] == 0x5110000e && batch.words[7] == 0x11223344);
+	assert(batch.words[16] == 0x50800008 && stats.upload_bytes == 4 && stats.fill_pixels == 393);
+	*pixel(src, block.pitch, WIDTH - 1, 2) = 0xdeadbeef;
+	dot.damage[0] = (struct os_framebuffer_damage){WIDTH - 1, 2, 1, 1};
+	assert(i915_blt_begin(&batch, &gt, from, to));
+	assert(i915_stage_frame(&batch, buffers, src, &dot, &block, false, &stats));
+	assert(batch.used == 10 && batch.words[0] == 0x50800008 && stats.upload_bytes == 394 * 4);
+	assert(*pixel(buffers->object, PITCH, 900, 0) == 0x11223344);
+	assert(*pixel(buffers->object, PITCH, WIDTH - 1, 2) == 0xdeadbeef);
+	/* The solid strip deliberately disagrees with SHM. Only the rest
+	 * may be uploaded, even when both spans share a source page. */
+	struct os_drm_compose plan = {.fills = 1, .count = 2, .color = 0xff012345,
+	    .boxes = {{900, 0, WIDTH, HEIGHT}, {0, 0, 900, HEIGHT}}};
+	assert(i915_partition_valid(&plan, WIDTH, HEIGHT));
+	plan.boxes[1].x2++;
+	assert(!i915_partition_valid(&plan, WIDTH, HEIGHT));
+	plan.boxes[1].x2 -= 2;
+	assert(!i915_partition_valid(&plan, WIDTH, HEIGHT));
+	plan.boxes[1].x2++;
+	stats = (struct i915_flip_stats){0};
+	assert(i915_blt_begin(&batch, &gt, from, to));
+	assert(i915_stage_partition(&batch, buffers, src, &dot, NULL, &plan, &stats));
+	assert(batch.used == 26 && batch.words[7] == plan.color && batch.words[2] == 900);
+	assert(batch.words[19] == (HEIGHT << 16 | 900));
+	assert(stats.direct_fills == 1 && stats.upload_bytes == 900 * HEIGHT * 4);
+	assert(i915_blt_begin(&batch, &gt, from, to));
+	assert(i915_stage_partition(&batch, buffers, src, &dot, &block, &plan, &stats));
+	assert(batch.used == 16 && batch.words[3] == (3U << 16 | WIDTH));
+	assert(stats.direct_fills == 2 && stats.upload_bytes == 900 * HEIGHT * 4);
+	/* An imported source may feed copy rectangles, never the fill strip.
+	 * The source pitch must match the immutable read-only mapping. */
+	struct i915_buffer input = {0};
+	struct i915_flip_stats direct = {0};
+	assert(i915_source_pin(&input, src, PITCH, HEIGHT));
+	assert(i915_blt_begin(&batch, &gt, from, to));
+	assert(!i915_stage_partition(&batch, &input, src, &dot, NULL, &plan, &direct));
+	struct os_framebuffer_present aligned = dot;
+	aligned.pitch = PITCH;
+	assert(i915_stage_partition(&batch, &input, src, &aligned, NULL, &plan, &direct));
+	assert(batch.used == 26 && direct.direct_fills == 1 && !direct.upload_bytes);
+	assert(direct.direct_bytes == 900 * HEIGHT * 4);
+	struct os_drm_compose move = {.moves = 1, .count = 2, .dx = -10,
+	    .boxes = {{0, 0, 900, HEIGHT}, {900, 0, WIDTH, HEIGHT}}};
+	assert(i915_partition_valid(&move, WIDTH, HEIGHT));
+	move.dx = 1;
+	assert(!i915_partition_valid(&move, WIDTH, HEIGHT));
+	move.dx = INT16_MIN;
+	assert(!i915_partition_valid(&move, WIDTH, HEIGHT));
+	move.dx = -10;
+	move.moves = UINT32_MAX;
+	assert(!i915_partition_valid(&move, WIDTH, HEIGHT));
+	move.moves = 1;
+	assert(i915_blt_begin(&batch, &gt, from, to));
+	assert(i915_stage_partition(&batch, &input, src, &aligned, NULL, &move, &direct));
+	assert(!direct.move_pixels && batch.words[8] == I915_BLT_SRC);
+	aligned.damage[0] = (struct os_framebuffer_damage){899, 2, 4, 3};
+	assert(i915_blt_begin(&batch, &gt, from, to));
+	assert(i915_stage_partition(&batch, &input, src, &aligned, &aligned, &move, &direct));
+	assert(direct.move_pixels == 3 && batch.used == 20);
+	assert(batch.words[6] == (2U << 16 | 909) && batch.words[8] == I915_BLT_DST2);
+	assert(batch.words[18] == I915_BLT_SRC);
+	assert(!i915_blt_move(&batch, aligned.damage[0], 0, 3) && batch.used == 20);
+	assert(i915_buffer_release(&input));
+	/* 64 little disjoint spans, each crossing only the copy box. */
+	struct os_framebuffer_present sparse = {.pitch = WIDTH * 4, .count = OS_FB_MAX_DAMAGE};
+	for (unsigned i = 0; i < sparse.count; i++)
+		sparse.damage[i] = (struct os_framebuffer_damage){2 * i, 0, 1, 1};
+	assert(i915_blt_begin(&batch, &gt, from, to));
+	assert(i915_stage_partition(&batch, buffers, src, &sparse, &sparse, &plan, &stats));
+	assert(batch.used == 640 && stats.direct_fills == 2);
+	struct os_framebuffer_present other = sparse;
+	for (unsigned i = 0; i < other.count; i++)
+		other.damage[i].y = 3;
+	assert(i915_blt_begin(&batch, &gt, from, to));
+	assert(i915_stage_partition(&batch, buffers, src, &other, &sparse, &plan, &stats));
+	assert(batch.used == 26 && stats.direct_fills == 3);
 	struct os_framebuffer_present invalid = prev;
 	invalid.damage[1].height++;
 	assert(!i915_buffer_upload(buffers, WIDTH, src, &invalid, NULL));
@@ -179,10 +294,22 @@ uint64_t timer_monotonic_ns(void)
 	time += 1000000;
 	if (!stalled && time % 8000000 == 0) {
 		regs[0x40 / 4]++;
+		regs[0xac / 4] = regs[0x84 / 4];
 		if (!missed)
 			regs[0x1ac / 4] = regs[0x19c / 4];
 	}
 	return time;
+}
+
+static uint64_t *pending_pte;
+static unsigned finishes;
+
+static bool finish_copy(void)
+{
+	assert(pending_pte && !finishes);
+	*pending_pte ^= 1;
+	finishes++;
+	return true;
 }
 
 static bool stalled_copy(unsigned target, const struct shm_object *source,
@@ -190,6 +317,14 @@ static bool stalled_copy(unsigned target, const struct shm_object *source,
 {
 	assert(target == 1 && source && update && !previous);
 	return false;
+}
+
+static bool changed_copy(unsigned target, const struct shm_object *source,
+    const struct os_framebuffer_present *update, const struct os_framebuffer_present *previous)
+{
+	assert(!target && source && update && !previous);
+	*pending_pte ^= 1;
+	return true;
 }
 
 static void test_flip(void)
@@ -215,6 +350,22 @@ static void test_flip(void)
 	assert(!i915_flip_prepare(&f)); /* async */
 	regs[0x180 / 4] = 0x84000000;
 	assert(i915_flip_prepare(&f));
+	/* Between programming SURF and observing SURFLIVE the IRQ may
+	 * see either end of this flip, but never a third address. */
+	uint32_t seq;
+	assert(i915_flip_irq_sequence(&f, &seq) && seq == UINT32_MAX);
+	regs[0x19c / 4] = f.surface[0];
+	assert(!i915_flip_irq_sequence(&f, &seq));
+	f.irq_surfaces = (uint64_t)f.surface[0] << 32 | f.boot;
+	assert(i915_flip_irq_sequence(&f, &seq));
+	regs[0x1ac / 4] = f.surface[0];
+	assert(i915_flip_irq_sequence(&f, &seq));
+	regs[0x1ac / 4] = f.surface[1];
+	assert(!i915_flip_irq_sequence(&f, &seq));
+	regs[0x19c / 4] = regs[0x1ac / 4] = 0x400000;
+	assert(!i915_flip_irq_sequence(&f, &seq));
+	regs[0x19c / 4] = regs[0x1ac / 4] = f.boot;
+	assert(i915_flip_prepare(&f));
 	struct os_framebuffer_present req = {.pitch = PITCH, .count = 1,
 	    .damage = {{0, 0, 1, 1}}};
 	for (unsigned i = 0; i < 6; i++) {
@@ -229,11 +380,22 @@ static void test_flip(void)
 	assert(i915_flip_show(&f, 2, src, &req));
 	assert(*pixel(f.buffers[f.front].object, PITCH, 101, 2) == 77);
 	f.copy = stalled_copy;
+	f.finish = finish_copy;
 	*pixel(f.buffers[1].object, PITCH, 101, 2) = 123;
 	assert(!i915_flip_show(&f, 2, src, &req));
 	assert(f.failed && i915_flip_at_boot(&f) && regs[0x1ac / 4] == f.boot);
 	assert(*pixel(f.buffers[1].object, PITCH, 101, 2) == 123);
+	assert(!finishes);
+	/* A transient mismatch must be caught between submit and finish.
+	 * Drain once, even though the target can no longer be armed. */
+	f.failed = false;
+	assert(i915_flip_prepare(&f));
+	pending_pte = &entries[0][1];
+	f.copy = changed_copy;
+	assert(!i915_flip_show(&f, 2, src, &req));
+	assert(finishes == 1 && f.failed && i915_flip_at_boot(&f));
 	f.copy = NULL;
+	f.finish = NULL;
 	f.failed = false;
 	assert(i915_flip_prepare(&f));
 	entries[0][1] ^= 1;
@@ -329,6 +491,15 @@ static void test_ppgtt(void)
 	for (unsigned i = 0; i < now.count; i++) {
 		now.damage[i] = (struct os_framebuffer_damage){i, 1, 1, 1};
 		old.damage[i] = (struct os_framebuffer_damage){i, 2, 1, 1};
+	}
+	assert(i915_blt_begin(&batch, &gt, src, dst));
+	assert(i915_blt_present(&batch, &now, &old) && batch.used == 10);
+	assert(batch.words[2] == (1U << 16) && batch.words[3] == (3U << 16 | OS_FB_MAX_DAMAGE));
+	assert(i915_blt_end(&batch));
+	/* Separate spans still exceed the batch budget. */
+	for (unsigned i = 0; i < now.count; i++) {
+		now.damage[i].x = old.damage[i].x = 2 * i;
+		old.damage[i].y = 3;
 	}
 	assert(i915_blt_begin(&batch, &gt, src, dst));
 	assert(i915_blt_present(&batch, &now, &old) && batch.used == 10);
@@ -575,6 +746,13 @@ static bool owner, reject;
 uint64_t process_current_pid(void) { return 73; }
 bool tty_console_graphics_owned(uint64_t pid) { return owner && pid == 73; }
 void fd_readiness_wake(void) { wakeups++; }
+int i915_compose(const struct shm_object *src, const struct os_framebuffer_present *update,
+    const struct os_drm_compose *plan)
+{
+	assert(src == expected_fb && update->pitch == 12480);
+	return i915_partition_valid(plan, 3120, 2080) ? 0 : -EINVAL;
+}
+
 int i915_page_flip(const struct shm_object *src, uint32_t pitch,
     uint32_t *sequence, uint64_t *ns)
 {
@@ -704,6 +882,15 @@ static void test_gem(void)
 	assert(cmd(a->context, DRM_IOCTL_GEM_CLOSE, &close) == -ENOENT);
 	expected_fb = view;
 	test_events(a, b, fb.fb_id);
+	struct os_drm_compose plan = {.fb_id = fb.fb_id, .fills = 1, .count = 1,
+	    .damage_count = 1, .boxes = {{0, 0, 3120, 2080}}, .damage = {{0, 0, 1, 1}}};
+	owner = false;
+	assert(drm_compose(a, &plan) == -EPERM);
+	owner = true;
+	assert(drm_compose(b, &plan) == -ENOENT);
+	assert(!drm_compose(a, &plan));
+	plan.damage_count = 65;
+	assert(drm_compose(a, &plan) == -EINVAL);
 	assert(!drm_dirty_framebuffer(a, fb.fb_id, NULL, 0));
 	assert(drm_dirty_framebuffer(b, fb.fb_id, NULL, 0) == -ENOENT);
 	struct drm_clip_rect clip = {0, 0, 3121, 10};
@@ -738,6 +925,54 @@ static void test_gem(void)
 	assert(!allocs && !objects);
 }
 
+static void test_cursor(void)
+{
+	struct i915_flip_stats stats = {0};
+	struct shm_object source = {0};
+	struct i915_flip f = {.pipe = regs + 2, .width = 3120, .armed = true,
+	    .stream = (uintptr_t)&source, .control = 0x84000000, .stride = 195,
+	    .size = (2079U << 16) | 3119, .irq_surfaces = 0x1000100010001000ULL};
+	f.buffers[0].height = 2080;
+	memset(regs, 0, sizeof(regs));
+	regs[2] = 0xc0000000;
+	regs[0x180/4] = f.control;
+	regs[0x188/4] = f.stride;
+	regs[0x190/4] = f.size;
+	regs[0x19c/4] = regs[0x1ac/4] = 0x10001000;
+	uint64_t entries[12] = {0}, original[12] = {0};
+	static uint32_t pixels[4096];
+	struct os_drm_cursor cmd = {.op = OS_CURSOR_SET, .x = -5, .y = 7};
+	i915_cursor_init(&f, &stats, 70000, entries, original);
+	assert(i915_cursor_update(&source, &cmd, pixels) == -EOPNOTSUPP && !pins);
+	regs[0x140/4] = 0x80000005;
+	regs[0x17c/4] = 0x007f0060;
+	regs[0x80/4] = 0x27;
+	i915_cursor_init(&f, &stats, 70000, entries, original);
+	assert(!strcmp(stats.cursor_status, "firmware busy") && !pins);
+	regs[0x80/4] = 0;
+	i915_cursor_init(&f, &stats, 70000, entries, original);
+	pixels[0] = 0xff123456;
+	assert(!i915_cursor_update(&source, &cmd, pixels) && pins == 8);
+	assert(regs[0x88/4] == 0x78005 && regs[0xac/4] == 70001U * 4096);
+	assert(*(uint32_t *)ram[(entries[1] >> 12) & 0xffff] == pixels[0]);
+	assert(!i915_cursor_update(&source, &cmd, pixels));
+	assert(regs[0xac/4] == 70007U * 4096);
+	cmd.op = OS_CURSOR_MOVE;
+	cmd.y = -64;
+	assert(i915_cursor_update(&source, &cmd, NULL) == -EINVAL);
+	cmd.y = -63;
+	assert(!i915_cursor_update(&source, &cmd, NULL));
+	assert(regs[0x88/4] == 0x803f8005 && stats.cursor_images == 2 && stats.cursor_moves == 3);
+	i915_cursor_hide();
+	assert(!regs[0x80/4] && !regs[0xac/4] && !regs[0x84/4]);
+	cmd.op = OS_CURSOR_SET;
+	assert(!i915_cursor_update(&source, &cmd, pixels));
+	entries[7] ^= 1;
+	cmd.op = OS_CURSOR_MOVE;
+	assert(i915_cursor_update(&source, &cmd, NULL) == -EIO);
+	assert(!regs[0x80/4] && !regs[0xac/4] && pins == 8);
+}
+
 int main(void)
 {
 	test_drm_rect();
@@ -757,5 +992,6 @@ int main(void)
 	assert(strstr(i915_buffer_test(12544, 2080, windows, false, NULL), "failed"));
 	assert(!pins && !allocs && !objects);
 	test_gem();
+	test_cursor();
 	return 0;
 }

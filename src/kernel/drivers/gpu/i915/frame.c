@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
+#include "abi/drm.h"
 #include "kernel/i915.h"
 #include "kernel/timer.h"
 #include "kernel/errno.h"
@@ -167,38 +168,89 @@ static struct pci_device_lease owner;
 static struct pci_bar_resource display_bar;
 
 bool
+i915_vblank_sequence(uint32_t *sequence)
+{
+	return i915_flip_irq_sequence(&flips, sequence);
+}
+
+bool
 i915_vblank_attach(void)
 {
 	return flips.pipe && !flips.failed && i915_irq_start(&owner, &display_bar);
 }
 
-/* The retained user object is only read by the CPU. The GPU sees a
- * private, pinned source and the two display surfaces. Reuse the batch
- * page only after the previous context has been deregistered. */
-static struct i915_buffer staging, tables;
+/* Keep the boot staging path available for incompatible sources. A
+ * direct stream owns a separate immutable PPGTT until GuC retires it. */
+static struct i915_buffer staging, tables, imported, direct_tables;
+static bool direct;
+
+static bool
+close_stream(void)
+{
+	const char *error = i915_bcs_end_frames(&stats);
+	if (error) {
+		stats.copy_error = error;
+		return false;
+	}
+	if (direct) {
+		direct = false;
+		if (!i915_buffer_release(&direct_tables) || !i915_buffer_release(&imported)) {
+			stats.copy_error = "source release failed";
+			return false;
+		}
+	}
+	return true;
+}
+/* Borrowed only for the synchronous BSP presentation below. */
+static const struct os_drm_compose *composition;
+static uint64_t stage_start, submit_start, issued, wait_start, submit_end;
 
 static bool
 copy_frame(unsigned target, const struct shm_object *source,
     const struct os_framebuffer_present *update, const struct os_framebuffer_present *history)
 {
+	stage_start = timer_monotonic_ns();
 	static struct i915_blt_batch batch;
 	const struct i915_snapshot *s = i915_boot_snapshot();
+	/* Switching objects mid-session falls back to staging until leave.
+	 * flip_show resets the damage history on an object or pitch change. */
+	if (direct && (source != imported.object || update->pitch != imported.pitch) &&
+	    !close_stream())
+		return false;
+	if (!flips.armed && update->pitch == staging.pitch &&
+	    i915_source_pin(&imported, source, staging.pitch, staging.height)) {
+		direct = i915_present_map(&direct_tables, &imported, flips.buffers);
+		if (!direct)
+			(void)i915_buffer_release(&imported);
+	}
+	struct i915_buffer *input = direct ? &imported : &staging;
+	struct i915_buffer *pool = direct ? &direct_tables : &tables;
 	struct i915_blt_surface src = {I915_BLT_SRC, staging.pinned,
 	    staging.pitch, s->width, s->height};
 	struct i915_blt_surface dst = src;
 	dst.address = target ? I915_BLT_DST2 : I915_BLT_DST;
-	struct os_framebuffer_present normalized = *update;
-	normalized.pitch = staging.pitch;
-	normalized.base = 0;
-	/* On first use of either target copy the full source. Thereafter
-	 * staging already contains the last frame, unlike the back buffer. */
-	if (!i915_buffer_upload(&staging, s->width, source, update, history ? update : NULL) ||
-	    !i915_blt_begin(&batch, &s->gt, src, dst) ||
-	    !i915_blt_present(&batch, &normalized, history) || !i915_blt_end(&batch) ||
-	    !i915_present_batch(&tables, &batch))
+	stats.guc = (struct i915_frame_probe){0};
+	if (!i915_blt_begin(&batch, &s->gt, src, dst) ||
+	    !(composition ?
+	    i915_stage_partition(&batch, input, source, update, history, composition, &stats) :
+	    i915_stage_frame(&batch, input, source, update, history, !flips.initialized, &stats)) ||
+	    !i915_blt_end(&batch) ||
+	    !i915_present_batch(pool, &batch))
 		stats.copy_error = "staging or batch build failed";
-	else
-		stats.copy_error = i915_bcs_submit_frame(tables.object->pages[0]);
+	else {
+		submit_start = timer_monotonic_ns();
+		stats.copy_error = i915_bcs_submit_frame(pool->object->pages[0], &stats);
+		issued = timer_monotonic_ns();
+	}
+	return !stats.copy_error;
+}
+
+static bool
+finish_frame(void)
+{
+	wait_start = timer_monotonic_ns();
+	stats.copy_error = i915_bcs_finish_frame(&stats);
+	submit_end = timer_monotonic_ns();
 	if (stats.copy_error)
 		return false;
 	/* Completion and the subsequent display latch are independent. */
@@ -223,6 +275,8 @@ i915_flip_attach(const struct pci_device_info *device, const struct boot_info *b
 	size_t count = (size_t)s->verified_pages + 2;
 	struct pci_bar_resource bar;
 	volatile void *ptr;
+	volatile uint64_t *cursor_entries = NULL;
+	uint32_t guard_page = s->memory.cursor_guard;
 	unsigned mapped = 0;
 	bool bcs = s->guc.retained;
 	if (pipe_a || flips.buffers[0].object || flips.buffers[1].object ||
@@ -236,13 +290,24 @@ i915_flip_attach(const struct pci_device_info *device, const struct boot_info *b
 	    i915_check_pipe_a(&owner, &bar, &s->link))
 		goto fail;
 	for (unsigned i = 0; i < 2; i++) {
-		if (!pci_arl_p_gsm_window(&owner, &bar, boot, s->memory.flip_gsm,
-		    start[i] - 1, count, &mappings[i]))
+		/* Align the lease, but leave all PTEs preceding the guard untouched. */
+		uint32_t guard = start[i] - 1, prefix = guard % 512;
+		size_t length = count + prefix;
+		bool tail = bcs && s->memory.uninitialized_windows && guard_page >= guard + count &&
+		    guard_page + I915_CURSOR_ENTRIES <= ((guard + count + 511U) & ~511U);
+		if (tail)
+			length = guard_page + I915_CURSOR_ENTRIES - (guard - prefix);
+		if ((i && guard - prefix < start[0] - 1 + count) ||
+		    !pci_arl_p_gsm_window(&owner, &bar, boot, s->memory.flip_gsm,
+		    guard - prefix, length, &mappings[i]))
 			goto fail;
 		mapped++;
 		if (!pci_mmio_lease_address(&mappings[i], &ptr))
 			goto fail;
-		flips.windows[i] = (struct i915_binding){ .entries = ptr, .count = count };
+		flips.windows[i] = (struct i915_binding){ .entries = (volatile uint64_t *)ptr + prefix,
+		    .count = count };
+		if (tail)
+			cursor_entries = flips.windows[i].entries + (guard_page - guard);
 		if (s->memory.uninitialized_windows) {
 			if (!bcs)
 				goto fail;
@@ -260,6 +325,7 @@ i915_flip_attach(const struct pci_device_info *device, const struct boot_info *b
 		    !i915_present_map(&tables, &staging, flips.buffers))
 			goto fail;
 		flips.copy = copy_frame;
+		flips.finish = finish_frame;
 	}
 	if (!pci_mmio_map(&owner, &bar, TRANS_A_CONF, PIPE_WINDOW, &mappings[2]))
 		goto fail;
@@ -270,6 +336,9 @@ i915_flip_attach(const struct pci_device_info *device, const struct boot_info *b
 	flips.pipe = ptr;
 	if (!i915_bind_pair(flips.buffers, flips.windows) || !i915_flip_prepare(&flips))
 		goto fail;
+	if (bcs)
+		i915_cursor_init(&flips, &stats, guard_page, cursor_entries,
+		    i915_window_snapshot(guard_page, I915_CURSOR_ENTRIES));
 	display_bar = bar;
 	pipe_a = flips.pipe;
 	return true;
@@ -294,6 +363,22 @@ fail:
 /* These calls run on the console's BSP syscall path. No page is
  * released or rebound while the hardware might still reference it. */
 int
+i915_compose(const struct shm_object *source, const struct os_framebuffer_present *update,
+    const struct os_drm_compose *plan)
+{
+	if (!i915_bcs_present_active())
+		return -EOPNOTSUPP;
+	if (plan && !plan->count && !plan->fills && !plan->moves)
+		return i915_flip_present(source, update);
+	if (!i915_partition_valid(plan, flips.width, flips.buffers[0].height))
+		return -EINVAL;
+	composition = plan;
+	int result = i915_flip_present(source, update);
+	composition = NULL;
+	return result;
+}
+
+int
 i915_flip_present(const struct shm_object *source, const struct os_framebuffer_present *update)
 {
 	if (!flips.pipe)
@@ -303,7 +388,35 @@ i915_flip_present(const struct shm_object *source, const struct os_framebuffer_p
 	if (!source || !framebuffer_damage_valid(flips.width, flips.buffers[0].height, update))
 		return -EINVAL;
 	bool first = !flips.armed;
+	uint64_t last = flips.timestamp_ns;
+	uint64_t enter = flips.copy ? timer_monotonic_ns() : 0;
 	if (i915_flip_show(&flips, (uintptr_t)source, source, update)) {
+		if (!first) {
+			/* Frame counter wraps modulo 2^32. Long gaps may be idle. */
+			uint32_t gap = flips.sequence - stats.last_sequence;
+			/* Exclude session starts and long pauses. Account for
+			 * both GGTT checks separately from the copy engine. */
+			if (flips.copy && gap && gap <= 3 && last <= enter &&
+			    enter <= stage_start && stage_start <= submit_start &&
+			    submit_start <= issued && issued <= wait_start &&
+			    wait_start <= submit_end && submit_end <= flips.arm_ns &&
+			    flips.arm_ns <= flips.timestamp_ns) {
+				stats.sampled++;
+				stats.outside_ns += enter - last;
+				stats.guard_ns += (stage_start - enter) + (flips.arm_ns - submit_end);
+				stats.stage_ns += submit_start - stage_start;
+				stats.submit_ns += issued - submit_start;
+				stats.overlap_ns += wait_start - issued;
+				stats.wait_ns += submit_end - wait_start;
+				stats.latch_ns += flips.timestamp_ns - flips.arm_ns;
+			}
+			if (gap == 1)
+				stats.one_period++;
+			else if (gap == 2)
+				stats.two_periods++;
+			else
+				stats.other_gaps++;
+		}
 		stats.presented++;
 		stats.last_sequence = flips.sequence;
 		if (first)
@@ -313,6 +426,12 @@ i915_flip_present(const struct shm_object *source, const struct os_framebuffer_p
 	if (!flips.failed)
 		return -EINVAL;
 	stats.failures++;
+	i915_cursor_hide();
+	if (flips.copy) {
+		const char *error = i915_bcs_end_frames(&stats);
+		if (error)
+			stats.copy_error = error;
+	}
 	if (stats.copy_error) {
 		klog("i915: BCS0 stopped after frames=");
 		klog_u64(stats.presented);
@@ -357,6 +476,13 @@ i915_flip_leave(const struct shm_object *source)
 {
 	if (!flips.armed || (source && flips.stream != (uintptr_t)source))
 		return true;
+	i915_cursor_hide();
+	/* A poisoned channel can report inactive without retirement.
+	 * Quarantine both source and tables on any uncertain completion. */
+	if (flips.copy && !flips.failed && !close_stream()) {
+		stats.failures++;
+		flips.failed = true;
+	}
 	if (i915_flip_restore(&flips))
 		return true;
 	stats.failures++;
