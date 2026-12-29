@@ -98,6 +98,6 @@ main(void)
 		perror("init: remove stale X display socket");
 	show_init_banner();
 	if (access("/dev/ram0", F_OK) == 0 && access("/bin/scinstall", X_OK) == 0)
-		puts("Run scinstall to install Fossa64, or scinstall --dual for prepared partitions.");
+		puts("Run scinstall to install Fossa64 or set up dual boot.");
 	service_manager();
 }

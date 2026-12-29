@@ -290,26 +290,85 @@ save_journal(void)
 		error = -errno;
 	return error;
 }
+static int
+choose_layout(const struct install_options *o, bool preview)
+{
+	if (ui_active())
+		return ui_layout(o);
+	const struct dual_targets *t = o->targets;
+	printf("%s: %u GPT partitions, %u EFI loaders\n", o->disk, t->count, t->menu.count);
+	for (unsigned i = 0; i < t->count; i++)
+		printf("  p%u  %s  %llu MiB\n", t->rows[i].number, t->rows[i].kind,
+		    (unsigned long long)t->rows[i].mib);
+	for (unsigned i = 0; i < t->menu.count; i++) {
+		const char *path = t->menu.entries[i].path;
+		const char *name = esp_loader_name(path);
+		printf("  %s  %s\n", name ? name : "EFI loader", path);
+	}
+	if (o->alongside)
+		printf("alongside: %s, %llu MiB EFI + %llu MiB Fossa64\n",
+		    o->alongside == FREE_SPACE ? "unallocated space" : "prepared partitions",
+		    o->esp_mib, o->root_mib);
+	else
+		puts(o->reason);
+	if (preview)
+		return o->alongside;
+	puts("erase: replace ALL partitions on the disk");
+	fputs("Type alongside, erase, or Enter to go back: ", stdout);
+	fflush(stdout);
+	char answer[32];
+	if (line(answer, sizeof(answer)))
+		return BACK;
+	if (!strcmp(answer, "erase"))
+		return ERASE;
+	return !strcmp(answer, "alongside") ? o->alongside : BACK;
+}
+
+static int
+inspect_layout(struct storage_device *d, const char *path, struct dual_targets *t,
+    struct gpt_space *space, bool preview)
+{
+	struct install_options o = {.disk = path, .targets = t,
+	    .reason = "No safe pair. Check GPT or leave 1 GiB unallocated."};
+	int scan = ioctl(d->fd, DIOCREREADGPT) ? -errno : dual_find(path, t);
+	if (!scan) {
+		o.alongside = PREPARED;
+		o.esp_mib = t->esp.media_bytes >> 20;
+		o.root_mib = t->root.media_bytes >> 20;
+	} else if (scan == -ENOENT && t->count &&
+	    !t->esp.partition_number && !t->root.partition_number) {
+		int error = gpt_space_plan(&d->io, space);
+		if (!error)
+			error = dual_space_check(&d->io, space);
+		if (!error) {
+			o.alongside = FREE_SPACE;
+			o.esp_mib = space->layout.esp_sectors * space->sector >> 20;
+			o.root_mib = space->layout.root_sectors * space->sector >> 20;
+			o.start_mib = space->layout.esp_first * space->sector >> 20;
+		} else if (error == -EEXIST)
+			o.reason = "Data found at a proposed partition start. Check the disk.";
+		else if (error == -ENOSPC)
+			o.reason = "Leave 1 GiB unallocated together and two GPT slots free.";
+		else
+			o.reason = "Check both GPT copies and any existing Fossa64 partition.";
+	} else if (scan == -EEXIST || t->esp.partition_number || t->root.partition_number)
+		o.reason = "Need one unused ESP and one unused SilliconFS partition.";
+	return choose_layout(&o, preview);
+}
+
 int
 main(int argc, char **argv)
 {
-	/* Keep the original argument list for the authorized Live console user. */
-	char **original_argv = argv;
-	bool dual = argc > 1 && !strcmp(argv[1], "--dual");
-	if (dual) {
-		argc--;
-		argv++;
-	}
 	bool preview = argc == 3 && !strcmp(argv[1], "-N");
 	bool text = argc == 2 && !strcmp(argv[1], "--text");
 	if (argc != 1 && !preview && !text) {
-		fputs("usage: scinstall [--dual] [--text | -N disk]\n", stderr);
+		fputs("usage: scinstall [--text | -N disk]\n", stderr);
 		return 2;
 	}
 	if (geteuid() != 0) {
-		char *command[6] = { "/usr/bin/doas", "/bin/scinstall" };
-		for (int i = 1; original_argv[i]; i++)
-			command[i + 1] = original_argv[i];
+		char *command[5] = { "/usr/bin/doas", "/bin/scinstall" };
+		for (int i = 1; i < argc; i++)
+			command[i + 1] = argv[i];
 		execv(command[0], command);
 		perror("scinstall: doas");
 		return 1;
@@ -334,10 +393,8 @@ main(int argc, char **argv)
 	}
 	if (!preview && !text)
 		(void)ui_open();
-	if (dual)
-		note("Dual boot: preserve GPT and use two prepared partitions.\n");
-	else
-		note("Whole disk: all data on the selected disk will be replaced.\n");
+select_disk:
+	ui_reset();
 	char answer[128], path[32];
 	int selection = preview ? disk_path(argv[2], path) : choose_disk(path);
 	if (selection) {
@@ -363,7 +420,7 @@ main(int argc, char **argv)
 	char root_path[40], esp_path[40], inode_text[16], uuid[37];
 	struct sfs_layout fsplan;
 	struct install_tree tree = {0};
-	int mounted = 0, error = storage_open(&d, path, 0);
+	int mounted = 0, error = storage_open(&d, path, !preview);
 	if (!error && ioctl(d.fd, DIOCGPARTINFO, &original) != 0)
 		error = -errno;
 	if (!error &&
@@ -374,31 +431,58 @@ main(int argc, char **argv)
 	    (ioctl(d.fd, DIOCGMODEL, model) != 0 ||
 		ioctl(d.fd, DIOCGIDENT, ident) != 0))
 		error = -errno;
-	if (!error && dual) {
-		stage = "prepared partition selection";
-		error = ioctl(d.fd, DIOCREREADGPT) ? -errno : dual_find(path, &targets);
-		if (error) {
-			note("Need one unused ESP and one unused SilliconFS partition.\n");
-			note("Check both GPT copies and target attributes.\n");
-			note("No GPT or filesystem writes.\n");
-			goto failed;
-		}
+	if (error)
+		goto failed;
+	static struct gpt_space space;
+	int choice = inspect_layout(&d, path, &targets, &space, preview);
+	if (choice < 0) {
+		error = choice;
+		goto failed;
+	}
+	if (choice == BACK) {
+		storage_close(&d);
+		if (!preview)
+			goto select_disk;
+		puts("Preview only. No safe alongside layout found. No writes.");
+		fclose(journal);
+		return 2;
+	}
+	enum install_mode mode = choice;
+	bool dual = mode != ERASE;
+	if (mode == PREPARED)
 		plan.root_sectors = targets.root.media_bytes / d.io.sector;
-	} else if (!error)
+	else if (mode == FREE_SPACE) {
+		plan = space.layout;
+		targets.esp.partition_number = space.esp_number;
+		targets.root.partition_number = space.root_number;
+		targets.esp.media_bytes = plan.esp_sectors * d.io.sector;
+		targets.root.media_bytes = plan.root_sectors * d.io.sector;
+	} else {
+		memset(&targets, 0, sizeof(targets));
 		error = gpt_layout_plan(&d.io, 512, &plan);
+	}
 	if (error)
 		goto failed;
 	snprintf(root_path, sizeof(root_path), "%sp%u", path,
 	    dual ? targets.root.partition_number : 2U);
 	snprintf(esp_path, sizeof(esp_path), "%sp%u", path,
 	    dual ? targets.esp.partition_number : 1U);
-	if (dual) {
-		stage = "EFI partition preflight";
+	stage = "EFI partition preflight";
+	if (mode == PREPARED) {
 		uuid_format(targets.root.uuid, uuid);
 		error = install_boot("-N", uuid, esp_path, &targets.menu);
-		if (error)
-			goto failed;
+	} else if (mode == FREE_SPACE) {
+		struct storage_io esp = d.io;
+		struct fat32_layout fat;
+		char config[ESP_CONFIG_MAX];
+		esp.bytes = targets.esp.media_bytes;
+		error = fat32_plan(&esp, &fat);
+		if (!error && esp_limine_config(config, sizeof(config), targets.root.uuid,
+		    &targets.menu) < 0)
+			error = -EOVERFLOW;
 	}
+	if (error)
+		goto failed;
 	stage = "preflight";
 	unsigned char probe[4096];
 	if (!error)
@@ -409,7 +493,7 @@ main(int argc, char **argv)
 	if (!error && ioctl(d.fd, DIOCGFLUSH) != 0)
 		error = -errno;
 	if (!error)
-		error = boot_sources(!dual);
+		error = boot_sources(mode != PREPARED);
 	if (!error)
 		error = directory(TARGET, 0755);
 	if (!error) {
@@ -441,7 +525,11 @@ main(int argc, char **argv)
 		}
 		note("Limine: %u additional entries%s\n", targets.menu.count,
 		    targets.menu.truncated ? " (scan limit reached)" : "");
-		note("Keep GPT and all other partitions.\n");
+		if (mode == FREE_SPACE)
+			note("Add two GPT entries starting at %llu MiB. Keep all existing partitions.\n",
+			    (unsigned long long)(plan.esp_first * d.io.sector >> 20));
+		else
+			note("Keep GPT. Check that both targets are safe to format.\n");
 		note("Format EFI: %s (%llu MiB)\n", esp_path,
 		    (unsigned long long)(targets.esp.media_bytes >> 20));
 		note("Format root: %s (%llu MiB)\n", root_path,
@@ -460,14 +548,17 @@ main(int argc, char **argv)
 		return 0;
 	}
 	char confirmation[64];
-	if (dual)
+	if (mode == FREE_SPACE)
+		snprintf(confirmation, sizeof(confirmation), "CREATE %s %s",
+		    esp_path + 5, root_path + 5);
+	else if (dual)
 		snprintf(confirmation, sizeof(confirmation), "FORMAT %s %s",
 		    esp_path + 5, root_path + 5);
 	else
 		snprintf(confirmation, sizeof(confirmation), "ERASE %s", path);
 	int confirmed;
 	if (ui_active()) {
-		confirmed = ui_confirm(confirmation, dual ? PREPARED : ERASE);
+		confirmed = ui_confirm(confirmation, mode);
 	} else {
 		note("To confirm, type: %s\nConfirmation: ", confirmation);
 		confirmed = !line(answer, sizeof(answer)) && !strcmp(answer, confirmation);
@@ -501,19 +592,26 @@ main(int argc, char **argv)
 		error = -EAGAIN;
 	if (error)
 		goto failed;
-	if (dual && ioctl(d.fd, DIOCREREADGPT) != 0) {
+	if (mode == PREPARED && ioctl(d.fd, DIOCREREADGPT) != 0) {
 		error = -errno;
 		goto failed;
 	}
+	if (mode == FREE_SPACE) {
+		stage = "adding GPT partitions";
+		note("[1/7] %s\n", stage);
+		error = dual_space_create(&d, path, &space, &targets);
+		if (error)
+			goto failed;
+	}
 	storage_close(&d);
-	if (dual) {
+	if (mode == PREPARED) {
 		stage = "rechecking prepared partitions";
 		note("[1/7] %s\n", stage);
 		struct dual_targets current_targets;
 		error = dual_find(path, &current_targets);
 		if (!error && memcmp(&targets, &current_targets, sizeof(targets)))
 			error = -EAGAIN;
-	} else {
+	} else if (mode == ERASE) {
 		stage = "GPT creation";
 		note("[1/7] %s\n", stage);
 		char *gpart[] = {"/bin/gpart", "bootlayout", "-F", path, NULL};
