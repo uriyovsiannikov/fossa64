@@ -37,7 +37,6 @@ bool os_signal_action_valid(unsigned int signo,
 bool os_signal_set_action(struct os_signal_actions *actions, unsigned int signo,
 	const struct os_signal_action *action,
 	struct os_signal_action *previous);
-bool os_signal_queue(struct os_signal_state *state, unsigned int signo);
 unsigned int os_signal_take(struct os_signal_state *state);
 bool os_signal_queue_pending(uint64_t *pending, unsigned int signo);
 unsigned int os_signal_take_pending(uint64_t *pending, uint64_t blocked);

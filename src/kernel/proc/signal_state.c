@@ -71,14 +71,6 @@ os_signal_set_action(struct os_signal_actions *actions, unsigned int signo,
 }
 
 bool
-os_signal_queue(struct os_signal_state *state, unsigned int signo)
-{
-	if (state == NULL)
-		return false;
-	return os_signal_queue_pending(&state->pending, signo);
-}
-
-bool
 os_signal_queue_pending(uint64_t *pending, unsigned int signo)
 {
 	if (pending == NULL || !os_signal_valid(signo))
