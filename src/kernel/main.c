@@ -531,6 +531,7 @@ _start(void)
 		kernel_halt();
 	}
 	kernel_info_set_bootargs(boot_cmdline());
+	klog_set_verbose(boot_has_option("verbose"));
 	struct boot_pcc_options pcc;
 	if (!boot_parse_pcc(boot_cmdline(), &pcc)) {
 		klog("pcc: invalid or duplicate boot option, halting\n");

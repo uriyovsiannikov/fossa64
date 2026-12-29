@@ -15,7 +15,8 @@ static char boot_log[BOOT_LOG_BUFFER_SIZE];
 static size_t boot_log_length;
 static bool boot_log_overflow;
 static bool boot_log_flushed;
-static bool boot_log_line_start = true;
+static bool line_start = true;
+static bool verbose_boot;
 static struct spinlock log_lock = SPINLOCK_INITIALIZER;
 static volatile char panic_context[PANIC_CONTEXT_SIZE];
 static volatile size_t panic_context_next;
@@ -77,52 +78,53 @@ serial_write(const char *buffer, size_t length)
 	return true;
 }
 
-static void
-log_write(const char *buffer, size_t length)
+void
+klog_set_verbose(bool enabled)
 {
-	uint64_t flags = spinlock_lock_irqsave(&log_lock);
-	size_t i;
+	verbose_boot = enabled;
+}
 
-	/* Keep boot messages off COM1 while retaining their panic context. */
-	for (i = 0; i < length; i++) {
+/* Called under log_lock. A record may span several klog and klog_u64 calls. */
+static void
+log_emit(const char *buffer, size_t length)
+{
+	for (size_t i = 0; i < length; i++) {
 		panic_context[panic_context_next] = buffer[i];
-		panic_context_next = (panic_context_next + 1U) %
-		    PANIC_CONTEXT_SIZE;
+		panic_context_next = (panic_context_next + 1U) % PANIC_CONTEXT_SIZE;
 		if (panic_context_length < PANIC_CONTEXT_SIZE)
 			panic_context_length++;
 	}
 	if (boot_log_flushed) {
-		for (i = 0; i < length; i++) {
-			if (buffer[i] == '\n')
-				serial_putc('\r');
-			serial_putc(buffer[i]);
-		}
+		serial_write(buffer, length);
+		return;
 	}
-	if (!boot_log_flushed) {
-		char normalized[256];
-		size_t offset = 0;
-		bool store = length <= sizeof(boot_log) - boot_log_length;
+	if (verbose_boot)
+		framebuffer_boot_log_write(buffer, length);
+	if (length > sizeof(boot_log) - boot_log_length)
+		boot_log_overflow = true;
+	if (!boot_log_overflow)
+		for (size_t i = 0; i < length; i++)
+			boot_log[boot_log_length++] = buffer[i];
+}
 
-		if (!store)
-			boot_log_overflow = true;
-		while (offset < length) {
-			size_t count = length - offset;
-			if (count > sizeof(normalized))
-				count = sizeof(normalized);
-			for (i = 0; i < count; i++) {
-				char c = buffer[offset + i];
-				if (boot_log_line_start && c >= 'A' && c <= 'Z')
-					c = (char)(c - 'A' + 'a');
-				normalized[i] = c;
-				boot_log_line_start = c == '\n';
-			}
-			framebuffer_boot_log_write(normalized, count);
-			if (store) {
-				for (i = 0; i < count; i++)
-					boot_log[boot_log_length++] = normalized[i];
-			}
-			offset += count;
+static void
+log_write(const char *buffer, size_t length)
+{
+	static const char prefix[] = "[kernel] ";
+	uint64_t flags = spinlock_lock_irqsave(&log_lock);
+
+	for (size_t i = 0; i < length;) {
+		size_t start = i;
+		if (line_start && buffer[i] == '\n') {
+			i++;
+			continue;
 		}
+		if (line_start)
+			log_emit(prefix, sizeof(prefix) - 1);
+		while (i < length && buffer[i++] != '\n')
+			continue;
+		line_start = buffer[i - 1] == '\n';
+		log_emit(buffer + start, i - start);
 	}
 	spinlock_unlock_irqrestore(&log_lock, flags);
 }
@@ -157,28 +159,13 @@ klog_status(const char *component, bool success, const char *detail)
 {
 	char line[192];
 	size_t length = 0;
-	const char *part;
+	const char *parts[] = { component, ": ", success ? "ready" :
+	    (detail && *detail ? detail : "failed") };
 
-	#define APPEND_STATUS_LOWER(text) do { \
-		part = (text); \
-		while (*part != '\0' && length < sizeof(line)) { \
-			char c = *part++; \
-			if (c >= 'A' && c <= 'Z') \
-				c = (char)(c - 'A' + 'a'); \
-			line[length++] = c; \
-		} \
-	} while (0)
-	APPEND_STATUS_LOWER(component);
-	if (success) {
-		APPEND_STATUS_LOWER(" ready");
-	} else if (detail != NULL && detail[0] != '\0') {
-		APPEND_STATUS_LOWER(": ");
-		APPEND_STATUS_LOWER(detail);
-	} else {
-		APPEND_STATUS_LOWER(": failed");
-	}
-	APPEND_STATUS_LOWER("\n");
-	#undef APPEND_STATUS_LOWER
+	for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++)
+		for (const char *p = parts[i]; *p && length < sizeof(line) - 1; p++)
+			line[length++] = *p;
+	line[length++] = '\n';
 	log_write(line, length);
 }
 

@@ -44,15 +44,15 @@ def check(sector, work, cpus=1, mode=None):
     with disk.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
         markers = [b"disk root selected: nvme0n1", f"bytes/sector={sector}".encode()]
         if mode:
-            markers.extend([f"{mode} ready".encode(), f"cpus {cpus} online {cpus};".encode()])
+            markers.extend([f"[kernel] {mode.replace('apic', 'APIC')}: ready".encode(), f"cpus {cpus} online {cpus};".encode()])
         if mode == "x2apic":
             # Limit the check to the boot log. The on-disk kernel also
             # contains both calibration log strings in its read-only data.
-            start = data.find(b"\nx2apic ready\n")
+            start = data.find(b"\n[kernel] x2APIC: ready\n")
             log = data[start:start + 512]
             if (start < 0 or b"timer: calibrating LAPIC against TSC\n" not in log
                     or b"timer: calibrating LAPIC against PIT\n" in log
-                    or b"scheduler timer ready\n" not in log):
+                    or b"[kernel] scheduler timer: ready\n" not in log):
                 raise RuntimeError(f"unexpected timer initialization: {log!r}")
         for marker in markers:
             if data.find(marker) < 0:
