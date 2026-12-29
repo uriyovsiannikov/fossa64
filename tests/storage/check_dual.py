@@ -215,8 +215,9 @@ def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, befor
             if mode == "uki":
                 wait_for(b"Run /init as init process", 90)
                 return
-            wait_for(b"Run scinstall to install Fossa64")
             wait_for(b"/% ")
+            if b"Run scinstall" in log.read_bytes():
+                raise RuntimeError("unexpected installer hint at the Live prompt")
             if mode == "cancel":
                 for char in "scinstall":
                     key(char)
