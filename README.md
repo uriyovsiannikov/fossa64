@@ -36,6 +36,10 @@ make root      # build the root filesystem
 make run-gui   # graphical display
 ```
 
+## Experimental network security
+
+`make run-pcc` boots the optional live image with [proof-carrying Ethernet filters](src/kernel/net/core/PCC.md).
+
 ## source map
 
 - `src/kernel/` - kernel, architecture code, drivers, filesystems, and networking.
