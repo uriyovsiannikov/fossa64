@@ -31,6 +31,7 @@
 #define MODULE_LIMIT KERNEL_MODULE_LIMIT
 #define MODULE_SLOT_SIZE (VMM_MODULE_ARENA_END - VMM_MODULE_ARENA_START) / MODULE_LIMIT
 #define MODULE_MAX_SIZE MODULE_SLOT_SIZE
+#define FILE_IMAGE_LIMIT (8U * 1024U * 1024U)
 
 struct loaded_module {
 	bool busy;
@@ -63,7 +64,7 @@ symbol_name_is(const uint8_t *strings, size_t size, uint32_t offset,
 }
 
 static enum kernel_module_error
-read_image(struct fd_object *file, uint8_t **data, size_t *size)
+read_image(struct fd_object *file, size_t limit, uint8_t **data, size_t *size)
 {
 	struct fd_metadata stat;
 	uint8_t *image;
@@ -73,7 +74,7 @@ read_image(struct fd_object *file, uint8_t **data, size_t *size)
 		return KERNEL_MODULE_IO_ERROR;
 	}
 	if (stat.type != VNODE_REGULAR || stat.size == 0 ||
-	    stat.size > 8U * 1024U * 1024U || stat.size > SIZE_MAX) {
+	    stat.size > limit) {
 		return KERNEL_MODULE_INVALID_ARGUMENT;
 	}
 	image = kheap_alloc((size_t)stat.size);
@@ -104,7 +105,8 @@ kernel_module_load_file(const char *name, struct fd_object *file)
 	size_t size, name_length;
 	if (!name_valid(name, &name_length) || file == NULL)
 		return KERNEL_MODULE_INVALID_ARGUMENT;
-	enum kernel_module_error result = read_image(file, &image, &size);
+	enum kernel_module_error result = read_image(file,
+	    sealed ? PAGE_SIZE : FILE_IMAGE_LIMIT, &image, &size);
 	if (result != KERNEL_MODULE_OK)
 		return result;
 	result = kernel_module_load(name, image, size);
@@ -128,7 +130,7 @@ kernel_driver_firmware(const char *name, driver_firmware_consumer consume,
 		path[sizeof("/boot/firmware/") - 1 + i] = name[i];
 	if (vfs_open(path, OS_O_RDONLY, 0, &file) != 0)
 		return false;
-	enum kernel_module_error result = read_image(file, &image, &size);
+	enum kernel_module_error result = read_image(file, FILE_IMAGE_LIMIT, &image, &size);
 	fd_object_put(file);
 	if (result != KERNEL_MODULE_OK)
 		return false;
