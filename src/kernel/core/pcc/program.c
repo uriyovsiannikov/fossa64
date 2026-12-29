@@ -89,6 +89,7 @@ verify(struct pcc_program *out, const void *image, size_t size, bool syscalls)
 	struct pcc_instruction *program = out->code;
 	out->count = 0;
 	out->ipv4_arp = false;
+	out->arguments = false;
 	if (!p || size < 4 || p[0] != 'P' || p[1] != (syscalls ? 'S' : 'C') ||
 	    p[2] != 'C' || (p[3] != 1 && (syscalls || p[3] != 2)))
 		return false;
