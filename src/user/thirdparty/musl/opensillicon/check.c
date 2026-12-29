@@ -776,7 +776,8 @@ static void *pcc_worker(void *arg)
 {
  for(unsigned i=0;i<PCC_ITERATIONS;i++)
   if(!pcc_is_restricted()) return NULL;
- if(os_pcc_restrict(pcc_allow_all,sizeof pcc_allow_all)!=-1 || errno!=EBUSY)
+ if(os_pcc_restrict(pcc_allow_all,sizeof pcc_allow_all)!=-1 || errno!=EBUSY ||
+    os_pcc_require_exec(pcc_allow_all,sizeof pcc_allow_all)!=-1 || errno!=EBUSY)
   return NULL;
  return arg;
 }
@@ -851,8 +852,8 @@ static int pcc_child_check(void)
  return 0;
 }
 
-static int pcc_bit_test(unsigned char nr, unsigned char offset,
-                        unsigned char bit, unsigned char operation)
+static int pcc_bit_rule(int (*install)(const void *,size_t), unsigned char nr,
+                        unsigned char offset, unsigned char bit, unsigned char operation)
 {
  const unsigned char code[]={
   'P','S','C',2,
@@ -863,7 +864,13 @@ static int pcc_bit_test(unsigned char nr, unsigned char offset,
   OS_PCC_ACCEPT,0,0,0,0,1,OS_PCC_INPUT_SIZE,0,
   OS_PCC_DROP,0,0,0,0,1,0,0
  };
- return os_pcc_restrict(code,sizeof code);
+ return install(code,sizeof code);
+}
+
+static int pcc_bit_test(unsigned char nr, unsigned char offset,
+                        unsigned char bit, unsigned char operation)
+{
+ return pcc_bit_rule(os_pcc_restrict,nr,offset,bit,operation);
 }
 
 static long pcc_call_with_args(const uint64_t *a)
