@@ -1008,6 +1008,22 @@ static int pcc_contract_child(void)
  return 1;
 }
 
+static int pcc_preflight_change(const char *path)
+{
+ CHECK(!os_pcc_require_exec(pcc_allow_all,sizeof pcc_allow_all));
+ CHECK(!os_pcc_check_exec(path));
+ int fd=open(path,O_WRONLY);
+ CHECK(fd>=0 && lseek(fd,MUSL_PCC_OFFSET+9,SEEK_SET)==MUSL_PCC_OFFSET+9);
+ /* Invalidate the proof after the query but before exec. A successful
+  * preflight must not act as a grant bound only to the pathname. */
+ CHECK(write(fd,"\0",1)==1 && close(fd)==0);
+ char *args[]={"pcc-probe","plain",NULL};
+ CHECK(execv(path,args)==-1 && errno==ENOEXEC);
+ CHECK(os_pcc_check_exec(path)==-1 && errno==ENOEXEC);
+ CHECK(!pcc_contract_status(1,0,0) && !pcc_status_check(0,0));
+ return 0;
+}
+
 static int pcc_check(void)
 {
  pid_t contract=fork(); CHECK(contract>=0);
@@ -1041,11 +1057,11 @@ static int pcc_check(void)
  CHECK(chmod(path,04755)==0 && pcc_exec_case(0,EPERM)==0);
  CHECK(chmod(path,02755)==0 && pcc_exec_case(0,EPERM)==0);
  CHECK(chmod(path,0755)==0);
- int fd=open(path,O_WRONLY);
- CHECK(fd>=0 && lseek(fd,MUSL_PCC_OFFSET+9,SEEK_SET)==MUSL_PCC_OFFSET+9);
- /* The first instruction's termination rank cannot be zero. */
- CHECK(write(fd,"\0",1)==1 && close(fd)==0);
+ child=fork(); CHECK(child>=0);
+ if(!child) _exit(pcc_preflight_change(path));
+ CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==0);
  CHECK(pcc_exec_case(0,ENOEXEC)==0);
+ puts("PSC_PREFLIGHT_PASS: changed proof rechecked at exec");
  puts("PSC_ELF_PASS: early policy, intersection, set-ID and malformed proof");
  return 0;
 }
