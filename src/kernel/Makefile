@@ -770,6 +770,10 @@ check-pcc: | $(BUILD_DIR)
 		src/kernel/net/core/test_pcc_contract.c src/kernel/core/pcc/program.c \
 		-o $(BUILD_DIR)/test-pcc-contract
 	$(BUILD_DIR)/test-pcc-contract
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include \
+		src/kernel/core/pcc/test_syscalls.c src/kernel/core/pcc/syscalls.c \
+		src/kernel/core/pcc/program.c -o $(BUILD_DIR)/test-pcc-syscalls
+	$(BUILD_DIR)/test-pcc-syscalls
 
 .PHONY: check-pcc-native
 check-pcc-native: | $(BUILD_DIR)
