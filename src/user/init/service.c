@@ -54,6 +54,7 @@ struct service {
 	char name[SERVICE_NAME_SIZE];
 	char command[1024];
 	struct certificate policy_image;
+	struct certificate exec_contract;
 	size_t argc;
 	uint32_t uid, gid, priority;
 	enum restart_policy policy;
@@ -179,16 +180,29 @@ parse_command(struct service *service, const char *value)
 	return true;
 }
 
-/* Keep PID 1 unrestricted. A disposable child asks the kernel to check
- * the exact snapshot before a reload can replace a working policy. */
 static bool
-policy_valid(const uint8_t *certificate, size_t size)
+install_policies(const struct service *service)
 {
+	/* Install the contract first. The syscall filter can block further
+	 * changes to either policy, including PCC_REQUIRE_EXEC itself. */
+	const struct certificate *contract = &service->exec_contract;
+	const struct certificate *policy = &service->policy_image;
+	return (!contract->size || !os_pcc_require_exec(contract->bytes, contract->size)) &&
+	    (!policy->size || !os_pcc_restrict(policy->bytes, policy->size));
+}
+
+/* Keep PID 1 unrestricted. A disposable child asks the kernel to check
+ * the exact snapshots before a reload can replace a working policy. */
+static bool
+policies_valid(const struct service *service)
+{
+	if (!service->policy_image.size && !service->exec_contract.size)
+		return true;
 	pid_t child = fork();
 	if (child < 0)
 		return false;
 	if (!child)
-		_exit(os_pcc_restrict(certificate, size) ? 1 : 0);
+		_exit(install_policies(service) ? 0 : 1);
 	int status;
 	pid_t waited;
 	do {
@@ -227,7 +241,7 @@ read_policy(struct certificate *image, const char *name)
 	uint8_t trailing;
 	valid = valid && read(fd, &trailing, 1) == 0;
 	close(fd);
-	if (!valid || !policy_valid(image->bytes, used))
+	if (!valid)
 		return false;
 	image->size = used;
 	return true;
@@ -237,7 +251,8 @@ static bool
 parse_config(struct service *service, char *line)
 {
 	static const char *const keys[] = {
-		"command", "uid", "gid", "priority", "restart", "enabled", "console", "pcc"
+		"command", "uid", "gid", "priority", "restart", "enabled", "console",
+		"pcc", "pcc_exec"
 	};
 	unsigned int seen = 0;
 
@@ -301,11 +316,15 @@ parse_config(struct service *service, char *line)
 				if (!read_policy(&service->policy_image, value))
 					return false;
 				break;
+			case 8:
+				if (!read_policy(&service->exec_contract, value))
+					return false;
+				break;
 			}
 		}
 		line = next;
 	}
-	return (seen & 7U) == 7U;
+	return (seen & 7U) == 7U && policies_valid(service);
 }
 
 static bool
@@ -539,9 +558,8 @@ open_service_log(const char *name)
 static void
 restrict_service(const struct service *service)
 {
-	const struct certificate *image = &service->policy_image;
-	if (image->size && os_pcc_restrict(image->bytes, image->size)) {
-		report(service->name, "syscall policy rejected");
+	if (!install_policies(service)) {
+		report(service->name, "PCC policy rejected");
 		_exit(126);
 	}
 }
