@@ -139,11 +139,14 @@ syscall_proc_bsp(struct interrupt_frame *frame)
 	uint64_t error = 0;
 
 	switch (number) {
-	case SYSCALL_PCC_CHECK_EXEC: {
+	case SYSCALL_PCC_CHECK_EXEC:
+	case SYSCALL_PCC_CHECK_LAUNCH: {
 		char path[VFS_PATH_MAX];
 		int rc = copy_user_string(frame->rdi, path, sizeof(path));
 		if (!rc)
-			rc = process_check_exec_contract(path);
+			rc = number == SYSCALL_PCC_CHECK_LAUNCH ?
+			    process_check_launch(path, frame->rsi, frame->rdx) :
+			    process_check_exec_contract(path);
 		if (rc)
 			error = errno_from_kernel(rc);
 		else
