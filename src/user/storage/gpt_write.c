@@ -113,7 +113,7 @@ gpt_layout_write(
 	entry(array, esp_type, uuids + 16, layout.esp_first, layout.esp_sectors,
 	    "EFI System");
 	entry(array + 128, sfs_type, uuids + 32, layout.root_first,
-	    layout.root_sectors, "OpenSillicon");
+	    layout.root_sectors, "Fossa64");
 	uint32_t crc = storage_crc32(array, TABLE_BYTES);
 	uint8_t block[4096];
 	uint64_t backup_array =
