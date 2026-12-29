@@ -125,8 +125,12 @@ $(BUILD_DIR)/pcc/reader-note.o: src/user/pcc/note.S $(BUILD_DIR)/pcc/reader.psc 
 	$(CC) -Isrc/include -DPCC_POLICY='"$(BUILD_DIR)/pcc/reader.psc"' -c $< -o $@
 
 $(BUILD_DIR)/coreutils/pcccat.elf: $(BUILD_DIR)/coreutils/cat.o $(BUILD_DIR)/pcc/reader-note.o \
-		$(DYNAMIC_CRT) $(SHARED_LIBC) src/user/Makefile
-	$(CC) $(DYNAMIC_FLAGS) $(DYNAMIC_CRT) $< $(BUILD_DIR)/pcc/reader-note.o $(SHARED_LIBC) -lgcc -o $@
+		$(DYNAMIC_CRT) $(SHARED_LIBC) src/user/Makefile $(BUILD_DIR)/pcc-check
+	@set -eu; tmp=$$(mktemp '$@.tmp.XXXXXX'); \
+	trap 'rm -f "$$tmp"' EXIT HUP INT TERM; \
+	$(CC) $(DYNAMIC_FLAGS) $(DYNAMIC_CRT) $< $(BUILD_DIR)/pcc/reader-note.o $(SHARED_LIBC) -lgcc -o "$$tmp"; \
+	$(BUILD_DIR)/pcc-check --requires $(BUILD_DIR)/pcc/reader.psc --elf "$$tmp"; \
+	chmod 755 "$$tmp"; mv -f "$$tmp" '$@'
 
 ROOT_PAYLOAD = $(RUNTIME_FILES) $(BUILD_DIR)/kernel-boot.elf $(BUILD_DIR)/initramfs.cpio \
 		src/limine/BOOTX64.EFI $(BUILD_DIR)/init.elf $(BUILD_DIR)/shell.elf \
