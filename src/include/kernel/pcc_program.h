@@ -1,0 +1,28 @@
+#ifndef KERNEL_PCC_PROGRAM_H
+#define KERNEL_PCC_PROGRAM_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define PCC_LIMIT 128U
+#define PCC_RECORD_SIZE 8U
+
+enum pcc_opcode { PCC_DROP, PCC_ACCEPT, PCC_SHORT, PCC_EQUAL };
+
+struct pcc_instruction {
+	uint8_t op, value;
+	uint16_t argument;
+	uint8_t target, rank;
+	uint16_t minimum;
+};
+
+struct pcc_program {
+	size_t count;
+	struct pcc_instruction code[PCC_LIMIT];
+};
+
+/* Private scratch space, never a published program. Failure clears count. */
+bool pcc_verify(struct pcc_program *out, const void *image, size_t size);
+
+#endif
