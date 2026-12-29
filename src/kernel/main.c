@@ -264,7 +264,7 @@ static bool qemu_e1000_present;
 static bool i219_present;
 static bool iwl_present;
 
-#ifdef OPEN_SILLICON_ENABLE_QEMU_VIRTIO_RNG
+#ifdef FOSSA64_ENABLE_QEMU_VIRTIO_RNG
 static bool virtio_rng_device_found;
 static bool virtio_rng_device_ambiguous;
 static struct pci_device_info virtio_rng_pci_device;
@@ -288,7 +288,7 @@ record_pci_device(const struct pci_device_info *device, void *context)
 			qemu_e1000_present = true;
 	}
 	usb_host_record_controller(device);
-#ifdef OPEN_SILLICON_ENABLE_QEMU_VIRTIO_RNG
+#ifdef FOSSA64_ENABLE_QEMU_VIRTIO_RNG
 	if (virtio_rng_matches_device(device)) {
 		if (virtio_rng_device_found)
 			virtio_rng_device_ambiguous = true;
@@ -769,7 +769,7 @@ _start(void)
 	gpt_discover();
 	if (!usb_host_init())
 		klog_status("USBX", false, "host core initialization failed");
-#ifdef OPEN_SILLICON_ENABLE_QEMU_VIRTIO_RNG
+#ifdef FOSSA64_ENABLE_QEMU_VIRTIO_RNG
 	if (virtio_rng_device_ambiguous) {
 		klog_status("VirtIO RNG", false,
 		    "multiple supported transitional devices; provider disabled");
