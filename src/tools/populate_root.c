@@ -447,7 +447,7 @@ main(int argc, char **argv)
 		    "ping", "poweroff", "reboot", "host", "ifconfig", "iw", "kldstat",
 		    "kldload", "kldunload", "pkg", "sysupgrade", "pciconf", "netconf",
 		    "usbconf", "cpuconf", "blkconf", "newfs_silliconfs", "gpart",
-		    "installboot", "mount", "umount", "sync", "doas", "pccrun", "pcccat"};
+		    "installboot", "mount", "umount", "sync", "doas", "pccrun", "pcccat", "pcc-check"};
 		int index;
 		if (coreutils_count !=
 		    (int)(sizeof(names) / sizeof(names[0]))) {
