@@ -356,6 +356,23 @@ vmm_reserve_code_frame(uint64_t *physical)
 	return true;
 }
 
+bool
+vmm_check_code_frame(uint64_t address, uint64_t physical, bool executable)
+{
+	if (!initialized || address < VMM_MODULE_ARENA_START ||
+	    address >= VMM_MODULE_ARENA_END || (address & (PAGE_SIZE - 1)) ||
+	    (physical & ~PTE_ADDRESS) || physical > UINT64_MAX - hhdm_offset)
+		return false;
+	uint64_t flags = spinlock_lock_irqsave(&kernel_mapping_lock);
+	uint64_t *direct = kernel_leaf(hhdm_offset + physical, false, false);
+	uint64_t *module = kernel_leaf(address, false, executable);
+	uint64_t expected = physical | PTE_PRESENT | (executable ? 0 : PTE_WRITE | PTE_NX);
+	bool valid = direct && !(*direct & PTE_PRESENT) && module &&
+	    (*module & (PTE_ADDRESS | PTE_PRESENT | PTE_USER | PTE_WRITE | PTE_NX)) == expected;
+	spinlock_unlock_irqrestore(&kernel_mapping_lock, flags);
+	return valid;
+}
+
 static bool
 map_in_root(uint64_t root_physical, uint64_t virtual_address,
 	uint64_t physical_address, unsigned int flags)
