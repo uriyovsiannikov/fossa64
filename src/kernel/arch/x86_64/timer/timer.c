@@ -7,7 +7,6 @@
 #include "kernel/process.h"
 #include "kernel/smp.h"
 #include "kernel/timer.h"
-#include "kernel/log.h"
 
 #define TIMER_VECTOR 32U
 #define PIC_MASTER_DATA 0x21U
