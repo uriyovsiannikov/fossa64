@@ -786,6 +786,11 @@ check-pcc: | $(BUILD_DIR)
 		src/kernel/core/pcc/test_syscalls.c src/kernel/core/pcc/syscalls.c \
 		src/kernel/core/pcc/program.c -o $(BUILD_DIR)/test-pcc-syscalls
 	$(BUILD_DIR)/test-pcc-syscalls
+	python3 src/tools/packers/pcc.py --syscalls src/user/pcc/readopen.filter $(BUILD_DIR)/test-open.psc
+	$(CC) $(PCC_TEST_CFLAGS) \
+		$(addprefix src/kernel/core/pcc/,test_arguments.c syscalls.c program.c) \
+		-o $(BUILD_DIR)/test-pcc-args
+	$(BUILD_DIR)/test-pcc-args $(BUILD_DIR)/test-open.psc
 	$(CC) $(PCC_TEST_CFLAGS) \
 		$(addprefix src/kernel/core/pcc/,test_notes.c notes.c syscalls.c program.c) \
 		-o $(BUILD_DIR)/test-pcc-notes
