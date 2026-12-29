@@ -53,6 +53,18 @@ def check(qemu, cpu, firmware, cc, work):
     run(compiler, *flags, PORT / "check_pcc_elf.c", *note, *note[-1:], "-o", init)
     boot("duplicate", False)
 
+    # Older executables carry a longer owner and different note padding.
+    # Link the two records independently so the kernel sees both layouts.
+    legacy = work / "legacy.S"
+    legacy.write_text(Path(note[1]).read_text().replace(
+        ".asciz OS_PCC_NOTE_NAME", ".asciz OS_PCC_LEGACY_NOTE_NAME"))
+    run(compiler, *flags, PORT / "check_pcc_elf.c", note[0], legacy, "-o", init)
+    if b"OpenSillicon\0" not in init.read_bytes():
+        raise RuntimeError("legacy PSC owner missing from test fixture")
+    boot("legacy", True)
+    run(compiler, *flags, PORT / "check_pcc_elf.c", *note, legacy, "-o", init)
+    boot("mixed-owners", False)
+
     # Keep main unchanged across the two loader tests. Only the note type
     # changes, so rejecting the first loader cannot be a general link failure.
     run(compiler, *flags, PORT / "check_pcc_elf.c", *note, "-o", init)
