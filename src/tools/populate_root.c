@@ -135,9 +135,7 @@ main(int argc, char **argv)
 	int coreutils_start = 0;
 	int coreutils_count = 0;
 	const char *libc_path = NULL, *test_library = NULL;
-	const char *nano_path = NULL;
 	const char *weston_path = NULL;
-	const char *htop_path = NULL;
 	const char *pkg_ca_path = NULL;
 	const char *iwl_image = NULL, *iwl_notice = NULL, *pnvm = NULL;
 	const char *svctl_path = NULL;
@@ -153,7 +151,7 @@ main(int argc, char **argv)
 
 	if (argc < 4) {
 		fprintf(stderr,
-		    "usage: %s image init-elf shell-elf [--runtime rtld libc rescue-sh] [--libc test] [--test-library so] [--nano elf] [--htop elf] [--weston-stage directory] [--pkg-ca file.pem] [--svctl elf] [--scinstall elf] [--service file.conf] [--pcc-policy file.psc] [--boot-files loader kernel initramfs] [--iwl-firmware image notice] [--iwl-pnvm file] [--module file.ko] [--coreutils coreutils...]\n",
+		    "usage: %s image init-elf shell-elf [--runtime rtld libc rescue-sh] [--libc test] [--test-library so] [--weston-stage directory] [--pkg-ca file.pem] [--svctl elf] [--scinstall elf] [--service file.conf] [--pcc-policy file.psc] [--boot-files loader kernel initramfs] [--iwl-firmware image notice] [--iwl-pnvm file] [--module file.ko] [--coreutils coreutils...]\n",
 		    argv[0]);
 		return 2;
 	}
@@ -163,15 +161,9 @@ main(int argc, char **argv)
 			libc_path = argv[++arg];
 		} else if (!strcmp(argv[arg], "--test-library") && arg + 1 < argc) {
 			test_library = argv[++arg];
-		} else if (strcmp(argv[arg], "--nano") == 0 && arg + 1 < argc) {
-			if (nano_path != NULL) return 2;
-			nano_path = argv[++arg];
 		} else if (strcmp(argv[arg], "--weston-stage") == 0 && arg + 1 < argc) {
 			if (weston_path != NULL) return 2;
 			weston_path = argv[++arg];
-		} else if (strcmp(argv[arg], "--htop") == 0 && arg + 1 < argc) {
-			if (htop_path != NULL) return 2;
-			htop_path = argv[++arg];
 		} else if (strcmp(argv[arg], "--pkg-ca") == 0 && arg + 1 < argc) {
 			if (pkg_ca_path != NULL) return 2;
 			pkg_ca_path = argv[++arg];
@@ -402,12 +394,6 @@ main(int argc, char **argv)
 		fclose(image);
 		return 1;
 	}
-	if (nano_path != NULL &&
-	    (error = add_file("/bin/nano", nano_path, 0755)) != 0) {
-		fprintf(stderr, "SilliconFS nano population failed: %d\n", error);
-		fclose(image);
-		return 1;
-	}
 	if (weston_path != NULL) {
 		static const char *files[] = {
 			"/usr/bin/weston", "/usr/bin/weston-terminal", "/usr/bin/weston-desktop-shell",
@@ -432,12 +418,6 @@ main(int argc, char **argv)
 			fclose(image);
 			return 1;
 		}
-	}
-	if (htop_path != NULL &&
-	    (error = add_file("/bin/htop", htop_path, 0755)) != 0) {
-		fprintf(stderr, "SilliconFS htop population failed: %d\n", error);
-		fclose(image);
-		return 1;
 	}
 	if (coreutils_start != 0) {
 		static const char *names[] = {"ls", "cat", "echo", "pwd",
