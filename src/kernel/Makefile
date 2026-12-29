@@ -806,6 +806,10 @@ check-pcc: $(BUILD_DIR)/pcc-check | $(BUILD_DIR)
 		$(addprefix src/kernel/net/core/,test_pcc.c pcc.c netdev.c netbuf.c) \
 		src/kernel/core/pcc/program.c -o $(BUILD_DIR)/test-pcc
 	$(BUILD_DIR)/test-pcc $(BUILD_DIR)/test.pcc
+	$(CC) $(PCC_TEST_CFLAGS) -pthread \
+		src/kernel/net/core/test_pcc_publication.c src/kernel/net/core/pcc.c \
+		src/kernel/core/pcc/program.c -o $(BUILD_DIR)/test-pcc-publication
+	$(BUILD_DIR)/test-pcc-publication
 	$(CC) $(PCC_TEST_CFLAGS) \
 		src/kernel/net/core/test_pcc_contract.c src/kernel/core/pcc/program.c \
 		-o $(BUILD_DIR)/test-pcc-contract
