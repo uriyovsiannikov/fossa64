@@ -103,7 +103,7 @@ def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, befor
     log = work / mode
     # The Linux systemd stub updates its own ESP seed files during boot.
     # Run only that guest in a disposable overlay. Keep all installer,
-    # OpenSillicon and firmware action writes visible to the hash checks.
+    # Fossa64 and firmware action writes visible to the hash checks.
     overlay = ",snapshot=on" if mode == "uki" else ""
     command = [qemu, "-machine", "q35", "-accel", "tcg", "-cpu", "max", "-m", "1024M",
                "-drive", f"if=pflash,format=raw,readonly=on,file={ovmf}",

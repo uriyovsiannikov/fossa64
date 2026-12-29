@@ -298,7 +298,7 @@ main(int argc, char **argv)
 	}
 	if (geteuid() != 0) {
 		fputs(
-		    "scinstall: select OpenSillicon Installer in the Live boot menu (root required).\n",
+		    "scinstall: select Fossa64 Installer in the Live boot menu (root required).\n",
 		    stderr);
 		return 1;
 	}

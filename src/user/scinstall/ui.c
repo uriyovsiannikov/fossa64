@@ -67,7 +67,7 @@ frame(const char *title)
 {
 	erase();
 	attron(A_REVERSE);
-	mvaddnstr(0, 0, " OpenSillicon Installer ", COLS - 1);
+	mvaddnstr(0, 0, " Fossa64 Installer ", COLS - 1);
 	attroff(A_REVERSE);
 	attron(A_BOLD);
 	row(2, title);
