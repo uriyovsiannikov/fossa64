@@ -126,10 +126,5 @@ int fd_object_chmod(struct fd_object *object, uint32_t mode);
 int fd_object_chown(struct fd_object *object, uint32_t uid, uint32_t gid);
 int fd_object_lookup_at_as(struct fd_object *object, const char *path,
 	uint32_t uid, uint32_t gid, struct vnode **result);
-uint64_t fd_get_offset(const struct fd_table *table, uint64_t descriptor);
-bool fd_set_offset(struct fd_table *table, uint64_t descriptor,
-	uint64_t offset);
-uint64_t fd_object_get_offset(struct fd_object *object);
-bool fd_object_set_offset(struct fd_object *object, uint64_t offset);
 
 #endif
