@@ -9,6 +9,7 @@ int pty_create(struct fd_table *table, int *master, int *slave);
 bool pty_is_object(const struct fd_object *object);
 int pty_bytes_available(struct fd_object *object, size_t *available);
 int pty_window(struct fd_object *object, struct os_winsize *dimensions, bool set);
+int pty_master_control(struct fd_object *object, unsigned request, int value);
 int pty_flush_input(struct fd_object *object);
 int pty_termios(struct fd_object *object, struct os_termios *attributes, bool set);
 

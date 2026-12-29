@@ -1495,6 +1495,23 @@ static int terminal_check(void)
 {
  int pair[2];
  CHECK(openpty(&pair[0],&pair[1],NULL,NULL,NULL)==0);
+ int packet_on=1, packet_off=0;
+ unsigned char packet[8];
+ CHECK(unlockpt(pair[0])==0);
+ CHECK(ioctl(pair[1],TIOCPKT,&packet_on)==-1 && errno==ENOTTY);
+ CHECK(ioctl(pair[0],TIOCPKT,(void *)1)==-1 && errno==EFAULT);
+ CHECK(ioctl(pair[0],TIOCPKT,&packet_on)==0);
+ CHECK(write(pair[1],"abc",3)==3);
+ CHECK(read(pair[0],packet,2)==2 && packet[0]==TIOCPKT_DATA && packet[1]=='a');
+ CHECK(read(pair[0],packet,sizeof packet)==3 && !memcmp(packet,"\0bc",3));
+ CHECK(tcflush(pair[1],TCIFLUSH)==0);
+ struct pollfd packet_fd={pair[0],POLLIN,0};
+ CHECK(poll(&packet_fd,1,0)==1 && (packet_fd.revents&POLLIN));
+ CHECK(read(pair[0],packet,sizeof packet)==1 && packet[0]==TIOCPKT_FLUSHREAD);
+ CHECK(poll(&packet_fd,1,0)==0);
+ CHECK(ioctl(pair[0],TIOCPKT,&packet_off)==0);
+ CHECK(write(pair[1],"ok",2)==2);
+ CHECK(read(pair[0],packet,sizeof packet)==2 && !memcmp(packet,"ok",2));
  struct termios tty;
  CHECK(tcgetattr(pair[1],&tty)==0 && (tty.c_lflag&ICANON));
  CHECK(ioctl(pair[1],0x4f530001U,NULL)==-1 && errno==ENOTTY);

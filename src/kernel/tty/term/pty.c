@@ -18,6 +18,8 @@ struct pty_state {
 	bool output_post;
 	bool output_newline_crlf;
 	bool eof;
+	bool packet_mode;
+	uint8_t packet_status;
 	struct os_winsize dimensions;
 };
 
@@ -50,6 +52,12 @@ pty_read(void *context, uint64_t offset, void *buffer, size_t length,
 	*read_length = 0;
 	if (length == 0)
 		return 0;
+	if (endpoint->master && pty->packet_status) {
+		*(uint8_t *)buffer = pty->packet_status;
+		pty->packet_status = 0;
+		*read_length = 1;
+		return 0;
+	}
 	if (queue->count == 0) {
 		if (!endpoint->master && pty->eof) {
 			pty->eof = false;
@@ -57,8 +65,14 @@ pty_read(void *context, uint64_t offset, void *buffer, size_t length,
 		}
 		return peer_open ? -EAGAIN : 0;
 	}
-	*read_length = pipe_buffer_peek(queue, buffer, length);
-	(void)pipe_buffer_consume(queue, *read_length);
+	// Prefix a data packet once per master read. The header never
+	// consumes queue space or a byte of the slave's output.
+	size_t prefix = endpoint->master && pty->packet_mode;
+	if (prefix)
+		*(uint8_t *)buffer = OS_TIOCPKT_DATA;
+	size_t data = pipe_buffer_peek(queue, (uint8_t *)buffer + prefix, length - prefix);
+	(void)pipe_buffer_consume(queue, data);
+	*read_length = data + prefix;
 	fd_readiness_wake();
 	return 0;
 }
@@ -155,7 +169,8 @@ pty_poll(void *context, uint32_t events)
 	bool peer_open = endpoint->master ? pty->slave_open : pty->master_open;
 	uint32_t ready = 0;
 
-	if (read_queue->count != 0 || !peer_open || (!endpoint->master && pty->eof))
+	if (read_queue->count != 0 || !peer_open ||
+	    (endpoint->master ? pty->packet_status != 0 : pty->eof))
 		ready |= FD_POLL_READ;
 	if (!peer_open)
 		ready |= FD_POLL_ERROR | FD_POLL_WRITE | FD_POLL_HANGUP;
@@ -242,6 +257,27 @@ pty_bytes_available(struct fd_object *object, size_t *available)
 }
 
 int
+pty_master_control(struct fd_object *object, unsigned request, int value)
+{
+	if (!pty_is_object(object))
+		return -ENOTTY;
+	struct pty_endpoint *endpoint = object->context;
+	if (!endpoint->master)
+		return -ENOTTY;
+	// Anonymous PTY pairs already have an open, unlocked slave. There
+	// is no devpts path on which to enforce a subsequent open lock.
+	if (request == OS_TIOCSPTLCK)
+		return value == 0 ? 0 : -EOPNOTSUPP;
+	if (request != OS_TIOCPKT)
+		return -ENOTTY;
+	struct pty_state *pty = endpoint->pty;
+	pty->packet_mode = value != 0;
+	if (!pty->packet_mode)
+		pty->packet_status = 0;
+	return 0;
+}
+
+int
 pty_window(struct fd_object *object, struct os_winsize *dimensions, bool set)
 {
 	struct pty_endpoint *endpoint;
@@ -281,6 +317,8 @@ pty_flush_input(struct fd_object *object)
  if (!pty_is_object(object)) return -ENOTTY;
  struct pty_endpoint *endpoint = object->context;
  struct pty_state *pty = endpoint->pty;
+ if (pty->packet_mode)
+  pty->packet_status |= endpoint->master ? OS_TIOCPKT_FLUSHWRITE : OS_TIOCPKT_FLUSHREAD;
  if (endpoint->master) pipe_buffer_init(&pty->output);
  else {
   pipe_buffer_init(&pty->input);

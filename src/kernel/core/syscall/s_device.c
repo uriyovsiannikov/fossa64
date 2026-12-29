@@ -542,6 +542,21 @@ syscall_device_bsp(struct interrupt_frame *frame)
 				goto ioctl_done;
 			}
 			if (pty_is_object(object) &&
+			    (frame->rsi == OS_TIOCPKT || frame->rsi == OS_TIOCSPTLCK)) {
+				int value;
+				if (!vmm_copy_from_user(vmm_active_address_space(), &value,
+				    frame->rdx, sizeof(value))) {
+					syscall_error(frame, EFAULT);
+					goto ioctl_done;
+				}
+				int result = pty_master_control(object, frame->rsi, value);
+				if (result)
+					syscall_error(frame, errno_from_kernel(result));
+				else
+					frame->rax = 0;
+				goto ioctl_done;
+			}
+			if (pty_is_object(object) &&
 			    (frame->rsi == OS_TIOCGWINSZ || frame->rsi == OS_TIOCSWINSZ)) {
 				struct os_winsize dimensions;
 				bool set = frame->rsi == OS_TIOCSWINSZ;
