@@ -39,6 +39,20 @@ build_autotools() {
 		build_component "LIB $name configure" "$source/configure" --build="$build_triplet" --host=x86_64-elf --prefix="$prefix" \
 		--disable-shared --enable-static --disable-docs --disable-specs \
 		--disable-tcp-transport "$@"
+	# Keep libtool and pkg-config pointed at the local staging directory.
+	# Expand only the definitions that the guest uses for resource lookup.
+	case "$name" in
+		libXt)
+			sed -i "s|\"$prefix/|\"/usr/|g" config.h
+			sed -i '/^XFILESEARCHPATHDEFAULT =/ {
+				s|$(sysconfdir)|/etc|g
+				s|$(datadir)|/usr/share|g
+				s|$(libdir)|/usr/lib|g
+			}
+			/^ERRORDB_DEFINES =/s|$(ERRORDBDIR)|/usr/share/X11|' src/Makefile ;;
+		libXmu) sed -i '/^BITMAP_DEFINES =/s|$(includedir)|/usr/include|' src/Makefile ;;
+		libXaw) sed -i '/-DPROJECT_ROOT=/s|$(prefix)|/usr|' src/Makefile ;;
+	esac
 	build_component "LIB $name" make -j2 \
 		ACLOCAL=true AUTOMAKE=true AUTOCONF=true AUTOHEADER=true
 	build_component "LIB $name install" make install \
