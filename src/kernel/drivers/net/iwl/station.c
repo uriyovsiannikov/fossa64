@@ -412,7 +412,17 @@ static void leave(void)
 	authenticated=rejected=lost=false;
 }
 
-static unsigned int join(const struct wlan_request *r)
+static void report(struct wlan_ap *dst, const struct iwl_network *src)
+{
+	memcpy(dst->bssid,src->bssid,6);
+	memcpy(dst->ssid,src->ssid,src->length);
+	dst->length=src->length;
+	dst->channel=src->channel;
+	dst->energy=src->energy;
+	dst->security=src->security;
+}
+
+static unsigned int join(const struct wlan_request *r, struct wlan_ap *blocked)
 {
 	last_cmd=IWL_MCC_UPDATE;
 	if (!iwl_refresh_mcc()) {
@@ -420,20 +430,22 @@ static unsigned int join(const struct wlan_request *r)
 		return WLAN_CONFIG_ERROR;
 	}
 	last_cmd=0;
-	const struct iwl_network *best=NULL;
-	bool restricted=false;
+	const struct iwl_network *best=NULL, *restricted=NULL;
 	for (unsigned int i=0;i<scan->count;i++) {
 		const struct iwl_network *a=&scan->networks[i];
 		if (!a->length || a->length!=r->length || a->security!=r->security ||
 		    memcmp(a->ssid,r->ssid,r->length) || (a->capabilities&3)!=1 || !a->interval)
 			continue;
-		if (iwl_channel_policy(nvm, a->channel, NULL) != WLAN_CH_OK) {
-			restricted = true;
-			continue;
-		}
-		if (!best || (a->energy && (!best->energy || a->energy<best->energy))) best=a;
+		const struct iwl_network **candidate =
+		    iwl_channel_policy(nvm, a->channel, NULL) == WLAN_CH_OK ? &best : &restricted;
+		if (!*candidate || (a->energy && (!(*candidate)->energy || a->energy<(*candidate)->energy)))
+			*candidate=a;
 	}
-	if (!best) return restricted ? WLAN_RESTRICTED : WLAN_NOT_FOUND;
+	if (!best) {
+		if (!restricted) return WLAN_NOT_FOUND;
+		report(blocked,restricted);
+		return WLAN_RESTRICTED;
+	}
 	uint8_t nonce[32];
 	if (r->security==WLAN_PSK && kernel_rdseed_bytes(nonce,sizeof(nonce))!=KERNEL_RDSEED_OK)
 		return WLAN_NO_ENTROPY;
@@ -456,16 +468,6 @@ static unsigned int join(const struct wlan_request *r)
 	return WLAN_OK;
 }
 
-static void report(struct wlan_ap *dst, const struct iwl_network *src)
-{
-	memcpy(dst->bssid,src->bssid,6);
-	memcpy(dst->ssid,src->ssid,src->length);
-	dst->length=src->length;
-	dst->channel=src->channel;
-	dst->energy=src->energy;
-	dst->security=src->security;
-}
-
 static void control(const struct wlan_request *r, struct wlan_status *out)
 {
 	if (__atomic_test_and_set(&busy,__ATOMIC_ACQUIRE)) { out->result=WLAN_BUSY; return; }
@@ -481,7 +483,7 @@ static void control(const struct wlan_request *r, struct wlan_status *out)
 		trace=(struct wlan_tx_trace){0};
 		tx_status=response_status=0;
 		mgmt_failure=WLAN_MGMT_OK;
-		out->result=join(r);
+		out->result=join(r,&out->current);
 		if (mgmt_failure) {
 			report(&out->current,&ap);
 			out->trace=trace;
@@ -500,7 +502,19 @@ static void control(const struct wlan_request *r, struct wlan_status *out)
 	memcpy(out->mac,dev.mac_address,6);
 	out->count=scan->count;
 	for (unsigned int i=0;i<scan->count;i++) report(&out->aps[i],&scan->networks[i]);
-	if (!out->mgmt_failure) report(&out->current,&ap);
+	if (!out->mgmt_failure) {
+		struct wlan_channels *channels=&out->channels;
+		*channels=(struct wlan_channels){0};
+		memcpy(channels->country,nvm->country,2);
+		for (unsigned int i=0;i<scan->count;i++) {
+			if (iwl_channel_policy(nvm,scan->networks[i].channel,NULL)!=WLAN_CH_OK)
+				channels->restricted[i/8] |= 1U << (i%8);
+		}
+		if (out->result==WLAN_RESTRICTED)
+			channels->reason=iwl_channel_policy(nvm,out->current.channel,&channels->flags);
+		else
+			report(&out->current,&ap);
+	}
 	__atomic_clear(&busy,__ATOMIC_RELEASE);
 }
 
