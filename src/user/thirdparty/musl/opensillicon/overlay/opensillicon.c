@@ -1,4 +1,4 @@
-/* Translate musl's Linux syscall vocabulary to OpenSillicon ABI v34.
+/* Translate musl's Linux syscall vocabulary to Fossa64 ABI v35.
  * Never forward unknown numbers: the two number spaces overlap. */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -251,7 +251,7 @@ long __os_syscall(long n,long a,long b,long c,long d,long e,long f)
    return r;
   }
   /* Other requests retain their native encoding: winsize, byte counts,
-   * nonblocking mode and OpenSillicon disk/audio/framebuffer extensions. */
+   * nonblocking mode and Fossa64 disk/audio/framebuffer extensions. */
   return call(SYSCALL_IOCTL,a,(unsigned int)b,c,0,0,0);
  }
  case SYS_poll: s=SYSCALL_POLL; break;
