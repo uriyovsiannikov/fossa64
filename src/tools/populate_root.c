@@ -246,8 +246,6 @@ main(int argc, char **argv)
 	    (error = add_directory("/var/db", 0755)) != 0 ||
 	    (error = add_directory("/var/db/pkg", 0755)) != 0 ||
 	    (error = add_directory("/tmp", 01777)) != 0 ||
-	    (error = add_directory("/tmp/.ICE-unix", 01777)) != 0 ||
-	    (error = add_directory("/tmp/.X11-unix", 01777)) != 0 ||
 	    (error = add_directory("/home", 0755)) != 0 ||
 	    (error = add_directory("/home/user", 0700)) != 0 ||
 	    (error = vfs_chown_as("/home/user", 1000, 1000, 0, 0)) != 0 ||
