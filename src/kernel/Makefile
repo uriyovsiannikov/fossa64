@@ -830,6 +830,10 @@ check-pcc: $(BUILD_DIR)/pcc-check | $(BUILD_DIR)
 		-o $(BUILD_DIR)/test-pcc-args
 	$(BUILD_DIR)/test-pcc-args $(BUILD_DIR)/test-open.psc
 	$(CC) $(PCC_TEST_CFLAGS) \
+		$(addprefix src/kernel/core/pcc/,test_refinement.c syscalls.c program.c) \
+		-o $(BUILD_DIR)/test-pcc-refinement
+	$(BUILD_DIR)/test-pcc-refinement
+	$(CC) $(PCC_TEST_CFLAGS) \
 		$(addprefix src/kernel/core/pcc/,test_notes.c notes.c syscalls.c program.c) \
 		-o $(BUILD_DIR)/test-pcc-notes
 	$(BUILD_DIR)/test-pcc-notes
