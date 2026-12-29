@@ -42,11 +42,14 @@ writable disk. To build just the image, run `make live-iso`. The result is
 firmware is installed in a nonstandard location.
 
 To install, boot the **Fossa64 Live** ISO with the target disk attached.
-Run `scinstall` at the normal shell prompt. **Confirming the whole-disk
-installation erases the selected disk.** For an existing GPT layout, follow
-the [partition preparation guide](src/user/scinstall/DUAL_BOOT.md) and run
-`scinstall --dual`. Both modes show a plan and require typed confirmation.
-Use `scinstall -N /dev/nvme0n1` to preview a whole-disk plan without writing.
+Run `scinstall` at the normal shell prompt. Select a disk to see its GPT
+partitions and detected EFI boot loaders. Choose **Install alongside** to
+use unallocated space or a dedicated pair of prepared partitions. Check the
+[dual boot guide](src/user/scinstall/DUAL_BOOT.md) before confirming.
+**Erase disk deletes all systems and data on that disk.**
+
+For a read-only preview of the alongside plan, run `scinstall -N /dev/nvme0n1`
+with the correct device name. Use `scinstall --text` for a line-oriented interface.
 
 Read the kernel and module boot log with `cat /tmp/btlog.log`. Add `verbose`
 to the Limine kernel command line to show messages on the boot screen and

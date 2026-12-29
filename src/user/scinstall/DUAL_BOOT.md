@@ -1,14 +1,45 @@
-# Installing next to Linux on GPT
+# Installing alongside another system on GPT
 
-Back up the disk and verify that the backup can be restored. Keep a Linux
-recovery USB available. The installer cannot shrink Btrfs, move partitions
-or recover files. Free space reported inside Linux is still part of the
-Linux filesystem. Use Linux tools to prepare unallocated space first.
-Follow the [Btrfs resize instructions](https://btrfs.readthedocs.io/en/latest/btrfs-filesystem.html)
-and shrink the filesystem before reducing its partition. Preserve the start
-sector of every existing partition.
+Back up your files, partition table and EFI files, verify the backup and
+keep a recovery USB available. Boot Fossa64 Live in UEFI mode and run
+`scinstall`. Choose the disk by model, serial number and capacity. The
+next screen shows GPT partition types and recognized boot loaders on
+that disk. A boot loader can remain after an OS is removed. An empty
+list does not prove that the disk is empty.
 
-## Check the laptop before changing the layout
+## Choose a layout
+
+**Install alongside** is selected first. The installer will never switch
+to **Erase disk** automatically. If alongside is unavailable, press Esc
+to return. **Erase disk replaces the entire partition table.**
+
+- **Create in free space** uses the largest suitable contiguous gap in
+  an existing GPT. Leave at least 1 GiB after alignment, preferably much
+  more for software and files. Fossa64 uses 512 MiB for its own EFI
+  partition and up to 64 GiB for its root. Remaining space stays unallocated.
+  The wizard shows the starting offset and sizes before asking you to type
+  `CREATE` followed by the two new partition names.
+- **Format prepared pair** takes priority when the installer finds exactly
+  one eligible EFI partition and one eligible SilliconFS partition. Check
+  both names carefully. Typing the displayed `FORMAT` phrase authorizes
+  overwriting those partitions. The GPT remains unchanged in this mode.
+
+Free space shown in a file manager still belongs to that filesystem.
+The installer does not shrink or move existing partitions. If necessary,
+use the existing OS's disk tools to release space first. Leave it unallocated.
+Never delete recovery, reserved or EFI partitions to make room. On Linux,
+follow the [Btrfs resize instructions](https://btrfs.readthedocs.io/en/latest/btrfs-filesystem.html)
+if applicable. Preserve each existing partition's starting sector.
+
+Automatic allocation requires a protective MBR, matching primary and backup
+GPT headers with 128 entries of 128 bytes at the standard locations, two
+unused slots, and no existing Fossa64 root or partially prepared pair.
+Both proposed starts must pass the same 68 KiB zero check as prepared
+partitions. A disk with stale data may be refused. The installer checks
+the disk snapshot again before writing and verifies the backup GPT before
+updating the primary. Power loss may still require GPT recovery.
+
+## Check the existing layout from Linux
 
 Record the current layout and boot entries from Linux and save them
 with the backup. These commands only inspect the example device.
@@ -22,13 +53,12 @@ bootctl status
 ```
 
 Boot the Live USB using the one-time firmware menu. Check the keyboard,
-display and detected disk model and capacity. On the original layout
-with no prepared targets, the dual installer must refuse installation.
+display and detected disk model and capacity. Check any offered space against the recorded layout.
 If a target is offered unexpectedly, press Esc and investigate. Reboot
 into the original Linux system before making any partition changes.
 Stop if there are storage errors or the backup has not been verified.
 
-## Prepare two dedicated partitions
+## Optional manual layout
 
 This example assumes Linux owns the first two partitions. The installer
 uses GPT types, so partition numbers may differ. The type GUID is separate
@@ -58,16 +88,16 @@ The EFI formatter also requires a start LBA that fits in 32 bits.
 ## Install from Live USB
 
 1. Build with `make live-iso` and boot `src/build/fossa64-live.iso` in UEFI mode.
-2. At the Live shell prompt run `scinstall --dual`. Omitting `--dual`
-   selects whole-disk installation, which erases the disk on confirmation.
-3. Select the disk. Compare both proposed device names and sizes with the
-   Linux layout. Cancel if either target contains data you need.
-4. Type the displayed confirmation only after checking both targets. The
-   installer formats those partitions, copies and verifies files and
-   installs Limine on the dedicated EFI partition. It preserves the GPT.
+2. Run `scinstall` and select the disk. Use the arrow keys to select
+   **Install alongside** and press Enter to review.
+3. Check both device names and sizes. Press Left to start over or Esc to
+   cancel at the confirmation screen. Type the exact phrase only when ready.
+4. After installation, select the new EFI partition in the firmware boot
+   menu. See [Boot selection](#boot-selection) if it is missing.
 
-From the Live console, `scinstall --dual -N /dev/nvme0n1`
-previews the plan. `scinstall --dual --text` runs the interactive text mode.
+`scinstall -N /dev/nvme0n1` previews the alongside plan without writing to
+the selected drive. `scinstall --text` provides the same layout choices
+without curses.
 
 ## Limine menu
 
@@ -122,7 +152,12 @@ For one boot, use `sudo efibootmgr -n XXXX` with the four hexadecimal digits
 of the newly created entry. Verify the partition GUID in the entry before
 rebooting. No Linux bootloader configuration is modified by scinstall.
 
-## Regression test
+## Regression tests
+
+Run `make gap-check` to install in unallocated space. The fixture uses
+synthetic EFI applications at Windows and Ubuntu paths. It checks detection,
+refusal after a changed MBR, preservation of existing partitions, and
+booting Fossa64 from the new root.
 
 Run `make dual-check` with QEMU, matching OVMF code and variable templates,
 Python 3, sfdisk, dosfstools, btrfs-progs and mtools. Set `OVMF_CODE` and
