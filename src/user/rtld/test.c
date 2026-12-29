@@ -89,8 +89,14 @@ int main(void)
 	snapshots();
 	/* A fresh root serves both interpreter names. An old root only serves old binaries. */
 	if (!run("/bin/sh", 0) || !run("/bin/libc-test", 0) ||
-	    rename("/libexec/ld-fossa64.so.1", "/libexec/ld-opensillicon.so.1") ||
-	    !run("/bin/sh", 126) || !run("/bin/libc-test", 0) ||
+	    rename("/libexec/ld-fossa64.so.1", "/libexec/ld-opensillicon.so.1"))
+		return 1;
+	/* A malformed modern loader must fail even when a valid old loader exists. */
+	int invalid = open("/libexec/ld-fossa64.so.1", O_CREAT | O_EXCL | O_WRONLY, 0755);
+	CHECK(invalid >= 0 && write(invalid, "bad", 3) == 3 && !close(invalid));
+	CHECK(run("/bin/libc-test", 126));
+	CHECK(!unlink("/libexec/ld-fossa64.so.1"));
+	if (!run("/bin/sh", 126) || !run("/bin/libc-test", 0) ||
 	    unlink("/usr/local/lib/libfixture.so.1") || !run("/bin/libc-test", 127) ||
 	    unlink("/libexec/ld-opensillicon.so.1") || !run("/bin/libc-test", 126) ||
 	    !run("/rescue/sh", 0))
