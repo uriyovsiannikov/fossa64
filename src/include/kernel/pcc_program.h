@@ -7,6 +7,7 @@
 
 #define PCC_LIMIT 128U
 #define PCC_RECORD_SIZE 8U
+#define PCC_CONTRACT_RECORD_SIZE 9U
 
 enum pcc_opcode { PCC_DROP, PCC_ACCEPT, PCC_SHORT, PCC_EQUAL };
 
@@ -15,10 +16,12 @@ struct pcc_instruction {
 	uint16_t argument;
 	uint8_t target, rank;
 	uint16_t minimum;
+	uint8_t types;
 };
 
 struct pcc_program {
 	size_t count;
+	bool ipv4_arp;
 	struct pcc_instruction code[PCC_LIMIT];
 };
 
