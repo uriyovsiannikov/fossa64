@@ -82,6 +82,43 @@ size=512MiB, type={ROOT_TYPE}
     return disk, parts
 
 
+
+def check_gap(work, args):
+    """Use real FAT32 and Btrfs, with synthetic PE boot-manager paths."""
+    disk, parts = fixture(work, None)
+    run("sfdisk", "--delete", disk, "3", "4")
+    with disk.open("r+b") as f:
+        f.truncate(1280 * MIB)
+    run("sfdisk", "--relocate", "gpt-bak-std", disk)
+    esp = f"{disk}@@{parts[0]['start'] * 512}"
+    run("mmd", "-i", esp, "::/EFI", "::/EFI/Microsoft", "::/EFI/Microsoft/Boot",
+        "::/EFI/ubuntu")
+    for path in ("Microsoft/Boot/bootmgfw.efi", "ubuntu/shimx64.efi"):
+        run("mcopy", "-i", esp, "src/build/storage/reboot.efi", "::/EFI/" + path)
+
+    def existing():
+        with disk.open("rb") as f:
+            digest = hashlib.sha256(f.read(512))
+            f.seek(34 * 512)
+            while f.tell() < 225 * MIB:
+                digest.update(f.read(min(MIB, 225 * MIB - f.tell())))
+            return digest.digest()
+
+    before = existing()
+    boot(disk, work, *args, mode="gap")
+    run("sfdisk", "--verify", disk)
+    after = json.loads(run("sfdisk", "--json", disk))["partitiontable"]["partitions"]
+    if len(after) != 4 or after[:2] != parts[:2] or existing() != before:
+        raise RuntimeError("an existing partition or the protective MBR changed")
+    config = run("mtype", "-i", f"{disk}@@{after[2]['start'] * 512}",
+                 "::/EFI/BOOT/limine.conf").lower()
+    for label in (b"windows boot manager", b"ubuntu", after[3]["uuid"].lower().encode()):
+        if label not in config:
+            raise RuntimeError(f"missing {label!r} in {config!r}")
+    boot(disk, work, *args, mode="installed")
+    print("Gap install: original partitions preserved, both EFI loaders listed, booted p4")
+
+
 def protected_hash(disk, parts):
     # Cover both GPT copies, protective MBR, earlier partitions and all gaps.
     digest = hashlib.sha256()
@@ -212,6 +249,10 @@ def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, befor
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--gap":
+        with tempfile.TemporaryDirectory() as directory:
+            check_gap(Path(directory), sys.argv[2:])
+        sys.exit(0)
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         kernel = os.environ.get("EFI_TEST_KERNEL") or os.environ.get("ARCH_TEST_KERNEL")

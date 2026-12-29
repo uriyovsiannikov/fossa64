@@ -14,6 +14,11 @@ dual-check: check-ovmf live-iso
 	python3 -B tests/storage/check_dual.py "$(QEMU)" "$(OVMF_CODE)" \
 		"$(BUILD_DIR)/fossa64-live.iso" "$(OVMF_VARS)"
 
+.PHONY: gap-check
+gap-check: check-ovmf live-iso
+	python3 -B tests/storage/check_dual.py --gap "$(QEMU)" "$(OVMF_CODE)" \
+		"$(BUILD_DIR)/fossa64-live.iso" "$(OVMF_VARS)"
+
 .PHONY: preinstall-check
 preinstall-check: check-ovmf live-iso format-errors-check
 	python3 -B tests/storage/check_preinstall.py "$(QEMU)" "$(OVMF_CODE)" \
