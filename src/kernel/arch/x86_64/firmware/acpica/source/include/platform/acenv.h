@@ -167,7 +167,7 @@
 
 #endif
 
-#if defined(OPEN_SILLICON_KERNEL)
+#if defined(FOSSA64_KERNEL)
 #include "acfossa64.h"
 
 #elif defined(_LINUX) || defined(__linux__)

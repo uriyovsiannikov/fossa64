@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := kernel
-OPEN_SILLICON_ROOT := $(CURDIR)
+FOSSA64_ROOT := $(CURDIR)
 include src/mk/common.mk
 ROOT_IMAGE ?= $(BUILD_DIR)/root.img
 LIVE_ROOT_IMAGE := $(BUILD_DIR)/live-root.img
@@ -112,7 +112,7 @@ apic-check: madt-check check-ovmf iso $(ROOT_IMAGE)
 .PHONY: madt-check
 madt-check: | $(BUILD_DIR)
 	$(CC) -std=c11 -ffreestanding -ffunction-sections -fdata-sections \
-		-Isrc/include -Isrc/limine -DOPEN_SILLICON_KERNEL \
+		-Isrc/include -Isrc/limine -DFOSSA64_KERNEL \
 		-isystem $(ACPICA_ROOT)/include -c src/kernel/arch/x86_64/firmware/acpi.c \
 		-o $(BUILD_DIR)/test_acpi.o
 	$(CC) -std=c11 -Wall -Wextra -Werror -Isrc/include -Wl,--gc-sections \

@@ -68,7 +68,7 @@ ACPICA_SOURCES := $(filter-out $(ACPICA_ROOT)/components/resources/rsdump.c, \
 ACPICA_OBJECTS := $(patsubst $(ACPICA_ROOT)/%.c, \
 	$(BUILD_DIR)/acpica/%.o,$(ACPICA_SOURCES))
 ACPICA_CFLAGS := $(KERNEL_CFLAGS) -Wno-unused-parameter -fno-builtin \
-	-DBUILDING_ACPICA -DOPEN_SILLICON_KERNEL \
+	-DBUILDING_ACPICA -DFOSSA64_KERNEL \
 	-I$(ACPICA_ROOT)/include -I$(ACPICA_ROOT)/include/platform
 
 $(BUILD_DIR):

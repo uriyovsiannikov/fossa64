@@ -69,7 +69,7 @@ static struct virtio_rng_state state;
 static uint64_t
 irq_save(void)
 {
-#ifdef OPEN_SILLICON_KERNEL
+#ifdef FOSSA64_KERNEL
 	uint64_t flags;
 	__asm__ volatile ("pushfq; popq %0; cli" : "=r" (flags) : : "memory");
 	return flags;
@@ -81,7 +81,7 @@ irq_save(void)
 static void
 irq_restore(uint64_t flags)
 {
-#ifdef OPEN_SILLICON_KERNEL
+#ifdef FOSSA64_KERNEL
 	if ((flags & (1ULL << 9)) != 0)
 		__asm__ volatile ("sti" : : : "memory");
 #else

@@ -75,16 +75,16 @@ $(BUILD_DIR)/boot_entropy.o: src/kernel/core/boot/boot_entropy.c \
 $(BUILD_DIR)/entropy.o: src/kernel/random/entropy.c src/include/kernel/entropy.h \
 		src/include/kernel/random.h src/include/kernel/rdseed.h \
 		src/include/kernel/virtio_rng.h src/include/kernel/spinlock.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -DOPEN_SILLICON_KERNEL -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -DFOSSA64_KERNEL -Iinclude -c $< -o $@
 
 $(BUILD_DIR)/rdseed.o: src/kernel/drivers/entropy/rdseed.c \
 		src/include/kernel/rdseed.h src/include/kernel/spinlock.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -DOPEN_SILLICON_KERNEL -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -DFOSSA64_KERNEL -Iinclude -c $< -o $@
 
 $(BUILD_DIR)/virtio_rng.o: src/kernel/drivers/entropy/virtio_rng.c \
 		src/include/kernel/virtio_rng.h src/include/kernel/dma.h \
 		src/include/arch/x86_64/pci.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -DOPEN_SILLICON_KERNEL -Iinclude -c $< -o $@
+	$(CC) $(KERNEL_CFLAGS) -DFOSSA64_KERNEL -Iinclude -c $< -o $@
 
 $(BUILD_DIR)/pmm.o: src/kernel/mm/pmm.c src/include/kernel/pmm.h \
 		src/include/kernel/boot.h src/include/kernel/spinlock.h src/limine/limine.h | $(BUILD_DIR)
@@ -585,7 +585,7 @@ $(BUILD_DIR)/acpi.o: src/kernel/arch/x86_64/firmware/acpi.c \
 		src/kernel/arch/x86_64/firmware/acpica/source/include/acpi.h \
 		src/kernel/arch/x86_64/firmware/acpica/source/include/acpiosxf.h \
 		src/kernel/arch/x86_64/firmware/acpica/source/include/acpixf.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -DOPEN_SILLICON_KERNEL \
+	$(CC) $(KERNEL_CFLAGS) -DFOSSA64_KERNEL \
 		-isystem src/kernel/arch/x86_64/firmware/acpica/source/include -Iinclude -c $< -o $@
 
 $(BUILD_DIR)/timer.o: src/kernel/arch/x86_64/timer/timer.c \

@@ -38,7 +38,7 @@ static bool
 cpuid_query(uint32_t leaf, uint32_t subleaf,
 	struct kernel_rdseed_cpuid_result *result)
 {
-#ifdef OPEN_SILLICON_KERNEL
+#ifdef FOSSA64_KERNEL
 	uint32_t eax = leaf, ebx, ecx = subleaf, edx;
 	__asm__ volatile ("cpuid" : "+a" (eax), "=b" (ebx), "+c" (ecx),
 	    "=d" (edx) : : "memory");
@@ -55,7 +55,7 @@ cpuid_query(uint32_t leaf, uint32_t subleaf,
 static bool
 rdseed_instruction(uint64_t *value, bool *carry)
 {
-#ifdef OPEN_SILLICON_KERNEL
+#ifdef FOSSA64_KERNEL
 	uint64_t result;
 	unsigned char success;
 	/* Keep the instruction and CF capture adjacent. Never inspect result when
