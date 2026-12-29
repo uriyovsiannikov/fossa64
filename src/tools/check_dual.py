@@ -97,6 +97,19 @@ def protected_hash(disk, parts):
     return digest.digest()
 
 
+def installer_index(iso, work):
+    """Locate the prepared-partitions entry even when Wi-Fi adds menu items."""
+    config = work / "live.conf"
+    run(os.environ.get("XORRISO", "xorriso"), "-osirrox", "on", "-indev", iso,
+        "-extract", "/limine.conf", config, stderr=subprocess.PIPE)
+    entries = config.read_text().split("\n/")[1:]
+    choices = [i for i, entry in enumerate(entries)
+               if "cmdline: installer-dual" in map(str.strip, entry.splitlines()[1:])]
+    if len(choices) != 1:
+        raise RuntimeError("expected one prepared-partitions entry on the live ISO")
+    return choices[0]
+
+
 def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, before_confirm=None):
     nvram = work / "vars.fd"
     shutil.copyfile(variables, nvram)
@@ -111,7 +124,9 @@ def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, befor
                "-drive", f"file={disk},if=none,id=d,format=raw{overlay}",
                "-device", "nvme,drive=d,serial=DUALTEST", "-nic", "none",
                "-display", "none", "-serial", f"file:{log}", "-monitor", "stdio"]
+    index = {"reboot": 4, "shutdown": 5}.get(mode, 1)
     if mode in ("install", "reject", "cancel", "changed"):
+        index = installer_index(iso, work)
         command.extend(["-cdrom", iso, "-boot", "order=d"])
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as vm:
         def wait_for(marker, timeout=60):
@@ -136,7 +151,7 @@ def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, befor
                 return
             wait_for(b"BdsDxe: starting")
             time.sleep(2)
-            for _ in range({"reboot": 4, "shutdown": 5}.get(mode, 1)):
+            for _ in range(index):
                 key("down")
             key("ret")
             if mode == "shutdown":
