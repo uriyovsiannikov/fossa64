@@ -798,8 +798,9 @@ check-pcc-sanitize:
 		check-pcc check-pcc-native
 
 .PHONY: check-pcc
-check-pcc: | $(BUILD_DIR)
+check-pcc: $(BUILD_DIR)/pcc-check | $(BUILD_DIR)
 	python3 -B src/tools/packers/test_pcc.py
+	python3 -B src/tools/packers/test_pcc_check.py $(BUILD_DIR)/pcc-check
 	python3 src/tools/packers/pcc.py src/kernel/net/core/ethernet.filter $(BUILD_DIR)/test.pcc
 	$(CC) $(PCC_TEST_CFLAGS) \
 		$(addprefix src/kernel/net/core/,test_pcc.c pcc.c netdev.c netbuf.c) \
