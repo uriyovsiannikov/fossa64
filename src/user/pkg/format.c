@@ -181,16 +181,15 @@ static int copy_field(char *target, size_t capacity, const char *text)
 	memcpy(target, text, n + 1);
 	return 1;
 }
-const char *pkg_index_parse(char *text, struct pkg_index_entry *entries, size_t *count)
+static const char *parse_rows(char *text, struct pkg_index_entry **table, size_t *count)
 {
 	const char magic[] = "OSPKG-INDEX-1\n";
 	*count = 0;
 	if (strncmp(text, magic, sizeof(magic) - 1))
 		return "unsupported repository index";
 	char *line = text + sizeof(magic) - 1;
+	size_t capacity = 0;
 	while (*line) {
-		if (*count == PKG_MAX_PACKAGES)
-			return "repository has too many packages";
 		char *end = strchr(line, '\n');
 		if (!end)
 			return "truncated repository index";
@@ -206,7 +205,17 @@ const char *pkg_index_parse(char *text, struct pkg_index_entry *entries, size_t 
 		}
 		if (strchr(fields[5], '\t'))
 			return "invalid index description";
-		struct pkg_index_entry *e = &entries[*count];
+		if (*count == capacity) {
+			if (capacity > SIZE_MAX / 2 / sizeof(**table))
+				return "repository index size overflow";
+			size_t next = capacity ? capacity * 2 : 16;
+			void *grown = realloc(*table, next * sizeof(**table));
+			if (!grown)
+				return "cannot allocate repository index";
+			*table = grown;
+			capacity = next;
+		}
+		struct pkg_index_entry *e = &(*table)[*count];
 		if (!copy_field(e->name, sizeof(e->name), fields[0]) ||
 		    !copy_field(e->version, sizeof(e->version), fields[1]) ||
 		    !copy_field(e->hash, sizeof(e->hash), fields[3]) ||
@@ -240,11 +249,34 @@ const char *pkg_index_parse(char *text, struct pkg_index_entry *entries, size_t 
 		snprintf(expected, sizeof(expected), "%s-%s.spkg", e->name, e->version);
 		if (strcmp(expected, e->filename))
 			return "invalid package filename";
-		for (size_t i = 0; i < *count; i++)
-			if (!strcmp(entries[i].name, e->name))
-				return "multiple versions of one package in repository";
 		(*count)++;
 		line = end + 1;
 	}
 	return NULL;
+}
+
+static int compare_names(const void *a, const void *b)
+{
+	return strcmp(((const struct pkg_index_entry *)a)->name,
+		      ((const struct pkg_index_entry *)b)->name);
+}
+
+const char *pkg_index_parse(char *text, struct pkg_index_entry **entries, size_t *count)
+{
+	*entries = NULL;
+	const char *error = parse_rows(text, entries, count);
+	if (!error && *count > 1) {
+		qsort(*entries, *count, sizeof(**entries), compare_names);
+		for (size_t i = 1; i < *count; i++)
+			if (!strcmp((*entries)[i - 1].name, (*entries)[i].name)) {
+				error = "multiple versions of one package in repository";
+				break;
+			}
+	}
+	if (error) {
+		free(*entries);
+		*entries = NULL;
+		*count = 0;
+	}
+	return error;
 }

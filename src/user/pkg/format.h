@@ -6,14 +6,13 @@
 // File headers count towards that length, including for empty files.
 #define PKG_MAX_SIZE UINT32_MAX
 #define PKG_MAX_FILES ((PKG_MAX_SIZE - PKG_HEADER_SIZE) / PKG_ENTRY_SIZE)
-#define PKG_MAX_PACKAGES 256U
 #define PKG_HEADER_SIZE 304U
 #define PKG_ENTRY_SIZE 232U
 #define PKG_NAME_SIZE 64U
 #define PKG_VERSION_SIZE 32U
 #define PKG_DESCRIPTION_SIZE 192U
 #define PKG_PATH_SIZE 192U
-#define PKG_INDEX_MAX (256U * 1024U)
+#define PKG_INDEX_MAX UINT32_MAX
 #define PKG_ARCHIVE_MAGIC "OSPKG001"
 #define PKG_RECORD_MAGIC "OSDB0001"
 enum pkg_state { PKG_INCOMPLETE, PKG_INSTALLED, PKG_DELETING };
@@ -45,5 +44,6 @@ int pkg_path_conflict(const char *, const char *);
 // input bytes must outlive the parsed archive. failure leaves no allocation
 const char *pkg_parse(const uint8_t *, size_t, int record, struct pkg_archive *);
 void pkg_archive_release(struct pkg_archive *);
-const char *pkg_index_parse(char *, struct pkg_index_entry *, size_t *);
+// Parse in place. The caller owns the returned entries and frees them with free().
+const char *pkg_index_parse(char *, struct pkg_index_entry **, size_t *);
 #endif

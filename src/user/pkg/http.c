@@ -152,7 +152,7 @@ uint8_t *pkg_http_get(const char *repo, const char *path, size_t limit,
 	fd = socket(AF_INET, SOCK_STREAM, 0);
 	if (fd < 0)
 		goto failed;
-	if (limit > PKG_INDEX_MAX) {
+	if (strcmp(path, "/index") && limit > 256U * 1024U) {
 		// set before connect allocates the buffers. small index requests
 		// retain the default receive window
 		int receive_buffer = RECEIVE_BUFFER_BYTES;
@@ -263,7 +263,9 @@ uint8_t *pkg_http_get(const char *repo, const char *path, size_t limit,
 	if (!have_length || content_length > limit ||
 	    used - header_length > content_length)
 		goto invalid;
-	body = malloc(content_length + 1);
+	// Grow with received bytes instead of reserving an entire advertised body.
+	size_t capacity = content_length < 65536 ? content_length : 65536;
+	body = malloc(capacity + 1);
 	if (!body)
 		goto failed;
 	stage = "downloading response body";
@@ -285,7 +287,15 @@ uint8_t *pkg_http_get(const char *repo, const char *path, size_t limit,
 		if (now < 0)
 			goto failed;
 		pkg_tls_set_deadline(tls, now + BODY_IDLE_TIMEOUT_MS);
-		ssize_t r = pkg_tls_read(tls, body + received, content_length - received);
+		if (received == capacity) {
+			size_t next = capacity > content_length / 2 ? content_length : capacity * 2;
+			uint8_t *grown = realloc(body, next + 1);
+			if (!grown)
+				goto failed;
+			body = grown;
+			capacity = next;
+		}
+		ssize_t r = pkg_tls_read(tls, body + received, capacity - received);
 		if (r <= 0) {
 			if (r == 0)
 				errno = EIO;

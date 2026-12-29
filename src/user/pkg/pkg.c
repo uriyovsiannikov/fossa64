@@ -17,7 +17,7 @@
 static const char *root = "";
 static const char *repository = "https://packages.chipset.bond";
 static char configured_repository[256];
-static struct pkg_index_entry index_entries[PKG_MAX_PACKAGES];
+static struct pkg_index_entry *index_entries;
 static size_t index_count;
 static char target_path[256];
 static int package_lock = -1;
@@ -99,7 +99,7 @@ static int read_index(void)
 		free(bytes);
 		return fail("invalid repository index");
 	}
-	const char *error = pkg_index_parse((char *)bytes, index_entries, &index_count);
+	const char *error = pkg_index_parse((char *)bytes, &index_entries, &index_count);
 	if (error)
 		fprintf(stderr, "pkg: %s\n", error);
 	free(bytes);
@@ -121,7 +121,7 @@ static int update_index(void)
 	const char *error =
 	    memchr(bytes, 0, size)
 		? "invalid repository index"
-		: pkg_index_parse((char *)copy, index_entries, &index_count);
+		: pkg_index_parse((char *)copy, &index_entries, &index_count);
 	free(copy);
 	int result = 1;
 	if (error)
@@ -755,11 +755,8 @@ static int list_installed(void)
 		perror("pkg: package database");
 		return 1;
 	}
-	struct installed_package_entry *packages = calloc(PKG_MAX_PACKAGES, sizeof(*packages));
-	if (packages == NULL) {
-		closedir(dir);
-		return fail("cannot allocate installed package list");
-	}
+	struct installed_package_entry *packages = NULL;
+	size_t capacity = 0;
 	int result = 0;
 	for (;;) {
 		errno = 0;
@@ -774,9 +771,23 @@ static int list_installed(void)
 		size_t length = strlen(entry->d_name);
 		if (length < 4 || strcmp(entry->d_name + length - 3, ".db"))
 			continue;
-		if (length - 3 >= PKG_NAME_SIZE || count == PKG_MAX_PACKAGES) {
-			result = fail("invalid or excessive package database entries");
+		if (length - 3 >= PKG_NAME_SIZE) {
+			result = fail("invalid package database filename");
 			break;
+		}
+		if (count == capacity) {
+			if (capacity > SIZE_MAX / 2 / sizeof(*packages)) {
+				result = fail("installed package list size overflow");
+				break;
+			}
+			size_t next = capacity ? capacity * 2 : 16;
+			void *grown = realloc(packages, next * sizeof(*packages));
+			if (!grown) {
+				result = fail("cannot allocate installed package list");
+				break;
+			}
+			packages = grown;
+			capacity = next;
 		}
 		char name[PKG_NAME_SIZE];
 		memcpy(name, entry->d_name, length - 3);
@@ -801,7 +812,8 @@ static int list_installed(void)
 		free(packages);
 		return result;
 	}
-	qsort(packages, count, sizeof(packages[0]), compare_installed_entries);
+	if (count > 1)
+		qsort(packages, count, sizeof(packages[0]), compare_installed_entries);
 	printf("Installed packages (%zu):\n", count);
 	for (size_t i = 0; i < count; i++)
 		printf("%s %s - %s\n", packages[i].name, packages[i].version,
@@ -827,7 +839,7 @@ static int usage(void)
 	return 2;
 }
 
-int main(int argc, char **argv)
+static int run(int argc, char **argv)
 {
 	signal(SIGPIPE, SIG_IGN);
 #ifdef PKG_HOST
@@ -881,5 +893,12 @@ int main(int argc, char **argv)
 	}
 	int result = install_archive(bytes, size, NULL);
 	free(bytes);
+	return result;
+}
+
+int main(int argc, char **argv)
+{
+	int result = run(argc, argv);
+	free(index_entries);
 	return result;
 }
