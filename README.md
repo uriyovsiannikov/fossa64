@@ -36,17 +36,6 @@ make root      # build the root filesystem
 make run-gui   # graphical display
 ```
 
-## Experimental proof-carrying code
-
-`make run-pcc` boots the interpreter. `make run-pcc-native` boots the
-[verified x86-64 Ethernet filter](src/kernel/net/core/PCC.md) and seals
-module loading after driver setup. Run `netconf -p` in the guest to see
-the selected engine, execution bound and packet counts.
-
-All fresh guest images include [syscall policies](src/kernel/core/pcc/README.md).
-Try `pccrun -d mkdir,unlink pccrun -s` to see the inherited restrictions.
-The kernel also verifies embedded ELF policies before starting the program.
-
 ## source map
 
 - `src/kernel/` - kernel, architecture code, drivers, filesystems, and networking.
