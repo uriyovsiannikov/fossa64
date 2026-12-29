@@ -36,6 +36,7 @@ note(const char *format, ...)
 	va_end(args);
 	if (journal) {
 		va_start(args, format);
+		fputs("[scinstall] ", journal);
 		vfprintf(journal, format, args);
 		va_end(args);
 		fflush(journal);
@@ -220,8 +221,9 @@ static int
 progress(void *context, const char *path, size_t done, size_t total)
 {
 	const char *action = context;
-	if (journal &&
-	    (fprintf(journal, "%s %s\n", action, path) < 0 ||
+	(void)path;
+	if (journal && done == total &&
+	    (fprintf(journal, "[scinstall] %s: %u entries\n", action, (unsigned)total) < 0 ||
 		fflush(journal) != 0))
 		return -EIO;
 	if (ui_active()) {
@@ -314,7 +316,7 @@ main(int argc, char **argv)
 	}
 	journal = fopen("/tmp/scinstall.log", "w");
 	if (!journal) {
-		perror("scinstall log");
+		perror("scinstall: /tmp/scinstall.log");
 		return 1;
 	}
 	if (!preview && !text)
