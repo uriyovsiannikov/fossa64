@@ -32,6 +32,16 @@ int main(int argc, char **argv)
  if(early_truncate!=-EPERM || early_read!=-EFAULT) return 104;
  int combined=!initial && !strcmp(argv[1],"combined");
  if(early_nonblock!=(combined ? -EPERM : -EFAULT)) return 105;
+ if(!initial && !strcmp(argv[1],"contract")) {
+  /* The next unannotated exec must still be rejected. */
+  char *args[]={"pcc-check","--pcc-args-check",NULL};
+  if(execv("/sbin/init",args)!=-1 || errno!=EPERM) return 107;
+  struct os_pcc_status info;
+  size_t size=sizeof info;
+  if(sysctlbyname("kern.pcc_exec",&info,&size,NULL,0) || size!=sizeof info ||
+     !info.active || info.guard_count!=1 || info.guards[0].mask!=0x40 ||
+     info.denied_calls!=2) return 108;
+ }
  if(combined) {
   struct os_pcc_status info;
   size_t size=sizeof info;

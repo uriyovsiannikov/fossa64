@@ -951,8 +951,65 @@ static int pcc_limit_check(void)
  return 1;
 }
 
+static int pcc_contract_status(unsigned active, uint64_t rejected, uint64_t mask)
+{
+ struct os_pcc_status info;
+ size_t n=sizeof info;
+ CHECK(!sysctlbyname("kern.pcc_exec",&info,&n,NULL,0) && n==sizeof info);
+ CHECK(info.version==OS_PCC_STATUS_VERSION && info.active==active);
+ CHECK(info.denied_calls==rejected && info.guard_count==(mask!=0));
+ if(mask) {
+  CHECK(info.guards[0].number==SYSCALL_OPENAT && info.guards[0].argument==2);
+  CHECK(info.guards[0].mask==mask && !info.guards[0].expected);
+ }
+ return 0;
+}
+
+static int pcc_contract_child(void)
+{
+ CHECK(!setgid(1000) && !setuid(1000));
+ CHECK(os_pcc_require_exec(NULL,sizeof pcc_allow_all)==-1 && errno==EFAULT);
+ CHECK(os_pcc_require_exec(pcc_allow_all,5)==-1 && errno==EINVAL);
+ CHECK(!pcc_contract_status(0,0,0));
+ CHECK(!os_pcc_require_exec(pcc_allow_all,sizeof pcc_allow_all));
+ char *args[]={"pcc-check","--pcc-args-check",NULL};
+ CHECK(execv("/sbin/init",args)==-1 && errno==EPERM);
+ CHECK(!pcc_contract_status(1,1,0));
+ CHECK(!pcc_bit_rule(os_pcc_require_exec,SYSCALL_OPENAT,17,0x40,OS_PCC_CLEAR));
+ CHECK(!os_pcc_require_exec(pcc_allow_all,sizeof pcc_allow_all));
+ CHECK(!pcc_contract_status(1,1,0x40));
+ CHECK(!pcc_status_check(0,0));
+ /* Inherited permission restrictions must not stand in for the image's
+  * own proof. Demand a bit its otherwise valid note leaves unconstrained. */
+ pid_t child=fork(); CHECK(child>=0);
+ if(!child) {
+  if(pcc_contract_status(1,0,0x40) ||
+     pcc_bit_rule(os_pcc_require_exec,SYSCALL_OPENAT,18,8,OS_PCC_CLEAR) ||
+     pcc_bit_test(SYSCALL_OPENAT,18,8,OS_PCC_CLEAR)) _exit(112);
+  args[1]="combined";
+  if(execv("/bin/libc-test",args)!=-1 || errno!=EPERM ||
+     pcc_contract_status(1,1,0x840)) _exit(113);
+  _exit(0);
+ }
+ int result;
+ CHECK(waitpid(child,&result,0)==child && WIFEXITED(result) && !WEXITSTATUS(result));
+ CHECK(!pcc_contract_status(1,1,0x40));
+ args[1]="contract";
+ execv("/bin/libc-test",args);
+ return 1;
+}
+
 static int pcc_check(void)
 {
+ pid_t contract=fork(); CHECK(contract>=0);
+ if(!contract) {
+  pcc_contract_child();
+  _exit(120);
+ }
+ int outcome;
+ CHECK(waitpid(contract,&outcome,0)==contract && WIFEXITED(outcome) && WEXITSTATUS(outcome)==42);
+ CHECK(!pcc_contract_status(0,0,0));
+ puts("PSC_CONTRACT_PASS: missing and weaker proofs rejected, stronger note inherited");
  CHECK(pcc_register_check()==0);
  pid_t limit=fork(); CHECK(limit>=0);
  if(!limit) {
