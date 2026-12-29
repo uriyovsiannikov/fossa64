@@ -34,6 +34,8 @@ The invoking shell keeps its original permissions.
 - `-s` reads `kern.pcc` and prints the current process's effective policy.
   The read also requires `sysctl` permission. A newly forked command
   starts with zero denials, so this is not a log of other processes.
+- `-e` requires a matching proof in the target executable and all later
+  executables. `-S` reports this separate requirement via `kern.pcc_exec`.
 
 For example, the following allow list runs the current dynamic `uname`.
 
@@ -115,9 +117,16 @@ number and argument pairs after merging. Blocking a number frees its slots.
 
 ## ABI and verification
 
-ABI v34 adds `SYSCALL_PCC_RESTRICT` (139). The musl wrapper in
-`<sys/fossa64.h>` is `int os_pcc_restrict(const void *image, size_t size)`.
-It returns zero on success or -1 and sets `errno`.
+ABI v34 introduced `SYSCALL_PCC_RESTRICT` (139). ABI v35 adds
+`SYSCALL_PCC_REQUIRE_EXEC` (140). Both musl wrappers return zero on
+success or -1 and set `errno`.
+
+```c
+#include <sys/fossa64.h>
+
+int os_pcc_restrict(const void *image, size_t size);
+int os_pcc_require_exec(const void *image, size_t size);
+```
 
 | Result | Reason |
 | --- | --- |
@@ -171,6 +180,58 @@ with `E2BIG` if the result exceeds 16 guards. The old process continues
 with unchanged permissions. The kernel rejects setuid or setgid execution under
 either inherited or embedded restrictions with `EPERM`.
 
+## Require a proof on exec
+
+The `-e` option installs an execution contract in the launcher. Every
+subsequent main executable must carry a PSC whose permissions are a
+subset of that contract. The caller's existing permissions stay unchanged
+until an image starts. The requirement persists across `fork` and
+successful `exec`. Additional contracts can only narrow it.
+
+```sh
+pccrun -e /etc/pcc/readopen.psc -S
+pccrun -e /etc/pcc/readopen.psc /bin/cat /etc/hosts
+pccrun -e /etc/pcc/readopen.psc /bin/pcccat /etc/hosts
+```
+
+The first command displays the requirement and exits. Plain `cat` has no
+note, so the second command fails with `EPERM`. The third command prints
+the hosts file. `pcccat` links the same implementation with the
+[reader certificate](../../../user/pcc/reader.filter). Its allow list
+covers the loader, memory management, descriptor I/O and required calls.
+It rules out `fork`, `execve` and dedicated socket calls. It still permits
+writes on inherited descriptors.
+
+For each of 256 numbers the kernel checks that every allowed call is
+also allowed by the contract. Every bit the contract fixes must be fixed
+to the same value in the image. The test covers all six 64-bit arguments
+without enumerating their values. It includes reserved numbers. The
+kernel checks the verified note from the private executable image before
+intersecting with inherited permissions. Even a contract permitting all
+calls requires an explicit note. A missing or weaker proof returns
+`EPERM`. A malformed note returns `ENOEXEC`. Both leave the running
+image intact.
+
+`kern.pcc_exec` uses the same status layout as `kern.pcc`. Its masks
+describe the required upper bound. Its `denied_calls` field counts images
+rejected for missing or weaker proofs. A successful `exec` preserves
+the counter and `fork` starts a fresh one.
+
+Check the proof in a linked executable on the host with the same ELF
+validator and verifier used by the kernel.
+
+```sh
+make src/build/coreutils/pcccat.elf src/build/pcc/readopen.psc
+src/build/pcc-check --elf src/build/coreutils/pcccat.elf
+src/build/pcc-check --requires src/build/pcc/readopen.psc --elf src/build/coreutils/pcccat.elf
+```
+
+`--requires` also works before `--syscalls`. On a permission mismatch
+the checker shows one syscall number and six register values admitted
+by the candidate but denied by the contract. The host check covers the
+main ELF and its note. Filesystem permissions, loader availability and
+inherited restrictions still apply at execution.
+
 ## Apply a policy to a service
 
 Set `pcc=netcalls` in a service file under `/etc/service.d/` to load
@@ -209,9 +270,10 @@ The filter cannot inspect paths, IPC payloads or descriptor contents.
 For example, a program may use
 `read` and `write` on an inherited socket even with the netcalls example.
 Close unneeded descriptors before running untrusted programs. Executable
-notes are optional and unauthenticated. A party able to replace the file
-can remove a note. Apply a policy from a trusted launcher to protect
-against that case. No general memory safety property of the executable
+notes are unauthenticated. Without a trusted execution contract a party
+able to replace the file can remove a note. With a contract, a replacement
+still has to satisfy it, even if its code is entirely different.
+No general memory safety property of the executable
 or availability guarantee follows from this filter.
 
 `make check-pcc` covers the verifier, notes, syscall bitmaps and argument
