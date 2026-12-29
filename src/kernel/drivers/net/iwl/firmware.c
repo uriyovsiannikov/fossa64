@@ -92,6 +92,8 @@ iwl_parse_firmware(const uint8_t *image, size_t size, struct iwl_firmware *fw)
 				radio->calibrated = true;
 			}
 		}
+		if (type == TLV_CAPABILITIES && len == 8 && le32(p) == 0)
+			radio->lar = (le32(p + 4) & (1U << 1)) != 0;
 		if (type == TLV_CAPABILITIES && len == 8 && le32(p) == 1)
 			radio->fragmented_pnvm = (le32(p + 4) & 1U) != 0;
 		if (type == TLV_CMD_VERSIONS) {
@@ -105,6 +107,11 @@ iwl_parse_firmware(const uint8_t *image, size_t size, struct iwl_firmware *fw)
 				case 0x16a: radio->phy_cmd = p[j + 2]; break;
 				case 0x10c: radio->scan_cfg = p[j + 2]; break;
 				case 0x10d: radio->scan_req = p[j + 2]; break;
+				case 0x1c8:
+					radio->mcc_cmd = p[j + 2];
+					radio->mcc_response = p[j + 3];
+					break;
+				case 0x0c9: radio->mcc_notice = p[j + 3]; break;
 				case 0x0c1: radio->mpdu = p[j + 3]; break;
 				case 0x00f: radio->complete = p[j + 3]; break;
 				}

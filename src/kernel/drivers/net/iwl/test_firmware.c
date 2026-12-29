@@ -27,6 +27,8 @@ main(int argc, char **argv)
 	assert(fw.radio.phy && fw.radio.calibrated && fw.radio.fragmented_pnvm);
 	assert(fw.radio.phy_cmd == 3 && fw.radio.nvm == 4 && fw.radio.scan_cfg == 5);
 	assert(fw.radio.scan_req == 17 && fw.radio.mpdu == 5 && fw.radio.complete == 1);
+	assert(fw.radio.lar && fw.radio.mcc_cmd == 1 &&
+	    fw.radio.mcc_response == 5 && fw.radio.mcc_notice == 1);
 	assert(fw.iml_size > 0 && fw.iml + fw.iml_size <= image + size);
 	size_t iml = fw.iml - image - 8;
 	assert(image[iml] == 52);

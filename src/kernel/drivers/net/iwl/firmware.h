@@ -21,7 +21,8 @@ struct iwl_section {
 struct iwl_radio_config {
 	uint32_t phy, flow, event;
 	uint8_t nvm, phy_cmd, scan_cfg, scan_req, mpdu, complete;
-	bool calibrated, fragmented_pnvm;
+	uint8_t mcc_cmd, mcc_response, mcc_notice;
+	bool calibrated, fragmented_pnvm, lar;
 };
 
 enum iwl_core { IWL_ERR_UMAC, IWL_ERR_LMAC, IWL_ERR_TCM, IWL_ERR_RCM, IWL_ERR_RCM2, IWL_CORES };
