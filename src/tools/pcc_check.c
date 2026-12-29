@@ -58,6 +58,29 @@ check_requirements(const struct pcc_syscalls *policy, const char *path)
 }
 
 static int
+report_policy(const struct pcc_syscalls *policy, int count, const char *contract)
+{
+	if (contract && check_requirements(policy, contract))
+		return 1;
+	printf("PSC verified files=%d guards=%zu blocked=", count, policy->count);
+	bool listed = false;
+	for (unsigned int i = 0; i < 256; i++) {
+		if (!names[i] || pcc_syscall_allowed(policy, i))
+			continue;
+		printf("%s%s", listed ? "," : "", names[i]);
+		listed = true;
+	}
+	puts(listed ? "" : "none");
+	for (size_t i = 0; i < policy->count; i++) {
+		const struct os_pcc_guard *g = &policy->guards[i];
+		const char *name = names[g->number];
+		printf("require %s[%u] arg%u & 0x%" PRIx64 " = 0x%" PRIx64 "\n",
+		    name ? name : "unknown", g->number, g->argument, g->mask, g->expected);
+	}
+	return fflush(stdout) == EOF;
+}
+
+static int
 syscalls(int count, char **paths, const char *contract)
 {
 	struct pcc_syscalls policy = {0};
@@ -70,24 +93,7 @@ syscalls(int count, char **paths, const char *contract)
 			return 1;
 		}
 	}
-	if (contract && check_requirements(&policy, contract))
-		return 1;
-	printf("PSC verified files=%d guards=%zu blocked=", count, policy.count);
-	bool listed = false;
-	for (unsigned int i = 0; i < 256; i++) {
-		if (!names[i] || pcc_syscall_allowed(&policy, i))
-			continue;
-		printf("%s%s", listed ? "," : "", names[i]);
-		listed = true;
-	}
-	puts(listed ? "" : "none");
-	for (size_t i = 0; i < policy.count; i++) {
-		const struct os_pcc_guard *g = &policy.guards[i];
-		const char *name = names[g->number];
-		printf("require %s[%u] arg%u & 0x%" PRIx64 " = 0x%" PRIx64 "\n",
-		    name ? name : "unknown", g->number, g->argument, g->mask, g->expected);
-	}
-	return fflush(stdout) == EOF;
+	return report_policy(&policy, count, contract);
 }
 
 static int
