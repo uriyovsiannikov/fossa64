@@ -5,7 +5,15 @@
 
 #include "../storage/storage.h"
 
+struct partition_row {
+	unsigned number;
+	uint64_t mib;
+	const char *kind;
+};
+
 struct dual_targets {
+	unsigned count;
+	struct partition_row rows[128];
 	struct esp_menu menu;
 	struct os_disk_partinfo esp, root;
 };

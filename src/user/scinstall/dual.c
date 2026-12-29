@@ -4,6 +4,7 @@
 #include <sys/ioctl.h>
 #include "../storage/storage.h"
 #include "dual.h"
+#include "common/uuid.h"
 
 static const uint8_t esp_type[16] = {0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8,
     0xd2, 0x11, 0xba, 0x4b, 0, 0xa0, 0xc9, 0x3e, 0xc9, 0x3b};
@@ -27,6 +28,29 @@ check_header(struct storage_io *io)
 	return 0;
 }
 
+static const char *
+partition_kind(const uint8_t id[16])
+{
+	if (!memcmp(id, esp_type, 16))
+		return "EFI System";
+	if (!memcmp(id, root_type, 16))
+		return "Fossa64";
+	char guid[37];
+	uuid_format(id, guid);
+	if (!strcmp(guid, "0fc63daf-8483-4772-8e79-3d69d8477de4") ||
+	    !strcmp(guid, "4f68bce3-e8cd-4db1-96e7-fbcaf984b709"))
+		return "Linux filesystem";
+	if (!strcmp(guid, "0657fd6d-a4ab-43c4-84e5-0933c84b4f4f"))
+		return "Linux swap";
+	if (!strcmp(guid, "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"))
+		return "Microsoft basic data";
+	if (!strcmp(guid, "e3c9e316-0b5c-4db8-817d-f92df00215ae"))
+		return "Microsoft reserved";
+	if (!strcmp(guid, "de94bba4-06d1-4d40-a16a-bfd50179d6ac"))
+		return "Windows recovery";
+	return "Other GPT partition";
+}
+
 static int
 inspect(struct storage_device *part, const char *parent, unsigned number,
     struct dual_targets *targets)
@@ -37,6 +61,8 @@ inspect(struct storage_device *part, const char *parent, unsigned number,
 	if (!(info.flags & OS_DISK_PARTITION) || info.partition_number != number ||
 	    strcmp(info.parent, parent) || info.media_bytes != part->io.bytes)
 		return -EINVAL;
+	targets->rows[targets->count++] = (struct partition_row){
+	    number, info.media_bytes >> 20, partition_kind(info.type_uuid)};
 	struct os_disk_partinfo *slot;
 	if (!memcmp(info.type_uuid, esp_type, 16))
 		slot = &targets->esp;
