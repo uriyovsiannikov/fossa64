@@ -754,10 +754,14 @@ check-pcc-native: | $(BUILD_DIR)
 		src/kernel/net/core/pcc.c -o $(BUILD_DIR)/test-pcc-native
 	python3 -B src/tools/packers/test_pcc_native.py $(BUILD_DIR)/test-pcc-native
 
-.PHONY: check-pcc-boot
+.PHONY: check-pcc-boot check-pcc-native-boot
 check-pcc-boot: check-ovmf pcc-iso
 	python3 src/tools/check_pcc.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
 		$(BUILD_DIR)/opensillicon-pcc.iso $(BUILD_DIR)/rx.pcc
+
+check-pcc-native-boot: check-ovmf pcc-native-iso
+	python3 src/tools/check_pcc.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
+		$(BUILD_DIR)/opensillicon-pcc-native.iso $(BUILD_DIR)/rx.pcc.ko
 
 .PHONY: check-pcc-net check-pcc-native-net
 check-pcc-net check-pcc-native-net: override PCC_SOURCE := src/kernel/net/core/ethernet.filter
