@@ -481,7 +481,12 @@ check-nouveau:
 $(BUILD_DIR)/netbuf.o: src/kernel/net/core/netbuf.c src/include/kernel/netbuf.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
 
-$(BUILD_DIR)/pcc.o: src/kernel/net/core/pcc.c src/include/kernel/pcc.h | $(BUILD_DIR)
+$(BUILD_DIR)/pcc_native.o: src/kernel/module/pcc_native.c src/include/kernel/pcc_native.h \
+		src/include/kernel/pcc_program.h | $(BUILD_DIR)
+	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+
+$(BUILD_DIR)/pcc.o: src/kernel/net/core/pcc.c src/include/kernel/pcc.h \
+		src/include/kernel/pcc_program.h src/include/kernel/pcc_native.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
 
 $(BUILD_DIR)/netdev.o: src/kernel/net/core/netdev.c src/include/kernel/pcc.h src/include/kernel/netdev.h \
@@ -631,7 +636,7 @@ KERNEL_OBJECTS := $(BUILD_DIR)/main.o $(BUILD_DIR)/boot.o $(BUILD_DIR)/boot_entr
 	$(BUILD_DIR)/user_entry_c.o \
 	$(BUILD_DIR)/elf.o \
 	$(BUILD_DIR)/module.o \
-	$(BUILD_DIR)/module_loader.o $(BUILD_DIR)/driver_api.o \
+	$(BUILD_DIR)/module_loader.o $(BUILD_DIR)/pcc_native.o $(BUILD_DIR)/driver_api.o \
 	$(BUILD_DIR)/process.o \
 	$(BUILD_DIR)/signal_state.o \
 	$(BUILD_DIR)/string.o $(BUILD_DIR)/vfs.o $(BUILD_DIR)/ramfs.o \

@@ -1,11 +1,14 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "kernel/driver_api.h"
 #include "kernel/heap.h"
 #include "kernel/fd.h"
 #include "kernel/module.h"
+#include "kernel/pcc.h"
+#include "kernel/pcc_native.h"
 #include "kernel/pmm.h"
 #include "kernel/spinlock.h"
 #include "kernel/vfs.h"
@@ -32,6 +35,7 @@
 struct loaded_module {
 	bool busy;
 	bool loaded;
+	bool pinned;
 	char name[KERNEL_MODULE_NAME_MAX + 1U];
 	size_t page_count;
 	uint64_t *physical_pages;
@@ -348,6 +352,51 @@ reserve_module(const char *name, size_t name_length, struct loaded_module **out)
 }
 
 enum kernel_module_error
+kernel_module_install_pcc(const void *image, size_t size)
+{
+	static const char name[] = "pcc-rx";
+	struct loaded_module *module;
+	struct pcc_program program = {0};
+	uint64_t physical;
+	_Static_assert(sizeof(struct pcc_text) <= PAGE_SIZE, "PCC text fits one page");
+
+	if (pcc_active())
+		return KERNEL_MODULE_ALREADY_LOADED;
+	enum kernel_module_error result = reserve_module(name, sizeof(name) - 1, &module);
+	if (result != KERNEL_MODULE_OK)
+		return result;
+	const size_t slot = (size_t)(module - modules);
+	const uint64_t base = VMM_MODULE_ARENA_START + slot * MODULE_SLOT_SIZE;
+	result = KERNEL_MODULE_NO_MEMORY;
+	if (!pmm_alloc_page(&physical))
+		goto abandon;
+	struct pcc_text *text = (void *)(uintptr_t)(vmm_hhdm_offset() + physical);
+	memset(text, 0xcc, PAGE_SIZE);
+	enum pcc_check checked = pcc_verify_native(image, size, &program, text);
+	if (checked != PCC_VALID) {
+		result = checked == PCC_INVALID_ELF ? KERNEL_MODULE_INVALID_ELF :
+		    KERNEL_MODULE_MALFORMED_SECTION;
+		goto release;
+	}
+	/* Only the verified text goes into the executable module mapping.
+	 * No writable module alias, dynamic linking or relocation pass. */
+	if (!vmm_map_page(vmm_kernel_address_space(), base, physical, VMM_EXEC))
+		goto release;
+	pcc_publish_native(&program, (pcc_entry)(uintptr_t)base);
+	uint64_t flags = spinlock_lock_irqsave(&module_lock);
+	module->pinned = true;
+	module->loaded = true;
+	spinlock_unlock_irqrestore(&module_lock, flags);
+	return KERNEL_MODULE_OK;
+
+release:
+	(void)pmm_free_page(physical);
+abandon:
+	(void)unmap_and_free(module, slot);
+	return result;
+}
+
+enum kernel_module_error
 kernel_module_load(const char *name, const void *object, size_t image_size)
 {
 	const uint8_t *image = object;
@@ -544,7 +593,7 @@ kernel_module_unload(const char *name)
 		spinlock_unlock_irqrestore(&module_lock, flags);
 		return KERNEL_MODULE_NOT_FOUND;
 	}
-	if (!module->loaded) {
+	if (!module->loaded || module->pinned) {
 		spinlock_unlock_irqrestore(&module_lock, flags);
 		return KERNEL_MODULE_BUSY;
 	}

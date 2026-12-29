@@ -61,6 +61,9 @@ enum kernel_module_error kernel_module_relocate(const void *image,
  * The image must remain readable only for the duration of this call. */
 enum kernel_module_error kernel_module_load(const char *name,
 	const void *image, size_t image_size);
+/* Boot-only, after PMM/VMM setup and before SMP. The restricted PCC
+ * format has no symbol lookup, relocations or module_init callback. */
+enum kernel_module_error kernel_module_install_pcc(const void *image, size_t size);
 struct fd_object;
 /* Read, validate and load from an open file at its current offset. The caller
  * retains the file reference. Metadata is read from that same open object. */
