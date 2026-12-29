@@ -743,6 +743,81 @@ static int power_permissions_check(void)
  return 0;
 }
 
+static const unsigned char pcc_allow_all[]={
+ 'P','S','C',1, OS_PCC_ACCEPT,0,0,0,0,1,0,0
+};
+
+static int pcc_is_restricted(void)
+{
+ /* Exercise both a CPU-local route and a BSP service. A null path would
+  * produce EFAULT if the mkdir handler actually ran. */
+ return __os_raw(SYSCALL_GET_ABI_VERSION,0,0,0,0,0,0)==-EPERM &&
+        __os_raw(SYSCALL_MKDIR,0,0,0,0,0,0)==-EPERM &&
+        __os_raw(256+SYSCALL_GET_ABI_VERSION,0,0,0,0,0,0)==-ENOSYS;
+}
+
+static void *pcc_worker(void *arg)
+{
+ if(!pcc_is_restricted()) return NULL;
+ if(os_pcc_restrict(pcc_allow_all,sizeof pcc_allow_all)!=-1 || errno!=EBUSY)
+  return NULL;
+ return arg;
+}
+
+static int pcc_child_check(void)
+{
+ unsigned char code[]={
+  'P','S','C',1,
+  OS_PCC_SHORT,0,1,0,3,3,0,0,
+  OS_PCC_EQUAL,SYSCALL_EXIT,0,0,3,2,1,0,
+  OS_PCC_ACCEPT,0,0,0,0,1,1,0,
+  OS_PCC_DROP,0,0,0,0,1,0,0
+ };
+ CHECK(setgid(1000)==0 && setuid(1000)==0);
+ CHECK(os_pcc_restrict(NULL,sizeof code)==-1 && errno==EFAULT);
+ CHECK(os_pcc_restrict(code,OS_PCC_SYSCALL_MAX+1)==-1 && errno==EINVAL);
+ CHECK(os_pcc_restrict(code,sizeof code)==-1 && errno==EINVAL);
+ code[13]=SYSCALL_GET_ABI_VERSION;
+ CHECK(os_pcc_restrict(code,sizeof code)==0);
+ code[13]=SYSCALL_MKDIR;
+ CHECK(__os_raw(SYSCALL_GET_ABI_VERSION,0,0,0,0,0,0)==-EPERM);
+ CHECK(__os_raw(SYSCALL_MKDIR,0,0,0,0,0,0)==-EFAULT);
+ CHECK(os_pcc_restrict(code,sizeof code)==0);
+ memset(code,0,sizeof code);
+ CHECK(os_pcc_restrict(code,sizeof code)==-1 && errno==EINVAL);
+ CHECK(os_pcc_restrict(pcc_allow_all,sizeof pcc_allow_all)==0);
+ CHECK(pcc_is_restricted());
+ char *args[]={"pcc-check","--pcc-exec-check",NULL};
+ CHECK(execv("/missing-pcc-target",args)==-1 && errno==ENOENT);
+ CHECK(pcc_is_restricted());
+ pid_t child=fork(); CHECK(child>=0);
+ if(!child) {
+  if(!pcc_is_restricted()) _exit(101);
+  execv("/sbin/init",args);
+  _exit(102);
+ }
+ int status;
+ CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==42);
+ pthread_t worker;
+ void *result;
+ CHECK(pthread_create(&worker,NULL,pcc_worker,code)==0);
+ CHECK(pthread_join(worker,&result)==0 && result==code);
+ CHECK(pcc_is_restricted());
+ return 0;
+}
+
+static int pcc_check(void)
+{
+ pid_t child=fork(); CHECK(child>=0);
+ if(!child) _exit(pcc_child_check());
+ int status;
+ CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==0);
+ CHECK(__os_raw(SYSCALL_GET_ABI_VERSION,0,0,0,0,0,0)==SYSCALL_ABI_VERSION);
+ CHECK(__os_raw(SYSCALL_MKDIR,0,0,0,0,0,0)==-EFAULT);
+ puts("PSC_PASS: unprivileged restrictions, fork, exec and pthread inheritance");
+ return 0;
+}
+
 static int module_file_check(void)
 {
  const char *path="/boot/modules/module_file_probe.ko";
@@ -2328,6 +2403,7 @@ static int spawn_check(void)
 
 int main(int argc, char **argv)
 {
+ if(argc==2 && !strcmp(argv[1],"--pcc-exec-check")) return pcc_is_restricted() ? 42 : 103;
  if(argc==2 && !strcmp(argv[1],"--spawn-exit-check")) return 37;
  if(argc==2 && !strcmp(argv[1],"--spawn-child-check")) {
   sigset_t mask; struct sigaction action;
@@ -2437,6 +2513,8 @@ int main(int argc, char **argv)
  if(power_result) return power_result;
  int module_result=module_file_check();
  if(module_result) return module_result;
+ int pcc_result=pcc_check();
+ if(pcc_result) return pcc_result;
  int shared_result=shared_mapping_check();
  if(shared_result) return shared_result;
  int exec_result=exec_limits_check();
