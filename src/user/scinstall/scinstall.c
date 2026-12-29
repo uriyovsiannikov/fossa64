@@ -286,7 +286,7 @@ int
 main(int argc, char **argv)
 {
 	/* Keep the original argument list for the authorized Live console user. */
-	char **original = argv;
+	char **original_argv = argv;
 	bool dual = argc > 1 && !strcmp(argv[1], "--dual");
 	if (dual) {
 		argc--;
@@ -300,8 +300,8 @@ main(int argc, char **argv)
 	}
 	if (geteuid() != 0) {
 		char *command[6] = { "/usr/bin/doas", "/bin/scinstall" };
-		for (int i = 1; original[i]; i++)
-			command[i + 1] = original[i];
+		for (int i = 1; original_argv[i]; i++)
+			command[i + 1] = original_argv[i];
 		execv(command[0], command);
 		perror("scinstall: doas");
 		return 1;
