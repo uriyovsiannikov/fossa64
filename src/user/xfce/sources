@@ -1,10 +1,12 @@
 b14a116d2d805debc5b5b2aac505a279e69b217dae2fae2dfcb62400471a9970 https://www.x.org/releases/individual/xserver/xorg-server-21.1.16.tar.xz
 1ee788b3a65af0f94c2ba6c704622f70f0caf5a6a7edc726ce271856d2cd412c https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/adwaita-icon-theme-48.1-r0.apk
+264a7deefe4fc6043c0d5a71fcde283d56e62889553db484bdd272b8ffce3c02 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/adwaita-xfce-icon-theme-0.0.4-r0.apk
 f38e263e5711e3ad5dda6408a2d2b5a78fe411dd4417e7c264e4773fe09a76f7 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/exo-4.20.0-r0.apk
 6c32765793d108bb50aca6020fed21e28f1cb9f021da9d01b060ef4852bd92e6 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/exo-libs-4.20.0-r0.apk
 b892acb372dbfa5e964b6fcb10da4298c5c1d0439bf27db2c265510507a2cc96 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/garcon-4.20.0-r0.apk
 cb012123243b3a51fae1148c3f3c2027d0f4733b9598b154f81ce56179306736 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/gsettings-desktop-schemas-48.0-r0.apk
 3ef9a3da45f0782617af21a1a02cd82f756cb8c351d9a39e2e1f71b42467c5dc https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/gtk-layer-shell-0.9.2-r0.apk
+7f16c053270730083ae35615fa3e9af6fff8866b95c3d2684c9b8aed4750bbed https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/iceauth-1.0.10-r0.apk
 33bfda1f7b70fc20db10e8f6ac8a0c80bfd3cd8e624618cf3175cfe968c68f32 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/json-glib-1.10.8-r0.apk
 f1f64a2d468c02198fe6cc0a49aca6c2115c1077c5b83f294c51381568281d1b https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/libdbusmenu-glib-16.04.0-r6.apk
 5545ba58cbbf9083e6676382a01f521a09270a6b6562973c930015b0b3b454de https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/libdbusmenu-gtk3-16.04.0-r6.apk
@@ -14,6 +16,7 @@ f1f64a2d468c02198fe6cc0a49aca6c2115c1077c5b83f294c51381568281d1b https://dl-cdn.
 f1d76086f8ccd4e721b8135747172748be56b3ec7b24d84c00d43f585341ca77 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/libgtop-2.41.3-r1.apk
 e3dca9514694cb35bd394983210d575428b23f4e309d6c1dd8b5d63a9dd53190 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/libgudev-238-r0.apk
 47be63dcd8fa1ab5d8bc554c3ae483fcca2f298d44b5f66dbf37283442587751 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/libnotify-0.8.6-r0.apk
+5e5570aa96f8dbb7246ad894a1fa899bfa37e63fa5a2950c9c82a98179b3d9d8 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/librsvg-2.60.0-r0.apk
 2712dad5861e0e607c0d97f30e2e83ad43732514a1cd2c8282476fd773c0d021 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/libwnck3-43.2-r0.apk
 11a4c1466998c739df2b2a73786feb6384402c9c1fe4e8732e5a7844c29e22e8 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/libxfce4panel-4.20.4-r0.apk
 7fbfa2f45bc9016e322f9b04a3e5f3db5a1e7b8c1ddfc02e214c806208543120 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/libxfce4ui-4.20.1-r0.apk
@@ -28,6 +31,7 @@ c00be4eae7087567b686ca879199f562cb6cf1f01d61de4a893daa29453b5bfb https://dl-cdn.
 acb165d452149e5df8c70aa9025ab619345911b571c72c90d11fc204ace119de https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/startup-notification-0.12-r8.apk
 56dfa9af42830c0c3bf4a2363675b1f80578c4e967f8d99f0773454acb19b64b https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/thunar-4.20.3-r0.apk
 4ac3ac2921c43fcec2c6f8fa84b8b70b2bb4236fd2611873c7a59540125ea35d https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/vte3-0.80.4-r0.apk
+4ee8a23412a1192c98a3a5fd310b06273618289b6f5b5802d8f098db6c65ac26 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/xauth-1.1.3-r0.apk
 7f10421ef1981ea84392ecd01662e63c9062d5f18340c434321aced0e9727c3c https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/xdpyinfo-1.3.4-r1.apk
 6edab657c13fd76f3d2edc45dfe26a8a72d1978e1874063faa6ca45ffa07f12e https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/xfce4-appfinder-4.20.0-r0.apk
 c9f2d709dbbe5d89549a3e4ad34b7ab1032f7915d6f39d1276679fdab986ec6e https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/xfce4-panel-4.20.4-r0.apk
@@ -39,6 +43,7 @@ b06c1f5fa47feb578f330daee22eecfe01d121c10fcaa9c34c951eba97215749 https://dl-cdn.
 aa90afcb7f91ce5ac3463864ba99573562c6391836a5259d0eadc1cff465c480 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/xfwm4-4.20.0-r1.apk
 45928cfec9b9e42af4b974f357ac62f0bd4bb8b170a171d8dbe78c05457a28db https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/xprop-1.2.8-r0.apk
 c25fcfd0385e0552f74a0e61add472039e9992b4d32e1b922a31aa2e7b3b5338 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/xterm-399-r0.apk
+4137701c864499ddac2ff91455ef1ac4c36575a58aada70faef728798a7c1465 https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/xwininfo-1.1.6-r0.apk
 f034b94f65c15f1b6a6f8633dbaabbed00c2263fc9605e7a88380e3e4faf9c94 https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/at-spi2-core-libs-2.56.5-r0.apk
 88982a7710f506bf4ee52ac4f7f681c129ce098df225e54887a95aa2ae199f16 https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/avahi-libs-0.8-r21.apk
 9e52618457762f65bf273f42d71db8084633a1e9d938ff2611015ba20d44a8cf https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/brotli-libs-1.1.1-r0.apk
@@ -70,6 +75,7 @@ ab85cd837c906979c24e5a006a81789ae9715e6e913c421c71950bdf1450164c https://dl-cdn.
 0c98810f9332bf1bb1b0acc64eaac4b101036689bffba9ea621416b4b3c190cd https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libbz2-1.0.8-r6.apk
 9850759bbb16f1ff6d1a49dc99947ef1401e1c10e5ca24f8380e69ba19f077c9 https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libcap2-2.78-r0.apk
 762d658b351f5854816a2586af41b0f260797359208c29bf211aabf592829ae9 https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libcrypto3-3.5.10-r0.apk
+bf795ccf3965debd2c5e6d2acc6f6c9eac3e56e63610d724c290a0355a31d5cf https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libdav1d-1.5.1-r0.apk
 fe4fbf324f84f7c8b475cfc708c5505aa630bced7b5f6289bf5ca36d9b587829 https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libeconf-0.6.3-r0.apk
 8fca3a5186fce76a4e037a4ec97f03fc7d93cd8f342d045e50d2d5730f97e3e2 https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libepoxy-1.5.10-r1.apk
 58198ddd87e8689edb21ebae5ac4d11034b2ad0bf032befea9740be13c61d872 https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libexpat-2.11.0-r0.apk
