@@ -54,8 +54,8 @@ use a private socket pair to send frames through QEMU's e1000. The native
 host test requires x86-64 Linux with 4 KiB pages and permission to change
 a private mapping from writable to executable.
 
-The output under `src/build/` is `rx.pcc` and `opensillicon-pcc.iso` for
-the interpreter, or `rx.pcc.ko` and `opensillicon-pcc-native.iso` for native
+The output under `src/build/` is `rx.pcc` and `fossa64-pcc.iso` for
+the interpreter, or `rx.pcc.ko` and `fossa64-pcc-native.iso` for native
 execution. Both demonstration ISOs default to `PCC_CONTRACT=ipv4-arp`.
 The build runs the kernel's C checkers on the assembler output before
 replacing a previously built filter. You can also inspect files on the

@@ -57,7 +57,7 @@ The EFI formatter also requires a start LBA that fits in 32 bits.
 
 ## Install from Live USB
 
-1. Build with `make live-iso` and boot `src/build/opensillicon-live.iso` in UEFI mode.
+1. Build with `make live-iso` and boot `src/build/fossa64-live.iso` in UEFI mode.
 2. Select **OpenSillicon Dual Boot (prepared partitions)**. The separate
    **erase whole disk** entry destroys existing partitions.
 3. Select the disk. Compare both proposed device names and sizes with the

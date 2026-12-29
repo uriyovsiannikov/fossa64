@@ -669,14 +669,14 @@ $(BUILD_DIR)/kernel-boot.elf: $(BUILD_DIR)/kernel.elf
 	$(OBJCOPY) --strip-debug '$<' "$$image"; \
 	chmod 644 "$$image"; mv -f "$$image" '$@'
 
-iso: $(BUILD_DIR)/opensillicon.iso
+iso: $(BUILD_DIR)/fossa64.iso
 
 INITRAMFS_INPUTS := $(shell find src/initramfs -print)
 
 $(BUILD_DIR)/initramfs.cpio: src/tools/packers/mkinitramfs.py $(INITRAMFS_INPUTS) | $(BUILD_DIR)
 	python3 src/tools/packers/mkinitramfs.py src/initramfs $@
 
-live-iso: $(BUILD_DIR)/opensillicon-live.iso
+live-iso: $(BUILD_DIR)/fossa64-live.iso
 
 PCC_SOURCE ?= src/kernel/net/core/ethernet.filter
 PCC_CONTRACT ?= ipv4-arp
@@ -698,10 +698,10 @@ $(BUILD_DIR)/pcc-check: src/tools/pcc_check.c src/kernel/module/pcc_native.c \
 		src/include/abi/syscall.h src/include/abi/syscall_list.h | $(BUILD_DIR)
 	$(CC) $(PCC_TEST_CFLAGS) $(filter %.c,$^) -o $@
 
-pcc-iso: $(BUILD_DIR)/opensillicon-pcc.iso
-pcc-native-iso: $(BUILD_DIR)/opensillicon-pcc-native.iso
-pcc-disk-iso: $(BUILD_DIR)/opensillicon-pcc-disk.iso
-pcc-native-disk-iso: $(BUILD_DIR)/opensillicon-pcc-native-disk.iso
+pcc-iso: $(BUILD_DIR)/fossa64-pcc.iso
+pcc-native-iso: $(BUILD_DIR)/fossa64-pcc-native.iso
+pcc-disk-iso: $(BUILD_DIR)/fossa64-pcc-disk.iso
+pcc-native-disk-iso: $(BUILD_DIR)/fossa64-pcc-native-disk.iso
 
 # Only replace the last usable artifact after the kernel checker accepts
 # the assembler's output. Parameters are mode, contract flag, source, output.
@@ -721,10 +721,10 @@ pcc-filter:
 pcc-native-filter:
 	$(call assemble_checked_policy,--native,$(PCC_PROOF_FLAG),$(PCC_SOURCE),$(BUILD_DIR)/rx.pcc.ko)
 
-PCC_VM_IMAGES := $(BUILD_DIR)/opensillicon-pcc.iso $(BUILD_DIR)/opensillicon-pcc-disk.iso
-PCC_NATIVE_IMAGES := $(BUILD_DIR)/opensillicon-pcc-native.iso $(BUILD_DIR)/opensillicon-pcc-native-disk.iso
+PCC_VM_IMAGES := $(BUILD_DIR)/fossa64-pcc.iso $(BUILD_DIR)/fossa64-pcc-disk.iso
+PCC_NATIVE_IMAGES := $(BUILD_DIR)/fossa64-pcc-native.iso $(BUILD_DIR)/fossa64-pcc-native-disk.iso
 PCC_IMAGES := $(PCC_VM_IMAGES) $(PCC_NATIVE_IMAGES)
-LIVE_IMAGES := $(BUILD_DIR)/opensillicon-live.iso $(filter-out %-disk.iso,$(PCC_IMAGES))
+LIVE_IMAGES := $(BUILD_DIR)/fossa64-live.iso $(filter-out %-disk.iso,$(PCC_IMAGES))
 $(PCC_VM_IMAGES): private PCC_FILE := rx.pcc
 $(PCC_VM_IMAGES): private PCC_MODE := required
 $(PCC_VM_IMAGES): pcc-filter
@@ -733,7 +733,7 @@ $(PCC_NATIVE_IMAGES): private PCC_MODE := native
 $(PCC_NATIVE_IMAGES): private PCC_OPTIONS := pcc_seal
 $(PCC_NATIVE_IMAGES): pcc-native-filter
 $(LIVE_IMAGES): $(LIVE_ROOT_IMAGE)
-$(BUILD_DIR)/opensillicon.iso $(BUILD_DIR)/opensillicon-live.iso $(PCC_IMAGES): \
+$(BUILD_DIR)/fossa64.iso $(BUILD_DIR)/fossa64-live.iso $(PCC_IMAGES): \
 		$(BUILD_DIR)/kernel.elf $(BUILD_DIR)/initramfs.cpio \
 		src/limine/BOOTX64.EFI src/limine/limine-uefi-cd.bin src/kernel/Makefile
 	@set -eu; tree=$$(mktemp -d '$(ISO_ROOT).XXXXXX'); \
@@ -758,7 +758,7 @@ $(BUILD_DIR)/opensillicon.iso $(BUILD_DIR)/opensillicon-live.iso $(PCC_IMAGES): 
 		cp '$(BUILD_DIR)/$(PCC_FILE)' "$$tree/boot/$(PCC_FILE)"; \
 		{ printf 'timeout: 0\n'; entry 'OpenSillicon$(if $(filter $(LIVE_IMAGES),$@), Live) (PCC $(PCC_MODE))' '$(strip pcc=$(PCC_MODE) $(PCC_OPTIONS) $(PCC_BOOT_FLAG))'; \
 		  printf '    module_path: boot():/boot/$(PCC_FILE)\n    module_string: net/pcc\n'; } > "$$tree/limine.conf"; \
-	elif [ '$(@F)' = opensillicon-live.iso ]; then \
+	elif [ '$(@F)' = fossa64-live.iso ]; then \
 		{ printf 'timeout: 10\n'; entry 'OpenSillicon Live' '$(if $(IWL_FW_FILES),iwl-wlan)'; \
 		  if [ -n '$(IWL_FW_FILES)' ]; then \
 		      entry 'OpenSillicon Live (without Wi-Fi)' ''; \
@@ -858,26 +858,26 @@ check-pcc-native: | $(BUILD_DIR)
 .PHONY: check-pcc-boot check-pcc-native-boot
 check-pcc-boot: check-ovmf pcc-iso
 	python3 src/tools/check_pcc.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
-		$(BUILD_DIR)/opensillicon-pcc.iso $(BUILD_DIR)/rx.pcc
+		$(BUILD_DIR)/fossa64-pcc.iso $(BUILD_DIR)/rx.pcc
 
 check-pcc-native-boot: check-ovmf pcc-native-iso
 	python3 src/tools/check_pcc.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
-		$(BUILD_DIR)/opensillicon-pcc-native.iso $(BUILD_DIR)/rx.pcc.ko
+		$(BUILD_DIR)/fossa64-pcc-native.iso $(BUILD_DIR)/rx.pcc.ko
 
 .PHONY: check-pcc-net check-pcc-native-net check-pcc-disk
 check-pcc-net check-pcc-native-net check-pcc-disk: override PCC_SOURCE := src/kernel/net/core/ethernet.filter
 check-pcc-disk: check-ovmf pcc-disk-iso pcc-native-disk-iso $(LIVE_ROOT_IMAGE)
 	python3 -B src/tools/check_pcc_disk.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
-		$(BUILD_DIR)/opensillicon-pcc-disk.iso $(BUILD_DIR)/opensillicon-pcc-native-disk.iso \
+		$(BUILD_DIR)/fossa64-pcc-disk.iso $(BUILD_DIR)/fossa64-pcc-native-disk.iso \
 		$(LIVE_ROOT_IMAGE) $(PCC_CONTRACT)
 
 check-pcc-net: check-ovmf pcc-iso
 	python3 src/tools/check_pcc_net.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
-		$(BUILD_DIR)/opensillicon-pcc.iso vm $(PCC_CONTRACT)
+		$(BUILD_DIR)/fossa64-pcc.iso vm $(PCC_CONTRACT)
 
 check-pcc-native-net: check-ovmf pcc-native-iso
 	python3 src/tools/check_pcc_net.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
-		$(BUILD_DIR)/opensillicon-pcc-native.iso x86_64 $(PCC_CONTRACT)
+		$(BUILD_DIR)/fossa64-pcc-native.iso x86_64 $(PCC_CONTRACT)
 
 $(BUILD_DIR)/pcc-seal-probe.elf: src/tools/pcc_seal_probe.c
 $(BUILD_DIR)/pcc-service-probe.elf: src/tools/pcc_service_probe.c

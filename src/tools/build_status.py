@@ -48,7 +48,7 @@ def dry_run():
 def label_for(target, source):
     fixed = {
         "kernel.elf": "KERNEL link", "root.img": "ROOT filesystem",
-        "opensillicon.iso": "ISO boot image", "initramfs.cpio": "INITRAMFS",
+        "fossa64.iso": "ISO boot image", "initramfs.cpio": "INITRAMFS",
         "libc.a": "LIB libc", "libz.a": "LIB zlib",
         "libfontenc.a": "LIB libfontenc", "libXfont.a": "LIB libXfont",
         "X": "PKG TinyX", ".apps-ready": "PKG X11 applications",

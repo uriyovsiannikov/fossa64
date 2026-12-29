@@ -33,7 +33,7 @@ check-ovmf:
 	}
 
 run: check-ovmf iso $(ROOT_IMAGE)
-	$(QEMU) -machine q35 -cpu $(QEMU_CPU) -m 1024M -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -cdrom $(BUILD_DIR)/opensillicon.iso \
+	$(QEMU) -machine q35 -cpu $(QEMU_CPU) -m 1024M -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -cdrom $(BUILD_DIR)/fossa64.iso \
 		-drive file=$(ROOT_IMAGE),if=none,id=rootdisk,format=raw \
 		-device ide-hd,drive=rootdisk,bus=ide.0 \
 		-netdev user,id=net0,net=10.15.3.0/24,host=10.15.3.2,dhcpstart=10.15.3.15 \
@@ -58,13 +58,13 @@ run-pcc-native-disk: check-ovmf pcc-native-disk-iso $(PCC_DISK)
 run-pcc-disk run-pcc-native-disk: private PCC_DRIVE = -drive file="$(PCC_DISK)",if=none,id=rootdisk,format=raw -device ide-hd,drive=rootdisk,bus=ide.0
 run-live run-pcc run-pcc-native run-pcc-disk run-pcc-native-disk:
 	$(QEMU) -machine q35 -cpu $(QEMU_CPU) -m 1024M -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" \
-		-cdrom $(BUILD_DIR)/opensillicon-$(patsubst run-%,%,$@).iso \
+		-cdrom $(BUILD_DIR)/fossa64-$(patsubst run-%,%,$@).iso \
 		$(PCC_DRIVE) \
 		-netdev user,id=net0,net=10.15.3.0/24,host=10.15.3.2,dhcpstart=10.15.3.15 \
 		-device e1000,netdev=net0,id=e1000,mac=52:54:00:15:03:01 -serial stdio
 
 run-gui: check-ovmf iso
-	$(QEMU) -machine q35 -cpu $(QEMU_CPU) -m 1024M -smp 8 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -cdrom $(BUILD_DIR)/opensillicon.iso \
+	$(QEMU) -machine q35 -cpu $(QEMU_CPU) -m 1024M -smp 8 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -cdrom $(BUILD_DIR)/fossa64.iso \
 		-drive file=$(ROOT_IMAGE),if=none,id=rootdisk,format=raw \
 		-device ide-hd,drive=rootdisk,bus=ide.0 -nic none \
 		-netdev user,id=net0,net=10.15.3.0/24,host=10.15.3.2,dhcpstart=10.15.3.15 \
@@ -79,7 +79,7 @@ include src/user/thirdparty/musl/opensillicon/Makefile
 .PHONY: nvme-check
 nvme-check: check-ovmf iso $(ROOT_IMAGE)
 	python3 src/tools/check_nvme.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
-		"$(BUILD_DIR)/opensillicon.iso" "$(ROOT_IMAGE)"
+		"$(BUILD_DIR)/fossa64.iso" "$(ROOT_IMAGE)"
 
 OVMF_VARS ?= $(subst OVMF_CODE,OVMF_VARS,$(OVMF_CODE))
 .PHONY: dual-check
@@ -89,12 +89,12 @@ dual-check: check-ovmf live-iso
 		-o $(BUILD_DIR)/test_esp
 	$(BUILD_DIR)/test_esp
 	python3 src/tools/check_dual.py "$(QEMU)" "$(OVMF_CODE)" \
-		"$(BUILD_DIR)/opensillicon-live.iso" "$(OVMF_VARS)"
+		"$(BUILD_DIR)/fossa64-live.iso" "$(OVMF_VARS)"
 
 .PHONY: preinstall-check
 preinstall-check: check-ovmf live-iso format-errors-check
 	python3 src/tools/check_preinstall.py "$(QEMU)" "$(OVMF_CODE)" \
-		"$(BUILD_DIR)/opensillicon-live.iso" "$(OVMF_VARS)"
+		"$(BUILD_DIR)/fossa64-live.iso" "$(OVMF_VARS)"
 
 .PHONY: format-errors-check
 format-errors-check: | $(BUILD_DIR)
@@ -107,7 +107,7 @@ format-errors-check: | $(BUILD_DIR)
 .PHONY: apic-check
 apic-check: madt-check check-ovmf iso $(ROOT_IMAGE)
 	python3 src/tools/check_nvme.py --apic "$(QEMU)" "$(OVMF_CODE)" \
-		"$(BUILD_DIR)/opensillicon.iso" "$(ROOT_IMAGE)"
+		"$(BUILD_DIR)/fossa64.iso" "$(ROOT_IMAGE)"
 
 .PHONY: madt-check
 madt-check: | $(BUILD_DIR)
