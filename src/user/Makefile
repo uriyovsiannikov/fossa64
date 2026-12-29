@@ -145,6 +145,17 @@ ROOT_PAYLOAD = $(RUNTIME_FILES) $(BUILD_DIR)/kernel-boot.elf $(BUILD_DIR)/initra
 		src/user/thirdparty/mbedtls/fossa64/ca-certificates.crt \
 		$(PSC_POLICIES) $(COREUTILS_ELFS)
 
+# Use the kernel's main-image parser, including PT_INTERP and PSC checks,
+# for every executable shipped in the guest. The example launch policy is
+# only an input to the host checker and is never applied to the root image.
+ROOT_PROGRAMS := $(filter-out $(BUILD_DIR)/kernel-boot.elf,$(filter %.elf,$(ROOT_PAYLOAD)))
+.PHONY: check-pcc-userspace
+check-pcc-all: check-pcc-userspace
+check-pcc-userspace: $(ROOT_PROGRAMS) $(BUILD_DIR)/pcc/netcalls.psc $(BUILD_DIR)/pcc-check
+	@set -e; for program in $(ROOT_PROGRAMS); do \
+		$(BUILD_DIR)/pcc-check --launch $(BUILD_DIR)/pcc/netcalls.psc "$$program" >/dev/null; \
+	done; echo "PCC userspace: $(words $(ROOT_PROGRAMS)) Fossa64 executable images checked"
+
 LIVE_ROOT_RESERVE_MIB ?= 128
 ROOT_RESERVE_MIB ?= 256
 ROOT_INODES ?= 1024
