@@ -13,6 +13,12 @@ These fixed biases do not provide ASLR. AT_PHDR and AT_ENTRY describe the
 main object. AT_BASE is the interpreter bias. Old static ET_EXEC files
 retain AT_BASE zero. Init, /rescue/sh and storage recovery tools stay static.
 
+Pre-rename programs with the exact legacy `/libexec/ld-opensillicon.so.1`
+interpreter also use the Fossa64 loader when present. On an old root with
+no Fossa64 loader, only programs built for that legacy path may use the old
+loader. The kernel applies the same ownership, permissions and image checks
+to both paths. Install the updated kernel before upgrading userspace.
+
 The interpreter starts without libc or self relocations. It resolves
 DT_NEEDED breadth first using /lib, /usr/lib and /usr/local/lib in order.
 Only bare file names are accepted. Environment variables cannot change this
