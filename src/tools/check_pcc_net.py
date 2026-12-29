@@ -35,7 +35,8 @@ def counters(vm, log):
 
 
 def check(qemu, cpu, firmware, image, log):
-    with socket.socketpair() as (host, nic):
+    host, nic = socket.socketpair()
+    with host, nic:
         cmd = [qemu, "-machine", "q35", "-cpu", cpu, "-m", "1024M", "-smp", "2",
                "-drive", f"if=pflash,format=raw,readonly=on,file={firmware}",
                "-cdrom", image, "-display", "none", "-monitor", "stdio",
