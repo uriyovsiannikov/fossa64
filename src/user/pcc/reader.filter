@@ -1,0 +1,23 @@
+# Embedded policy for pcccat. Allow the dynamic loader and descriptor I/O.
+# No fork, exec or network calls. Existing descriptors remain available.
+short 49 deny
+syscall exit pass
+syscall exit_group pass
+syscall sigreturn pass
+syscall openat flags
+syscall read pass
+syscall readv pass
+syscall write pass
+syscall writev pass
+syscall close pass
+syscall lseek pass
+syscall fstat pass
+syscall map_library pass
+syscall mmap pass
+syscall mprotect pass
+syscall munmap pass
+syscall set_fs_base pass
+syscall set_tid_address pass
+deny: drop
+flags: require 2 0x643 0 deny
+pass: accept
