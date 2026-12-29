@@ -538,18 +538,6 @@ fd_object_read(struct fd_object *object, void *buffer, size_t length,
 }
 
 int
-fd_read(struct fd_table *table, uint64_t descriptor, void *buffer,
-	size_t length, size_t *read_length)
-{
-	struct fd_object *object = fd_object_acquire(table, descriptor);
-	int error;
-	if (object == NULL) return -EBADF;
-	error = fd_object_read(object, buffer, length, read_length);
-	fd_object_put(object);
-	return error;
-}
-
-int
 fd_object_write(struct fd_object *object, const void *buffer, size_t length,
 	size_t *write_length)
 {
@@ -615,61 +603,6 @@ fd_object_write_as(struct fd_object *object, const void *buffer, size_t length,
 	if (positioned)
 		spinlock_unlock_irqrestore(&object->offset_lock, lock_flags);
 	return 0;
-}
-
-int
-fd_write_as(struct fd_table *table, uint64_t descriptor, const void *buffer,
-	size_t length, size_t *write_length, uint32_t uid)
-{
-	struct fd_object *object = fd_object_acquire(table, descriptor);
-	int error;
-	if (object == NULL) return -EBADF;
-	error = fd_object_write_as(object, buffer, length, write_length, uid);
-	fd_object_put(object);
-	return error;
-}
-
-int
-fd_readdir(struct fd_table *table, uint64_t descriptor,
-	struct vfs_dirent *entry)
-{
-	struct fd_object *object = fd_object_acquire(table, descriptor);
-	uint64_t lock_flags = 0;
-	int result;
-
-	if (object == NULL)
-		return -EBADF;
-	if (object->operations->readdir == NULL) {
-		fd_object_put(object);
-		return -ENOTDIR;
-	}
-	if (entry == NULL) {
-		fd_object_put(object);
-		return -EINVAL;
-	}
-	bool positioned = object->operations->seek != NULL;
-	if (positioned)
-		lock_flags = spinlock_lock_irqsave(&object->offset_lock);
-	result = object->operations->readdir(object->context,
-	    __atomic_load_n(&object->offset, __ATOMIC_RELAXED),
-	    entry);
-	if (result > 0) {
-		uint64_t offset = __atomic_load_n(&object->offset, __ATOMIC_RELAXED);
-		if (offset == UINT64_MAX) {
-			if (positioned)
-				spinlock_unlock_irqrestore(&object->offset_lock, lock_flags);
-			fd_object_put(object);
-			return -EOVERFLOW;
-		}
-		if (positioned)
-			__atomic_store_n(&object->offset, offset + 1, __ATOMIC_RELAXED);
-		else
-			(void)__atomic_fetch_add(&object->offset, 1, __ATOMIC_RELAXED);
-	}
-	if (positioned)
-		spinlock_unlock_irqrestore(&object->offset_lock, lock_flags);
-	fd_object_put(object);
-	return result;
 }
 
 int

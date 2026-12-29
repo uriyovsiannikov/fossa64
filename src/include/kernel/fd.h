@@ -117,12 +117,6 @@ int fd_dup_from(struct fd_table *table, uint64_t source, uint64_t minimum,
 	uint32_t flags);
 int fd_dup_to(struct fd_table *table, uint64_t source, uint64_t destination,
 	uint32_t flags);
-int fd_read(struct fd_table *table, uint64_t descriptor, void *buffer,
-	size_t length, size_t *read_length);
-int fd_write_as(struct fd_table *table, uint64_t descriptor, const void *buffer,
-	size_t length, size_t *write_length, uint32_t uid);
-int fd_readdir(struct fd_table *table, uint64_t descriptor,
-	struct vfs_dirent *entry);
 int fd_object_seek(struct fd_object *object, int64_t offset, int whence,
 	uint64_t *result);
 int fd_seek(struct fd_table *table, uint64_t descriptor, int64_t offset,
