@@ -16,7 +16,10 @@ It uses a separate certificate format and can run without an RX policy.
 
 ## Try it
 
-Use Python 3.10 or later for the assembler.
+Use Python 3.10 or later for the assembler. `make -j4 check-pcc-all`
+runs the host and QEMU checks for both Ethernet engines, executable notes,
+process policies and services. Use `make check-pcc-sanitize` for a separate
+host run with ASan and UBSan. Individual targets are also available.
 
 ```sh
 make check-pcc
@@ -147,7 +150,10 @@ add at most four verified native filters. The ordinary UID check still
 applies. For example, on a sealed guest with the object installed, run
 `kldload /boot/modules/my.pcc.ko` as root. The live console runs as UID
 1000. `make check-pcc-seal` uses a disposable init to exercise this path
-without changing the normal console account or doas policy.
+over both native and interpreted boot filters. It checks the accepted and
+dropped frame counts before and after each load, keeps the normal console
+account and doas policy intact, and verifies rejection of a weaker proof
+when the IPv4 and ARP contract is required.
 
 Each receive decision snapshots the published layer count. A frame passes
 only when the boot filter and every additional filter accept. No late load
