@@ -689,7 +689,7 @@ PCC_BOOT_FLAG :=
 else
 PCC_PROOF_FLAG = $(error PCC_CONTRACT must be ipv4-arp or basic)
 endif
-.PHONY: pcc-checker pcc-iso pcc-filter pcc-native-iso pcc-native-filter
+.PHONY: pcc-checker pcc-iso pcc-filter pcc-native-iso pcc-native-filter pcc-disk-iso pcc-native-disk-iso
 pcc-checker: $(BUILD_DIR)/pcc-check
 $(BUILD_DIR)/pcc-check: src/tools/pcc_check.c src/kernel/module/pcc_native.c \
 		src/kernel/core/pcc/program.c src/kernel/core/pcc/syscalls.c \
@@ -700,6 +700,8 @@ $(BUILD_DIR)/pcc-check: src/tools/pcc_check.c src/kernel/module/pcc_native.c \
 
 pcc-iso: $(BUILD_DIR)/opensillicon-pcc.iso
 pcc-native-iso: $(BUILD_DIR)/opensillicon-pcc-native.iso
+pcc-disk-iso: $(BUILD_DIR)/opensillicon-pcc-disk.iso
+pcc-native-disk-iso: $(BUILD_DIR)/opensillicon-pcc-native-disk.iso
 
 # Only replace the last usable artifact after the kernel checker accepts
 # the assembler's output. Parameters are mode, contract flag, source, output.
@@ -719,15 +721,18 @@ pcc-filter:
 pcc-native-filter:
 	$(call assemble_checked_policy,--native,$(PCC_PROOF_FLAG),$(PCC_SOURCE),$(BUILD_DIR)/rx.pcc.ko)
 
-PCC_IMAGES := $(BUILD_DIR)/opensillicon-pcc.iso $(BUILD_DIR)/opensillicon-pcc-native.iso
-$(BUILD_DIR)/opensillicon-pcc.iso: private PCC_FILE := rx.pcc
-$(BUILD_DIR)/opensillicon-pcc.iso: private PCC_MODE := required
-$(BUILD_DIR)/opensillicon-pcc.iso: pcc-filter $(LIVE_ROOT_IMAGE)
-$(BUILD_DIR)/opensillicon-pcc-native.iso: private PCC_FILE := rx.pcc.ko
-$(BUILD_DIR)/opensillicon-pcc-native.iso: private PCC_MODE := native
-$(BUILD_DIR)/opensillicon-pcc-native.iso: private PCC_OPTIONS := pcc_seal
-$(BUILD_DIR)/opensillicon-pcc-native.iso: pcc-native-filter $(LIVE_ROOT_IMAGE)
-$(BUILD_DIR)/opensillicon-live.iso: $(LIVE_ROOT_IMAGE)
+PCC_VM_IMAGES := $(BUILD_DIR)/opensillicon-pcc.iso $(BUILD_DIR)/opensillicon-pcc-disk.iso
+PCC_NATIVE_IMAGES := $(BUILD_DIR)/opensillicon-pcc-native.iso $(BUILD_DIR)/opensillicon-pcc-native-disk.iso
+PCC_IMAGES := $(PCC_VM_IMAGES) $(PCC_NATIVE_IMAGES)
+LIVE_IMAGES := $(BUILD_DIR)/opensillicon-live.iso $(filter-out %-disk.iso,$(PCC_IMAGES))
+$(PCC_VM_IMAGES): private PCC_FILE := rx.pcc
+$(PCC_VM_IMAGES): private PCC_MODE := required
+$(PCC_VM_IMAGES): pcc-filter
+$(PCC_NATIVE_IMAGES): private PCC_FILE := rx.pcc.ko
+$(PCC_NATIVE_IMAGES): private PCC_MODE := native
+$(PCC_NATIVE_IMAGES): private PCC_OPTIONS := pcc_seal
+$(PCC_NATIVE_IMAGES): pcc-native-filter
+$(LIVE_IMAGES): $(LIVE_ROOT_IMAGE)
 $(BUILD_DIR)/opensillicon.iso $(BUILD_DIR)/opensillicon-live.iso $(PCC_IMAGES): \
 		$(BUILD_DIR)/kernel.elf $(BUILD_DIR)/initramfs.cpio \
 		src/limine/BOOTX64.EFI src/limine/limine-uefi-cd.bin src/kernel/Makefile
@@ -741,18 +746,19 @@ $(BUILD_DIR)/opensillicon.iso $(BUILD_DIR)/opensillicon-live.iso $(PCC_IMAGES): 
 	cp $(BUILD_DIR)/initramfs.cpio "$$tree/boot/initramfs.cpio"; \
 	entry() { \
 		printf '/ %s\n    protocol: limine\n    path: boot():/boot/kernel.elf\n    module_path: boot():/boot/initramfs.cpio\n    module_string: initramfs\n    resolution: %s\n' "$$1" "$${3:-1920x1080x32}"; \
-		if [ '$(@F)' != opensillicon.iso ]; then \
+		if [ -n '$(filter $(LIVE_IMAGES),$@)' ]; then \
 			printf '    module_path: boot():/boot/root.img\n    module_string: live-root\n'; \
 		fi; \
 		if [ -n "$$2" ]; then printf '    cmdline: %s\n' "$$2"; fi; \
 	}; \
-	if [ -n '$(filter $(PCC_IMAGES),$@)' ]; then \
+	if [ -n '$(filter $(LIVE_IMAGES),$@)' ]; then \
 		cp '$(LIVE_ROOT_IMAGE)' "$$tree/boot/root.img"; \
+	fi; \
+	if [ -n '$(filter $(PCC_IMAGES),$@)' ]; then \
 		cp '$(BUILD_DIR)/$(PCC_FILE)' "$$tree/boot/$(PCC_FILE)"; \
-		{ printf 'timeout: 0\n'; entry 'OpenSillicon Live (PCC $(PCC_MODE))' '$(strip pcc=$(PCC_MODE) $(PCC_OPTIONS) $(PCC_BOOT_FLAG))'; \
+		{ printf 'timeout: 0\n'; entry 'OpenSillicon$(if $(filter $(LIVE_IMAGES),$@), Live) (PCC $(PCC_MODE))' '$(strip pcc=$(PCC_MODE) $(PCC_OPTIONS) $(PCC_BOOT_FLAG))'; \
 		  printf '    module_path: boot():/boot/$(PCC_FILE)\n    module_string: net/pcc\n'; } > "$$tree/limine.conf"; \
 	elif [ '$(@F)' = opensillicon-live.iso ]; then \
-		cp '$(LIVE_ROOT_IMAGE)' "$$tree/boot/root.img"; \
 		{ printf 'timeout: 10\n'; entry 'OpenSillicon Live' '$(if $(IWL_FW_FILES),iwl-wlan)'; \
 		  if [ -n '$(IWL_FW_FILES)' ]; then \
 		      entry 'OpenSillicon Live (without Wi-Fi)' ''; \
