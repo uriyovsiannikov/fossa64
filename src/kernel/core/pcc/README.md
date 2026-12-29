@@ -119,6 +119,25 @@ requirements into one masked equality for each affected argument.
 Conflicting bits deny the whole call. A policy can hold up to 16 distinct
 number and argument pairs after merging. Blocking a number frees its slots.
 
+## Keep local sockets available
+
+The `localipc` policy checks all 64 bits of argument 0 to `socket` and
+`socketpair`. Only [`OS_AF_UNIX`](../../../include/abi/socket.h) is allowed.
+It also denies the dedicated UDP send and receive calls and ICMP echo.
+Unix socket connections and descriptor passing remain available.
+
+```sh
+pccrun -f /etc/pcc/localipc.psc svctl list
+pccrun -f /etc/pcc/localipc.psc ping 10.15.3.2
+pccrun -f /etc/pcc/localipc.psc weston
+```
+
+The first command lists services. The second fails with `EPERM`. Run the
+last command in the Weston image. `make weston-check` runs the desktop
+and terminal under this policy, then starts a second session from the
+original shell. A process can still use network descriptors it inherits
+or receives over Unix sockets, or ask a local service to access the network.
+
 ## ABI and verification
 
 ABI v34 introduced `SYSCALL_PCC_RESTRICT` (139). ABI v35 added
