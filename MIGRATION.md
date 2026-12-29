@@ -47,8 +47,9 @@ the new path is absent. An invalid new loader fails the normal checks.
 
 - The musl port now lives in `src/user/thirdparty/musl/fossa64/`. Include
   `<sys/fossa64.h>`. The original `<sys/opensillicon.h>` forwards to it.
-- TinyCC defines `__Fossa64__` and `FOSSA64` and still recognizes
-  `__OpenSillicon__` and `OPEN_SILLICON` for existing programs.
+- The `musl-gcc` wrapper and TinyCC both define `__Fossa64__` and `FOSSA64`.
+  TinyCC also defines `__OpenSillicon__` and `OPEN_SILLICON` for existing
+  programs.
 - New syscall policies use the ELF note owner `Fossa64` and the section
   `.note.fossa64.psc`. Both link scripts retain `.note.opensillicon.psc`.
   The verifier checks the old owner `OpenSillicon` under the same rules.
