@@ -42,6 +42,20 @@ a private mapping from writable to executable.
 The output under `src/build/` is `rx.pcc` and `opensillicon-pcc.iso` for
 the interpreter, or `rx.pcc.ko` and `opensillicon-pcc-native.iso` for native
 execution. Both demonstration ISOs default to `PCC_CONTRACT=ipv4-arp`.
+The build runs the kernel's C checkers on the assembler output before
+replacing a previously built filter. You can also inspect files on the
+host without executing their code.
+
+```sh
+make pcc-checker
+src/build/pcc-check --rx --ipv4-arp src/build/rx.pcc
+src/build/pcc-check --native --ipv4-arp src/build/rx.pcc.ko
+```
+
+Omit `--ipv4-arp` to accept either version. The report names the actual
+contract, engine, instruction count and step bound. The kernel always
+rechecks the bytes it loads.
+
 For a custom Limine entry use one `module_string: net/pcc`, the boot mode
 above and `pcc_ipv4_arp` to require this contract. The selected engine never falls back
 to the other format. The native module appears as `pcc-rx` in `kldstat`.
