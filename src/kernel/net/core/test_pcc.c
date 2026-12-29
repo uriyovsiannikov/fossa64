@@ -66,9 +66,6 @@ receive(struct net_device *dev, size_t budget, struct netbuf_ref *out,
 	return NET_DEVICE_OK;
 }
 
-static void
-test_bad_batch(void);
-
 enum rx_fault { DUPLICATE, INVALID, DEVICE_OWNED, HOLE, TOO_MANY, ERROR_WITH_PACKETS };
 
 static int
@@ -81,7 +78,6 @@ broken_receive(struct net_device *dev, size_t budget, struct netbuf_ref *out,
 	assert(netbuf_alloc(NETBUF_OWNER_CORE, &batch[3]));
 	out[0] = batch[0];
 	out[3] = batch[3];
-	out[1] = (struct netbuf_ref){.slot = UINT16_MAX, .generation = 1};
 	assert(netbuf_alloc(NETBUF_OWNER_CORE, &batch[2]));
 	out[2] = batch[2];
 	*count = 4;
@@ -90,13 +86,14 @@ broken_receive(struct net_device *dev, size_t budget, struct netbuf_ref *out,
 		out[1] = out[0];
 		break;
 	case INVALID:
+		out[1] = (struct netbuf_ref){.slot = UINT16_MAX, .generation = 1};
 		break;
 	case DEVICE_OWNED:
 		assert(netbuf_alloc(NETBUF_OWNER_DEVICE, &batch[1]));
 		out[1] = batch[1];
 		break;
 	case HOLE:
-		out[1] = (struct netbuf_ref){0};
+		/* Deliberately leave slot 1 untouched. */
 		break;
 	case TOO_MANY:
 		*count = SIZE_MAX;
@@ -116,9 +113,13 @@ test_bad_batch(void)
 	struct netbuf_ref out[4];
 	size_t n;
 	for (enum rx_fault fault = DUPLICATE; fault <= ERROR_WITH_PACKETS; fault++) {
+		struct netbuf_ref previous;
+		assert(netbuf_alloc(NETBUF_OWNER_CORE, &previous));
+		out[1] = previous;
 		dev.driver_context = &fault;
 		assert(net_device_receive(&dev, 4, out, 4, &n) == NET_DEVICE_BAD_DRIVER_CONTRACT);
 		assert(n == 0);
+		assert(netbuf_release(previous, NETBUF_OWNER_CORE));
 		for (unsigned i = 0; i < 4; i++)
 			if (i != 1)
 				assert(!netbuf_data(batch[i], NETBUF_OWNER_CORE));
