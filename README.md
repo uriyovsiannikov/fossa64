@@ -1,11 +1,11 @@
 <div align="center">
-  <img src="other/logo.png" alt="logo" width="88">
-  <h1>opensillicon</h1>
+  <img src="other/logo.png" alt="Fossa64 logo" width="88">
+  <h1>Fossa64</h1>
   <p>a small x86_64 operating system built from the ground up.</p>
-  <img src="other/screenshot2.png" alt="shell" width="620">
+  <img src="other/screenshot2.png" alt="Fossa64 shell" width="620">
 </div>
 
-opensillicon is an experimental unix-like operating system with a modular
+Fossa64 is an experimental unix-like operating system with a modular
 monolithic kernel and a native userspace.
 
 ## architecture
