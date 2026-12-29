@@ -723,3 +723,10 @@ $(BUILD_DIR)/driver_api.o: src/kernel/module/driver_api.c \
 		src/include/kernel/udp_socket.h src/include/kernel/tcp_socket.h \
 		src/include/kernel/network_service.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+
+.PHONY: check-pcc
+check-pcc: | $(BUILD_DIR)
+	python3 src/tools/packers/pcc.py src/kernel/net/core/ethernet.filter $(BUILD_DIR)/test.pcc
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include \
+		$(addprefix src/kernel/net/core/,test_pcc.c pcc.c netdev.c netbuf.c) -o $(BUILD_DIR)/test-pcc
+	$(BUILD_DIR)/test-pcc $(BUILD_DIR)/test.pcc
