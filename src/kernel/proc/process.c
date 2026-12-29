@@ -1206,7 +1206,7 @@ process_pcc_status(struct os_pcc_status *status)
 }
 
 int
-process_restrict_syscalls(uint64_t image, uint64_t size)
+process_install_pcc(uint64_t image, uint64_t size, bool exec_contract)
 {
 	uint8_t copy[OS_PCC_SYSCALL_MAX];
 	struct process *caller = current_process;
@@ -1220,7 +1220,9 @@ process_restrict_syscalls(uint64_t image, uint64_t size)
 		return -EINVAL;
 	if (!vmm_copy_from_user(caller->group->address_space, copy, image, size))
 		return -EFAULT;
-	if (!pcc_syscall_restrict(&caller->group->syscalls, copy, size))
+	struct pcc_syscalls *target = exec_contract ? &caller->group->exec_contract :
+	    &caller->group->syscalls;
+	if (!pcc_syscall_restrict(target, copy, size))
 		return -EINVAL;
 	return 0;
 }

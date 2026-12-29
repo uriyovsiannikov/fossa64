@@ -139,8 +139,10 @@ syscall_proc_bsp(struct interrupt_frame *frame)
 	uint64_t error = 0;
 
 	switch (number) {
-	case SYSCALL_PCC_RESTRICT: {
-		int rc = process_restrict_syscalls(frame->rdi, frame->rsi);
+	case SYSCALL_PCC_RESTRICT:
+	case SYSCALL_PCC_REQUIRE_EXEC: {
+		int rc = process_install_pcc(frame->rdi, frame->rsi,
+		    number == SYSCALL_PCC_REQUIRE_EXEC);
 		if (rc)
 			error = errno_from_kernel(rc);
 		else
