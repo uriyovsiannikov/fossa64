@@ -78,7 +78,7 @@ iwl-check: $(CYCLONE_STACK_OBJECTS) $(if $(IWL_FW_DIR),root)
 		src/kernel/mm/dma.c -o $(BUILD_DIR)/test_iwl_queues
 	$(BUILD_DIR)/test_iwl_queues
 	$(IWL_TEST_CC) -DKERNEL_SPINLOCK_HOST_TEST -ffunction-sections -fdata-sections -Wl,--gc-sections \
-		$(IWL_DIR)/test_root.c $(IWL_DIR)/firmware.c src/kernel/fs/vfs/vfs.c \
+		$(ROOT_UTILITY_FLAGS) $(IWL_DIR)/test_root.c $(IWL_DIR)/firmware.c src/kernel/fs/vfs/vfs.c \
 		src/kernel/fs/silliconfs/silliconfs.c src/kernel/proc/fd.c src/kernel/module/loader.c \
 		-o $(BUILD_DIR)/test_iwl_root
 	$(BUILD_DIR)/test_iwl_root $(ROOT_IMAGE) $(firstword $(IWL_FW_FILES)) $(IWL_PNVM)
