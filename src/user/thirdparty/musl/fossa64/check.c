@@ -550,8 +550,34 @@ static int signals_check(void)
  CHECK(sigprocmask(SIG_BLOCK,&mask,NULL)==0);
  CHECK(kill(getpid(),SIGUSR1)==0 && signals_received==1);
  CHECK(sigprocmask(SIG_UNBLOCK,&mask,NULL)==0 && signals_received==2);
+ // GLib's Unix child watch uses all three flags. A blocked read
+ // should resume after the handler, whereas poll must still report EINTR.
+ action.sa_flags=SA_RESTART|SA_NOCLDSTOP|SA_ONSTACK;
+ CHECK(sigaction(SIGUSR1,&action,NULL)==0);
+ CHECK(sigaction(SIGUSR1,NULL,&queried)==0 && queried.sa_flags==action.sa_flags);
+ int fds[2], status;
+ CHECK(pipe(fds)==0);
+ pid_t writer=fork();
+ CHECK(writer>=0);
+ if(!writer) {
+  close(fds[0]);
+  usleep(100000);
+  if(kill(getppid(),SIGUSR1)) _exit(80);
+  usleep(100000);
+  if(write(fds[1],"r",1)!=1) _exit(81);
+  usleep(100000);
+  if(kill(getppid(),SIGUSR1)) _exit(82);
+  _exit(0);
+ }
+ char byte;
+ CHECK(read(fds[0],&byte,1)==1 && byte=='r' && signals_received==3);
+ struct pollfd idle={fds[0],POLLIN,0};
+ CHECK(poll(&idle,1,2000)==-1 && errno==EINTR && signals_received==4);
+ CHECK(waitpid(writer,&status,0)==writer && status==0);
+ CHECK(close(fds[0])==0 && close(fds[1])==0);
  CHECK(sigaction(SIGUSR1,&previous,NULL)==0);
- struct sigaction child_action={.sa_handler=handle_child}, child_previous;
+ struct sigaction child_action={.sa_handler=handle_child,
+     .sa_flags=SA_RESTART|SA_NOCLDSTOP|SA_ONSTACK}, child_previous;
  sigemptyset(&child_action.sa_mask);
  CHECK(sigaction(SIGCHLD,&child_action,&child_previous)==0);
  sigemptyset(&mask); sigaddset(&mask,SIGCHLD);

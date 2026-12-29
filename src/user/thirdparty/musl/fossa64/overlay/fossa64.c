@@ -173,12 +173,12 @@ static long action_native(long signo,long input,long output,long size)
  struct os_signal_action action={0}, previous={0};
  if(input) {
   const struct linux_action *linux=(const void *)input;
-  // restart, siginfo and alternate stacks follow later
+  // SA_RESTORER is implicit in the native wire format.
   uint64_t flags=(uint32_t)linux->flags;
-  if(linux->handler>1 && (flags & ~(0x04000000UL | OS_SA_RESETHAND | OS_SA_NODEFER)))
+  if(linux->handler>1 && (flags & ~(0x04000000UL | OS_SA_SUPPORTED)))
    return -EOPNOTSUPP;
   action.handler=linux->handler;
-  action.flags=flags & (OS_SA_RESETHAND | OS_SA_NODEFER);
+  action.flags=flags & OS_SA_SUPPORTED;
   action.mask=linux->mask << 1;
   action.restorer=linux->handler>1 ? linux->restorer : 0;
  }

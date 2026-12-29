@@ -126,6 +126,7 @@ struct process {
 	uint64_t local_wait_generation;
 	bool retry_pending;
 	bool retry_in_progress;
+	uint64_t interrupted_call;
 	struct process *previous;
 	struct process *next;
 	struct process_group *group;
@@ -246,9 +247,36 @@ complete_timer_wait(struct process *process)
 	process->state = PROCESS_READY;
 }
 
+// Only an operation about to block without transferring data can be
+// restarted. poll, select, timed sleeps and umtx waits retain EINTR.
+static void
+remember_interruption(struct process *process, const struct interrupt_frame *frame)
+{
+	switch (frame->rax) {
+	case SYSCALL_READ:
+	case SYSCALL_READV:
+	case SYSCALL_WRITE:
+	case SYSCALL_WRITEV:
+	case SYSCALL_WAITPID:
+	case SYSCALL_ACCEPT:
+	case SYSCALL_UNIX_SENDMSG:
+	case SYSCALL_UNIX_RECVMSG:
+	case SYSCALL_UDP_RECVFROM:
+	case SYSCALL_FLOCK:
+		process->interrupted_call = frame->rax;
+		break;
+	default:
+		process->interrupted_call = 0;
+		break;
+	}
+}
+
 static void
 process_set_interrupted_result(struct process *process)
 {
+	if (process->block_reason == PROCESS_BLOCK_WAIT ||
+	    process->block_reason == PROCESS_BLOCK_CHANNEL || process->local_syscall_pending)
+		remember_interruption(process, process->saved_frame);
 	if (process->nanosleep_active &&
 	    process->nanosleep_remaining_address != 0) {
 		struct os_timespec remaining;
@@ -1687,7 +1715,9 @@ process_sigaction(struct interrupt_frame *frame, unsigned int signo,
 		*error = EFAULT;
 		return frame;
 	}
-	if (new_address != 0 && (new_action.flags & ~(OS_SA_RESETHAND | OS_SA_NODEFER)) != 0) {
+	// There are no child-stop events or configured alternate stacks yet.
+	// SA_ONSTACK consequently falls back to the interrupted user stack.
+	if (new_address != 0 && (new_action.flags & ~OS_SA_SUPPORTED) != 0) {
 		*error = EOPNOTSUPP;
 		return frame;
 	}
@@ -1741,7 +1771,7 @@ process_prepare_user_return(struct interrupt_frame *frame)
 
 	while (frame == stack_frame && frame != NULL && (frame->cs & 3U) == 3U &&
 	    current_process != NULL) {
-		struct os_signal_action action;
+		struct os_signal_action action = {0};
 		unsigned int signo;
 
 		if (current_process->resume_on_bsp) {
@@ -1777,6 +1807,16 @@ process_prepare_user_return(struct interrupt_frame *frame)
 		if (signo != 0)
 			action = current_process->group->signal_actions.actions[signo];
 		spinlock_unlock_irqrestore(&signal_lock, flags);
+		// Save a fresh int 0x80 invocation in the handler's return frame.
+		// A group signal can also have been consumed by another thread.
+		uint64_t interrupted = current_process->interrupted_call;
+		current_process->interrupted_call = 0;
+		if (interrupted && frame->vector == 128U && frame->rip >= 2 &&
+		    (signo == 0 || (action.flags & OS_SA_RESTART))) {
+			frame->rax = interrupted;
+			frame->rflags &= ~1ULL;
+			frame->rip -= 2;
+		}
 		if (signo == 0)
 			return frame;
 		if (signo == OS_SIGCHLD &&
@@ -1994,6 +2034,7 @@ process_run_elf_internal(const void *image, size_t image_size,
 	root->local_wait_generation = 0;
 	root->retry_pending = false;
 	root->retry_in_progress = false;
+	root->interrupted_call = 0;
 	root->group->parent = NULL;
 	root->group->current_directory[0] = '/';
 	root->group->current_directory[1] = '\0';
@@ -2208,6 +2249,7 @@ process_fork(struct interrupt_frame *frame, uint64_t *error)
 	child->local_wait_generation = 0;
 	child->retry_pending = false;
 	child->retry_in_progress = false;
+	child->interrupted_call = 0;
 	child->group->parent = current_process->group;
 	for (i = 0; i < sizeof(child->group->current_directory); i++)
 		child->group->current_directory[i] = current_process->group->current_directory[i];
@@ -2458,6 +2500,7 @@ replace_process_image(struct interrupt_frame *frame, const void *image,
 	process->local_syscall_pending = false;
 	process->retry_pending = false;
 	process->retry_in_progress = false;
+	process->interrupted_call = 0;
 	new_frame = (struct interrupt_frame *)(process_kernel_stack_top(process) -
 	    sizeof(*new_frame));
 	initialize_user_frame(new_frame, new_entry, process->initial_user_stack);
@@ -2677,6 +2720,7 @@ process_waitpid(struct interrupt_frame *frame, uint64_t *error)
 		return frame;
 	}
 	if (process_has_pending_signal(parent)) {
+		remember_interruption(parent, frame);
 		frame->rax = EINTR;
 		frame->rflags |= 1U;
 		parent->retry_in_progress = false;
@@ -2756,6 +2800,7 @@ process_block_local_on_channel(struct interrupt_frame *frame, void *channel)
 		return frame;
 	}
 	if (process_has_pending_signal(process)) {
+		remember_interruption(process, frame);
 		frame->rax = EINTR;
 		frame->rflags |= 1U;
 		return frame;
@@ -2793,6 +2838,7 @@ process_block_on_channel_until(struct interrupt_frame *frame, void *channel,
 	if (!process_table_owned_here())
 		process_ap_stop(frame, PROCESS_SLICE_SYSCALL);
 	if (process_has_pending_signal(current_process)) {
+		remember_interruption(current_process, frame);
 		frame->rax = EINTR;
 		frame->rflags |= 1U;
 		current_process->retry_in_progress = false;
