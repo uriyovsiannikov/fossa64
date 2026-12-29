@@ -133,11 +133,26 @@ status(bool contract)
 	return fflush(stdout) == EOF;
 }
 
+static int
+usage(void)
+{
+	fputs("usage: pccrun -l | -s | -S\n"
+	    "       pccrun -e required.psc -S\n"
+	    "       pccrun [-e required.psc] (-d names | -a names | -f file.psc) target\n"
+	    "       pccrun -e required.psc target\n"
+	    "target is command [args...] or -c /path/to/executable to check without running.\n"
+	    "-e requires matching executable notes on this and every subsequent exec.\n"
+	    "names are comma-separated. -a requires execve and includes exit, exit_group and sigreturn.\n",
+	    stderr);
+	return 2;
+}
+
 int
 main(int argc, char **argv)
 {
-	struct certificate cert;
-	size_t size;
+	struct certificate contract, filter;
+	size_t required = 0, size = 0;
+	int arg = 1;
 	if (argc == 2 && (!strcmp(argv[1], "-s") || !strcmp(argv[1], "-S")))
 		return status(!strcmp(argv[1], "-S"));
 	if (argc == 2 && !strcmp(argv[1], "-l")) {
@@ -146,43 +161,51 @@ main(int argc, char **argv)
 				printf("%u %s\n", i, names[i]);
 		return fflush(stdout) == EOF;
 	}
-	bool contract = argc >= 4 && !strcmp(argv[1], "-e");
-	if (argc >= 4 && (!strcmp(argv[1], "-d") || !strcmp(argv[1], "-a")))
-		size = compile_list(&cert, argv[2], !strcmp(argv[1], "-a"));
-	else if (contract || (argc >= 4 && !strcmp(argv[1], "-f")))
-		size = read_policy(&cert, argv[2]);
-	else {
-		fputs("usage: pccrun -l | -s | -S\n"
-		    "       pccrun -e required.psc -S\n"
-		    "       pccrun -e required.psc -c /path/to/executable\n"
-		    "       pccrun (-d names | -a names | -f file.psc | -e required.psc) command [args...]\n"
-		    "-e requires matching executable notes on this and every subsequent exec.\n"
-		    "names are comma-separated. -a requires execve and includes exit, exit_group and sigreturn.\n",
-		    stderr);
-		return 2;
+	if (argc < 4)
+		return usage();
+	if (!strcmp(argv[arg], "-e")) {
+		required = read_policy(&contract, argv[arg + 1]);
+		if (!required)
+			return 2;
+		arg += 2;
 	}
-	if (!size)
-		return 2;
-	if (contract ? os_pcc_require_exec(&cert, size) : os_pcc_restrict(&cert, size)) {
-		perror(contract ? "pccrun: contract rejected" : "pccrun: policy rejected");
+	const char *option = argv[arg];
+	if (!strcmp(option, "-d") || !strcmp(option, "-a") || !strcmp(option, "-f")) {
+		if (argc - arg < 3)
+			return usage();
+		size = !strcmp(option, "-f") ? read_policy(&filter, argv[arg + 1]) :
+		    compile_list(&filter, argv[arg + 1], !strcmp(option, "-a"));
+		if (!size)
+			return 2;
+		arg += 2;
+	} else if (!required)
+		return usage();
+	if (required && os_pcc_require_exec(&contract, required)) {
+		perror("pccrun: contract rejected");
 		return 1;
 	}
-	if (contract && argc == 4 && !strcmp(argv[3], "-S"))
+	if (!size && argc - arg == 1 && !strcmp(argv[arg], "-S"))
 		return status(true);
-	if (contract && !strcmp(argv[3], "-c")) {
-		if (argc != 5) {
+	if (!strcmp(argv[arg], "-c")) {
+		if (argc - arg != 2) {
 			fputs("pccrun: -c requires exactly one executable path\n", stderr);
 			return 2;
 		}
-		if (os_pcc_check_exec(argv[4]) < 0) {
-			perror(argv[4]);
+		const char *path = argv[arg + 1];
+		int rc = size ? os_pcc_check_launch(path, &filter, size) : os_pcc_check_exec(path);
+		if (rc < 0) {
+			perror(path);
 			return 1;
 		}
-		printf("%s: executable proof accepted\n", argv[4]);
+		printf("%s: %s accepted\n", path, size ? "launch policy" : "executable proof");
 		return fflush(stdout) == EOF;
 	}
-	execvp(argv[3], argv + 3);
+	if (size && os_pcc_restrict(&filter, size)) {
+		perror("pccrun: policy rejected");
+		return 1;
+	}
+	execvp(argv[arg], argv + arg);
 	int code = errno == ENOENT ? 127 : 126;
-	perror(argv[3]);
+	perror(argv[arg]);
 	return code;
 }
