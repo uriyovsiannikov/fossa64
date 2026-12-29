@@ -15,7 +15,7 @@ cc=${CC:-gcc}
 build_triplet=$(sh "$root/src/tools/pkg/repo/_src/twm/deps/libX11/config.guess")
 gcc_include=$($cc -print-file-name=include)
 cflags="-D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE -std=c11 -O2 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -m64 -mno-red-zone"
-cppflags="-DFOSSA64 -DOPEN_SILLICON -nostdinc -isystem $gcc_include -I$root/src/build/musl/sysroot/include -I$root/src/build/musl/sysroot/include/sys -I$prefix/include -I$root/src/tools/pkg/repo/_src/twm/deps/libz -idirafter /usr/include"
+cppflags="-DFOSSA64 -nostdinc -isystem $gcc_include -I$root/src/build/musl/sysroot/include -I$root/src/build/musl/sysroot/include/sys -I$prefix/include -I$root/src/tools/pkg/repo/_src/twm/deps/libz -idirafter /usr/include"
 export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig:$prefix/share/pkgconfig"
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 
