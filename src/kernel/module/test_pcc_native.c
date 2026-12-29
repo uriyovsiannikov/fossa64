@@ -49,6 +49,11 @@ test_object(uint8_t *image, size_t size, size_t proof_size)
 	*rank = saved;
 }
 
+/* The certified machine code has no compiler-generated type prefix before
+ * its entry point. Keep memory and arithmetic checks on the host harness. */
+#ifdef __clang__
+__attribute__((no_sanitize("function")))
+#endif
 static void
 compare(filter_fn native, uint8_t *end, size_t length)
 {
