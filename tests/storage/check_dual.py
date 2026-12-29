@@ -97,17 +97,13 @@ def protected_hash(disk, parts):
     return digest.digest()
 
 
-def installer_index(iso, work):
-    """Locate the prepared-partitions entry even when Wi-Fi adds menu items."""
+def check_live_menu(iso, work):
     config = work / "live.conf"
     run(os.environ.get("XORRISO", "xorriso"), "-osirrox", "on", "-indev", iso,
         "-extract", "/limine.conf", config, stderr=subprocess.PIPE)
-    entries = config.read_text().split("\n/")[1:]
-    choices = [i for i, entry in enumerate(entries)
-               if "cmdline: installer-dual" in map(str.strip, entry.splitlines()[1:])]
-    if len(choices) != 1:
-        raise RuntimeError("expected one prepared-partitions entry on the live ISO")
-    return choices[0]
+    entries = [line.strip() for line in config.read_text().splitlines() if line.startswith("/")]
+    if entries != ["/ Fossa64 Live"]:
+        raise RuntimeError(f"unexpected live menu: {entries}")
 
 
 def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, before_confirm=None):
@@ -126,7 +122,8 @@ def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, befor
                "-display", "none", "-serial", f"file:{log}", "-monitor", "stdio"]
     index = {"reboot": 4, "shutdown": 5}.get(mode, 1)
     if mode in ("install", "reject", "cancel", "changed"):
-        index = installer_index(iso, work)
+        check_live_menu(iso, work)
+        index = 0
         command.extend(["-cdrom", iso, "-boot", "order=d"])
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as vm:
         def wait_for(marker, timeout=60):
@@ -168,6 +165,10 @@ def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, befor
             if mode == "uki":
                 wait_for(b"Run /init as init process", 90)
                 return
+            wait_for(b"/% ")
+            for char in "scinstall --dual":
+                key({" ": "spc", "-": "minus"}.get(char, char))
+            key("ret")
             wait_for(b"Dual boot: select prepared disk")
             if before_select:
                 before_select()
@@ -179,6 +180,7 @@ def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, befor
             if mode == "cancel":
                 key("esc")
                 wait_for(b"Installation cancelled")
+
                 return
             if before_confirm:
                 before_confirm()
