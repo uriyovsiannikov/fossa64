@@ -21,7 +21,7 @@ import time
 import uuid
 
 FRAMES = "\\|/-"
-LIVE_TARGETS = {"run", "run-gui", "clean"}
+LIVE_TARGETS = {"run", "clean"}
 SETUP = {"mkdir", "cp", "touch", "rm", "find", "tar", "printf", "install", "ln"}
 
 
@@ -245,7 +245,7 @@ def main():
                    shlex.split(os.environ.get("BUILD_STATUS_REAL_FLAGS", "-c")) + [text])
         # $(shell ...) is a make query, never a build step. Interactive apps
         # and test output remain attached to the real terminal as well.
-        if not target or target in LIVE_TARGETS or target.endswith("-test") or dry_run():
+        if not target or target in LIVE_TARGETS or target.startswith("run-") or target.endswith("-test") or dry_run():
             os.execvp(command[0], command)
         first = text.lstrip().split(None, 1)[0] if text.strip() else ""
         quiet_setup = first in SETUP and not any(token in text for token in ("&&", "||", ";", "\n"))
