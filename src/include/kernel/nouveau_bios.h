@@ -139,8 +139,6 @@ typedef bool (*nouveau_bios_reader)(void *context, uint32_t offset,
 /* Pure parsers. Header parsing needs the PCIR/NPDE header, not the full image. */
 bool nouveau_bios_image_header(const uint8_t *data, size_t size,
 	struct nouveau_bios_image *image);
-bool nouveau_bios_capture(nouveau_bios_reader reader, void *context,
-	uint8_t *data, size_t capacity, size_t *size);
 /* A complete, bounded prefix can be useful when VRAM lacks later ROM images.
  * success means at least one full image; info.complete reports the last flag. */
 bool nouveau_bios_capture_ex(nouveau_bios_reader reader, void *context,

@@ -194,13 +194,6 @@ nouveau_bios_capture_ex(nouveau_bios_reader reader, void *context,
 	return base != 0;
 }
 
-bool
-nouveau_bios_capture(nouveau_bios_reader reader, void *context,
-	uint8_t *data, size_t capacity, size_t *size)
-{
-	return nouveau_bios_capture_ex(reader, context, data, capacity, size, NULL);
-}
-
 struct bios_view {
 	const uint8_t *data;
 	size_t size;
