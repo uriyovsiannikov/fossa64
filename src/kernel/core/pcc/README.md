@@ -117,15 +117,16 @@ number and argument pairs after merging. Blocking a number frees its slots.
 
 ## ABI and verification
 
-ABI v34 introduced `SYSCALL_PCC_RESTRICT` (139). ABI v35 adds
-`SYSCALL_PCC_REQUIRE_EXEC` (140). Both musl wrappers return zero on
-success or -1 and set `errno`.
+ABI v34 introduced `SYSCALL_PCC_RESTRICT` (139). ABI v35 added
+`SYSCALL_PCC_REQUIRE_EXEC` (140) and v36 adds `SYSCALL_PCC_CHECK_EXEC`
+(141). The musl wrappers return zero on success or -1 and set `errno`.
 
 ```c
 #include <sys/fossa64.h>
 
 int os_pcc_restrict(const void *image, size_t size);
 int os_pcc_require_exec(const void *image, size_t size);
+int os_pcc_check_exec(const char *path);
 ```
 
 | Result | Reason |
@@ -232,6 +233,23 @@ by the candidate but denied by the contract. The host check covers the
 main ELF and its note. Filesystem permissions, loader availability and
 inherited restrictions still apply at execution.
 
+Both the guest and the host ship the file checker. The guest can also
+ask the kernel to check the main executable with the calling user's
+execute permissions, even when it cannot read the file directly.
+
+```sh
+pcc-check --elf /bin/pcccat
+pccrun -e /etc/pcc/readopen.psc -c /bin/pcccat
+```
+
+The second command installs a contract in the launcher and calls
+`os_pcc_check_exec`. It never runs the target. An inactive contract
+returns `EINVAL`. The kernel checks the path, execute permissions, ELF
+structure, proof and whether the inherited restrictions and note fit the
+guard limit. Preflight leaves the counters unchanged. It neither checks
+runtime dependencies nor reserves the file. The next `exec` takes and
+verifies a new snapshot.
+
 ## Apply a policy to a service
 
 Set `pcc=netcalls` in a service file under `/etc/service.d/` to load
@@ -263,11 +281,15 @@ pcc=netcalls
 pcc_exec=readopen
 ```
 
-PID 1 snapshots the bytes and checks both certificates in a temporary child.
-The service child sets its credentials, prepares its environment and
-installs the execution contract first, followed by the syscall filter.
-The configured restrictions also
-apply to a console's rescue shell. Installation failure stops the child.
+PID 1 snapshots both certificates. A temporary child assumes the
+configured credentials, installs the contract and checks the service
+executable before testing the syscall filter. This order permits the
+filter to block the preflight syscall. A missing, weaker or invalid
+proof rejects the configuration, leaving a working service intact on
+reload. At startup the service child sets its credentials, prepares its
+environment and installs the contract followed by the syscall filter.
+The restrictions also apply to a console's rescue shell.
+Installation failure stops the child.
 Check `/var/log/services/policy-check.log` as root for the effective mask.
 
 A restart uses the last accepted snapshot. As root, use `svctl reload`
