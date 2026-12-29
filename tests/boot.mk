@@ -1,4 +1,4 @@
-# Boot tests copy the live root, leaving the writable QEMU disk alone.
+# boot tests copy the live root, leaving the writable QEMU disk alone
 .PHONY: nvme-check
 nvme-check: check-ovmf iso $(LIVE_ROOT_IMAGE)
 	python3 -B tests/storage/check_nvme.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
@@ -31,7 +31,7 @@ format-errors-check: | $(BUILD_DIR)
 		-o $(BUILD_DIR)/test_format_errors
 	$(BUILD_DIR)/test_format_errors
 
-# Requires KVM with x2APIC support on the host.
+# requires KVM with x2APIC support on the host
 .PHONY: apic-check
 apic-check: madt-check check-ovmf iso $(LIVE_ROOT_IMAGE)
 	python3 -B tests/storage/check_nvme.py --apic "$(QEMU)" "$(OVMF_CODE)" \

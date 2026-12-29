@@ -1,4 +1,4 @@
-/* Fail every individual device operation in turn on synthetic partitions. */
+// fail every individual device operation in turn on synthetic partitions
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
@@ -62,8 +62,8 @@ format(int esp)
 	return esp_format(&io, 2048, 1, files);
 }
 
-/* Store only the ends of a synthetic 4 GiB disk. Any access to the
- * partition payload, or a write to the MBR during append, is a test failure. */
+// store only the ends of a synthetic 4 GiB disk. any access to the
+// partition payload, or a write to the MBR during append, is a test failure
 #define CAPACITY (4ULL << 30)
 #define EDGE 32768U
 static uint64_t

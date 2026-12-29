@@ -11,7 +11,7 @@ from packers.pcc import assemble, native_object
 def examples():
     sample = Path("src/kernel/net/core/ethernet.filter").read_text()
     yield assemble(sample, ipv4_arp=True)
-    # 24 contract blocks and 25 basic blocks have the same object length.
+    # 24 contract blocks and 25 basic blocks have the same object length
     for count, contract in [(24, True), (25, False), (128, True)]:
         yield assemble("short 1 deny\n" * (count - 1) + "deny: drop", contract)
     yield from (assemble(source) for source in basic_examples(sample))
@@ -35,7 +35,7 @@ def basic_examples(sample):
             dest = rng.randrange(pc + 1, count + 2)
             target = f"b{dest}" if dest < count else ("deny" if dest == count else "pass")
             lines.append(f"b{pc}: {insn} {target}")
-        # A terminal branch makes both verdicts structurally reachable.
+        # a terminal branch makes both verdicts structurally reachable
         lines.extend(["eq 12 8 pass", "deny: drop", "pass: accept"])
         yield "\n".join(lines)
 

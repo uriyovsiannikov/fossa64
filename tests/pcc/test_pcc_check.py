@@ -14,8 +14,8 @@ def note(policy, owner=b"Fossa64\0"):
 
 
 def executable(notes):
-    # A minimal, non-executed ET_EXEC. Headers and entry point are in one
-    # RX segment, followed by the PT_NOTE payload. No section table needed.
+    # a minimal, non executed ET_EXEC. headers and entry point are in one
+    # RX segment, followed by the PT_NOTE payload. no section table needed
     address, offset = 0x400000, 180
     size = offset + len(notes)
     header = struct.pack("<16sHHIQQQIHHHHHH", b"\x7fELF\x02\x01\x01", 2, 62, 1,
@@ -91,8 +91,8 @@ def check(checker, work):
     expect(1, "invalid executable", "--launch", files, required)
     expect(2, "usage", "--launch", files)
 
-    # A default-allow note preserves all sixteen guards on unassigned slots.
-    # Its OPENAT guard fits only if the launcher has at least one free slot.
+    # a default allow note preserves all sixteen guards on unassigned slots.
+    # its OPENAT guard fits only if the launcher has at least one free slot
     guarded = emit("guarded.elf", executable(note(files.read_bytes())))
     for count, code, message in ((15, 0, "guards=16"), (16, 1, "combined guard limit")):
         source = "short 49 drop\n" + "".join(f"eq 0 {200+i} g\n" for i in range(count))

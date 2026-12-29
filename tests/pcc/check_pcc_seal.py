@@ -11,7 +11,7 @@ from pcc_guest import guest, package, prepare, run, send_frames, wait_for
 def build(work, init, native):
     program = assemble(Path("src/kernel/net/core/ethernet.filter").read_text(), ipv4_arp=True)
     base = native_object(program)
-    # Include a plain, otherwise loadable kernel module as a negative control.
+    # include a plain, otherwise loadable kernel module as a negative control
     run(os.environ.get("CC", "gcc"), "-ffreestanding", "-fno-stack-protector",
         "-fno-pie", "-fno-asynchronous-unwind-tables", "-mno-red-zone", "-mcmodel=kernel",
         "-x", "c", "-c", "-", "-o", work / "ordinary.ko",
@@ -40,7 +40,7 @@ def check(qemu, cpu, firmware, probe, native):
     with tempfile.TemporaryDirectory() as path:
         root = Path(path)
         iso, policy = build(root, probe, native)
-        # A valid v1 program must not satisfy the required v2 policy.
+        # a valid v1 program must not satisfy the required v2 policy
         downgrade = root / "downgrade.iso"
         basic = assemble("accept")
         (iso / "boot/base").write_bytes(native_object(basic) if native else basic)

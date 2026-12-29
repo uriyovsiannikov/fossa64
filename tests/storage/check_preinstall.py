@@ -8,8 +8,8 @@ import tempfile
 
 from check_dual import ROOT_TYPE, boot, run
 
-# 1 TB, 512-byte sectors. Reproduce the original layout and a possible
-# prepared layout without opening a host disk or copying any host data.
+# 1 TB, 512 byte sectors. reproduce the original layout and a possible
+# prepared layout without opening a host disk or copying any host data
 SECTORS = 2000409264
 LINUX = "4f68bce3-e8cd-4db1-96e7-fbcaf984b709"
 ESP = 1865134080
@@ -72,8 +72,8 @@ def check(work, scenario, args):
     mode = scenario if scenario in ("install", "cancel", "changed") else "reject"
     before = fingerprint(disk, mode == "install")
 
-    # OVMF can repair damaged GPT headers automatically. Inject the fault
-    # after firmware handoff, while scinstall is waiting for disk selection.
+    # OVMF can repair damaged GPT headers automatically. inject the fault
+    # after firmware handoff, while scinstall is waiting for disk selection
     def inject():
         nonlocal before
         with disk.open("r+b") as f:

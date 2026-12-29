@@ -1,4 +1,4 @@
-/* Test-only service and controller. The live test image has no root shell. */
+// test only service and controller. the live test image has no root shell
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -119,7 +119,7 @@ controller(void)
 	CHECK(getuid() == 0 && !status().active);
 	expect_log("blocked\n");
 	control("reload", NULL, 0);
-	/* A malformed certificate must leave init's previous snapshot usable. */
+	// a malformed certificate must leave init's previous snapshot usable
 	unsigned char allow[] = {'P','S','C',1, OS_PCC_ACCEPT,0,0,0,0,0,0,0};
 	replace(policy, allow, sizeof(allow));
 	control("reload", NULL, 1);
@@ -138,8 +138,8 @@ controller(void)
 		"pcc=missing", "pcc=../worker", "pcc=worker\npcc=worker", "pcc=",
 		"pcc_exec=missing", "pcc_exec=../worker", "pcc_exec=worker\npcc_exec=worker",
 		"pcc_exec=", "pcc=worker\npcc_exec=missing",
-		/* Even a valid allow-all contract requires an explicit note.
-		 * This unannotated worker must keep its previous configuration. */
+		// even a valid allow all contract requires an explicit note.
+		// this unannotated worker must keep its previous configuration
 		"pcc_exec=worker", "pcc=worker\npcc_exec=worker"
 	};
 	for (size_t i = 0; i < sizeof(bad) / sizeof(*bad); i++) {

@@ -91,7 +91,7 @@ class ProofTests(unittest.TestCase):
             "a: accept\na: drop", "short 65536 end\nend: accept",
             "short 1 end\neq 0 256 end\nend: drop",
             "short 1 end\n" * 128 + "end: drop",
-            # One predecessor of 'read' only guarantees a single byte.
+            # one predecessor of 'read' only guarantees a single byte
             "short 1 deny\neq 0 1 read\nshort 2 deny\nread: eq 1 1 deny\ndeny: drop",
         ]:
             with self.subTest(source=source), self.assertRaises(ValueError):

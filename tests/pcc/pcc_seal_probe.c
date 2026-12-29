@@ -1,4 +1,4 @@
-/* Disposable QEMU init for check-pcc-seal. No privilege changes to the live image. */
+// disposable QEMU init for check-pcc-seal. no privilege changes to the live image
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>

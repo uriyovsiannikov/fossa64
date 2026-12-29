@@ -46,8 +46,8 @@ def check(sector, work, cpus=1, mode=None):
         if mode:
             markers.extend([f"[kernel] {mode.replace('apic', 'APIC')}: ready".encode(), f"cpus {cpus} online {cpus};".encode()])
         if mode == "x2apic":
-            # Limit the check to the boot log. The on-disk kernel also
-            # contains both calibration log strings in its read-only data.
+            # limit the check to the boot log. the on disk kernel also
+            # contains both calibration log strings in its read only data
             start = data.find(b"\n[kernel] x2APIC: ready\n")
             log = data[start:start + 512]
             if (start < 0 or b"timer: calibrating LAPIC against TSC\n" not in log

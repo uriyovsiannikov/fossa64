@@ -26,8 +26,8 @@ def check_rescue(qemu, cpu, firmware, probe, root):
     console = root / "console.conf"
     console.write_text("command=/bin/sh\nuid=1000\ngid=1000\nconsole=yes\n"
                        "restart=always\npcc=console\n")
-    # Refuse the dynamic linker's map operation, forcing init to respawn
-    # the console with the static shell. Its children must stay restricted.
+    # refuse the dynamic linker's map operation, forcing init to respawn
+    # the console with the static shell. its children must stay restricted
     policy = root / "console.psc"
     policy.write_bytes(assemble_syscalls(
         "short 49 deny\nsyscall map_library deny\nsyscall socketpair deny\n"
@@ -67,7 +67,7 @@ def check(qemu, cpu, firmware, probe, root):
     worker = root / "worker.conf"
     worker.write_text("command=/bin/libc-test worker\nuid=1000\ngid=1000\npcc=worker\n")
     policy = root / "worker.psc"
-    # Denying setuid/setgid proves that init dropped credentials before install.
+    # denying setuid/setgid proves that init dropped credentials before install
     policy.write_bytes(assemble_syscalls(
         "short 49 deny\nsyscall setuid deny\nsyscall setgid deny\n"
         "syscall socketpair deny\nsyscall openat flags\naccept\n"
@@ -90,8 +90,8 @@ def check_contract(qemu, cpu, firmware, root, name, executable, required, valid,
     worker = root / "reader.conf"
     worker.write_text("command=/bin/libc-test /etc/hosts\nuid=1000\ngid=1000\n"
                       "console=yes\nrestart=never\npcc=launcher\npcc_exec=contract\n")
-    # Install order matters. This independent filter blocks later requests
-    # for exec contracts, including those from an untrusted executable.
+    # install order matters. this independent filter blocks later requests
+    # for exec contracts, including those from an untrusted executable
     launcher = root / "launcher.psc"
     launcher.write_bytes(assemble_syscalls(launcher_source or
         "short 1 deny\nsyscall pcc_require_exec deny\nsyscall pcc_check_exec deny\n"
@@ -124,8 +124,8 @@ if __name__ == "__main__":
                      ("missing", "cat.elf", flags, False),
                      ("weaker", "pcccat.elf", deny, False)):
             check_contract(*sys.argv[1:4], Path(work), *case)
-        # All eight calls survive the reader note. It adds one openat guard,
-        # so the first launcher exactly fills the table and the next exceeds it.
+        # all eight calls survive the reader note. it adds one openat guard,
+        # so the first launcher exactly fills the table and the next exceeds it
         for count in (15, 16):
             source = "short 49 deny\n"
             for name in ("readv", "writev", "read", "write", "fstat", "mprotect", "munmap"):

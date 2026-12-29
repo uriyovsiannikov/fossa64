@@ -52,21 +52,21 @@ def check(qemu, cpu, firmware, cc, work):
     run(compiler, *flags, PORT / "check_pcc_elf.c", *note, *note[-1:], "-o", init)
     boot("duplicate", False)
 
-    # Keep the note type and certificate intact. Changing even the case of
-    # the Fossa64 owner must reject the executable before its entry point.
+    # keep the note type and certificate intact. changing even the case of
+    # the Fossa64 owner must reject the executable before its entry point
     owner = b"Fossa64\0"
     run(compiler, *flags, PORT / "check_pcc_elf.c", *note, "-o", init)
     replace_once(init, owner + proof, owner.lower() + proof)
     boot("wrong-owner", False)
     replace_once(init, owner.lower() + proof, owner + proof)
-    # A correct certificate never authorizes a different runtime linker.
-    # Keep the loader installed at the standard path and alter only PT_INTERP.
+    # a correct certificate never authorizes a different runtime linker.
+    # keep the loader installed at the standard path and alter only PT_INTERP
     interpreter = b"/libexec/ld-fossa64.so.1\0"
     replace_once(init, interpreter, interpreter.replace(b"fossa64", b"foreign"))
     boot("wrong-interpreter", False)
 
-    # Keep main unchanged across the two loader tests. Only the note type
-    # changes, so rejecting the first loader cannot be a general link failure.
+    # keep main unchanged across the two loader tests. only the note type
+    # changes, so rejecting the first loader cannot be a general link failure
     run(compiler, *flags, PORT / "check_pcc_elf.c", *note, "-o", init)
     run(cc, *shlex.split(os.environ["LIBC_CFLAGS"]), "-fvisibility=hidden",
         "-nostdlib", "-pie", "-Wl,--no-dynamic-linker,-z,defs,-z,noexecstack,--build-id=none",

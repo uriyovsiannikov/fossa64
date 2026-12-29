@@ -43,7 +43,7 @@ def mutations(blob):
     mode = b"cmdline: pcc=" + (b"native" if blob.startswith(b"\x7fELF") else b"required")
     yield "unknown-option", mode, -1, ord("x"), b"pcc: invalid or duplicate boot option, halting"
     if blob.startswith(b"\x7fELF"):
-        # sh_offset of section 3 in the assembler's canonical ELF64 layout.
+        # sh_offset of section 3 in the assembler's canonical ELF64 layout
         proof, = struct.unpack_from("<Q", blob, 64 + 3 * 64 + 24)
         prefix = b"pcc: native RX module rejected: "
         yield "layout", blob, 16, 2, prefix + b"invalid ELF layout"
@@ -65,7 +65,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         boot(image, "valid", b"Welcome to Fossa64!")
-        # Only edit a temporary ISO. Keep byte lengths and ISO extents intact.
+        # only edit a temporary ISO. keep byte lengths and ISO extents intact
         copy = work / "test.iso"
         shutil.copyfile(image, copy)
         for case, needle, offset, replacement, rejection in mutations(Path(proof).read_bytes()):

@@ -102,8 +102,8 @@ def check_gap(work, args):
                 digest.update(f.read(min(MIB, 225 * MIB - f.tell())))
             return digest.digest()
 
-    # Change only a boot-code byte after review, leaving both GPT CRCs valid.
-    # The installer must compare the original snapshot before writing anything.
+    # change only a boot code byte after review, leaving both GPT CRCs valid.
+    # the installer must compare the original snapshot before writing anything
     def toggle_marker():
         with disk.open("r+b") as f:
             f.seek(30)
@@ -134,7 +134,7 @@ def check_gap(work, args):
 
 
 def protected_hash(disk, parts):
-    # Cover both GPT copies, protective MBR, earlier partitions and all gaps.
+    # cover both GPT copies, protective MBR, earlier partitions and all gaps
     digest = hashlib.sha256()
     with disk.open("rb") as f:
         for part in parts[2:] + [{"start": disk.stat().st_size // 512, "size": 0}]:
@@ -161,9 +161,9 @@ def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, befor
     nvram = work / "vars.fd"
     shutil.copyfile(variables, nvram)
     log = work / mode
-    # The Linux systemd stub updates its own ESP seed files during boot.
-    # Run only that guest in a disposable overlay. Keep all installer,
-    # Fossa64 and firmware action writes visible to the hash checks.
+    # the Linux systemd stub updates its own ESP seed files during boot.
+    # run only that guest in a disposable overlay. keep all installer,
+    # Fossa64 and firmware action writes visible to the hash checks
     overlay = ",snapshot=on" if mode == "uki" else ""
     command = [qemu, "-machine", "q35", "-accel", "tcg", "-cpu", "max", "-m", "1024M",
                "-drive", f"if=pflash,format=raw,readonly=on,file={ovmf}",
@@ -225,7 +225,7 @@ def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, befor
                 wait_for(b"Choose a disk")
                 key("esc")
                 wait_for(b"Installation cancelled")
-                # The prepared-partition cancellation must produce a new message.
+                # the prepared partition cancellation must produce a new message
                 first_cancel = log.stat().st_size
             for char in "scinstall":
                 key(char)
@@ -303,7 +303,7 @@ if __name__ == "__main__":
         with disk.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
             if data.find(b"disk root selected: nvme0n1p4") < 0:
                 raise RuntimeError("installed system did not select p4")
-        # A second installation must refuse to overwrite the populated pair.
+        # a second installation must refuse to overwrite the populated pair
         installed = protected_hash(disk, [])
         boot(disk, work, *sys.argv[1:], mode="reject")
         if protected_hash(disk, []) != installed or protected_hash(disk, parts) != before:

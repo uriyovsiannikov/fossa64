@@ -23,7 +23,7 @@ main(void)
 	table[5] = sizeof(table) >> 8;
 	table[38] = 0xe0;
 	table[39] = 0xfe;
-	/* Disabled slots and wide hardware IDs must not affect IO routing. */
+	// disabled slots and wide hardware IDs must not affect IO routing
 	for (unsigned i = 0; i < 48; i++) {
 		uint8_t *cpu = table + first + i * 16;
 		cpu[0] = 9;
@@ -40,11 +40,11 @@ main(void)
 	assert(acpi_parse_madt(table, sizeof(table), &info) == 0);
 	assert(info.ioapic_count == 1 && info.ioapics[0].address == 0xfec00000);
 	assert(info.override_count == 1 && info.overrides[0].source == 9);
-	assert(info.nmi_count == 0); /* Local NMIs do not describe GSI sources. */
+	assert(info.nmi_count == 0); // local NMIs do not describe GSI sources
 	assert(acpi_parse_madt(table, sizeof(table) - 1, &info) < 0);
 	table[9]++;
 	assert(acpi_parse_madt(table, sizeof(table), &info) < 0);
-	/* Unknown padding records keep the outer record stream well formed. */
+	// unknown padding records keep the outer record stream well formed
 	table[first + 1] = 14;
 	table[first + 14] = 0x80;
 	table[first + 15] = 2;

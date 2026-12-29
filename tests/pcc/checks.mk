@@ -1,8 +1,8 @@
 PCC_TEST_PYTHON := PYTHONPATH=src/tools python3 -B
 PCC_TEST_CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include $(PCC_TEST_EXTRA)
 
-# Use the fixture expected by the e1000 probes even when boot checks reach
-# the shared image prerequisites first. All guests use disposable roots.
+# use the fixture expected by the e1000 probes even when boot checks reach
+# the shared image prerequisites first. all guests use disposable roots
 .PHONY: check-pcc-all
 check-pcc-all: override PCC_SOURCE := src/kernel/net/core/ethernet.filter
 check-pcc-all: check-pcc check-pcc-native check-pcc-boot check-pcc-native-boot \

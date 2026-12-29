@@ -84,7 +84,7 @@ main(void)
 	assert(!memcmp(menu, config, n));
 	assert(!esp_update_boot(&io, files, files, root));
 	assert(!memcmp(menu, config, n) && esp_matches_root(&io, root));
-	/* Move the second menu sector from cluster 8 to cluster 100. */
+	// move the second menu sector from cluster 8 to cluster 100
 	assert(n < 1024);
 	uint8_t *tail = disk + (layout.data_start + 98) * 512;
 	memcpy(tail, menu + 512, 512);

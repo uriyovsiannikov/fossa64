@@ -103,7 +103,7 @@ def guest(qemu, cpu, firmware, image, log, *, devices=(), cpus=2):
 
 
 def send_frames(host, types):
-    # The isolated socket is the only sender on this virtual wire.
+    # the isolated socket is the only sender on this virtual wire
     for ethertype in types:
         frame = struct.pack("!6s6sH46x", b"\xff" * 6, b"\x02\0\0\0\0\x01", ethertype)
         host.sendall(struct.pack("!I", len(frame)) + frame)
