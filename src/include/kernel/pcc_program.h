@@ -13,7 +13,8 @@
 
 enum pcc_opcode {
 	PCC_DROP = OS_PCC_DROP, PCC_ACCEPT = OS_PCC_ACCEPT,
-	PCC_SHORT = OS_PCC_SHORT, PCC_EQUAL = OS_PCC_EQUAL
+	PCC_SHORT = OS_PCC_SHORT, PCC_EQUAL = OS_PCC_EQUAL,
+	PCC_CLEAR = OS_PCC_CLEAR, PCC_SET = OS_PCC_SET
 };
 
 struct pcc_instruction {
@@ -27,6 +28,7 @@ struct pcc_instruction {
 struct pcc_program {
 	size_t count;
 	bool ipv4_arp;
+	bool arguments;
 	struct pcc_instruction code[PCC_LIMIT];
 };
 
