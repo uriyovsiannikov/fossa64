@@ -130,10 +130,12 @@ try:
     enter('exit')
     frame('notification', lambda f: f.desktop() and f.file_icon())
     click(38, 0)
+    # Keep a lingering launcher tooltip from covering the Home icon.
+    monitor('mouse_move 0 300')
     frame('thunar', lambda f: f.count(180, 160, 440, 340, 'ffffff') > 100000)
     monitor('sendkey alt-f4')
     wait_for(lambda: Frame().desktop(), 'close Thunar')
-    click(-125, 0)
+    click(-125, -300)
     frame('menu', lambda f: f.count(5, 44, 158, 198, '2f2f2f') > 18000)
     click(0, 216)
     frame('logout', lambda f: f.count(344, 370, 337, 63, 'faf9f8') > 7000)
