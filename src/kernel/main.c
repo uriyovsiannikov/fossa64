@@ -531,7 +531,8 @@ _start(void)
 		kernel_halt();
 	}
 	kernel_info_set_bootargs(boot_cmdline());
-	if (info.pcc_filter || boot_has_option("pcc=required")) {
+	bool native_pcc = boot_has_option("pcc=native");
+	if (!native_pcc && (info.pcc_filter || boot_has_option("pcc=required"))) {
 		if (!info.pcc_filter || !pcc_install(info.pcc_filter->address,
 		    info.pcc_filter->size)) {
 			klog("pcc: missing or invalid RX proof, halting\n");
@@ -605,6 +606,16 @@ _start(void)
 		kernel_halt();
 	}
 	klog_status("VMM", true, NULL);
+	/* Native text needs a fresh physical page and an RX mapping. Require
+	 * the exact requested engine, even if a valid VM image is supplied. */
+	if (native_pcc) {
+		if (!info.pcc_filter || kernel_module_install_pcc(info.pcc_filter->address,
+		    info.pcc_filter->size) != KERNEL_MODULE_OK) {
+			klog("pcc: missing or invalid native RX module, halting\n");
+			kernel_halt();
+		}
+		klog("pcc: verified native RX module installed\n");
+	}
 	framebuffer_boot_splash(info.framebuffer, 2, "starting kernel services");
 	if (!dma_init(&validated_dma_contract)) {
 		klog_status("DMA subsystem", false,
