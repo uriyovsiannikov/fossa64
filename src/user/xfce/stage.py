@@ -194,7 +194,7 @@ class Stage:
             if file.is_file():
                 self.copy('usr/share/mime/' + file.name, file)
         self.copy('usr/share/doc/xfce/sources', port / 'sources')
-        self.copy('usr/share/doc/xfce/X.Org-COPYING', build / 'xorg-server-21.1.16/COPYING')
+        self.copy('usr/share/doc/xfce/X.Org-COPYING', build / 'xorg-server-21.1.19/COPYING')
         self.copy('usr/share/doc/xfce/Terminal-COPYING', build / 'xfce4-terminal-1.1.3/COPYING')
 
 

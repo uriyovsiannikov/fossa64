@@ -4,7 +4,7 @@ set -euo pipefail
 port=$PWD/src/user/xfce
 cd src/build/xfce
 d=$PWD
-x=xorg-server-21.1.16
+x=xorg-server-21.1.19
 tar xf "$x.tar.xz"
 patch --batch -d "$x" -p1 < "$port/xserver.patch"
 cp "$port/fossa.c" "$x/hw/vfb/"
@@ -32,15 +32,16 @@ pkg_config_libdir = ['$d/pc', '$d/sysroot/usr/lib/pkgconfig', '$d/sysroot/usr/sh
 c_args = ['-I$d/include', '-I$d/sysroot/usr/include', '-I$d/../../include', '-U__linux__', '-Ulinux', '-U__linux']
 c_link_args = ['-L$d/sysroot/usr/lib', '-Wl,--allow-shlib-undefined']
 CROSS
+obj=build-$x
 setup=()
-if [[ -f build-x/meson-private/coredata.dat ]]; then setup+=(--reconfigure); fi
+if [[ -f "$obj"/meson-private/coredata.dat ]]; then setup+=(--reconfigure); fi
 meson setup "${setup[@]}" --cross-file cross.ini --prefix=/usr --buildtype=release \
     --wrap-mode=nodownload -Dxorg=false -Dxnest=false -Dxvfb=true -Dglx=false \
     -Dglamor=false -Ddrm=false -Ddri1=false -Ddri2=false -Ddri3=false \
     -Dmitshm=false -Dudev=false -Dudev_kms=false -Dhal=false -Dsha1=libcrypto \
     -Dsecure-rpc=false -Dxdmcp=false -Ddocs=false -Ddevel-docs=false \
     -Ddefault_font_path=built-ins -Dxkb_dir=/usr/share/X11/xkb \
-    -Dxkb_output_dir=/tmp -Dxkb_bin_dir=/usr/bin build-x "$x"
-ninja -C build-x -j"${JOBS:-8}" hw/vfb/Xvfb
-strip -o Xfossa build-x/hw/vfb/Xvfb
+    -Dxkb_output_dir=/tmp -Dxkb_bin_dir=/usr/bin "$obj" "$x"
+ninja -C "$obj" -j"${JOBS:-8}" hw/vfb/Xvfb
+strip -o Xfossa "$obj"/hw/vfb/Xvfb
 xkbcli compile-keymap --layout us | xkbcomp -w 0 -xkm - fossa.xkm
