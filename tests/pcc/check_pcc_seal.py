@@ -4,9 +4,8 @@ import os
 import sys
 import tempfile
 
-from check_pcc_net import guest, send_frames, wait_for
 from packers.pcc import assemble, native_object
-from pcc_guest import package, prepare, run
+from pcc_guest import guest, package, prepare, run, send_frames, wait_for
 
 
 def build(work, init, native):

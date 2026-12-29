@@ -3,9 +3,8 @@ from pathlib import Path
 import sys
 import tempfile
 
-from check_pcc_net import command, guest, wait_for
 from packers.pcc import assemble_syscalls
-from pcc_guest import BUILD, package, prepare
+from pcc_guest import BUILD, command, guest, package, prepare, wait_for
 
 
 def check_no_services(qemu, cpu, firmware, root):

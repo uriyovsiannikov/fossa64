@@ -6,9 +6,8 @@ import struct
 import sys
 import tempfile
 
-from check_pcc_net import guest, wait_for
 from packers.pcc import assemble_syscalls
-from pcc_guest import BUILD, package, prepare, run
+from pcc_guest import BUILD, guest, package, prepare, run, wait_for
 
 PORT = Path("src/user/thirdparty/musl/fossa64")
 

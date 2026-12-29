@@ -79,16 +79,16 @@ check-pcc-native-boot: check-ovmf pcc-native-iso
 .PHONY: check-pcc-net check-pcc-native-net check-pcc-disk
 check-pcc-net check-pcc-native-net check-pcc-disk: override PCC_SOURCE := src/kernel/net/core/ethernet.filter
 check-pcc-disk: check-ovmf pcc-disk-iso pcc-native-disk-iso $(LIVE_ROOT_IMAGE)
-	$(PCC_TEST_PYTHON) tests/pcc/check_pcc_disk.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
+	$(PCC_TEST_PYTHON) tests/pcc/check_pcc_net.py disk "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
 		$(BUILD_DIR)/fossa64-pcc-disk.iso $(BUILD_DIR)/fossa64-pcc-native-disk.iso \
 		$(LIVE_ROOT_IMAGE) $(PCC_CONTRACT)
 
 check-pcc-net: check-ovmf pcc-iso
-	$(PCC_TEST_PYTHON) tests/pcc/check_pcc_net.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
+	$(PCC_TEST_PYTHON) tests/pcc/check_pcc_net.py live "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
 		$(BUILD_DIR)/fossa64-pcc.iso vm $(PCC_CONTRACT)
 
 check-pcc-native-net: check-ovmf pcc-native-iso
-	$(PCC_TEST_PYTHON) tests/pcc/check_pcc_net.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
+	$(PCC_TEST_PYTHON) tests/pcc/check_pcc_net.py live "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
 		$(BUILD_DIR)/fossa64-pcc-native.iso x86_64 $(PCC_CONTRACT)
 
 $(BUILD_DIR)/pcc-seal-probe.elf: tests/pcc/pcc_seal_probe.c
