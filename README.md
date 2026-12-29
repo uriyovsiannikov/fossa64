@@ -38,7 +38,10 @@ make run-gui   # graphical display
 
 ## Experimental network security
 
-`make run-pcc` boots the optional live image with [proof-carrying Ethernet filters](src/kernel/net/core/PCC.md).
+`make run-pcc` boots the interpreter. `make run-pcc-native` boots the
+[verified x86-64 Ethernet filter](src/kernel/net/core/PCC.md) and seals
+module loading after driver setup. Run `netconf -p` in the guest to see
+the selected engine, execution bound and packet counts.
 
 ## source map
 
