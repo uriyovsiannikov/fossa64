@@ -53,17 +53,12 @@ def check(qemu, cpu, firmware, cc, work):
     run(compiler, *flags, PORT / "check_pcc_elf.c", *note, *note[-1:], "-o", init)
     boot("duplicate", False)
 
-    # Older executables carry a longer owner and different note padding.
-    # Link the two records independently so the kernel sees both layouts.
-    legacy = work / "legacy.S"
-    legacy.write_text(Path(note[1]).read_text().replace(
-        ".asciz OS_PCC_NOTE_NAME", ".asciz OS_PCC_LEGACY_NOTE_NAME"))
-    run(compiler, *flags, PORT / "check_pcc_elf.c", note[0], legacy, "-o", init)
-    if b"OpenSillicon\0" not in init.read_bytes():
-        raise RuntimeError("legacy PSC owner missing from test fixture")
-    boot("legacy", True)
-    run(compiler, *flags, PORT / "check_pcc_elf.c", *note, legacy, "-o", init)
-    boot("mixed-owners", False)
+    # Keep the note type and certificate intact. Changing even the case of
+    # the Fossa64 owner must reject the executable before its entry point.
+    owner = b"Fossa64\0"
+    run(compiler, *flags, PORT / "check_pcc_elf.c", *note, "-o", init)
+    replace_once(init, owner + proof, owner.lower() + proof)
+    boot("wrong-owner", False)
 
     # Keep main unchanged across the two loader tests. Only the note type
     # changes, so rejecting the first loader cannot be a general link failure.
@@ -73,7 +68,6 @@ def check(qemu, cpu, firmware, cc, work):
         "src/user/rtld/start.S", "src/user/rtld/rtld.c", PORT / "overlay/raw.s",
         *note, "-o", rtld)
     boot("policy-on-rtld", False, rtld)
-    owner = b"Fossa64\0"
     replace_once(rtld, struct.pack("<I", 0x505343) + owner, bytes(4) + owner)
     boot("unrelated-rtld-note", True, rtld)
 
