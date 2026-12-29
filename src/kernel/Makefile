@@ -36,7 +36,7 @@ $(BUILD_DIR)/cyclone-config-check.o: src/kernel/net/cyclonetcp/opensillicon/conf
 	$(CC) $(CYCLONE_CFLAGS) -fsyntax-only $<
 	$(CC) $(CYCLONE_CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/main.o: src/kernel/main.c src/include/kernel/boot.h src/include/kernel/log.h \
+$(BUILD_DIR)/main.o: src/kernel/main.c src/include/kernel/pcc.h src/include/kernel/boot.h src/include/kernel/log.h \
 		src/include/kernel/framebuffer.h \
 		src/include/kernel/pmm.h src/include/kernel/vmm.h src/include/kernel/heap.h \
 		src/include/kernel/errno.h \
@@ -481,7 +481,10 @@ check-nouveau:
 $(BUILD_DIR)/netbuf.o: src/kernel/net/core/netbuf.c src/include/kernel/netbuf.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
 
-$(BUILD_DIR)/netdev.o: src/kernel/net/core/netdev.c src/include/kernel/netdev.h \
+$(BUILD_DIR)/pcc.o: src/kernel/net/core/pcc.c src/include/kernel/pcc.h | $(BUILD_DIR)
+	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
+
+$(BUILD_DIR)/netdev.o: src/kernel/net/core/netdev.c src/include/kernel/pcc.h src/include/kernel/netdev.h \
 		src/include/kernel/netbuf.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
 
@@ -611,7 +614,7 @@ KERNEL_OBJECTS := $(BUILD_DIR)/main.o $(BUILD_DIR)/boot.o $(BUILD_DIR)/boot_entr
 	$(BUILD_DIR)/nouveau_display.o $(BUILD_DIR)/nouveau_display_pci.o \
 	$(BUILD_DIR)/nouveau_memory.o $(BUILD_DIR)/nouveau_memory_dma.o \
 	$(BUILD_DIR)/nouveau_vram.o $(BUILD_DIR)/nouveau_vram_pci.o $(BUILD_DIR)/nouveau_vram_pool.o $(BUILD_DIR)/nouveau_channel.o $(BUILD_DIR)/nouveau_channel_pci.o $(BUILD_DIR)/nouveau_upload.o $(BUILD_DIR)/nouveau_engine.o $(BUILD_DIR)/nouveau_engine_pci.o $(BUILD_DIR)/nouveau_upload_pci.o $(BUILD_DIR)/nouveau_supervisor.o $(BUILD_DIR)/nouveau_pll.o \
-	$(BUILD_DIR)/dma_ring.o $(BUILD_DIR)/netbuf.o $(BUILD_DIR)/netdev.o \
+	$(BUILD_DIR)/dma_ring.o $(BUILD_DIR)/netbuf.o $(BUILD_DIR)/netdev.o $(BUILD_DIR)/pcc.o \
 	$(BUILD_DIR)/udp_socket.o $(BUILD_DIR)/tcp_socket.o \
 	$(BUILD_DIR)/network_service.o \
 	$(BUILD_DIR)/cyclone/cyclone_net.o $(CYCLONE_STACK_OBJECTS) \

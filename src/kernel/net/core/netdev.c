@@ -1,4 +1,5 @@
 #include "kernel/netdev.h"
+#include "kernel/pcc.h"
 
 static void
 release_core_packets(struct netbuf_ref *packets, size_t count)
@@ -118,5 +119,16 @@ net_device_receive(struct net_device *device, size_t budget,
 			return NET_DEVICE_BAD_DRIVER_CONTRACT;
 		}
 	}
+	/* Validate the whole driver batch before transferring or releasing refs. */
+	size_t kept = 0;
+	for (size_t i = 0; i < *count; i++) {
+		struct netbuf_ref ref = packets[i];
+		if (pcc_accept(netbuf_data(ref, NETBUF_OWNER_CORE),
+		    netbuf_length(ref, NETBUF_OWNER_CORE)))
+			packets[kept++] = ref;
+		else
+			(void)netbuf_release(ref, NETBUF_OWNER_CORE);
+	}
+	*count = kept;
 	return NET_DEVICE_OK;
 }

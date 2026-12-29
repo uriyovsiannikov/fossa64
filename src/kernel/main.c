@@ -15,6 +15,7 @@
 #include "kernel/usb_host.h"
 #include "kernel/netbuf.h"
 #include "kernel/netdev.h"
+#include "kernel/pcc.h"
 #include "kernel/network_service.h"
 #include "kernel/random.h"
 #include "kernel/udp_socket.h"
@@ -530,6 +531,14 @@ _start(void)
 		kernel_halt();
 	}
 	kernel_info_set_bootargs(boot_cmdline());
+	if (info.pcc_filter || boot_has_option("pcc=required")) {
+		if (!info.pcc_filter || !pcc_install(info.pcc_filter->address,
+		    info.pcc_filter->size)) {
+			klog("pcc: missing or invalid RX proof, halting\n");
+			kernel_halt();
+		}
+		klog("pcc: verified RX filter installed\n");
+	}
 	if (info.i915_guc) {
 		klog("boot: i915 GuC module bytes=");
 		klog_u64(info.i915_guc->size);

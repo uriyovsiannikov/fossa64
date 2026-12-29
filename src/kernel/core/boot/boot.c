@@ -1,6 +1,7 @@
 #include "kernel/boot.h"
 
 #define PAGE_SIZE 4096U
+#define PCC_MODULE "net/pcc"
 #define MAX_MODULES 64U
 #define PANEL_MODULE "i915/panel.edid"
 #define GUC_MODULE "i915/mtl_guc_70.bin"
@@ -100,7 +101,8 @@ bounded_string_equal(const char *string, const char *expected, size_t limit)
 static bool
 parse_modules(const struct limine_module_response *modules,
 	const struct limine_file **initramfs, const struct limine_file **live_root,
-	const struct limine_file **guc, const struct limine_file **edid)
+	const struct limine_file **guc, const struct limine_file **edid,
+	const struct limine_file **filter)
 {
 	uintptr_t files_address;
 	uint64_t i;
@@ -137,6 +139,10 @@ parse_modules(const struct limine_module_response *modules,
 			if (*edid != NULL || file->size != 256)
 				return false;
 			*edid = file;
+		} else if (bounded_string_equal(file->string, PCC_MODULE, sizeof(PCC_MODULE))) {
+			if (*filter != NULL)
+				return false;
+			*filter = file;
 		}
 	}
 	return *initramfs != NULL;
@@ -152,7 +158,7 @@ boot_info_parse(const struct limine_firmware_type_response *firmware,
 	struct boot_info *info)
 {
 	const struct limine_framebuffer *framebuffer = NULL;
-	const struct limine_file *initramfs = NULL;
+	const struct limine_file *initramfs = NULL, *filter = NULL;
 	const struct limine_file *live_root = NULL, *guc = NULL, *edid = NULL;
 
 	if (info == NULL)
@@ -166,7 +172,7 @@ boot_info_parse(const struct limine_firmware_type_response *firmware,
 		return BOOT_INFO_INVALID_HHDM;
 	if (!memmap_valid(memmap))
 		return BOOT_INFO_INVALID_MEMMAP;
-	if (!parse_modules(modules, &initramfs, &live_root, &guc, &edid))
+	if (!parse_modules(modules, &initramfs, &live_root, &guc, &edid, &filter))
 		return BOOT_INFO_INVALID_MODULE;
 	if (rsdp == NULL || rsdp->address == NULL ||
 	    (uintptr_t)rsdp->address > UINT64_MAX - 36)
@@ -191,6 +197,7 @@ boot_info_parse(const struct limine_firmware_type_response *firmware,
 	info->live_root = live_root;
 	info->i915_guc = guc;
 	info->i915_edid = edid;
+	info->pcc_filter = filter;
 	info->rsdp_physical = (uintptr_t)rsdp->address;
 	return BOOT_INFO_OK;
 }
