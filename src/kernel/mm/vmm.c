@@ -10,19 +10,9 @@
 #include "kernel/spinlock.h"
 #include "kernel/vmm.h"
 #include "kernel/text.h"
+#include "paging.h"
 
 #define PAGE_SIZE 4096ULL
-#define PTE_PRESENT 0x001ULL
-#define PTE_WRITE 0x002ULL
-#define PTE_USER 0x004ULL
-#define PTE_PWT 0x008ULL
-#define PTE_PCD 0x010ULL
-#define PTE_LARGE 0x080ULL
-#define PTE_SHARED 0x200ULL
-#define PTE_PRIVATE 0x400ULL
-#define PTE_TEXT 0x800ULL /* immutable cache frame in a private mapping */
-#define PTE_NX (1ULL << 63)
-#define PTE_ADDRESS 0x000ffffffffff000ULL
 #define VMM_PRIVATE 0x10U
 #define VMM_TEXT 0x20U
 #define USER_BASE 0x0000000000010000ULL
