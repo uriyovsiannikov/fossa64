@@ -1,6 +1,11 @@
 #ifndef ABI_PCC_H
 #define ABI_PCC_H
 
+/* ELF PT_NOTE with this owner and type carries a complete PSC image. */
+#define OS_PCC_NOTE_NAME "OpenSillicon"
+#define OS_PCC_NOTE_TYPE 0x505343
+
+#ifndef __ASSEMBLER__
 #include <stdint.h>
 
 /* PSC version 1. Each instruction carries the proof for its own entry.
@@ -19,4 +24,5 @@ struct os_pcc_record {
 	uint16_t minimum;
 };
 
+#endif /* !__ASSEMBLER__ */
 #endif
