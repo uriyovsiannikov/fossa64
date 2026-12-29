@@ -139,6 +139,14 @@ syscall_proc_bsp(struct interrupt_frame *frame)
 	uint64_t error = 0;
 
 	switch (number) {
+	case SYSCALL_PCC_RESTRICT: {
+		int rc = process_restrict_syscalls(frame->rdi, frame->rsi);
+		if (rc)
+			error = errno_from_kernel(rc);
+		else
+			frame->rax = 0;
+		break;
+	}
 	case SYSCALL_THREAD_CREATE:
 		frame = process_thread_create(frame, &error);
 		break;

@@ -87,6 +87,7 @@ static const struct syscall_route syscall_routes[] = {
 	[SYSCALL_SETSOCKOPT] = { .bsp = syscall_net_bsp },
 	[SYSCALL_ICMP_ECHO] = { .bsp = syscall_net_bsp },
 	[SYSCALL_THREAD_CREATE] = { .bsp = syscall_proc_bsp },
+	[SYSCALL_PCC_RESTRICT] = { .bsp = syscall_proc_bsp },
 	[SYSCALL_SET_TID_ADDRESS] = { .bsp = syscall_proc_bsp },
 	[SYSCALL_UMTX_WAIT] = { .bsp = syscall_proc_bsp },
 	[SYSCALL_UMTX_WAKE] = { .bsp = syscall_proc_bsp },
@@ -160,6 +161,10 @@ syscall_dispatch(struct interrupt_frame *frame)
 	/* Defer calls that need BSP-owned services until the AP releases the process. */
 	if (cpu != NULL && !cpu->bsp) {
 		if ((frame->cs & 3U) == 3U && cpu->current_process != NULL) {
+			if (route && !process_syscall_allowed(number)) {
+				syscall_error(frame, EPERM);
+				return frame;
+			}
 			uint64_t flags = frame->rflags;
 			frame->rflags &= ~1ULL;
 			process_channel_wait_begin();
@@ -194,6 +199,10 @@ syscall_dispatch(struct interrupt_frame *frame)
 				hda_audio_poll();
 	process_syscall_retry_begin();
 	frame->rflags &= ~1ULL;
+	if (route && !process_syscall_allowed(number)) {
+		syscall_error(frame, EPERM);
+		return frame;
+	}
 	process_channel_wait_begin();
 	if (route != NULL && route->local != NULL && route->local(&frame))
 		return frame;
