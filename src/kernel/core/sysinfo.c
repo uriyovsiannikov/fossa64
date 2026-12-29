@@ -5,6 +5,7 @@
 #include "kernel/i915.h"
 #include "kernel/errno.h"
 #include "kernel/module.h"
+#include "kernel/pcc.h"
 #include "kernel/block.h"
 #include "kernel/smp.h"
 #include "kernel/usb_host.h"
@@ -373,6 +374,20 @@ info_cpuinfo(struct kernel_info_report *node)
 }
 
 static int
+info_pcc(struct kernel_info_report *node)
+{
+	struct pcc_stats s = pcc_snapshot();
+	if (!append_text(node, s.instructions ? "pcc rx=verified" : "pcc rx=off") ||
+	    !append_text(node, " instructions=") || !append_u64(node, s.instructions) ||
+	    !append_text(node, " max_steps=") || !append_u64(node, s.max_steps) ||
+	    !append_text(node, " accepted=") || !append_u64(node, s.accepted) ||
+	    !append_text(node, " dropped=") || !append_u64(node, s.dropped) ||
+	    !append_text(node, "\n"))
+		return -EINVAL;
+	return 0;
+}
+
+static int
 info_modules(struct kernel_info_report *node)
 {
 	struct kernel_module_snapshot_entry entries[KERNEL_MODULE_LIMIT];
@@ -680,6 +695,9 @@ kernel_info_snapshot(
 		break;
 	case KERNEL_INFO_MODULES:
 		result = info_modules(report);
+		break;
+	case KERNEL_INFO_PCC:
+		result = info_pcc(report);
 		break;
 	case KERNEL_INFO_PCI:
 		result = info_pci(report, false);

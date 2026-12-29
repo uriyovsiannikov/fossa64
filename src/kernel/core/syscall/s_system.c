@@ -112,6 +112,8 @@ static int sysctl_value(const int name[2], struct sysctl_value *value)
 		return 0;
 	} else if (name[0] == CTL_NET) {
 		switch (name[1]) {
+		case NET_PCC:
+			return sysctl_report(KERNEL_INFO_PCC, value);
 		case NET_INTERFACE:
 			text = cyclone_net_device_name();
 			if (text == NULL)

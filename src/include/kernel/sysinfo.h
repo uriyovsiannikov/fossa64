@@ -10,7 +10,8 @@ enum kernel_info_kind {
 	KERNEL_INFO_AUDIOPCI,
 	KERNEL_INFO_USB,
 	KERNEL_INFO_DISKS,
-	KERNEL_INFO_I915
+	KERNEL_INFO_I915,
+	KERNEL_INFO_PCC
 };
 struct kernel_info_report {
 	size_t content_length;

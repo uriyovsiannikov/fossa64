@@ -38,6 +38,7 @@ enum os_sysctl_kind {
 	X(NET_INTERFACE, CTL_NET, 1, "net.interface", OS_SYSCTL_STRING) \
 	X(NET_IPV4_CONFIG, CTL_NET, 2, "net.inet.ip.config", OS_SYSCTL_BYTES) \
 	X(NET_WLAN, CTL_NET, 4, "net.wlan", OS_SYSCTL_BYTES) \
+	X(NET_PCC, CTL_NET, 5, "net.pcc", OS_SYSCTL_STRING) \
 	X(NET_IPV4_DNS, CTL_NET, 3, "net.inet.ip.dns", OS_SYSCTL_BYTES) \
 	X(VM_FREEPAGES, CTL_VM, 1, "vm.freepages", OS_SYSCTL_UINT64) \
 	X(VM_TEXTPAGES, CTL_VM, 2, "vm.textpages", OS_SYSCTL_UINT64) \
