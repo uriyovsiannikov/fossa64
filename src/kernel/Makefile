@@ -146,12 +146,9 @@ $(BUILD_DIR)/keyboard.o: src/kernel/tty/ctrl/keyboard.c \
 		src/include/arch/x86_64/ps2_keyboard.h src/include/kernel/terminal.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
 
-# The existing vendored PNG decoder and zlib are host-only build tools.
-LOGO_SPNG := src/tools/pkg/repo/_src/twm/deps/libjpeg-turbo/src/spng
-$(BUILD_DIR)/mklogo: src/tools/packers/mklogo.c $(LOGO_SPNG)/spng.c \
-		$(LOGO_SPNG)/spng.h $(wildcard $(LOGO_SPNG)/zlib/*.[ch]) | $(BUILD_DIR)
-	$(CC) -std=c11 -O2 -DSPNG_STATIC -I$(LOGO_SPNG) -I$(LOGO_SPNG)/zlib \
-		$(filter %.c,$^) -o $@
+# Only the host needs libpng. The kernel and init consume the generated pixels.
+$(BUILD_DIR)/mklogo: src/tools/packers/mklogo.c | $(BUILD_DIR)
+	$(HOST_CC) -std=c11 -O2 -Wall -Wextra -Werror $< -lpng -o $@
 
 $(BUILD_DIR)/fossa64_logo.h: other/logo.png $(BUILD_DIR)/mklogo
 	@set -eu; tmp=$$(mktemp '$@.tmp.XXXXXX'); \
