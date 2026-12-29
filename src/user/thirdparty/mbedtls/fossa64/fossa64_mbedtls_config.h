@@ -1,5 +1,5 @@
-#ifndef OPENSILLICON_MBEDTLS_CONFIG_H
-#define OPENSILLICON_MBEDTLS_CONFIG_H
+#ifndef FOSSA64_MBEDTLS_CONFIG_H
+#define FOSSA64_MBEDTLS_CONFIG_H
 
 #include <mbedtls/mbedtls_config.h>
 

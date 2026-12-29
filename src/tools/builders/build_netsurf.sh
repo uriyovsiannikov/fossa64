@@ -113,7 +113,7 @@ for library in libwapcaplet libparserutils libhubbub libdom libcss libnsbmp libn
 build_component "LIB TLS" sh "$root/src/tools/builders/build_mbedtls.sh"
 tls=$root/src/build/mbedtls
 tls_source=$root/src/user/thirdparty/mbedtls
-tls_port=$root/src/user/thirdparty/mbedtls/opensillicon
+tls_port=$root/src/user/thirdparty/mbedtls/fossa64
 # Link feature probes against libc, so host glibc cannot advertise functions
 # that the native runtime does not implement.
 cat > "$b/native-cc" <<WRAPPER

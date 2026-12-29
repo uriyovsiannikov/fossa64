@@ -136,7 +136,7 @@ ROOT_PAYLOAD = $(RUNTIME_FILES) $(BUILD_DIR)/kernel-boot.elf $(BUILD_DIR)/initra
 		src/limine/BOOTX64.EFI $(BUILD_DIR)/init.elf $(BUILD_DIR)/shell.elf \
 		$(MODULE_OBJECTS) $(IWL_FW_FILES) $(IWL_PNVM) \
 		$(SERVICE_CONFIGS) $(PKG_CA_CERT) $(BUILD_DIR)/coreutils/svctl.elf $(BUILD_DIR)/scinstall/scinstall.elf \
-		src/user/thirdparty/mbedtls/opensillicon/ca-certificates.crt \
+		src/user/thirdparty/mbedtls/fossa64/ca-certificates.crt \
 		$(PSC_POLICIES) $(COREUTILS_ELFS)
 
 LIVE_ROOT_RESERVE_MIB ?= 128
@@ -217,8 +217,8 @@ $(BUILD_DIR)/coreutils/installboot.elf: $(BUILD_DIR)/coreutils/installboot.o $(B
 		$(BUILD_DIR)/storage/encoding.o $(BUILD_DIR)/storage/device.o $(LIBC_ARCHIVE) -o $@
 
 SYSUPGRADE_FLAGS := -Isrc/user/thirdparty/mbedtls/include \
-	-Isrc/user/thirdparty/mbedtls/opensillicon \
-	-DMBEDTLS_CONFIG_FILE='"opensillicon_mbedtls_config.h"'
+	-Isrc/user/thirdparty/mbedtls/fossa64 \
+	-DMBEDTLS_CONFIG_FILE='"fossa64_mbedtls_config.h"'
 $(BUILD_DIR)/coreutils/sysupgrade.o: src/user/coreutils/sysupgrade.c \
 		src/user/storage/storage.h $(PKG_HEADERS) src/include/common/uuid.h \
 		src/include/abi/disk.h

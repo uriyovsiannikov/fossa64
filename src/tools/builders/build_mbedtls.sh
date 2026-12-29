@@ -8,7 +8,7 @@ case "$target" in
     *) echo "usage: $0 [native|host]" >&2; exit 2 ;;
 esac
 source=$root/src/user/thirdparty/mbedtls
-port=$root/src/user/thirdparty/mbedtls/opensillicon
+port=$root/src/user/thirdparty/mbedtls/fossa64
 mkdir -p "$build"
 exec 9>"$build/.build.lock"
 flock 9
@@ -19,7 +19,7 @@ trap 'rm -f "$temporary"' EXIT HUP INT TERM
     find "$source/include" "$source/library" "$source/3rdparty" \
         "$root/src/build/musl/sysroot/include" -type f -print0 |
         sort -z | xargs -0 sha256sum
-    sha256sum "$0" "$port/opensillicon_mbedtls_config.h" "$port/tls_platform.c"
+    sha256sum "$0" "$port/fossa64_mbedtls_config.h" "$port/tls_platform.c"
     "$cc" --version
 } | sha256sum >"$temporary"
 if [ -f "$build/libmbedtls.a" ] && [ -f "$stamp" ] &&
@@ -27,9 +27,9 @@ if [ -f "$build/libmbedtls.a" ] && [ -f "$stamp" ] &&
     exit 0
 fi
 
-flags="-std=c11 -D_POSIX_C_SOURCE=200809L -O2 -ffreestanding -fno-builtin -fno-stack-protector -fPIC -m64 -mno-red-zone -nostdinc -isystem $("$cc" -print-file-name=include) -I$root/src/build/musl/sysroot/include -I$source/include -I$source/library -I$source/3rdparty/everest/include -I$port -DMBEDTLS_CONFIG_FILE=\"opensillicon_mbedtls_config.h\""
+flags="-std=c11 -D_POSIX_C_SOURCE=200809L -O2 -ffreestanding -fno-builtin -fno-stack-protector -fPIC -m64 -mno-red-zone -nostdinc -isystem $("$cc" -print-file-name=include) -I$root/src/build/musl/sysroot/include -I$source/include -I$source/library -I$source/3rdparty/everest/include -I$port -DMBEDTLS_CONFIG_FILE=\"fossa64_mbedtls_config.h\""
 if [ "$target" = host ]; then
-    flags="-std=c11 -O2 -D_POSIX_C_SOURCE=200809L -I$source/include -I$source/library -I$source/3rdparty/everest/include -I$port -DMBEDTLS_CONFIG_FILE=\"opensillicon_mbedtls_config.h\""
+    flags="-std=c11 -O2 -D_POSIX_C_SOURCE=200809L -I$source/include -I$source/library -I$source/3rdparty/everest/include -I$port -DMBEDTLS_CONFIG_FILE=\"fossa64_mbedtls_config.h\""
 fi
 for file in "$source"/library/*.c "$port/tls_platform.c"; do
     object="$build/$(basename "$file" .c).o"

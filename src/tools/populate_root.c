@@ -395,7 +395,7 @@ main(int argc, char **argv)
 	}
 	if ((error = add_directory("/etc/ssl", 0755)) != 0 ||
 	    (error = add_file("/etc/ssl/cert.pem",
-	    "src/user/thirdparty/mbedtls/opensillicon/ca-certificates.crt", 0644)) != 0 ||
+	    "src/user/thirdparty/mbedtls/fossa64/ca-certificates.crt", 0644)) != 0 ||
 	    (pkg_ca_path != NULL && (error = add_file("/etc/ssl/pkg-ca.pem",
 	    pkg_ca_path, 0644)) != 0)) {
 		fprintf(stderr, "SilliconFS TLS trust population failed: %d\n", error);

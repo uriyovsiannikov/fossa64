@@ -6,8 +6,8 @@ PKG_CLIENT := $(PKG_DIR)/pkg.c $(PKG_DIR)/http.c $(PKG_DIR)/tls.c $(PKG_COMMON)
 PKG_HEADERS := $(wildcard $(PKG_DIR)/*.h)
 PKG_OBJECTS := $(patsubst $(PKG_DIR)/%.c,$(BUILD_DIR)/pkg/%.o,$(PKG_CLIENT))
 PKG_TLS_FLAGS := -Isrc/user/thirdparty/mbedtls/include \
-	-Isrc/user/thirdparty/mbedtls/opensillicon \
-	-DMBEDTLS_CONFIG_FILE='"opensillicon_mbedtls_config.h"'
+	-Isrc/user/thirdparty/mbedtls/fossa64 \
+	-DMBEDTLS_CONFIG_FILE='"fossa64_mbedtls_config.h"'
 PKG_TLS_LIBS := $(addprefix $(BUILD_DIR)/mbedtls/,libmbedtls.a libmbedx509.a libmbedcrypto.a)
 PKG_HOST_TLS_LIBS := $(addprefix $(BUILD_DIR)/mbedtls-host/,libmbedtls.a libmbedx509.a libmbedcrypto.a)
 .PHONY: $(BUILD_DIR)/mbedtls/.pkg-ready $(BUILD_DIR)/mbedtls-host/.pkg-ready
