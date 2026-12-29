@@ -10,21 +10,14 @@ include src/kernel/Makefile
 IWL_FW_DIR ?= $(wildcard $(BUILD_DIR)/iwl-fw)
 include src/kernel/module/Makefile
 include src/user/Makefile
-include src/user/pkg/Makefile
 include src/mk/output.mk
 
 ifneq ($(filter clean,$(MAKECMDGOALS)),)
 .NOTPARALLEL:
 endif
 
-.PHONY: clean iso live-iso kernel modules root run run-gui run-live check-ovmf pkg-new pkg-publish
+.PHONY: clean iso live-iso kernel modules root run run-gui run-live check-ovmf
 root: $(ROOT_IMAGE)
-
-pkg-new:
-	python3 src/tools/pkg/scripts/pkg-new.py "$(NAME)" "$(VERSION)" "$(DESCRIPTION)"
-
-pkg-publish:
-	PKGS="$(PKGS)" python3 src/tools/pkg/scripts/pkg-publish.py
 
 check-ovmf:
 	@test -n "$(OVMF_CODE)" && test -r "$(OVMF_CODE)" || { \

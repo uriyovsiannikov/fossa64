@@ -2,6 +2,7 @@ OBJCOPY ?= objcopy
 SHELL := /bin/sh
 
 CC := gcc
+HOST_CC ?= cc
 LD := ld
 XORRISO ?= xorriso
 QEMU ?= qemu-system-x86_64
@@ -16,17 +17,8 @@ OVMF_CODE ?= $(firstword $(wildcard \
 BUILD_DIR := src/build
 ISO_ROOT := $(BUILD_DIR)/iso_root
 LIBC_BUILD_DIR := src/build/musl/sysroot/lib
-LIBZ_BUILD_DIR ?= src/build/libz
-LIBFONTENC_BUILD_DIR ?= src/build/libfontenc
-LIBXFONT_BUILD_DIR ?= src/build/libxfont
-TINYX_BUILD_DIR ?= src/build/tinyx/target
-TINYX_SOURCE_DIR ?= src/build/tinyx/source
-TINYX_BINARY := $(TINYX_BUILD_DIR)/kdrive/fossa64/X
 LIBC_ARCHIVE := $(LIBC_BUILD_DIR)/libc.a
 
-LIBZ_ARCHIVE := $(LIBZ_BUILD_DIR)/libz.a
-LIBFONTENC_ARCHIVE := $(LIBFONTENC_BUILD_DIR)/libfontenc.a
-LIBXFONT_ARCHIVE := $(LIBXFONT_BUILD_DIR)/libXfont.a
 LIBC_CFLAGS := -D_GNU_SOURCE= -std=c11 -O2 -ffreestanding -fno-builtin -fno-stack-protector \
 	-fPIC -m64 -mno-red-zone \
 	-Wall -Wextra -Werror -nostdinc -Isrc/include -isystem src/build/musl/sysroot/include -Isrc/user/thirdparty/musl/fossa64/overlay \
@@ -77,9 +69,6 @@ $(BUILD_DIR):
 # Shared variables are exported for nested make invocations and tool scripts.
 export CC LD XORRISO QEMU OVMF_CODE BUILD_DIR ISO_ROOT
 export LIBC_BUILD_DIR LIBC_ARCHIVE LIBC_CFLAGS
-export LIBZ_BUILD_DIR LIBZ_ARCHIVE LIBFONTENC_BUILD_DIR LIBFONTENC_ARCHIVE
-export LIBXFONT_BUILD_DIR LIBXFONT_ARCHIVE
-export TINYX_BUILD_DIR TINYX_SOURCE_DIR TINYX_BINARY
 export KERNEL_CFLAGS KERNEL_LDFLAGS KERNEL_ASFLAGS USER_ASFLAGS
 export USER_C_LDFLAGS USER_CFLAGS COREUTILS COREUTILS_ELFS
 export ACPICA_ROOT ACPICA_COMPONENTS ACPICA_DIRS ACPICA_SOURCES ACPICA_OBJECTS ACPICA_CFLAGS

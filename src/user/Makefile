@@ -64,13 +64,6 @@ $(addprefix $(BUILD_DIR)/coreutils/,$(addsuffix .o,$(POSIX_COREUTILS))): $(BUILD
 $(addprefix $(BUILD_DIR)/coreutils/,$(addsuffix .elf,$(POSIX_COREUTILS))): $(BUILD_DIR)/coreutils/%.elf: $(BUILD_DIR)/coreutils/%.o $(DYNAMIC_CRT) $(SHARED_LIBC) src/user/Makefile
 	$(CC) $(DYNAMIC_FLAGS) $(DYNAMIC_CRT) $< $(SHARED_LIBC) -lgcc -o $@
 
-$(BUILD_DIR)/coreutils/fetch.o: src/tools/pkg/repo/_src/fetch/fetch.c $(LIBC_ARCHIVE) src/user/Makefile | $(BUILD_DIR)
-	mkdir -p $(@D)
-	$(CC) $(LIBC_CFLAGS) -c $< -o $@
-
-$(BUILD_DIR)/coreutils/fetch.elf: $(BUILD_DIR)/coreutils/fetch.o $(DYNAMIC_CRT) $(SHARED_LIBC) src/user/Makefile
-	$(CC) $(DYNAMIC_FLAGS) $(DYNAMIC_CRT) $(BUILD_DIR)/coreutils/fetch.o $(SHARED_LIBC) -lgcc -o $@
-
 $(BUILD_DIR)/init.elf: $(LIBC_BUILD_DIR)/crt1.o \
         $(BUILD_DIR)/user_init.o $(BUILD_DIR)/service.o $(LIBC_ARCHIVE) src/user/c_linker.ld
 	$(LD) $(USER_C_LDFLAGS) $(LIBC_BUILD_DIR)/crt1.o \
@@ -232,14 +225,13 @@ $(BUILD_DIR)/coreutils/installboot.elf: $(BUILD_DIR)/coreutils/installboot.o $(B
 		$(BUILD_DIR)/coreutils/installboot.o $(BUILD_DIR)/storage/actions.o $(BUILD_DIR)/storage/esp.o \
 		$(BUILD_DIR)/storage/encoding.o $(BUILD_DIR)/storage/device.o $(LIBC_ARCHIVE) -o $@
 
-SYSUPGRADE_FLAGS := -Isrc/user/thirdparty/mbedtls/include \
-	-Isrc/user/thirdparty/mbedtls/fossa64 \
-	-DMBEDTLS_CONFIG_FILE='"fossa64_mbedtls_config.h"'
+include src/user/pkg/Makefile
+
 $(BUILD_DIR)/coreutils/sysupgrade.o: src/user/coreutils/sysupgrade.c \
 		src/user/storage/storage.h $(PKG_HEADERS) src/include/common/uuid.h \
 		src/include/abi/disk.h
 	mkdir -p $(@D)
-	$(CC) $(LIBC_CFLAGS) -Isrc/user $(SYSUPGRADE_FLAGS) -c $< -o $@
+	$(CC) $(LIBC_CFLAGS) -Isrc/user $(PKG_TLS_FLAGS) -c $< -o $@
 
 SYSUPGRADE_PKG_OBJECTS := $(BUILD_DIR)/pkg/http.o $(BUILD_DIR)/pkg/tls.o \
 	$(BUILD_DIR)/pkg/format.o $(BUILD_DIR)/pkg/sha256.o
