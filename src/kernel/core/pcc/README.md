@@ -112,6 +112,35 @@ the runtime linker with `ENOEXEC`. The initial process also receives any
 embedded policy. The kernel rejects setuid or setgid execution under
 either inherited or embedded restrictions with `EPERM`.
 
+## Apply a policy to a service
+
+Set `pcc=netcalls` in a service file under `/etc/service.d/` to load
+`/etc/pcc/netcalls.psc`. The value is a basename of 1 to 31 ASCII letters,
+digits, hyphens or underscores. The directory and regular file must be
+root-owned and must not grant write access to group or other users.
+The default console has no policy. For a one-shot test service use a file
+named `policy-check.conf` with these contents.
+
+```ini
+command=/bin/pccrun -s
+uid=1000
+gid=1000
+restart=never
+pcc=netcalls
+```
+
+PID 1 snapshots the bytes and checks the certificate in a temporary child.
+The service child sets its credentials, prepares its environment and
+installs that snapshot before exec. The configured restrictions also
+apply to a console's rescue shell. Installation failure stops the child.
+Check `/var/log/services/policy-check.log` as root for the effective mask.
+
+A restart uses the last accepted snapshot. As root, use `svctl reload`
+after editing a policy and `svctl restart policy-check` to run a fresh
+process. Reload does not change running processes. A bad certificate
+rejects the reload and leaves the current configuration intact. A valid
+certificate may still deny a syscall needed for startup.
+
 ## Scope and tests
 
 The proof describes the filter. Enforcement covers native syscall numbers
@@ -129,3 +158,5 @@ or availability guarantee follows from this filter.
 uses two-CPU QEMU guests to test static and dynamic executables, early
 constructors, failure rollback, fork, exec and threads. `make musl-system-check`
 drives the live console through the public `pccrun` interface.
+`make check-pcc-services` exercises real init and svctl with a disposable
+root, including a failed policy reload and a subsequent restart.
