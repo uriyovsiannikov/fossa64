@@ -31,7 +31,7 @@ _Static_assert(sizeof(struct elf_header) == 64 && sizeof(struct section) == 64 &
     sizeof(struct prefix) == 352, "PCC ELF64 layout");
 
 static bool
-canonical_header(const uint8_t *image, size_t blocks)
+canonical_header(const uint8_t *image, size_t blocks, size_t record_size)
 {
 	const size_t code_size = blocks * PCC_BLOCK_SIZE;
 	const struct prefix expected = {
@@ -47,7 +47,7 @@ canonical_header(const uint8_t *image, size_t blocks)
 			[2] = {.name = 11, .type = 1, .flags = 6, .offset = sizeof(expected),
 			    .size = code_size, .alignment = 16},
 			[3] = {.name = 17, .type = 1, .offset = sizeof(expected) + code_size,
-			    .size = 4 + blocks * PCC_RECORD_SIZE, .alignment = 1}
+			    .size = 4 + blocks * record_size, .alignment = 1}
 		},
 		.names = "\0.shstrtab\0.text\0.pcc"
 	};
@@ -99,16 +99,28 @@ pcc_verify_native(const void *image, size_t size,
     struct pcc_program *program, struct pcc_text *text)
 {
 	const size_t fixed = sizeof(struct prefix) + 4;
-	const size_t stride = PCC_BLOCK_SIZE + PCC_RECORD_SIZE;
-	if (!image || !program || !text || size < fixed + stride ||
-	    size > fixed + PCC_LIMIT * stride || (size - fixed) % stride)
+	if (!image || !program || !text || size <= fixed)
 		return PCC_INVALID_ELF;
-	size_t n = (size - fixed) / stride;
-	if (!canonical_header(image, n))
+	/* Some lengths allow both geometries. Only one can match the
+	 * canonical section sizes, and the proof must have that exact count. */
+	const size_t records[] = {PCC_RECORD_SIZE, PCC_CONTRACT_RECORD_SIZE};
+	size_t n = 0;
+	for (size_t j = 0; j < sizeof(records) / sizeof(records[0]); j++) {
+		size_t stride = PCC_BLOCK_SIZE + records[j];
+		if ((size - fixed) % stride || (size - fixed) / stride > PCC_LIMIT)
+			continue;
+		size_t blocks = (size - fixed) / stride;
+		if (canonical_header(image, blocks, records[j])) {
+			n = blocks;
+			break;
+		}
+	}
+	if (!n)
 		return PCC_INVALID_ELF;
 	const uint8_t *code = (const uint8_t *)image + sizeof(struct prefix);
 	const uint8_t *proof = code + n * PCC_BLOCK_SIZE;
-	if (!pcc_verify(program, proof, 4 + n * PCC_RECORD_SIZE))
+	if (!pcc_verify(program, proof, size - (size_t)(proof - (const uint8_t *)image)) ||
+	    program->count != n)
 		return PCC_INVALID_PROOF;
 
 	/* Check the copy that would execute. Never re-read input after validation. */
