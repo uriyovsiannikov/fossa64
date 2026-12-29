@@ -28,7 +28,7 @@ def check(sector, work, cpus=1, mode=None):
         try:
             deadline = time.monotonic() + 90
             while vm.poll() is None and time.monotonic() < deadline:
-                if serial.exists() and b"Initializing init" in serial.read_bytes():
+                if serial.exists() and b"Welcome to Fossa64!" in serial.read_bytes():
                     break
                 time.sleep(0.25)
             else:

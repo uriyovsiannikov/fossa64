@@ -14,7 +14,7 @@ def check_no_services(qemu, cpu, firmware, root):
     package(iso, image)
     log = root / "serial.log"
     with guest(qemu, cpu, firmware, image, log) as (vm, _):
-        wait_for(vm, log, rb"init: /etc/service\.d: cannot check directory")
+        wait_for(vm, log, rb"\[init\] /etc/service\.d: cannot check directory")
         if b"/% " in log.read_bytes():
             raise RuntimeError("an unconfigured console started")
     print("PCC services: missing configuration reported without a fallback console")
@@ -39,7 +39,7 @@ def check_rescue(qemu, cpu, firmware, probe, root):
     log = root / "serial.log"
     with guest(qemu, cpu, firmware, image, log) as (vm, _):
         wait_for(vm, log, b"ld-fossa64: mmap failed")
-        wait_for(vm, log, b"init: console: starting static rescue shell")
+        wait_for(vm, log, rb"\[init\] console: starting static rescue shell")
         wait_for(vm, log, b"/% ")
         command(vm, log, "/bin/libc-test worker", rb"\nblocked\r?\n")
     print("PCC services: static rescue shell retained the console policy after rtld failure")
@@ -106,7 +106,7 @@ def check_contract(qemu, cpu, firmware, root, name, executable, required, valid,
     log = root / "serial.log"
     with guest(qemu, cpu, firmware, image, log) as (vm, _):
         wait_for(vm, log, b"127\\.0\\.0\\.1 localhost" if valid else
-                 rb"init: reader\.conf: invalid service configuration")
+                 rb"\[init\] reader\.conf: invalid service configuration")
         if not valid and b"127.0.0.1 localhost" in log.read_bytes():
             raise RuntimeError(f"{name}: inadmissible reader ran")
     print(f"PCC service contract {name}: {'admitted' if valid else 'rejected'}")

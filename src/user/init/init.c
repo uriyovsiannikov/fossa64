@@ -97,6 +97,7 @@ main(void)
 	    S_ISSOCK(display_status.st_mode) && unlink(display_socket) < 0)
 		perror("init: remove stale X display socket");
 	show_init_banner();
-	puts("\033[34m*\033[0m Initializing init ...                       \033[32m[ OK ]\033[0m");
+	if (access("/dev/ram0", F_OK) == 0 && access("/bin/scinstall", X_OK) == 0)
+		puts("Run scinstall to install Fossa64, or scinstall --dual for prepared partitions.");
 	service_manager();
 }

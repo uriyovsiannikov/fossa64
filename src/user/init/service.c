@@ -68,7 +68,7 @@ static int client = -1;
 static void
 report(const char *name, const char *message)
 {
-	printf("init: %s: %s\n", name, message);
+	printf("[init] %s: %s\n", name, message);
 }
 
 static bool

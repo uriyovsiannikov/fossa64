@@ -25,7 +25,7 @@ def boot(iso, case, expected):
                     print(f"PCC {case}: {expected.decode()}")
                     return
                 if (vm.poll() is not None or
-                        (case != "valid" and b"Initializing init" in output) or
+                        (case != "valid" and b"Welcome to Fossa64!" in output) or
                         (case == "valid" and b"KERNEL PANIC" in output)):
                     break
                 time.sleep(0.1)
@@ -64,7 +64,7 @@ if __name__ == "__main__":
     _, qemu, cpu, firmware, image, proof = sys.argv
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
-        boot(image, "valid", b"Initializing init")
+        boot(image, "valid", b"Welcome to Fossa64!")
         # Only edit a temporary ISO. Keep byte lengths and ISO extents intact.
         copy = work / "test.iso"
         shutil.copyfile(image, copy)
