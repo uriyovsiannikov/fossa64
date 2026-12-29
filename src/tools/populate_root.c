@@ -145,13 +145,15 @@ main(int argc, char **argv)
 	const char *boot_files[3] = {NULL, NULL, NULL};
 	const char *service_paths[32];
 	size_t service_count = 0;
+	const char *policies[32];
+	size_t policy_count = 0;
 	const char *module_paths[32];
 	size_t module_count = 0;
 	int arg;
 
 	if (argc < 4) {
 		fprintf(stderr,
-		    "usage: %s image init-elf shell-elf [--runtime rtld libc rescue-sh] [--libc test] [--test-library so] [--nano elf] [--htop elf] [--weston-stage directory] [--pkg-ca file.pem] [--svctl elf] [--scinstall elf] [--service file.conf] [--boot-files loader kernel initramfs] [--iwl-firmware image notice] [--iwl-pnvm file] [--module file.ko] [--coreutils coreutils...]\n",
+		    "usage: %s image init-elf shell-elf [--runtime rtld libc rescue-sh] [--libc test] [--test-library so] [--nano elf] [--htop elf] [--weston-stage directory] [--pkg-ca file.pem] [--svctl elf] [--scinstall elf] [--service file.conf] [--pcc-policy file.psc] [--boot-files loader kernel initramfs] [--iwl-firmware image notice] [--iwl-pnvm file] [--module file.ko] [--coreutils coreutils...]\n",
 		    argv[0]);
 		return 2;
 	}
@@ -204,6 +206,10 @@ main(int argc, char **argv)
 			if (service_count == sizeof(service_paths) / sizeof(service_paths[0]))
 				return 2;
 			service_paths[service_count++] = argv[++arg];
+		} else if (!strcmp(argv[arg], "--pcc-policy") && arg + 1 < argc) {
+			if (policy_count == sizeof(policies) / sizeof(policies[0]))
+				return 2;
+			policies[policy_count++] = argv[++arg];
 		} else if (strcmp(argv[arg], "--scinstall") == 0 && arg + 1 < argc) {
 			if (scinstall_path != NULL) return 2;
 			scinstall_path = argv[++arg];
@@ -284,6 +290,26 @@ main(int argc, char **argv)
 		fprintf(stderr, "scinstall installation failed: %d\n", error);
 		fclose(image);
 		return 1;
+	}
+	if (policy_count) {
+		error = add_directory("/etc/pcc", 0755);
+		for (size_t i = 0; !error && i < policy_count; i++) {
+			char destination[sizeof("/etc/pcc/") + VFS_NAME_MAX];
+			const char *name = strrchr(policies[i], '/');
+			name = name ? name + 1 : policies[i];
+			size_t length = strlen(name);
+			if (length <= 4 || length > VFS_NAME_MAX || strcmp(name + length - 4, ".psc"))
+				error = -EINVAL;
+			else {
+				snprintf(destination, sizeof(destination), "/etc/pcc/%s", name);
+				error = add_file(destination, policies[i], 0644);
+			}
+		}
+		if (error) {
+			fprintf(stderr, "PCC policy installation failed: %d\n", error);
+			fclose(image);
+			return 1;
+		}
 	}
 	if (svctl_path != NULL || service_count != 0) {
 		error = add_directory("/etc/service.d", 0755);
