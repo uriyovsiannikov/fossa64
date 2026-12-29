@@ -30,12 +30,29 @@ struct wlan_tx_trace {
 	uint16_t queue, next, events, length, reported_queue, reported_next;
 };
 
+enum wlan_channel_reason {
+	WLAN_CH_OK, WLAN_CH_DISABLED, WLAN_CH_PASSIVE, WLAN_CH_RADAR,
+	WLAN_CH_UNSUPPORTED, WLAN_CH_PENDING
+};
+
+// one bit per scan result, in the same order as aps[]
+struct wlan_channels {
+	uint8_t restricted[WLAN_MAX_AP / 8];
+	uint8_t country[2], reason, flags;
+};
+
 struct wlan_status {
 	uint32_t result, state, count, last_command;
 	uint64_t tx, rx;
 	uint8_t mac[6];
 	struct wlan_ap current, aps[WLAN_MAX_AP];
 	uint16_t mgmt_failure, mgmt_status;
-	struct wlan_tx_trace trace;
+	// a management failure has a TX trace, other replies have channel data
+	union {
+		struct wlan_tx_trace trace;
+		struct wlan_channels channels;
+	};
 };
+_Static_assert(sizeof(struct wlan_channels) == sizeof(struct wlan_tx_trace),
+    "channel diagnostics must fit the existing WLAN reply");
 #endif
