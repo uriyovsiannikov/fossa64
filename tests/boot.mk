@@ -1,7 +1,8 @@
+# Boot tests copy the live root, leaving the writable QEMU disk alone.
 .PHONY: nvme-check
-nvme-check: check-ovmf iso $(ROOT_IMAGE)
+nvme-check: check-ovmf iso $(LIVE_ROOT_IMAGE)
 	python3 -B tests/storage/check_nvme.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
-		"$(BUILD_DIR)/fossa64.iso" "$(ROOT_IMAGE)"
+		"$(BUILD_DIR)/fossa64.iso" "$(LIVE_ROOT_IMAGE)"
 
 OVMF_VARS ?= $(subst OVMF_CODE,OVMF_VARS,$(OVMF_CODE))
 .PHONY: dual-check
@@ -27,9 +28,9 @@ format-errors-check: | $(BUILD_DIR)
 
 # Requires KVM with x2APIC support on the host.
 .PHONY: apic-check
-apic-check: madt-check check-ovmf iso $(ROOT_IMAGE)
+apic-check: madt-check check-ovmf iso $(LIVE_ROOT_IMAGE)
 	python3 -B tests/storage/check_nvme.py --apic "$(QEMU)" "$(OVMF_CODE)" \
-		"$(BUILD_DIR)/fossa64.iso" "$(ROOT_IMAGE)"
+		"$(BUILD_DIR)/fossa64.iso" "$(LIVE_ROOT_IMAGE)"
 
 .PHONY: madt-check
 madt-check: | $(BUILD_DIR)

@@ -51,7 +51,7 @@ IWL_DIR := src/kernel/drivers/net/iwl
 IWL_TEST_CC := $(CC) -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine
 
 .PHONY: iwl-check
-iwl-check: $(CYCLONE_STACK_OBJECTS) $(if $(IWL_FW_DIR),root)
+iwl-check: $(CYCLONE_STACK_OBJECTS) $(if $(IWL_FW_DIR),$(LIVE_ROOT_IMAGE))
 	$(IWL_TEST_CC) $(IWL_TEST_CRYPTO) $(IWL_DIR)/test_wpa.c -lcrypto -o $(BUILD_DIR)/test_iwl_wpa
 	$(BUILD_DIR)/test_iwl_wpa
 	@test -n "$(IWL_FW_DIR)" || { echo "Set IWL_FW_DIR to the firmware directory"; exit 1; }
@@ -81,7 +81,7 @@ iwl-check: $(CYCLONE_STACK_OBJECTS) $(if $(IWL_FW_DIR),root)
 		$(ROOT_UTILITY_FLAGS) $(IWL_DIR)/test_root.c $(IWL_DIR)/firmware.c src/kernel/fs/vfs/vfs.c \
 		src/kernel/fs/silliconfs/silliconfs.c src/kernel/proc/fd.c src/kernel/module/loader.c \
 		-o $(BUILD_DIR)/test_iwl_root
-	$(BUILD_DIR)/test_iwl_root $(ROOT_IMAGE) $(firstword $(IWL_FW_FILES)) $(IWL_PNVM)
+	$(BUILD_DIR)/test_iwl_root $(LIVE_ROOT_IMAGE) $(firstword $(IWL_FW_FILES)) $(IWL_PNVM)
 
 # Build the same allocation-free crypto objects into the simulator and driver.
 IWL_TLS := src/user/thirdparty/mbedtls
