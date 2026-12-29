@@ -31,7 +31,11 @@ $(XFCE_SERVER) &: $(XFCE_DIR)/sysroot.ready $(XFCE_PORT)/xserver.sh \
 		$(XFCE_PORT)/xserver.patch $(XFCE_PORT)/fossa.c $(LIBC_ARCHIVE) $(SHARED_LIBC)
 	bash $(XFCE_PORT)/xserver.sh
 
-$(XFCE_DIR)/xfce4-terminal: $(XFCE_DIR)/sysroot.ready $(XFCE_PORT)/terminal.sh \
+$(XFCE_DIR)/core.ready: $(XFCE_DIR)/sysroot.ready $(XFCE_PORT)/core.py $(LIBC_ARCHIVE) $(SHARED_LIBC)
+	python3 $(XFCE_PORT)/core.py
+	touch "$@"
+
+$(XFCE_DIR)/xfce4-terminal: $(XFCE_DIR)/core.ready $(XFCE_PORT)/terminal.sh \
 		$(XFCE_PORT)/terminal.patch $(LIBC_ARCHIVE) $(SHARED_LIBC)
 	bash $(XFCE_PORT)/terminal.sh
 

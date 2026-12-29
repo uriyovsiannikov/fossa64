@@ -10,7 +10,7 @@ from xml.etree import ElementTree as ET
 
 port = Path(__file__).resolve().parent
 build = port.parents[1] / 'build/xfce'
-root = build / 'sysroot'
+root = build / 'core'
 native = b'/libexec/ld-fossa64.so.1\0'
 musl = b'/lib/ld-musl-x86_64.so.1\0'
 
@@ -62,6 +62,8 @@ class Stage:
         target.chmod(0o755)
         dynamic = subprocess.check_output(['readelf', '-dW', target], text=True,
                                           env=dict(os.environ, LC_ALL='C'))
+        if re.search(r'\((?:RPATH|RUNPATH)\).*?\[[^\]]+\]', dynamic):
+            raise ValueError(f'unexpected runtime search path in {name}')
         for dep in re.findall(r'\(NEEDED\).*?\[(.*?)\]', dynamic):
             if dep in ('libc.musl-x86_64.so.1', 'libc.so.1'):
                 continue  # provided by the native musl interpreter
@@ -140,9 +142,22 @@ class Stage:
         defaults = self.copy('usr/share/xfwm4/defaults')
         defaults.write_text(defaults.read_text().replace('use_compositing=true', 'use_compositing=false'))
 
+    def terminal_resources(self):
+        # The release uses intltool annotations in desktop and theme files.
+        term = build / 'xfce4-terminal-1.1.3'
+        for pattern, directory in [('*.desktop.in', 'usr/share/applications'),
+                                   ('colorschemes/*.theme.in', 'usr/share/xfce4/terminal/colorschemes')]:
+            for template in sorted(term.glob(pattern)):
+                target = self.copy(f'{directory}/{template.stem}', template)
+                target.write_text(re.sub(r'^_', '', template.read_text(), flags=re.MULTILINE))
+        for size in ('16x16', '32x32', '48x48', 'scalable'):
+            for icon in sorted((term / 'icons' / size).glob('org.xfce.terminal*')):
+                self.copy(f'usr/share/icons/hicolor/{size}/apps/{icon.name}', icon)
+
     def resources(self, tmp):
+        self.terminal_resources()
         for directory in ('etc/xdg/menus', 'usr/share/desktop-directories',
-                          'usr/share/themes/Default/xfwm4', 'usr/share/xfce4/terminal',
+                          'usr/share/themes/Default/xfwm4', 'usr/share/doc/xfce',
                           'usr/share/backgrounds/xfce', 'usr/share/icons/adwaita-xfce'):
             self.data(directory)
         for helper in ('thunar', 'xfce4-terminal'):
@@ -151,7 +166,7 @@ class Stage:
             if plugin.name != 'thunar-tpa.desktop':
                 self.copy(plugin.relative_to(root))
         for entry in sorted(root.glob('usr/share/applications/*.desktop')):
-            if entry.stem in ('xterm', 'uxterm', 'xfce4-web-browser', 'xfce4-mail-reader'):
+            if entry.stem in ('xfce4-web-browser', 'xfce4-mail-reader'):
                 continue
             path = self.copy(entry.relative_to(root))
             if entry.stem == 'thunar-settings':

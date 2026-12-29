@@ -40,7 +40,7 @@ cat >"$term/config.h" <<'CONFIG'
 #define PACKAGE_LOCALE_DIR "/usr/share/locale"
 CONFIG
 sed 's/@TERMINAL_VERSION_DBUS@/5/g' "$term/terminal/terminal-config.h.in" >"$term/terminal/terminal-config.h"
-u=$PWD/sysroot/usr
+u=$PWD/core/usr
 ../musl/sysroot/bin/musl-gcc -O2 -DHAVE_CONFIG_H -I"$term" -I"$term/terminal" \
     -I"$u/include" -I"$u/include"/{gtk-3.0,glib-2.0,gio-unix-2.0,cairo,pango-1.0,atk-1.0,gdk-pixbuf-2.0,harfbuzz,vte-2.91} \
     -I"$u/include/xfce4" -I"$u/include/xfce4"/{libxfce4ui-2,libxfce4kbd-private-3,xfconf-0} \
