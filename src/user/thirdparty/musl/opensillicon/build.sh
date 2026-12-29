@@ -13,6 +13,7 @@ tar -C "$source" --exclude=./opensillicon -cf - . | tar -C "$build/source" -xf -
 sed -i 's/if (phdr->p_type == PT_DYNAMIC/if (!aux[AT_BASE] \&\& phdr->p_type == PT_DYNAMIC/' "$build/source/src/env/__init_tls.c"
 cp -p "$port/include/sys/icmp.h" "$build/source/include/sys/icmp.h"
 cp -p "$port/include/sys/opensillicon.h" "$build/source/include/sys/opensillicon.h"
+cp -p "$port/include/sys/fossa64.h" "$build/source/include/sys/fossa64.h"
 cp -p "$port/include/sys/sysctl.h" "$build/source/include/sys/sysctl.h"
 cp -p "$port/overlay/getrlimit.c" "$build/source/src/misc/getrlimit.c"
 cp -p "$port/overlay/openpty.c" "$build/source/src/misc/openpty.c"
