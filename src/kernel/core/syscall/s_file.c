@@ -258,6 +258,55 @@ map_library(struct fd_object *file, uint64_t span, uint64_t user_segments,
 	return error;
 }
 
+// Read a bounded chunk from a regular file without disturbing the shared
+// open description. Callers can loop on short reads just as with read(2).
+static int
+read_positioned(struct fd_object *file, uint64_t dest, uint64_t length,
+    uint64_t offset, size_t *done)
+{
+	struct fd_metadata meta;
+	struct address_space *space = vmm_active_address_space();
+	uint8_t page[PMM_PAGE_SIZE];
+
+	if (!file || !file->operations->read ||
+	    (__atomic_load_n(&file->status_flags, __ATOMIC_RELAXED) & OS_O_ACCMODE) == OS_O_WRONLY)
+		return -EBADF;
+	if (!file->operations->stat || !file->operations->seek)
+		return -ESPIPE;
+	if (offset > INT64_MAX || length > INT64_MAX)
+		return -EINVAL;
+	int error = file->operations->stat(file->context, &meta);
+	if (error)
+		return error;
+	if (meta.type != VNODE_REGULAR)
+		return meta.type == VNODE_DIRECTORY ? -EISDIR : -ESPIPE;
+	if (offset >= meta.size || !length)
+		return 0;
+	if (length > meta.size - offset)
+		length = meta.size - offset;
+	if (length > 65536)
+		length = 65536;
+	if (!vmm_validate_user_write(space, dest, length))
+		return -EFAULT;
+	while (*done < length) {
+		size_t n = 0, chunk = length - *done;
+		if (chunk > sizeof(page))
+			chunk = sizeof(page);
+		error = file->operations->read(file->context, offset + *done,
+		    page, chunk, &n);
+		if (error || !n)
+			return error;
+		if (n > chunk)
+			return -EIO;
+		if (!vmm_copy_to_user(space, dest + *done, page, n))
+			return -EFAULT;
+		*done += n;
+		if (n < chunk)
+			break;
+	}
+	return 0;
+}
+
 struct interrupt_frame *
 syscall_file_bsp(struct interrupt_frame *frame)
 {
@@ -297,6 +346,17 @@ syscall_file_bsp(struct interrupt_frame *frame)
 			syscall_error(frame, errno_from_kernel(error));
 		else
 			frame->rax = base;
+		break;
+	}
+	case SYSCALL_PREAD: {
+		struct fd_object *file = fd_object_acquire(current_fd_table(), frame->rdi);
+		size_t done = 0;
+		int error = read_positioned(file, frame->rsi, frame->rdx, frame->r10, &done);
+		fd_object_put(file);
+		if (error && !done)
+			syscall_error(frame, errno_from_kernel(error));
+		else
+			frame->rax = done;
 		break;
 	}
 	case SYSCALL_MAP_LIBRARY: {

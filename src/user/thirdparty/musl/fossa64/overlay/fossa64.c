@@ -189,6 +189,40 @@ static long action_native(long signo,long input,long output,long size)
  }
  return r;
 }
+// Snapshot a regular file into private pages for fonts, icon caches and
+// GSettings. Only the last partial page may extend beyond EOF. No shared
+// writes, fixed mappings or executable mappings are emulated here.
+static long map_file(long size, long prot, long fd, long offset)
+{
+ struct stat st;
+ if (size<=0 || offset<0 || (offset&4095)) return -EINVAL;
+ if (prot & ~(PROT_READ|PROT_WRITE)) return -ENOTSUP;
+ long result=call(SYSCALL_FSTAT,fd,(long)&st,0,0,0,0);
+ if (result<0) return result;
+ if (!S_ISREG(st.st_mode)) return -ENODEV;
+ if (offset>=st.st_size || ((size-1)&~4095L)>=st.st_size-offset) return -ENOTSUP;
+ long base=call(SYSCALL_MMAP,size,PROT_READ|PROT_WRITE,0,0,0,0);
+ if (base<0) return base;
+ long bytes=st.st_size-offset<size ? st.st_size-offset : size;
+ for (long pos=0;pos<bytes;) {
+  result=call(SYSCALL_PREAD,fd,base+pos,bytes-pos,offset+pos,0,0);
+  if (result==-EINTR) continue;
+  if (result<=0) {
+   if (!result) result=-EIO;
+   goto fail;
+  }
+  pos+=result;
+ }
+ if (prot!=(PROT_READ|PROT_WRITE)) {
+  result=call(SYSCALL_MPROTECT,base,size,prot,0,0,0);
+  if (result<0) goto fail;
+ }
+ return base;
+fail:
+ call(SYSCALL_MUNMAP,base,size,0,0,0,0);
+ return result;
+}
+
 long __os_syscall(long n,long a,long b,long c,long d,long e,long f)
 {
  long s;
@@ -259,6 +293,7 @@ long __os_syscall(long n,long a,long b,long c,long d,long e,long f)
  case SYS_pipe2: s=SYSCALL_PIPE2; break;
  case SYS_pipe: return call(SYSCALL_PIPE2,a,0,0,0,0,0);
  case SYS_getppid: s=SYSCALL_GETPPID; break;
+ case SYS_pread64: s=SYSCALL_PREAD; break;
  case SYS_read: s=SYSCALL_READ; break;
  case SYS_write: s=SYSCALL_WRITE; break;
  case SYS_readv: s=SYSCALL_READV; break;
@@ -320,6 +355,7 @@ long __os_syscall(long n,long a,long b,long c,long d,long e,long f)
  case SYS_mprotect: s=SYSCALL_MPROTECT; break;
  case SYS_ftruncate: return call(SYSCALL_SHM_TRUNCATE,a,b,0,0,0,0);
  case SYS_mmap:
+  if(!a && d==MAP_PRIVATE && e>=0) return map_file(b,c,e,f);
   if(!a && d==MAP_SHARED) return call(SYSCALL_SHM_MAP,e,b,c,f,0,0);
   if(a || d!=(MAP_PRIVATE|MAP_ANONYMOUS) || e!=-1 || f) return -ENOTSUP;
   return call(SYSCALL_MMAP,b,c,0,0,0,0);

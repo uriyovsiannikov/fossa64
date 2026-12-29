@@ -229,6 +229,17 @@ static int files_check(void)
  int copy=dup(fd);
  CHECK(copy>=0 && lseek(copy,0,SEEK_SET)==0);
  char buf[4]={0};
+ char *snapshot=mmap(NULL,4096,PROT_READ|PROT_WRITE,MAP_PRIVATE,copy,0);
+ CHECK(snapshot!=MAP_FAILED && !memcmp(snapshot,"abc",3) && snapshot[3]==0);
+ snapshot[1]='x';
+ CHECK(munmap(snapshot,4096)==0);
+ snapshot=mmap(NULL,3,PROT_READ,MAP_PRIVATE,copy,0);
+ CHECK(snapshot!=MAP_FAILED && !memcmp(snapshot,"abc",3) && munmap(snapshot,3)==0);
+ CHECK(mmap(NULL,4097,PROT_READ,MAP_PRIVATE,copy,0)==MAP_FAILED);
+ CHECK(pread(copy,buf,3,1)==2 && !strcmp(buf,"bc"));
+ CHECK(pread(copy,buf,1,-1)==-1 && errno==EINVAL);
+ CHECK(pread(copy,buf,1,3)==0 && lseek(fd,0,SEEK_CUR)==0);
+ CHECK(__os_raw(SYSCALL_PREAD,copy,1,1,0,0,0)==-EFAULT);
  CHECK(read(fd,buf,3)==3 && !strcmp(buf,"abc"));
  CHECK(close(copy)==0 && close(fd)==0);
  errno=0;
