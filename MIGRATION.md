@@ -34,9 +34,10 @@ same system name independently of the bitmap.
    `/lib/libc.so.1`, before replacing dynamic commands. The
    [runtime linker](src/user/rtld/README.md) explains the loading checks.
 3. Keep the existing GPT type GUIDs, partition UUIDs and SilliconFS data.
-   New installations use the Fossa64 boot label. The updater also recognizes
-   the exact old OpenSillicon entry for the same root UUID and preserves
-   [dual-boot menus](src/user/scinstall/DUAL_BOOT.md).
+   A fresh EFI partition carries the FAT volume label `FOSSA64` and the
+   Limine menu entry `Fossa64`. Updates preserve an existing volume label and
+   [dual-boot menu](src/user/scinstall/DUAL_BOOT.md), including the exact
+   historical OpenSillicon entry for the same root UUID.
 
 The new kernel loads an older executable with
 `/libexec/ld-opensillicon.so.1` in its ELF interpreter field using the new
