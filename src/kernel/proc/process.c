@@ -1963,7 +1963,11 @@ load_program(const void *image, size_t size, struct elf_loaded_image *loaded,
 	if (set_id && plan.syscalls.active)
 		return EPERM;
 	if (plan.interp_base) {
-		if (vfs_lookup(ELF_RTLD_PATH, &node))
+		// Bootstrap and set-ID executables always use the base runtime.
+		if (plan.package_rtld && (!caller || set_id))
+			return EPERM;
+		const char *path = plan.package_rtld ? ELF_PACKAGE_RTLD_PATH : ELF_RTLD_PATH;
+		if (vfs_lookup(path, &node))
 			return ENOEXEC;
 		ok = node->type == VNODE_REGULAR && !node->uid && !(node->mode & 022) &&
 		    vfs_access(node, 0, 0, VFS_ACCESS_EXEC) &&

@@ -51,6 +51,17 @@ range_in_file(uint64_t offset, uint64_t length, size_t image_size)
 }
 
 static bool
+interpreter_matches(const uint8_t *bytes, uint64_t size, const char *path, size_t length)
+{
+	if (size != length)
+		return false;
+	for (size_t i = 0; i < length; i++)
+		if (bytes[i] != (uint8_t)path[i])
+			return false;
+	return true;
+}
+
+static bool
 power_of_two(uint64_t value)
 {
 	return value != 0 && (value & (value - 1)) == 0;
@@ -80,6 +91,7 @@ reset_loaded_image(struct elf_loaded_image *loaded)
 	loaded->page_addresses = NULL;
 	loaded->plan.entry = 0;
 	loaded->plan.interp_base = 0;
+	loaded->plan.package_rtld = false;
 	loaded->plan.page_count = 0;
 	loaded->plan.segment_count = 0;
 }
@@ -91,6 +103,7 @@ copy_plan(struct elf_load_plan *destination, const struct elf_load_plan *source)
 
 	destination->syscalls = source->syscalls;
 	destination->interp_base = source->interp_base;
+	destination->package_rtld = source->package_rtld;
 	destination->entry = source->entry;
 	destination->program_header_address = source->program_header_address;
 	destination->program_header_entry_size =
@@ -166,6 +179,7 @@ validate(const void *image, size_t image_size,
 	bias = rtld ? RTLD_BASE : (read_u16(bytes + 16) == 3 ? PIE_BASE : 0);
 	plan->syscalls = (struct pcc_syscalls){0};
 	plan->interp_base = 0;
+	plan->package_rtld = false;
 	if (read_u64(bytes + 24) > UINT64_MAX - bias)
 		return false;
 	plan->entry = bias + read_u64(bytes + 24);
@@ -211,12 +225,16 @@ validate(const void *image, size_t image_size,
 			continue;
 		}
 		if (type == ELF_PROGRAM_INTERPRETER) {
-			if (rtld || plan->interp_base || file_size != sizeof(ELF_RTLD_PATH) ||
+			if (rtld || plan->interp_base ||
 			    !range_in_file(offset, file_size, image_size))
 				return false;
-			for (j = 0; j < file_size; j++)
-				if (bytes[offset + j] != ELF_RTLD_PATH[j])
-					return false;
+			// Compare the entire PT_INTERP including its terminating NUL.
+			// Never use a pathname supplied by the program for VFS lookup.
+			plan->package_rtld = interpreter_matches(bytes + offset, file_size,
+			    ELF_PACKAGE_RTLD_PATH, sizeof(ELF_PACKAGE_RTLD_PATH));
+			if (!plan->package_rtld && !interpreter_matches(bytes + offset,
+			    file_size, ELF_RTLD_PATH, sizeof(ELF_RTLD_PATH)))
+				return false;
 			plan->interp_base = RTLD_BASE;
 			continue;
 		}
@@ -310,7 +328,8 @@ validate(const void *image, size_t image_size,
 		    plan->entry < end)
 			entry_executable = true;
 	}
-	if ((bias && !rtld && (!plan->interp_base || !has_phdr_segment)) ||
+	if ((plan->package_rtld && plan->syscalls.active) ||
+	    (bias && !rtld && (!plan->interp_base || !has_phdr_segment)) ||
 	    (dyn_size != 0) != (rtld || plan->interp_base != 0))
 		return false;
 	if (dyn_size) {

@@ -9,6 +9,7 @@
 #include "kernel/vmm.h"
 
 #define ELF_RTLD_PATH "/libexec/ld-fossa64.so.1"
+#define ELF_PACKAGE_RTLD_PATH "/usr/lib/ld-fossa64.so.1"
 #define ELF_MAX_LOAD_SEGMENTS 16U
 
 struct elf_segment_plan {
@@ -28,6 +29,7 @@ struct elf_load_plan {
 	uint64_t program_header_address;
 	uint16_t program_header_entry_size;
 	uint16_t program_header_count;
+	bool package_rtld;
 	bool tls_present;
 	uint64_t tls_image_address;
 	uint64_t tls_file_offset;
