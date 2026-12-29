@@ -882,10 +882,10 @@ check-pcc-native-net: check-ovmf pcc-native-iso
 $(BUILD_DIR)/pcc-seal-probe.elf: src/tools/pcc_seal_probe.c
 $(BUILD_DIR)/pcc-service-probe.elf: src/tools/pcc_service_probe.c
 $(BUILD_DIR)/pcc-seal-probe.elf $(BUILD_DIR)/pcc-service-probe.elf: $(LIBC_ARCHIVE) \
-		src/user/thirdparty/musl/opensillicon/linker.ld | $(BUILD_DIR)
+		src/user/thirdparty/musl/fossa64/linker.ld | $(BUILD_DIR)
 	$(BUILD_DIR)/musl/sysroot/bin/musl-gcc -O2 -Wall -Wextra -Werror \
 		-fno-stack-protector -mno-red-zone -Isrc/include -static -no-pie \
-		-Wl,-T,src/user/thirdparty/musl/opensillicon/linker.ld -Wl,--build-id=none $(filter %.c,$^) -o $@
+		-Wl,-T,src/user/thirdparty/musl/fossa64/linker.ld -Wl,--build-id=none $(filter %.c,$^) -o $@
 
 .PHONY: check-pcc-seal check-pcc-services check-pcc-init
 check-pcc-seal check-pcc-services check-pcc-init: check-ovmf $(BUILD_DIR)/kernel.elf \

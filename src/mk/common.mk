@@ -29,7 +29,7 @@ LIBFONTENC_ARCHIVE := $(LIBFONTENC_BUILD_DIR)/libfontenc.a
 LIBXFONT_ARCHIVE := $(LIBXFONT_BUILD_DIR)/libXfont.a
 LIBC_CFLAGS := -D_GNU_SOURCE= -std=c11 -O2 -ffreestanding -fno-builtin -fno-stack-protector \
 	-fPIC -m64 -mno-red-zone \
-	-Wall -Wextra -Werror -nostdinc -Isrc/include -isystem src/build/musl/sysroot/include -Isrc/user/thirdparty/musl/opensillicon/overlay \
+	-Wall -Wextra -Werror -nostdinc -Isrc/include -isystem src/build/musl/sysroot/include -Isrc/user/thirdparty/musl/fossa64/overlay \
 	-isystem $(shell $(CC) -print-file-name=include)
 
 KERNEL_CFLAGS := -std=c11 -O2 -g -ffreestanding -fno-stack-protector \

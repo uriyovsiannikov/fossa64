@@ -58,20 +58,20 @@ def incoming_connect():
 threads=[threading.Thread(target=incoming_connect,daemon=True),threading.Thread(target=tcp_echo,daemon=True),threading.Thread(target=udp_echo,daemon=True)]
 for thread in threads: thread.start()
 link = ["-DMUSL_CHECK_SHARED"] if os.environ.get("MUSL_CHECK_SHARED") == "1" else [
-    '-static', '-no-pie', '-Wl,-T,src/user/thirdparty/musl/opensillicon/linker.ld']
+    '-static', '-no-pie', '-Wl,-T,src/user/thirdparty/musl/fossa64/linker.ld']
 policy=p/'pcc-probe.psc'
 fixture=p/'pcc-probe.elf'
 run('python3','src/tools/packers/pcc.py','--syscalls',Path(__file__).with_name('check_pcc.filter'),policy)
 run('src/build/musl/sysroot/bin/musl-gcc','-O2','-Isrc/include',*link,'-Wl,--build-id=none',
     '-DPCC_POLICY="'+str(policy)+'"','src/user/pcc/note.S',
-    'src/user/thirdparty/musl/opensillicon/check_pcc_elf.c','-o',fixture)
+    'src/user/thirdparty/musl/fossa64/check_pcc_elf.c','-o',fixture)
 offset=fixture.read_bytes().index(policy.read_bytes())
 run('src/build/musl/sysroot/bin/musl-gcc','-O2','-fno-stack-protector','-mno-red-zone',
     '-Isrc/include','-Isrc/build/nano/ncurses/include',*link,
     '-DMUSL_PCC_OFFSET='+str(offset),
     '-DMUSL_TEST_TCP_PORT='+str(tcp.getsockname()[1]),
     '-DMUSL_TEST_TCP_REFUSED_PORT='+str(refused.getsockname()[1]),'-DMUSL_TEST_UDP_PORT='+str(udp.getsockname()[1]),
-    '-Wl,--build-id=none','src/user/thirdparty/musl/opensillicon/check.c',
+    '-Wl,--build-id=none','src/user/thirdparty/musl/fossa64/check.c',
     'src/build/nano/ncurses/lib/libncurses.a','-o',p/'check.elf')
 run('python3','src/tools/packers/mksilliconfs.py',p/'root.img','--inodes','1024','--reserve-mib','32','--size-from',p/'check.elf',fixture)
 run('src/build/populate_root',p/'root.img',str(p/'check.elf'),'src/build/shell.elf','--runtime',

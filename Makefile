@@ -74,7 +74,7 @@ run-gui: check-ovmf iso
 clean:
 	rm -rf $(BUILD_DIR)
 
-include src/user/thirdparty/musl/opensillicon/Makefile
+include src/user/thirdparty/musl/fossa64/Makefile
 
 .PHONY: nvme-check
 nvme-check: check-ovmf iso $(ROOT_IMAGE)
@@ -127,7 +127,7 @@ WESTON_CLIENTS := $(WESTON_DIR)/weston-terminal $(WESTON_DIR)/weston-desktop-she
 weston: $(WESTON_BIN) $(WESTON_CLIENTS)
 
 $(WESTON_BIN) $(WESTON_CLIENTS) &: $(X11_PREFIX)/lib/libfreetype.a $(LIBC_ARCHIVE) $(wildcard src/user/weston/* src/user/weston/clients/*) \
-		src/user/thirdparty/musl/opensillicon/linker.ld
+		src/user/thirdparty/musl/fossa64/linker.ld
 	bash src/user/weston/build.sh
 
 WESTON_FONTS := src/tools/pkg/repo/_src/twm/fonts/truetype/liberation

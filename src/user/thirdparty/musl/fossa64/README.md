@@ -56,7 +56,7 @@ application compatibility. ncurses dependencies are configured and rebuilt
 when the compiler flags or libc archive change, rather than reusing old objects.
 
 The compiler defaults to dynamic PIE. Compile static recovery programs using `src/build/musl/sysroot/bin/musl-gcc`,
-`-static -no-pie -mno-red-zone -Wl,-T,src/user/thirdparty/musl/opensillicon/linker.ld`.
+`-static -no-pie -mno-red-zone -Wl,-T,src/user/thirdparty/musl/fossa64/linker.ld`.
 The linker script includes constructor arrays and TLS segments.
 
 `build.sh` copies pristine upstream source into the build directory and applies

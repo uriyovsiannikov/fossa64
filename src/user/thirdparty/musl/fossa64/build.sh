@@ -3,12 +3,12 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../../../../.." && pwd)
 build="$root/src/build/musl"
 source="$root/src/user/thirdparty/musl"
-port="$root/src/user/thirdparty/musl/opensillicon"
+port="$root/src/user/thirdparty/musl/fossa64"
 mkdir -p "$build/source" "$build/obj"
 exec 9>"$build/.build.lock"
 flock 9
 # Preserve timestamps so repeated builds remain incremental.
-tar -C "$source" --exclude=./opensillicon -cf - . | tar -C "$build/source" -xf -
+tar -C "$source" --exclude=./fossa64 -cf - . | tar -C "$build/source" -xf -
 # In shared libc _DYNAMIC belongs to libc, not the main TLS image.
 sed -i 's/if (phdr->p_type == PT_DYNAMIC/if (!aux[AT_BASE] \&\& phdr->p_type == PT_DYNAMIC/' "$build/source/src/env/__init_tls.c"
 cp -p "$port/include/sys/icmp.h" "$build/source/include/sys/icmp.h"
@@ -50,11 +50,11 @@ if [ ! -f config.mak ] || [ "$port/build.sh" -nt config.mak ]; then
 fi
 # Upstream musl does not track headers outside its source tree. The native
 # adapters must be recompiled when their shared kernel ABI changes.
-cat > opensillicon-abi.mk <<EOF
+cat > fossa64-abi.mk <<EOF
 \$(ALL_OBJS) \$(AOBJS): config.mak
 obj/src/mman/shm_open.lo obj/src/conf/sysconf.lo obj/src/network/sendmmsg.lo obj/src/network/recvmmsg.lo obj/src/misc/openpty.lo obj/src/misc/opensillicon.lo obj/src/misc/thread.lo obj/src/misc/network.lo obj/src/misc/sysctl.lo obj/src/misc/uname.lo obj/src/misc/getrlimit.lo obj/src/misc/icmp_echo.lo obj/src/misc/native_control.lo obj/src/thread/x86_64/__unmapself.lo obj/src/network/resolvconf.lo: $(printf '%s ' "$root"/src/include/abi/*.h)
 EOF
-make -f Makefile -f opensillicon-abi.mk -j"${JOBS:-4}" > build.log 2>&1 || { tail -60 build.log; exit 1; }
+make -f Makefile -f fossa64-abi.mk -j"${JOBS:-4}" > build.log 2>&1 || { tail -60 build.log; exit 1; }
 make install > install.log 2>&1
 # Keep the cross compiler's startup files, but use the native ELF ABI.
 sed -i \

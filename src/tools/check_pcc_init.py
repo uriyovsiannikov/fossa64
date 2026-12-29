@@ -10,7 +10,7 @@ from check_pcc_net import guest, wait_for
 from packers.pcc import assemble_syscalls
 from pcc_guest import BUILD, package, prepare, run
 
-PORT = Path("src/user/thirdparty/musl/opensillicon")
+PORT = Path("src/user/thirdparty/musl/fossa64")
 
 
 def replace_once(path, old, new):

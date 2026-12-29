@@ -8,7 +8,7 @@ DYNAMIC_FLAGS := $(shell cat src/mk/dynamic.flags) -pie
 $(DYNAMIC_CRT): $(LIBC_ARCHIVE)
 	@test -f $@
 
-$(RTLD): src/user/rtld/start.S src/user/rtld/rtld.c src/user/thirdparty/musl/opensillicon/overlay/raw.s $(LIBC_ARCHIVE) src/user/Makefile
+$(RTLD): src/user/rtld/start.S src/user/rtld/rtld.c src/user/thirdparty/musl/fossa64/overlay/raw.s $(LIBC_ARCHIVE) src/user/Makefile
 	$(CC) $(LIBC_CFLAGS) -fPIC -fvisibility=hidden -nostdlib -pie \
 		-Wl,--no-dynamic-linker,-z,defs,-z,noexecstack,--build-id=none \
 		$(filter %.c %.S %.s,$^) -o $@
