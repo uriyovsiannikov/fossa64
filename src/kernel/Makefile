@@ -117,8 +117,8 @@ $(BUILD_DIR)/heap.o: src/kernel/mm/heap.c src/include/kernel/heap.h \
 		src/include/kernel/spinlock.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/log.o: src/kernel/core/log/log.c src/include/kernel/log.h src/include/kernel/tty.h \
-		src/include/kernel/framebuffer.h | $(BUILD_DIR)
+$(BUILD_DIR)/log.o: src/kernel/core/log/log.c src/include/kernel/log.h src/include/kernel/fd.h \
+		src/include/kernel/framebuffer.h src/include/kernel/spinlock.h src/include/kernel/vfs.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/fd.o: src/kernel/proc/fd.c src/include/kernel/fd.h src/include/kernel/log.h \
