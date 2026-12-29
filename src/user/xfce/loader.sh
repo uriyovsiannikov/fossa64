@@ -9,6 +9,7 @@ mkdir -p runtime/source runtime/obj
 cp -a ../musl/source/. runtime/source/
 cd runtime
 patch --batch -d source -p1 < "$port/loader.patch"
+patch --batch -d source -p1 < "$port/desktop.patch"
 cd obj
 CC="${CC:-gcc}" CFLAGS="-DFOSSA64 -O2 -mno-red-zone -fno-stack-protector -I$root/src/include" \
     ../source/configure --target=x86_64 --disable-static >configure.log
