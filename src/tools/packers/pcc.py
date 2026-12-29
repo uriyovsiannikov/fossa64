@@ -72,12 +72,54 @@ def assemble(source):
     )
 
 
+def native_object(proof):
+    """Produce the fixed-layout x86-64 ET_REL accepted by the PCC loader."""
+    text = bytearray()
+    for pc, (op, value, arg, target, _, _) in enumerate(
+            struct.iter_unpack("<BBHBBH", proof[4:])):
+        # A logical instruction occupies one 16-byte basic block. Branches
+        # end at the next block boundary, including on backward edges.
+        displacement = (target - pc - 1) * 16
+        if op in (0, 1):
+            block = struct.pack("<BI", 0xB8, op) + b"\xc3" + b"\xcc" * 10
+        elif op == 2:
+            # nop x3; cmp rsi, imm32; jb target
+            block = b"\x90\x90\x90\x48\x81\xfe" + struct.pack("<I", arg)
+            block += b"\x0f\x82" + struct.pack("<i", displacement)
+        elif op == 3:
+            # lfence; cmp byte ptr [rdi + disp32], imm8; je target
+            block = b"\x0f\xae\xe8\x80\xbf" + struct.pack("<IB", arg, value)
+            block += b"\x0f\x84" + struct.pack("<i", displacement)
+        else:
+            raise ValueError(f"pc {pc}: unsupported native opcode")
+        text.extend(block)
+
+    names = b"\0.shstrtab\0.text\0.pcc\0"
+    ident = b"\x7fELF\x02\x01\x01"
+    header = struct.pack("<16sHHIQQQIHHHHHH", ident, 1, 62, 1, 0, 0, 64,
+                         0, 64, 0, 0, 64, 4, 1)
+
+    def section(name, kind, flags, offset, size, alignment):
+        return struct.pack("<IIQQQQIIQQ", names.index(name), kind, flags, 0,
+                           offset, size, 0, 0, alignment, 0)
+
+    return b"".join([
+        header, bytes(64),
+        section(b".shstrtab", 3, 0, 320, len(names), 1),
+        section(b".text", 1, 6, 352, len(text), 16),
+        section(b".pcc", 1, 0, 352 + len(text), len(proof), 1),
+        names.ljust(32, b"\0"), text, proof,
+    ])
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--native", action="store_true", help="emit an x86-64 PCC object")
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     try:
-        args.output.write_bytes(assemble(args.source.read_text()))
+        proof = assemble(args.source.read_text())
+        args.output.write_bytes(native_object(proof) if args.native else proof)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
