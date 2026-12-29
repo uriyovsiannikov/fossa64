@@ -120,12 +120,12 @@ read_disks(struct disk_choice disks[STORAGE_DISK_COUNT])
 }
 
 static int
-choose_disk(char path[32], bool dual)
+choose_disk(char path[32])
 {
 	struct disk_choice disks[STORAGE_DISK_COUNT] = {0};
 	size_t count = read_disks(disks);
 	if (ui_active()) {
-		int selected = ui_choose_disk(disks, count, dual);
+		int selected = ui_choose_disk(disks, count);
 		if (selected == UI_DISK_CANCELLED)
 			return 1;
 		if (selected < 0)
@@ -339,7 +339,7 @@ main(int argc, char **argv)
 	else
 		note("Whole disk: all data on the selected disk will be replaced.\n");
 	char answer[128], path[32];
-	int selection = preview ? disk_path(argv[2], path) : choose_disk(path, dual);
+	int selection = preview ? disk_path(argv[2], path) : choose_disk(path);
 	if (selection) {
 		bool terminal_error = ui_active() && selection < 0;
 		ui_close();
@@ -467,7 +467,7 @@ main(int argc, char **argv)
 		snprintf(confirmation, sizeof(confirmation), "ERASE %s", path);
 	int confirmed;
 	if (ui_active()) {
-		confirmed = ui_confirm(confirmation, dual);
+		confirmed = ui_confirm(confirmation, dual ? PREPARED : ERASE);
 	} else {
 		note("To confirm, type: %s\nConfirmation: ", confirmation);
 		confirmed = !line(answer, sizeof(answer)) && !strcmp(answer, confirmation);

@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include "ui.h"
+#include "dual.h"
 
 #define MESSAGE_ROWS 8
 #define MESSAGE_WIDTH 256
@@ -27,7 +28,7 @@ ui_open(void)
 	if (!screen)
 		return false;
 	if (cbreak() == ERR || noecho() == ERR ||
-	    keypad(stdscr, TRUE) == ERR || LINES < 16 || COLS < 44) {
+	    keypad(stdscr, TRUE) == ERR || LINES < 22 || COLS < 68) {
 		ui_close();
 		return false;
 	}
@@ -36,6 +37,11 @@ ui_open(void)
 	define_key("\033[B", KEY_DOWN);
 	define_key("\033[C", KEY_RIGHT);
 	define_key("\033[D", KEY_LEFT);
+	if (has_colors() && start_color() == OK) {
+		init_pair(1, COLOR_BLACK, COLOR_CYAN);
+		init_pair(2, COLOR_CYAN, COLOR_BLACK);
+		init_pair(3, COLOR_YELLOW, COLOR_BLACK);
+	}
 	curs_set(0);
 	return true;
 }
@@ -66,12 +72,16 @@ static void
 frame(const char *title)
 {
 	erase();
-	attron(A_REVERSE);
-	mvaddnstr(0, 0, " Fossa64 Installer ", COLS - 1);
-	attroff(A_REVERSE);
-	attron(A_BOLD);
+	int bar = has_colors() ? COLOR_PAIR(1) : A_REVERSE;
+	attron(bar | A_BOLD);
+	mvhline(0, 0, ' ', COLS);
+	mvaddstr(0, 2, "Fossa64    /    System installer");
+	mvaddstr(0, COLS - 13, "UEFI + GPT");
+	attroff(bar | A_BOLD);
+	attron(A_BOLD | COLOR_PAIR(2));
 	row(2, title);
-	attroff(A_BOLD);
+	attroff(A_BOLD | COLOR_PAIR(2));
+	mvhline(LINES - 3, 2, ACS_HLINE, COLS - 4);
 }
 
 static int
@@ -98,13 +108,14 @@ enter(int key)
 }
 
 int
-ui_choose_disk(const struct disk_choice *disks, size_t count, bool dual)
+ui_choose_disk(const struct disk_choice *disks, size_t count)
 {
 	size_t selected = 0;
 	for (;;) {
-		frame(dual ? "Dual boot: select prepared disk" : "Erase entire disk: select target");
+		frame("1 / 4    Choose a disk");
+		row(4, "Select a disk to scan its partitions and EFI boot loaders.");
 		if (!count)
-			row(4, "No SATA or NVMe disks available.");
+			row(6, "No SATA or NVMe disks available.");
 		for (size_t i = 0; i < count; i++) {
 			char label[128];
 			snprintf(label, sizeof(label), "%s  %llu MiB  %s%s",
@@ -112,7 +123,7 @@ ui_choose_disk(const struct disk_choice *disks, size_t count, bool dual)
 			    disks[i].writable ? "" : "[IN USE]  ", disks[i].model);
 			if (i == selected)
 				attron(A_REVERSE);
-			row(4 + (int)i, label);
+			row(6 + (int)i, label);
 			attroff(A_REVERSE);
 		}
 		if (count) {
@@ -122,9 +133,9 @@ ui_choose_disk(const struct disk_choice *disks, size_t count, bool dual)
 			    "unavailable");
 			row(LINES - 4, serial);
 			if (!disks[selected].writable)
-				row(LINES - 3, "Disk or partition is mounted.");
+				row(LINES - 5, "Disk or partition is mounted.");
 		}
-		row(LINES - 2, "Up/Down: select   Enter: review   Esc/Q: exit");
+		row(LINES - 2, "Up/Down: select   Enter: inspect   Esc/Q: exit");
 		refresh();
 
 		int key = read_key();
@@ -138,6 +149,86 @@ ui_choose_disk(const struct disk_choice *disks, size_t count, bool dual)
 			selected++;
 		if (enter(key) && count && disks[selected].writable)
 			return (int)selected;
+	}
+}
+
+static void
+option(int y, int selected, const char *label)
+{
+	if (selected)
+		attron(A_REVERSE | A_BOLD);
+	row(y, label);
+	if (selected)
+		attroff(A_REVERSE | A_BOLD);
+}
+
+int
+ui_layout(const struct install_options *o)
+{
+	const struct dual_targets *t = o->targets;
+	unsigned scroll = 0, total = t->count + t->menu.count;
+	int erase_disk = 0;
+	for (;;) {
+		char text[320];
+		frame("2 / 4    Installation method");
+		snprintf(text, sizeof(text), "%s    %u partitions    %u EFI loaders%s",
+		    o->disk, t->count, t->menu.count, t->menu.truncated ? " (limited)" : "");
+		row(4, text);
+		int rows = LINES - 17;
+		if (!total)
+			row(6, "No readable GPT entries. This does not mean the disk is empty.");
+		for (int i = 0; i < rows && i + scroll < total; i++) {
+			unsigned n = scroll + i;
+			if (n < t->menu.count) {
+				const struct esp_entry *e = &t->menu.entries[n];
+				const char *name = esp_loader_name(e->path);
+				snprintf(text, sizeof(text), "  EFI   %-23s  %s",
+				    name ? name : e->rank == 4 ? "Linux kernel" : "UEFI loader", e->path);
+			} else {
+				const struct partition_row *part = &t->rows[n - t->menu.count];
+				snprintf(text, sizeof(text), "  p%-3u  %-23s  %llu MiB",
+				    part->number, part->kind, (unsigned long long)part->mib);
+			}
+			row(6 + i, text);
+		}
+		if (total > (unsigned)rows)
+			row(LINES - 11, "PgUp / PgDn or [ ] to scroll");
+		option(LINES - 10, !erase_disk, "  Install alongside    Keep existing systems  ");
+		if (o->alongside) {
+			snprintf(text, sizeof(text), "  %s: %llu MiB EFI + %llu MiB Fossa64",
+			    o->alongside == FREE_SPACE ? "Create in free space" : "Format prepared pair",
+			    o->esp_mib, o->root_mib);
+			row(LINES - 9, text);
+			if (o->alongside == FREE_SPACE) {
+				snprintf(text, sizeof(text), "  Starts at %llu MiB. No partitions will be resized.", o->start_mib);
+				row(LINES - 8, text);
+			} else
+				row(LINES - 8, "  Verify both targets before formatting. Other partitions stay.");
+		} else {
+			row(LINES - 9, o->reason);
+			row(LINES - 8, "  Free space inside a filesystem is not unallocated space.");
+		}
+		option(LINES - 6, erase_disk, "  Erase disk           Replace all partitions  ");
+		attron(COLOR_PAIR(3));
+		row(LINES - 5, "  Permanently deletes all systems and data on this disk.");
+		attroff(COLOR_PAIR(3));
+		row(LINES - 2, "Up/Down: choose   Enter: review   Esc: back");
+		refresh();
+		int key = read_key();
+		if (key == ERR)
+			return -errno;
+		if (key == 27 || key == 'q')
+			return BACK;
+		if (key == KEY_UP)
+			erase_disk = 0;
+		if (key == KEY_DOWN)
+			erase_disk = 1;
+		if ((key == KEY_NPAGE || key == ']') && scroll + rows < total)
+			scroll++;
+		if ((key == KEY_PPAGE || key == '[') && scroll)
+			scroll--;
+		if (enter(key) && (erase_disk || o->alongside))
+			return erase_disk ? ERASE : o->alongside;
 	}
 }
 
@@ -191,7 +282,14 @@ ui_progress(const char *label, size_t done, size_t total)
 	progress_label = label;
 	progress_done = done;
 	progress_total = total;
-	status("Installing system");
+	status("4 / 4    Installing Fossa64");
+	if (total) {
+		int width = COLS - 6;
+		mvhline(LINES - 6, 3, '-', width);
+		attron(COLOR_PAIR(2) | A_BOLD);
+		mvhline(LINES - 6, 3, '=', (int)(done * width / total));
+		attroff(COLOR_PAIR(2) | A_BOLD);
+	}
 	refresh();
 }
 
@@ -202,7 +300,7 @@ ui_clear_progress(void)
 }
 
 int
-ui_confirm(const char *phrase, bool dual)
+ui_confirm(const char *phrase, enum install_mode mode)
 {
 	char answer[64] = {0}, prompt[96];
 	size_t length = 0, overflow = 0;
@@ -210,13 +308,14 @@ ui_confirm(const char *phrase, bool dual)
 	curs_set(1);
 	int confirmed = 0;
 	for (;;) {
-		status(dual ? "Confirm partition formatting" : "Confirm disk erasure");
-		row(3, dual ? "Only the two listed partitions will be erased." :
+		status("3 / 4    Review changes");
+		row(3, mode == FREE_SPACE ? "Add two partitions in unallocated space. Keep existing ones." :
+		    mode == PREPARED ? "Only the two listed partitions will be erased." :
 		    "All partitions on this disk will be replaced.");
-		row(LINES - 4, prompt);
+		row(LINES - 6, prompt);
 		row(LINES - 2, "Enter: confirm   Esc: cancel");
-		row(LINES - 3, answer);
-		move(LINES - 3, length < (size_t)(COLS - 4) ?
+		row(LINES - 5, answer);
+		move(LINES - 5, length < (size_t)(COLS - 4) ?
 		    2 + (int)length : COLS - 2);
 		refresh();
 		int key = read_key();
@@ -254,7 +353,7 @@ ui_reboot(void)
 	flushinp();
 	for (;;) {
 		status("Installation complete");
-		row(LINES - 3, reboot ? "  Return to console    [ Reboot ]" :
+		row(LINES - 5, reboot ? "  Return to console    [ Reboot ]" :
 		    "[ Return to console ]   Reboot");
 		row(LINES - 2, "Left/Right: select   Enter: accept   Esc: exit");
 		refresh();

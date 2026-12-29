@@ -268,7 +268,7 @@ $(BUILD_DIR)/scinstall/scinstall.o: src/user/scinstall/scinstall.c src/user/scin
 	mkdir -p $(@D)
 	$(CC) $(LIBC_CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/scinstall/ui.o: src/user/scinstall/ui.c src/user/scinstall/ui.h $(NCURSES_ARCHIVE)
+$(BUILD_DIR)/scinstall/ui.o: src/user/scinstall/ui.c src/user/scinstall/ui.h src/user/scinstall/dual.h src/user/storage/storage.h $(NCURSES_ARCHIVE)
 	mkdir -p $(@D)
 	$(CC) $(LIBC_CFLAGS) -I$(NCURSES_DIR)/include -c $< -o $@
 
