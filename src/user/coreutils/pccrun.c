@@ -1,8 +1,10 @@
 #include <errno.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/opensillicon.h>
+#include <sys/sysctl.h>
 #include <unistd.h>
 
 static const char *const names[256] = {
@@ -69,11 +71,39 @@ read_policy(struct certificate *cert, const char *path)
 	return size;
 }
 
+static int
+status(void)
+{
+	struct os_pcc_status info;
+	size_t length = sizeof(info);
+	if (sysctlbyname("kern.pcc", &info, &length, NULL, 0) < 0) {
+		perror("pccrun: kern.pcc");
+		return 1;
+	}
+	if (length != sizeof(info) || info.version != OS_PCC_STATUS_VERSION) {
+		fputs("pccrun: unsupported kern.pcc format\n", stderr);
+		return 1;
+	}
+	printf("pcc syscalls=%s denied_calls=%" PRIu64 " blocked=",
+	    info.active ? "restricted" : "off", info.denied_calls);
+	int listed = 0;
+	for (unsigned int i = 0; i < 256; i++) {
+		if (!names[i] || (info.allowed[i / 64] & (1ULL << (i % 64))))
+			continue;
+		printf("%s%s", listed ? "," : "", names[i]);
+		listed = 1;
+	}
+	puts(listed ? "" : "none");
+	return fflush(stdout) == EOF;
+}
+
 int
 main(int argc, char **argv)
 {
 	struct certificate cert;
 	size_t size;
+	if (argc == 2 && !strcmp(argv[1], "-s"))
+		return status();
 	if (argc == 2 && !strcmp(argv[1], "-l")) {
 		for (unsigned int i = 0; i < 256; i++)
 			if (names[i])
@@ -85,7 +115,7 @@ main(int argc, char **argv)
 	else if (argc >= 4 && !strcmp(argv[1], "-f"))
 		size = read_policy(&cert, argv[2]);
 	else {
-		fputs("usage: pccrun -l | pccrun (-d name[,name...] | -f file.psc) command [args...]\n",
+		fputs("usage: pccrun -l | pccrun -s | pccrun (-d name[,name...] | -f file.psc) command [args...]\n",
 		    stderr);
 		return 2;
 	}
