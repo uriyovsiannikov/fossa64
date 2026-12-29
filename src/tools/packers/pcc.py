@@ -1,6 +1,7 @@
-"""Assemble an Ethernet filter and supply a checkable proof for each PC."""
+"""Assemble a proof-carrying Ethernet or syscall filter."""
 import argparse
 from pathlib import Path
+import re
 import struct
 
 
@@ -97,8 +98,38 @@ def assemble(source, ipv4_arp=False):
     return bytes(proof)
 
 
+def assemble_syscalls(source):
+    registry = Path(__file__).resolve().parents[2] / "include/abi/syscall_list.h"
+    ids = {name: int(number) for name, number in
+           re.findall(r"OS_SYSCALL\(SYSCALL_(\w+),\s*(\d+)\)", registry.read_text())}
+    lines = []
+    for line in source.splitlines():
+        words = line.partition("#")[0].split()
+        pos = 1 if words and words[0].endswith(":") else 0
+        if words[pos:pos + 1] == ["syscall"]:
+            if len(words) != pos + 3 or words[pos + 1].upper() not in ids:
+                raise ValueError(f"invalid syscall comparison: {line}")
+            words[pos:pos + 2] = ["eq", "0", str(ids[words[pos + 1].upper()])]
+        lines.append(" ".join(words))
+    proof = assemble("\n".join(lines))
+    code = list(struct.iter_unpack("<BBHBBH", proof[4:]))
+    for required in ("EXIT", "EXIT_GROUP", "SIGRETURN"):
+        pc = 0
+        while True:
+            op, value, arg, target, _, _ = code[pc]
+            if op == 0:
+                raise ValueError(f"policy denies mandatory syscall {required}")
+            if op == 1:
+                break
+            take = 1 < arg if op == 2 else ids[required] == value
+            pc = target if take else pc + 1
+    return b"PSC\x01" + proof[4:]
+
+
 def native_object(proof):
     """Produce the fixed-layout x86-64 ET_REL accepted by the PCC loader."""
+    if proof[:4] not in (b"PCC\x01", b"PCC\x02"):
+        raise ValueError("native objects require an Ethernet program")
     text = bytearray()
     layout = "<BBHBBHx" if proof[3] == 2 else "<BBHBBH"
     for pc, (op, value, arg, target, _, _) in enumerate(struct.iter_unpack(layout, proof[4:])):
@@ -139,14 +170,18 @@ def native_object(proof):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--syscalls", action="store_true", help="emit a PSC v1 syscall filter")
     parser.add_argument("--native", action="store_true", help="emit an x86-64 PCC object")
     parser.add_argument("--ipv4-arp", action="store_true",
                         help="also prove that accept implies an IPv4 or ARP EtherType")
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
+    if args.syscalls and (args.native or args.ipv4_arp):
+        parser.error("--syscalls cannot be combined with Ethernet options")
     try:
-        proof = assemble(args.source.read_text(), args.ipv4_arp)
+        source = args.source.read_text()
+        proof = assemble_syscalls(source) if args.syscalls else assemble(source, args.ipv4_arp)
         args.output.write_bytes(native_object(proof) if args.native else proof)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
