@@ -146,6 +146,18 @@ $(BUILD_DIR)/keyboard.o: src/kernel/tty/ctrl/keyboard.c \
 		src/include/arch/x86_64/ps2_keyboard.h src/include/kernel/terminal.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
 
+# The existing vendored PNG decoder and zlib are host-only build tools.
+LOGO_SPNG := src/tools/pkg/repo/_src/twm/deps/libjpeg-turbo/src/spng
+$(BUILD_DIR)/mklogo: src/tools/packers/mklogo.c $(LOGO_SPNG)/spng.c \
+		$(LOGO_SPNG)/spng.h $(wildcard $(LOGO_SPNG)/zlib/*.[ch]) | $(BUILD_DIR)
+	$(CC) -std=c11 -O2 -DSPNG_STATIC -I$(LOGO_SPNG) -I$(LOGO_SPNG)/zlib \
+		$(filter %.c,$^) -o $@
+
+$(BUILD_DIR)/fossa64_logo.h: other/logo.png $(BUILD_DIR)/mklogo
+	@set -eu; tmp=$$(mktemp '$@.tmp.XXXXXX'); \
+	trap 'rm -f "$$tmp"' EXIT HUP INT TERM; \
+	$(BUILD_DIR)/mklogo "$<" > "$$tmp"; mv -f "$$tmp" '$@'
+
 $(BUILD_DIR)/framebuffer.o: src/kernel/tty/fb/framebuffer.c \
 		src/include/kernel/framebuffer.h src/include/kernel/terminal.h \
 		src/kernel/tty/font/font.h | $(BUILD_DIR)
