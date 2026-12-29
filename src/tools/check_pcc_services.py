@@ -30,7 +30,8 @@ def check(qemu, cpu, firmware, probe, root):
     print("PCC services: UID/GID drop, argument guards, restarts and reload rollback passed")
 
 
-def check_contract(qemu, cpu, firmware, root, name, executable, required, valid):
+def check_contract(qemu, cpu, firmware, root, name, executable, required, valid,
+                   launcher_source=None):
     root = root / name
     root.mkdir()
     worker = root / "reader.conf"
@@ -39,9 +40,9 @@ def check_contract(qemu, cpu, firmware, root, name, executable, required, valid)
     # Install order matters. This independent filter blocks later requests
     # for exec contracts, including those from an untrusted executable.
     launcher = root / "launcher.psc"
-    launcher.write_bytes(assemble_syscalls(
+    launcher.write_bytes(assemble_syscalls(launcher_source or
         "short 1 deny\nsyscall pcc_require_exec deny\nsyscall pcc_check_exec deny\n"
-        "accept\ndeny: drop"))
+        "syscall pcc_check_launch deny\naccept\ndeny: drop"))
     contract = root / "contract.psc"
     contract.write_bytes(assemble_syscalls(required))
     iso = prepare(root, BUILD / "init.elf", files=[
@@ -67,3 +68,15 @@ if __name__ == "__main__":
                      ("missing", "cat.elf", flags, False),
                      ("weaker", "pcccat.elf", deny, False)):
             check_contract(*sys.argv[1:4], Path(work), *case)
+        # All three calls survive the reader note. It adds one openat guard,
+        # so the first launcher exactly fills the table and the next exceeds it.
+        for count in (15, 16):
+            source = ("short 49 deny\nsyscall readv full\nsyscall writev full\n"
+                      "syscall munmap partial\naccept\nfull: " +
+                      "require 5 1 0 deny\nrequire 4 1 0 deny\n")
+            source += ("require 3 1 0 deny\n" if count == 15 else "")
+            source += "partial: " + "".join(
+                f"require {i} 1 0 deny\n" for i in range(count - 12))
+            source += "accept\ndeny: drop"
+            check_contract(*sys.argv[1:4], Path(work), f"guards-{count}+1",
+                           "pcccat.elf", flags, count == 15, source)
