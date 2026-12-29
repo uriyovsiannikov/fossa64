@@ -131,7 +131,8 @@ def boot(disk, work, qemu, ovmf, iso, variables, mode, before_select=None, befor
 
         try:
             if mode == "installed":
-                wait_for(b"Initializing init", 90)
+                wait_for(b"Welcome to Fossa64!", 90)
+                wait_for(b"Initializing init")
                 return
             wait_for(b"BdsDxe: starting")
             time.sleep(2)
@@ -188,6 +189,8 @@ if __name__ == "__main__":
             raise RuntimeError("data outside selected partitions changed")
         config = run("mtype", "-i", f"{disk}@@{parts[2]['start'] * 512}",
                      "::/EFI/BOOT/limine.conf")
+        if b"/Fossa64" not in config.splitlines():
+            raise RuntimeError("installed EFI menu is missing the Fossa64 entry")
         if b"root=partuuid=" + parts[3]["uuid"].lower().encode() not in config.lower():
             raise RuntimeError("wrong installed root PARTUUID")
         if kernel:
