@@ -276,3 +276,60 @@ gpt_space_plan(const struct storage_io *io, struct gpt_space *space)
 		l->root_sectors = 65536 * align;
 	return 0;
 }
+
+int
+gpt_space_apply(const struct storage_io *io, const struct gpt_space *approved,
+    const uint8_t ids[32])
+{
+	if (!io || !io->write || !io->flush || !approved || !ids ||
+	    !memcmp(ids, ids + 16, 16))
+		return -EINVAL;
+	struct gpt_space *now = malloc(sizeof(*now));
+	if (!now)
+		return -ENOMEM;
+	int error = gpt_space_plan(io, now);
+	if (!error && memcmp(now, approved, sizeof(*now)))
+		error = -EAGAIN;
+	if (error)
+		goto out;
+	for (unsigned i = 0; i < 32; i += 16) {
+		if (!memcmp(ids + i, now->disk_id, 16)) {
+			error = -EINVAL;
+			goto out;
+		}
+		/* Empty slots also exclude the all-zero UUID. */
+		for (unsigned j = 0; j < 128; j++)
+			if (!memcmp(ids + i, now->entries + j * 128 + 16, 16)) {
+				error = -EINVAL;
+				goto out;
+			}
+	}
+	const struct gpt_layout *l = &now->layout;
+	entry(now->entries + (now->esp_number - 1) * 128, esp_type, ids,
+	    l->esp_first, l->esp_sectors, "Fossa64 EFI");
+	entry(now->entries + (now->root_number - 1) * 128, sfs_type, ids + 16,
+	    l->root_first, l->root_sectors, "Fossa64");
+	uint32_t crc = storage_crc32(now->entries, TABLE_BYTES);
+	/* Make the backup durable and verify it before touching the primary.
+	 * Never rewrite the protective MBR or an existing partition. */
+	for (int backup = 1; backup >= 0; backup--) {
+		uint8_t block[4096];
+		header(block, io, l, now->disk_id, crc, backup);
+		uint64_t table = read_lba(block + 72) * io->sector;
+		uint64_t offset = read_lba(block + 24) * io->sector;
+		error = io->write(io->context, table, now->entries, TABLE_BYTES);
+		if (!error)
+			error = io->write(io->context, offset, block, io->sector);
+		if (!error)
+			error = io->flush(io->context);
+		if (!error)
+			error = verify(io, table, now->entries, TABLE_BYTES);
+		if (!error)
+			error = verify(io, offset, block, io->sector);
+		if (error)
+			break;
+	}
+out:
+	free(now);
+	return error;
+}
