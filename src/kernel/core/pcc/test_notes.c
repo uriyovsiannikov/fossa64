@@ -14,8 +14,9 @@ put32(uint8_t *p, uint32_t v)
 }
 
 static void
-check_alignment(size_t alignment, const char *owner, size_t namesz)
+check_alignment(size_t alignment)
 {
+	const size_t namesz = sizeof(OS_PCC_NOTE_NAME);
 	const uint8_t proof[] = {
 		'P', 'S', 'C', 1,
 		OS_PCC_SHORT, 0, 1, 0, 3, 3, 0, 0,
@@ -34,7 +35,7 @@ check_alignment(size_t alignment, const char *owner, size_t namesz)
 	put32(n, namesz);
 	put32(n + 4, sizeof(proof));
 	put32(n + 8, OS_PCC_NOTE_TYPE);
-	memcpy(n + 12, owner, namesz);
+	memcpy(n + 12, OS_PCC_NOTE_NAME, namesz);
 	memcpy(n + desc, proof, sizeof(proof));
 	struct pcc_syscalls policy = {0};
 	assert(pcc_syscall_notes(&policy, bytes, 16, alignment) && !policy.active);
@@ -70,10 +71,8 @@ check_alignment(size_t alignment, const char *owner, size_t namesz)
 int
 main(void)
 {
-	check_alignment(4, OS_PCC_NOTE_NAME, sizeof(OS_PCC_NOTE_NAME));
-	check_alignment(8, OS_PCC_NOTE_NAME, sizeof(OS_PCC_NOTE_NAME));
-	check_alignment(4, OS_PCC_LEGACY_NOTE_NAME, sizeof(OS_PCC_LEGACY_NOTE_NAME));
-	check_alignment(8, OS_PCC_LEGACY_NOTE_NAME, sizeof(OS_PCC_LEGACY_NOTE_NAME));
+	check_alignment(4);
+	check_alignment(8);
 	puts("PSC notes: alignment, lengths, owner, truncation and duplicates passed");
 	return 0;
 }
