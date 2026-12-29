@@ -320,7 +320,8 @@ smp_ap_entry(struct limine_mp_info *info)
 	}
 	__atomic_store_n(&cpu->stage, SMP_CPU_STAGE_AP_ENTERED, __ATOMIC_RELEASE);
 
-	if (!initialize_cpu_tables(cpu) || !arch_fpu_init_secondary()) {
+	if (!vmm_init_secondary() || !initialize_cpu_tables(cpu) ||
+	    !arch_fpu_init_secondary()) {
 		uint32_t expected = SMP_CPU_STARTING;
 		(void)__atomic_compare_exchange_n(&cpu->state, &expected,
 		    SMP_CPU_FAILED, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED);

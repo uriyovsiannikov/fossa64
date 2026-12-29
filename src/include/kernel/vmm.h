@@ -93,6 +93,7 @@ vmm_private_unmap_length_matches(uint64_t mapped_size, uint64_t length)
 }
 
 bool vmm_init(const struct boot_info *info);
+bool vmm_init_secondary(void);
 bool vmm_map_page(struct address_space *space, uint64_t virtual_address,
 	uint64_t physical_address, unsigned int flags);
 bool vmm_unmap_page(struct address_space *space, uint64_t virtual_address,

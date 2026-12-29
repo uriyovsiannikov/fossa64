@@ -278,6 +278,31 @@ vmm_init(const struct boot_info *info)
 }
 
 static bool
+load_kernel_root(void)
+{
+	uint64_t cr4;
+	const uint64_t pge = 1ULL << 7;
+	__asm__ volatile ("mov %%cr4, %0" : "=r" (cr4));
+	/* Discard bootloader translations, including any global large pages
+	 * which the BSP split before AP startup. */
+	if (cr4 & pge)
+		__asm__ volatile ("mov %0, %%cr4" : : "r" (cr4 & ~pge) : "memory");
+	__asm__ volatile ("mov %0, %%cr3" : : "r" (kernel_space.root_physical) : "memory");
+	if (cr4 & pge)
+		__asm__ volatile ("mov %0, %%cr4" : : "r" (cr4) : "memory");
+	return read_cr3() == kernel_space.root_physical;
+}
+
+bool
+vmm_init_secondary(void)
+{
+	if (!initialized || !cpu_has_nx())
+		return false;
+	enable_page_protection();
+	return load_kernel_root();
+}
+
+static bool
 map_in_root(uint64_t root_physical, uint64_t virtual_address,
 	uint64_t physical_address, unsigned int flags)
 {
