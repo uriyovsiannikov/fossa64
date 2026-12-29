@@ -941,7 +941,10 @@ static int pcc_check(void)
 {
  CHECK(pcc_register_check()==0);
  pid_t limit=fork(); CHECK(limit>=0);
- if(!limit) _exit(pcc_limit_check() ? 121 : 122);
+ if(!limit) {
+  pcc_limit_check();
+  _exit(121); /* Only the replacement executable may report success. */
+ }
  int result;
  CHECK(waitpid(limit,&result,0)==limit && WIFEXITED(result) && WEXITSTATUS(result)==42);
  puts("PSC_LIMIT_PASS: rollback, contradictory bits and exec guard merging at capacity");
