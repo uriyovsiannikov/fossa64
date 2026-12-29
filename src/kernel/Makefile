@@ -762,30 +762,32 @@ $(BUILD_DIR)/driver_api.o: src/kernel/module/driver_api.c \
 		src/include/kernel/network_service.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -Iinclude -c $< -o $@
 
+PCC_TEST_CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include $(PCC_TEST_EXTRA)
+
 .PHONY: check-pcc
 check-pcc: | $(BUILD_DIR)
 	python3 -B src/tools/packers/test_pcc.py
 	python3 src/tools/packers/pcc.py src/kernel/net/core/ethernet.filter $(BUILD_DIR)/test.pcc
-	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include \
+	$(CC) $(PCC_TEST_CFLAGS) \
 		$(addprefix src/kernel/net/core/,test_pcc.c pcc.c netdev.c netbuf.c) \
 		src/kernel/core/pcc/program.c -o $(BUILD_DIR)/test-pcc
 	$(BUILD_DIR)/test-pcc $(BUILD_DIR)/test.pcc
-	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include \
+	$(CC) $(PCC_TEST_CFLAGS) \
 		src/kernel/net/core/test_pcc_contract.c src/kernel/core/pcc/program.c \
 		-o $(BUILD_DIR)/test-pcc-contract
 	$(BUILD_DIR)/test-pcc-contract
-	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include \
+	$(CC) $(PCC_TEST_CFLAGS) \
 		src/kernel/core/pcc/test_syscalls.c src/kernel/core/pcc/syscalls.c \
 		src/kernel/core/pcc/program.c -o $(BUILD_DIR)/test-pcc-syscalls
 	$(BUILD_DIR)/test-pcc-syscalls
-	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include \
+	$(CC) $(PCC_TEST_CFLAGS) \
 		$(addprefix src/kernel/core/pcc/,test_notes.c notes.c syscalls.c program.c) \
 		-o $(BUILD_DIR)/test-pcc-notes
 	$(BUILD_DIR)/test-pcc-notes
 
 .PHONY: check-pcc-native
 check-pcc-native: | $(BUILD_DIR)
-	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include \
+	$(CC) $(PCC_TEST_CFLAGS) \
 		src/kernel/module/test_pcc_native.c src/kernel/module/pcc_native.c \
 		src/kernel/net/core/pcc.c src/kernel/core/pcc/program.c -o $(BUILD_DIR)/test-pcc-native
 	python3 -B src/tools/packers/test_pcc_native.py $(BUILD_DIR)/test-pcc-native
