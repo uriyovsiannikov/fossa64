@@ -1,0 +1,42 @@
+.PHONY: nvme-check
+nvme-check: check-ovmf iso $(ROOT_IMAGE)
+	python3 -B tests/storage/check_nvme.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
+		"$(BUILD_DIR)/fossa64.iso" "$(ROOT_IMAGE)"
+
+OVMF_VARS ?= $(subst OVMF_CODE,OVMF_VARS,$(OVMF_CODE))
+.PHONY: dual-check
+dual-check: check-ovmf live-iso
+	$(CC) -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/user/storage tests/storage/test_esp.c \
+		src/user/storage/esp.c src/user/storage/esp_update.c src/user/storage/encoding.c \
+		-o $(BUILD_DIR)/test_esp
+	$(BUILD_DIR)/test_esp
+	python3 -B tests/storage/check_dual.py "$(QEMU)" "$(OVMF_CODE)" \
+		"$(BUILD_DIR)/fossa64-live.iso" "$(OVMF_VARS)"
+
+.PHONY: preinstall-check
+preinstall-check: check-ovmf live-iso format-errors-check
+	python3 -B tests/storage/check_preinstall.py "$(QEMU)" "$(OVMF_CODE)" \
+		"$(BUILD_DIR)/fossa64-live.iso" "$(OVMF_VARS)"
+
+.PHONY: format-errors-check
+format-errors-check: | $(BUILD_DIR)
+	$(CC) -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/user/storage tests/storage/test_format_errors.c \
+		src/user/storage/esp.c src/user/storage/newfs.c src/user/storage/encoding.c \
+		-o $(BUILD_DIR)/test_format_errors
+	$(BUILD_DIR)/test_format_errors
+
+# Requires KVM with x2APIC support on the host.
+.PHONY: apic-check
+apic-check: madt-check check-ovmf iso $(ROOT_IMAGE)
+	python3 -B tests/storage/check_nvme.py --apic "$(QEMU)" "$(OVMF_CODE)" \
+		"$(BUILD_DIR)/fossa64.iso" "$(ROOT_IMAGE)"
+
+.PHONY: madt-check
+madt-check: | $(BUILD_DIR)
+	$(CC) -std=c11 -ffreestanding -ffunction-sections -fdata-sections \
+		-Isrc/include -Isrc/limine -DFOSSA64_KERNEL \
+		-isystem $(ACPICA_ROOT)/include -c src/kernel/arch/x86_64/firmware/acpi.c \
+		-o $(BUILD_DIR)/test_acpi.o
+	$(CC) -std=c11 -Wall -Wextra -Werror -Isrc/include -Wl,--gc-sections \
+		tests/test_madt.c $(BUILD_DIR)/test_acpi.o -o $(BUILD_DIR)/test_madt
+	$(BUILD_DIR)/test_madt
