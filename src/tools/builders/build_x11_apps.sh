@@ -154,7 +154,7 @@ xterm_ld="$(cat "$root/src/mk/dynamic.flags") -no-pie -L$prefix/lib -Wl,--build-
 CPPFLAGS="$xterm_cpp" CFLAGS="$common_c" LDFLAGS="$xterm_ld" \
 	LIBS="-Wl,--start-group -lXaw -lXmu -lXt -lSM -lICE -lXext -lX11 -lxcb -lXau -lXpm $root/src/build/nano/ncurses/lib/libncurses.a $root/src/build/musl/sysroot/lib/libc.so.1 -Wl,--end-group -lgcc" \
 	ac_cv_func_tigetstr=no cf_cv_have_utmp=no cf_cv_path_lastlog=no \
-	build_component "PKG xterm configure" "$root/src/tools/pkg/repo/_src/twm/xterm/configure" --build="$build_triplet" --host=x86_64-elf --prefix="$prefix" \
+	build_component "PKG xterm configure" "$root/src/tools/pkg/repo/_src/twm/xterm/configure" --build="$build_triplet" --host=x86_64-elf --prefix=/usr \
 	--disable-freetype --without-xinerama --disable-imake --disable-man-pages --disable-setuid --disable-luit \
 	--disable-tek4014 --disable-wide-chars --disable-openpty --disable-regex \
 	--disable-tcap-query --disable-tcap-fkeys --disable-pty-handshake \
