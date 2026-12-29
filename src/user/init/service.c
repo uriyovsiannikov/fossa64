@@ -187,12 +187,15 @@ install_policies(const struct service *service, bool preflight)
 	 * changes to either policy, including PCC_REQUIRE_EXEC itself. */
 	const struct certificate *contract = &service->exec_contract;
 	const struct certificate *policy = &service->policy_image;
-	if (contract->size) {
-		if (os_pcc_require_exec(contract->bytes, contract->size))
-			return false;
-		/* Check as the service user before a launcher policy can block
-		 * the query itself. Exec always rechecks the actual image. */
-		if (preflight && os_pcc_check_exec(service->command))
+	if (contract->size && os_pcc_require_exec(contract->bytes, contract->size))
+		return false;
+	if (preflight) {
+		/* Model the combined guard table before the launcher can deny
+		 * the query itself. Exec rechecks a fresh image at startup. */
+		int rc = policy->size ?
+		    os_pcc_check_launch(service->command, policy->bytes, policy->size) :
+		    os_pcc_check_exec(service->command);
+		if (rc)
 			return false;
 	}
 	return !policy->size || !os_pcc_restrict(policy->bytes, policy->size);
