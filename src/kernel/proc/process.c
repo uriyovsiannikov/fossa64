@@ -2313,6 +2313,12 @@ replace_process_image(struct interrupt_frame *frame, const void *image,
 	}
 	new_entry = replacement->entry;
 	old_group = process->group;
+	if (!pcc_syscall_intersect(&replacement_group->syscalls, &old_group->syscalls,
+	    &replacement->plan.syscalls)) {
+		process_group_release(replacement_group);
+		*error = E2BIG;
+		return frame;
+	}
 	if (!address_space_activate(&replacement->address_space)) {
 		process_group_release(replacement_group);
 		*error = ENOMEM;
@@ -2325,8 +2331,6 @@ replace_process_image(struct interrupt_frame *frame, const void *image,
 	replacement_group->pid = old_group->pid;
 	replacement_group->parent = old_group->parent;
 	replacement_group->credentials = old_group->credentials;
-	replacement_group->syscalls = pcc_syscall_intersect(old_group->syscalls,
-	    &replacement->plan.syscalls);
 	replacement_group->denied_calls =
 	    __atomic_load_n(&old_group->denied_calls, __ATOMIC_RELAXED);
 	replacement_group->file_creation_mask = old_group->file_creation_mask;
