@@ -10,7 +10,7 @@ XFCE_CC := $(BUILD_DIR)/musl/sysroot/bin/musl-gcc
 XFCE_ACCEL ?= $(if $(shell test -r /dev/kvm && test -w /dev/kvm && echo yes),kvm,tcg)
 XFCE_CPU = $(if $(filter kvm,$(XFCE_ACCEL)),host,$(QEMU_CPU))
 
-.PHONY: xfce-deps xorg xfce xfce-iso run-xfce
+.PHONY: xfce-deps xorg xfce xfce-iso run-xfce xfce-check
 xfce-deps: $(XFCE_DIR)/sysroot.ready
 xorg: $(XFCE_SERVER) $(XFCE_RUNTIME)
 xfce: $(XFCE_DIR)/stage.ready $(XFCE_RUNTIME)
@@ -66,3 +66,6 @@ run-xfce: check-ovmf xfce-iso
 	$(QEMU) -accel $(XFCE_ACCEL) -cpu $(XFCE_CPU) -m 2048 -smp 2 -nic none \
 		-drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" \
 		-cdrom "$(XFCE_ISO)" -serial stdio
+
+xfce-check: check-ovmf xfce-iso
+	python3 $(XFCE_PORT)/check.py "$(XFCE_ISO)" "$(XFCE_ACCEL)" "$(XFCE_CPU)"
