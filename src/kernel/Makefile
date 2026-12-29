@@ -689,7 +689,15 @@ PCC_BOOT_FLAG :=
 else
 PCC_PROOF_FLAG = $(error PCC_CONTRACT must be ipv4-arp or basic)
 endif
-.PHONY: pcc-iso pcc-filter pcc-native-iso pcc-native-filter
+.PHONY: pcc-checker pcc-iso pcc-filter pcc-native-iso pcc-native-filter
+pcc-checker: $(BUILD_DIR)/pcc-check
+$(BUILD_DIR)/pcc-check: src/tools/pcc_check.c src/kernel/module/pcc_native.c \
+		src/kernel/core/pcc/program.c src/kernel/core/pcc/syscalls.c \
+		src/include/kernel/pcc_native.h src/include/kernel/pcc_program.h \
+		src/include/kernel/pcc_syscall.h src/include/abi/pcc.h \
+		src/include/abi/syscall.h src/include/abi/syscall_list.h | $(BUILD_DIR)
+	$(CC) $(PCC_TEST_CFLAGS) $(filter %.c,$^) -o $@
+
 pcc-iso: $(BUILD_DIR)/opensillicon-pcc.iso
 pcc-native-iso: $(BUILD_DIR)/opensillicon-pcc-native.iso
 
