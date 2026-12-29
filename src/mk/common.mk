@@ -36,7 +36,7 @@ KERNEL_CFLAGS := -std=c11 -O2 -g -ffreestanding -fno-stack-protector \
 	-fno-pic -fno-pie -m64 -mno-red-zone -mcmodel=kernel \
 	-mgeneral-regs-only \
 	-Wall -Wextra -Werror -MMD -MP -Isrc/limine -Isrc/include \
-	-Isrc/kernel/net/cyclonetcp/opensillicon \
+	-Isrc/kernel/net/cyclonetcp/fossa64 \
 	-Isrc/kernel/net/cyclonetcp -Isrc/kernel/net/cyclonetcp/common
 KERNEL_LDFLAGS := -nostdlib -static -no-pie -z max-page-size=0x1000 \
 	-T src/kernel/arch/x86_64/boot/linker.ld
@@ -53,7 +53,7 @@ COREUTILS_ELFS := $(addprefix $(BUILD_DIR)/coreutils/,$(addsuffix .elf,$(COREUTI
 ACPICA_ROOT := src/kernel/arch/x86_64/firmware/acpica/source
 CYCLONE_TCP_ROOT := src/kernel/net/cyclonetcp
 CYCLONE_COMMON_ROOT := src/kernel/net/cyclonetcp/common
-CYCLONE_PORT_ROOT := src/kernel/net/cyclonetcp/opensillicon
+CYCLONE_PORT_ROOT := src/kernel/net/cyclonetcp/fossa64
 CYCLONE_CFLAGS := $(KERNEL_CFLAGS) -I$(CYCLONE_PORT_ROOT) \
 	-I$(CYCLONE_TCP_ROOT) -I$(CYCLONE_COMMON_ROOT) \
 	-Wno-unused-parameter

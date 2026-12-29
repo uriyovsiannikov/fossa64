@@ -1,8 +1,8 @@
-#ifndef OPENSILLICON_CYCLONE_OS_PORT_CONFIG_H
-#define OPENSILLICON_CYCLONE_OS_PORT_CONFIG_H
+#ifndef FOSSA64_CYCLONE_OS_PORT_CONFIG_H
+#define FOSSA64_CYCLONE_OS_PORT_CONFIG_H
 
 /* CycloneTCP's built-in no-RTOS port is only a type/configuration starting
- * point. OpenSillicon will provide its own scheduler and synchronization
+ * point. Fossa64 will provide its own scheduler and synchronization
  * hooks before runtime use. */
 #define USE_NO_RTOS
 #define GPL_LICENSE_TERMS_ACCEPTED

@@ -360,7 +360,7 @@ struct _Socket
    uint32_t rcvWnd;               ///<Receive window
    uint32_t rcvAdv;               ///<Right edge of the last advertised receive window
    bool_t rcvAdvValid;            ///<An ACK has advertised a receive window
-#ifdef OPEN_SILLICON_TCP_DIAG
+#ifdef FOSSA64_TCP_DIAG
    uint32_t diagRejectedSegments;
    uint32_t diagAckSent;
    uint32_t diagAckFailed;

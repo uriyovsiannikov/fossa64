@@ -12,10 +12,10 @@ CYCLONE_STACK_SOURCES := core/net.c core/net_mem.c core/net_misc.c core/nic.c \
 CYCLONE_STACK_OBJECTS := $(addprefix $(BUILD_DIR)/cyclone/,$(CYCLONE_STACK_SOURCES:.c=.o)) \
 	$(BUILD_DIR)/cyclone/common/cpu_endian.o
 
-$(BUILD_DIR)/cyclone/cyclone_net.o: src/kernel/net/cyclonetcp/opensillicon/cyclone_net.c \
+$(BUILD_DIR)/cyclone/cyclone_net.o: src/kernel/net/cyclonetcp/fossa64/cyclone_net.c \
 		src/include/kernel/cyclone_net.h src/include/kernel/smp.h \
-		src/kernel/net/cyclonetcp/opensillicon/net_config.h \
-		src/kernel/net/cyclonetcp/opensillicon/os_port_config.h | $(BUILD_DIR)
+		src/kernel/net/cyclonetcp/fossa64/net_config.h \
+		src/kernel/net/cyclonetcp/fossa64/os_port_config.h | $(BUILD_DIR)
 	mkdir -p $(@D)
 	$(CC) $(CYCLONE_CFLAGS) -c $< -o $@
 
@@ -30,9 +30,9 @@ $(BUILD_DIR)/cyclone/common/cpu_endian.o: $(CYCLONE_COMMON_ROOT)/cpu_endian.c \
 	mkdir -p $(@D)
 	$(CC) $(CYCLONE_CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/cyclone-config-check.o: src/kernel/net/cyclonetcp/opensillicon/config_check.c \
-		src/kernel/net/cyclonetcp/opensillicon/os_port_config.h \
-		src/kernel/net/cyclonetcp/opensillicon/net_config.h | $(BUILD_DIR)
+$(BUILD_DIR)/cyclone-config-check.o: src/kernel/net/cyclonetcp/fossa64/config_check.c \
+		src/kernel/net/cyclonetcp/fossa64/os_port_config.h \
+		src/kernel/net/cyclonetcp/fossa64/net_config.h | $(BUILD_DIR)
 	$(CC) $(CYCLONE_CFLAGS) -fsyntax-only $<
 	$(CC) $(CYCLONE_CFLAGS) -c $< -o $@
 

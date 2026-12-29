@@ -1,5 +1,5 @@
-#ifndef OPENSILLICON_CYCLONE_NET_CONFIG_H
-#define OPENSILLICON_CYCLONE_NET_CONFIG_H
+#ifndef FOSSA64_CYCLONE_NET_CONFIG_H
+#define FOSSA64_CYCLONE_NET_CONFIG_H
 
 /* Initial target: wired Ethernet and IPv4, retaining TCP and UDP. Optional
  * application protocols stay disabled until the core port is operational. */
@@ -16,7 +16,7 @@
 #define ICMP_SUPPORT ENABLED
 #define UDP_SUPPORT ENABLED
 #define TCP_SUPPORT ENABLED
-#define OPEN_SILLICON_TCP_DIAG
+#define FOSSA64_TCP_DIAG
 #define TCP_KEEP_ALIVE_SUPPORT ENABLED
 #define RAW_SOCKET_SUPPORT ENABLED
 #define PING_SUPPORT ENABLED

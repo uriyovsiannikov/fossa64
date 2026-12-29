@@ -418,7 +418,7 @@ error_t tcpSendSegment(Socket *socket, uint8_t flags, uint32_t seqNum,
    if(!error)
       tcpRecordAdvertisedWindow(socket, segment);
 
-#ifdef OPEN_SILLICON_TCP_DIAG
+#ifdef FOSSA64_TCP_DIAG
    if(flags == TCP_FLAG_ACK && length == 0)
    {
       if(error)
@@ -862,7 +862,7 @@ error_t tcpCheckSeqNum(Socket *socket, const TcpHeader *segment, size_t length)
    //Non acceptable sequence number?
    if(!acceptable)
    {
-#ifdef OPEN_SILLICON_TCP_DIAG
+#ifdef FOSSA64_TCP_DIAG
       socket->diagRejectedSegments++;
 #endif
       //Debug message
