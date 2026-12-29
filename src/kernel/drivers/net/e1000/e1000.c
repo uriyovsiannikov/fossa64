@@ -736,16 +736,8 @@ e1000_initialize(void)
 		return false;
 	}
 	device.state = E1000_STATE_DMA_ACTIVE;
-	klog(is_i219() ? "i219: DMA rings ready TX/RX " :
-	    "Fossa64: e1000 DMA rings ready TX/RX ");
-	klog_u64(E1000_TX_RING_COUNT);
-	klog("/");
-	klog_u64(E1000_RX_RING_COUNT);
-	klog(" descriptors; RX buffer ");
-	klog_u64(E1000_DMA_BUFFER_SIZE);
-	klog("; PCI command ");
-	klog_u64(device.pci_command_after);
-	klog(status & E1000_STATUS_LINK_UP ? "; link up\n" : "; link down\n");
+	klog(is_i219() ? "i219: " : "e1000: ");
+	klog(status & E1000_STATUS_LINK_UP ? "link up\n" : "link down\n");
 	return true;
 }
 
@@ -1017,7 +1009,6 @@ e1000_shutdown(void)
 	device.registers = NULL;
 	device.state = E1000_STATE_STOPPED;
 	device.network_device.state = NET_DEVICE_DOWN;
-	klog("e1000 dma stopped, bus mastering disabled, rings released\n");
 	return true;
 }
 

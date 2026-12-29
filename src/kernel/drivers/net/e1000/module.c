@@ -45,8 +45,6 @@ module_init(void)
 	}
 	if (!kernel_driver_network_attach(device))
 		klog(E1000_MODULE_NAME ": network attachment failed; module retained\n");
-	else
-		klog(E1000_MODULE_NAME ": module initialized and network attached\n");
 	return 0;
 }
 

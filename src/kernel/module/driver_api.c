@@ -24,23 +24,22 @@ kernel_driver_network_attach(struct net_device *device)
 	if (attached || device == NULL || device->state != NET_DEVICE_UP)
 		return false;
 	if (!network_service_init()) {
-		klog("deferred network service unavailable\n");
+		klog("net: deferred network service unavailable\n");
 		return false;
 	}
 	if (!cyclone_net_init(device)) {
-		klog("ctcp initialization failed\n");
+		klog("net: ctcp initialization failed\n");
 		return false;
 	}
 	if (udp_socket_system_init(device) != 0) {
-		klog("cudp socket adapter initialization failed\n");
+		klog("net: cudp socket adapter initialization failed\n");
 		return false;
 	}
 	if (tcp_socket_system_init() != 0) {
-		klog("ctcp socket adapter initialization failed\n");
+		klog("net: ctcp socket adapter initialization failed\n");
 		return false;
 	}
 	attached = true;
-	klog("module nic attached; requesting ipv4 configuration via dhcp\n");
 	return true;
 }
 
