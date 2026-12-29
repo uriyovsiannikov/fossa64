@@ -794,7 +794,7 @@ PCC_TEST_CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include $(PCC_TEST_E
 .PHONY: check-pcc-all
 check-pcc-all: override PCC_SOURCE := src/kernel/net/core/ethernet.filter
 check-pcc-all: check-pcc check-pcc-native check-pcc-boot check-pcc-native-boot \
-		check-pcc-net check-pcc-native-net check-pcc-seal check-pcc-services check-pcc-init \
+		check-pcc-net check-pcc-native-net check-pcc-seal check-pcc-services check-pcc-init check-pcc-disk \
 		musl-check musl-system-check
 
 .PHONY: check-pcc-sanitize
@@ -860,8 +860,13 @@ check-pcc-native-boot: check-ovmf pcc-native-iso
 	python3 src/tools/check_pcc.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
 		$(BUILD_DIR)/opensillicon-pcc-native.iso $(BUILD_DIR)/rx.pcc.ko
 
-.PHONY: check-pcc-net check-pcc-native-net
-check-pcc-net check-pcc-native-net: override PCC_SOURCE := src/kernel/net/core/ethernet.filter
+.PHONY: check-pcc-net check-pcc-native-net check-pcc-disk
+check-pcc-net check-pcc-native-net check-pcc-disk: override PCC_SOURCE := src/kernel/net/core/ethernet.filter
+check-pcc-disk: check-ovmf pcc-disk-iso pcc-native-disk-iso $(LIVE_ROOT_IMAGE)
+	python3 -B src/tools/check_pcc_disk.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
+		$(BUILD_DIR)/opensillicon-pcc-disk.iso $(BUILD_DIR)/opensillicon-pcc-native-disk.iso \
+		$(LIVE_ROOT_IMAGE) $(PCC_CONTRACT)
+
 check-pcc-net: check-ovmf pcc-iso
 	python3 src/tools/check_pcc_net.py "$(QEMU)" "$(QEMU_CPU)" "$(OVMF_CODE)" \
 		$(BUILD_DIR)/opensillicon-pcc.iso vm $(PCC_CONTRACT)
