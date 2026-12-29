@@ -84,6 +84,8 @@ with tempfile.TemporaryDirectory(prefix='musl-qmp-') as temporary:
                 ('pccrun -d exit true', 'pccrun: policy rejected: Invalid argument'),
                 ('pccrun -d nosuchcall true', 'pccrun: unknown syscall'),
                 ('pccrun -f /etc/hosts true', 'pccrun: policy rejected: Invalid argument'),
+                ('pccrun -f /etc/pcc/netcalls.psc echo PSC-OK', 'PSC-OK'),
+                ('pccrun -f /etc/pcc/netcalls.psc ping 10.15.3.2', 'ping: Operation not permitted'),
                 ('mkdir /tmp/pcc-test', None),
                 ('rm -r /tmp/pcc-test', None),
                 ('kldstat', 'e1000'),
