@@ -174,8 +174,8 @@ readelf -n -l program
 ```
 
 Check for a Fossa64 note of type `0x505343` in a `PT_NOTE` segment.
-The kernel also accepts the older `OpenSillicon` owner. Both names
-identify the same policy slot, so a file containing both is rejected.
+The owner must be exactly `Fossa64` including its terminating NUL.
+The kernel rejects any other owner for this note type.
 Use the supplied link scripts when building static programs. The kernel
 parses the main executable's program headers from the private image.
 It rejects duplicate certificates, invalid proofs and certificates on
@@ -357,9 +357,9 @@ of `openat` flags with the reference interpreter.
 uses two-CPU QEMU guests to test static and dynamic executables, early
 constructors, failure rollback, fork, exec and threads. `make musl-system-check`
 drives the live console through the public `pccrun` interface.
-`make check-pcc-init` checks PID 1 with current and legacy notes,
-a corrupted rank, duplicate proofs (including mixed owners) and a policy
-on the runtime loader. A control image
+`make check-pcc-init` checks PID 1 with a valid note, a wrong owner,
+a corrupted rank, duplicate proofs and a policy on the runtime loader.
+A control image
 changes only the loader note type to verify handling of unrelated notes.
 `make check-pcc-services` exercises real init and svctl with a disposable
 root, including a failed policy reload and a subsequent restart.
