@@ -4,7 +4,25 @@ from pathlib import Path
 import struct
 
 
-def assemble(source):
+def types_after_test(offset, value):
+    """Possible outer EtherTypes on the equal and unequal branches.
+
+    Bits 0..5 denote (08, other) crossed with (00, 06, other).
+    Comparing a single value from 'other' does not exclude that class
+    on the false branch.
+    """
+    if offset == 12:
+        return (0x07, 0x38) if value == 8 else (0x38, 0x3f)
+    if offset == 13:
+        if value == 0:
+            return 0x09, 0x36
+        if value == 6:
+            return 0x12, 0x2d
+        return 0x24, 0x3f
+    return 0x3f, 0x3f
+
+
+def assemble(source, ipv4_arp=False):
     labels, code = {}, []
     for line, raw in enumerate(source.splitlines(), 1):
         words = raw.partition("#")[0].split()
@@ -60,23 +78,30 @@ def assemble(source):
     if len(order) != n:
         raise ValueError("unreachable instruction")
     minimum = [0] + [65535] * (n - 1)
+    types = [0x3f] + [0] * (n - 1)
     for pc in reversed(order):
-        op, _, arg, _ = records[pc]
+        op, value, arg, _ = records[pc]
         if op == 3 and arg >= minimum[pc]:
             raise ValueError(f"pc {pc}: unproved read at offset {arg}")
-        for dst, bound in edges[pc]:
+        if ipv4_arp and op == 1 and (minimum[pc] < 14 or types[pc] & ~3):
+            raise ValueError(f"pc {pc}: accept not proved to be IPv4 or ARP")
+        allowed = types_after_test(arg, value) if op == 3 else (0x3f, 0x3f)
+        for (dst, bound), mask in zip(edges[pc], allowed):
             minimum[dst] = min(minimum[dst], max(minimum[pc], bound))
-    return b"PCC\x01" + b"".join(
-        struct.pack("<BBHBBH", *record, rank[pc], minimum[pc])
-        for pc, record in enumerate(records)
-    )
+            types[dst] |= types[pc] & mask
+    proof = bytearray(b"PCC\x02" if ipv4_arp else b"PCC\x01")
+    for pc, record in enumerate(records):
+        proof.extend(struct.pack("<BBHBBH", *record, rank[pc], minimum[pc]))
+        if ipv4_arp:
+            proof.append(types[pc])
+    return bytes(proof)
 
 
 def native_object(proof):
     """Produce the fixed-layout x86-64 ET_REL accepted by the PCC loader."""
     text = bytearray()
-    for pc, (op, value, arg, target, _, _) in enumerate(
-            struct.iter_unpack("<BBHBBH", proof[4:])):
+    layout = "<BBHBBHx" if proof[3] == 2 else "<BBHBBH"
+    for pc, (op, value, arg, target, _, _) in enumerate(struct.iter_unpack(layout, proof[4:])):
         # A logical instruction occupies one 16-byte basic block. Branches
         # end at the next block boundary, including on backward edges.
         displacement = (target - pc - 1) * 16
@@ -115,11 +140,13 @@ def native_object(proof):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--native", action="store_true", help="emit an x86-64 PCC object")
+    parser.add_argument("--ipv4-arp", action="store_true",
+                        help="also prove that accept implies an IPv4 or ARP EtherType")
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     try:
-        proof = assemble(args.source.read_text())
+        proof = assemble(args.source.read_text(), args.ipv4_arp)
         args.output.write_bytes(native_object(proof) if args.native else proof)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
