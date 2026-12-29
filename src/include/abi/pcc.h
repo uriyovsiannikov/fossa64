@@ -24,5 +24,15 @@ struct os_pcc_record {
 	uint16_t minimum;
 };
 
+/* kern.pcc returns the calling process's effective syscall mask. A set
+ * bit permits entry into the usual syscall handler and permission checks. */
+#define OS_PCC_STATUS_VERSION 1U
+struct os_pcc_status {
+	uint32_t version;
+	uint32_t active;
+	uint64_t allowed[4];
+	uint64_t denied_calls;
+};
+
 #endif /* !__ASSEMBLER__ */
 #endif
