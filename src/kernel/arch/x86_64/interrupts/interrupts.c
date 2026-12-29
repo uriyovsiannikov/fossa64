@@ -147,7 +147,7 @@ interrupt_dispatch(struct interrupt_frame *frame)
 			uintptr_t kernel_rsp = 0;
 
 			length = append_text(diagnostic, length,
-			    "OpenSillicon exception: vector ");
+			    "Fossa64 exception: vector ");
 			length = append_u64(diagnostic, length, frame->vector);
 			length = append_text(diagnostic, length, " error ");
 			length = append_u64(diagnostic, length, frame->error_code);

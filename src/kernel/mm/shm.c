@@ -90,11 +90,11 @@ fail:
 		allocated--;
 		if (!pmm_free_page(object->pages[allocated]))
 			shm_invariant_failure(
-			    "OpenSillicon panic: failed to roll back shared pages\n");
+			    "Fossa64 panic: failed to roll back shared pages\n");
 	}
 	if (!kheap_free(object))
 		shm_invariant_failure(
-		    "OpenSillicon panic: failed to release shared metadata\n");
+		    "Fossa64 panic: failed to release shared metadata\n");
 	return false;
 }
 
@@ -136,11 +136,11 @@ shm_object_release(struct shm_object *object)
 	for (i = 0; i < object->page_count; i++) {
 		if (!pmm_free_page(object->pages[i]))
 			shm_invariant_failure(
-			    "OpenSillicon panic: failed to release shared page\n");
+			    "Fossa64 panic: failed to release shared page\n");
 	}
 	if (!kheap_free(object))
 		shm_invariant_failure(
-		    "OpenSillicon panic: failed to release shared metadata\n");
+		    "Fossa64 panic: failed to release shared metadata\n");
 	return true;
 }
 
@@ -240,7 +240,7 @@ unmap_mapping(const struct shm_mapping *mapping,
 		if (!unmap_page(context, address, &physical) ||
 		    physical != mapping->object->pages[i])
 			shm_invariant_failure(
-			    "OpenSillicon panic: shared mapping rollback failed\n");
+			    "Fossa64 panic: shared mapping rollback failed\n");
 	}
 }
 
@@ -264,7 +264,7 @@ shm_mapping_detach(struct shm_mapping_set *set, uint64_t base,
 	*link = mapping->next;
 	if (!shm_object_release(mapping->object) || !kheap_free(mapping))
 		shm_invariant_failure(
-		    "OpenSillicon panic: failed to detach shared mapping\n");
+		    "Fossa64 panic: failed to detach shared mapping\n");
 	return true;
 }
 
@@ -283,7 +283,7 @@ shm_mapping_set_destroy(struct shm_mapping_set *set)
 
 		if (!shm_object_release(mapping->object) || !kheap_free(mapping))
 			shm_invariant_failure(
-			    "OpenSillicon panic: failed to destroy shared mapping\n");
+			    "Fossa64 panic: failed to destroy shared mapping\n");
 		mapping = next;
 	}
 }
@@ -327,7 +327,7 @@ shm_mapping_set_clone(const struct shm_mapping_set *source,
 		if (!shm_object_retain(source_mapping->object)) {
 			if (!kheap_free(child_mapping))
 				shm_invariant_failure(
-				    "OpenSillicon panic: failed to release shared mapping\n");
+				    "Fossa64 panic: failed to release shared mapping\n");
 			goto fail;
 		}
 		for (i = 0; i < source_mapping->object->page_count; i++) {
@@ -344,7 +344,7 @@ shm_mapping_set_clone(const struct shm_mapping_set *source,
 			if (!shm_object_release(source_mapping->object) ||
 			    !kheap_free(child_mapping))
 				shm_invariant_failure(
-				    "OpenSillicon panic: failed to roll back shared clone\n");
+				    "Fossa64 panic: failed to roll back shared clone\n");
 			goto fail;
 		}
 		*tail = child_mapping;

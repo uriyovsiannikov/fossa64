@@ -737,7 +737,7 @@ e1000_initialize(void)
 	}
 	device.state = E1000_STATE_DMA_ACTIVE;
 	klog(is_i219() ? "i219: DMA rings ready TX/RX " :
-	    "OpenSillicon: e1000 DMA rings ready TX/RX ");
+	    "Fossa64: e1000 DMA rings ready TX/RX ");
 	klog_u64(E1000_TX_RING_COUNT);
 	klog("/");
 	klog_u64(E1000_RX_RING_COUNT);

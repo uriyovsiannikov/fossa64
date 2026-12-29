@@ -250,7 +250,7 @@ mount_system_root(const struct limine_file *live_root)
 		error = devfs_mount("/dev");
 	if (error != 0) {
 		klog_status("devfs", false, "mount failed; boot continues with mountpoint unchanged");
-		klog("OpenSillicon: devfs error ");
+		klog("Fossa64: devfs error ");
 		klog_u64((uint64_t)(-error));
 		klog("\n");
 	} else

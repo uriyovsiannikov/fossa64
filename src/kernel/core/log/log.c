@@ -224,7 +224,7 @@ _Noreturn void
 kernel_halt(void)
 {
 	static const char serial_header[] =
-	    "\n*** OpenSillicon KERNEL PANIC / HALT ***\nRecent kernel diagnostics:\n";
+	    "\n*** Fossa64 KERNEL PANIC / HALT ***\nRecent kernel diagnostics:\n";
 	char diagnostic[PANIC_CONTEXT_SIZE + 1U];
 	size_t length, begin;
 	__asm__ volatile ("cli" : : : "memory");
