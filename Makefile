@@ -1,5 +1,4 @@
 .DEFAULT_GOAL := kernel
-FOSSA64_ROOT := $(CURDIR)
 include src/mk/common.mk
 ROOT_IMAGE ?= $(BUILD_DIR)/root.img
 LIVE_ROOT_IMAGE := $(BUILD_DIR)/live-root.img

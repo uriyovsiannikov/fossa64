@@ -33,11 +33,7 @@ KERNEL_CFLAGS := -std=c11 -O2 -g -ffile-prefix-map=$(CURDIR)=. -ffreestanding -f
 KERNEL_LDFLAGS := -nostdlib -static -no-pie -z max-page-size=0x1000 \
 	-T src/kernel/arch/x86_64/boot/linker.ld
 KERNEL_ASFLAGS := -m64 -mno-red-zone
-USER_ASFLAGS := -m64 -ffreestanding -fno-pic -fno-pie -mno-red-zone
 USER_C_LDFLAGS := -nostdlib -static -no-pie -T src/user/c_linker.ld
-USER_CFLAGS := -std=c11 -O2 -ffreestanding -fno-builtin -fno-stack-protector \
-	-fno-pic -fno-pie -m64 -mno-red-zone -mcmodel=small \
-	-Wall -Wextra -Werror -Isrc/include -Isrc/user
 
 COREUTILS := ls cat echo pwd true false clear uname head tail wc seq mkdir rm touch stat basename dirname kill sleep which ps ping poweroff reboot host ifconfig iw kldstat kldload kldunload pkg sysupgrade pciconf netconf usbconf cpuconf blkconf newfs_silliconfs gpart installboot mount umount sync doas pccrun pcccat pcc-check
 COREUTILS_ELFS := $(addprefix $(BUILD_DIR)/coreutils/,$(addsuffix .elf,$(COREUTILS)))
@@ -69,7 +65,7 @@ $(BUILD_DIR):
 # Shared variables are exported for nested make invocations and tool scripts.
 export CC LD XORRISO QEMU OVMF_CODE BUILD_DIR ISO_ROOT
 export LIBC_BUILD_DIR LIBC_ARCHIVE LIBC_CFLAGS
-export KERNEL_CFLAGS KERNEL_LDFLAGS KERNEL_ASFLAGS USER_ASFLAGS
-export USER_C_LDFLAGS USER_CFLAGS COREUTILS COREUTILS_ELFS
+export KERNEL_CFLAGS KERNEL_LDFLAGS KERNEL_ASFLAGS
+export USER_C_LDFLAGS COREUTILS COREUTILS_ELFS
 export ACPICA_ROOT ACPICA_COMPONENTS ACPICA_DIRS ACPICA_SOURCES ACPICA_OBJECTS ACPICA_CFLAGS
 export CYCLONE_TCP_ROOT CYCLONE_COMMON_ROOT CYCLONE_PORT_ROOT CYCLONE_CFLAGS

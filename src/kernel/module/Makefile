@@ -1,7 +1,6 @@
 # ET_REL modules use the kernel code model and the explicitly exported API.
 MODULE_CFLAGS := $(KERNEL_CFLAGS) -g0 -fno-asynchronous-unwind-tables -fno-unwind-tables
 MODULE_OBJECTS := $(addprefix $(BUILD_DIR)/modules/,e1000.ko i219probe.ko i219.ko iwlprobe.ko)
-OBJCOPY ?= objcopy
 
 modules: $(MODULE_OBJECTS)
 
