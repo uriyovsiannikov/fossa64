@@ -2,7 +2,9 @@
 #include "abi/fcntl.h"
 #include "abi/syscall.h"
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 extern long __os_raw(long,long,long,long,long,long,long);
 
@@ -20,11 +22,16 @@ static void before_main(void)
 
 int main(int argc, char **argv)
 {
- if(argc!=2) return 101;
- long expected=!strcmp(argv[1],"inherited") ? -EPERM : (long)SYSCALL_ABI_VERSION;
+ int initial=getpid()==1;
+ if(!initial && argc!=2) return 101;
+ long expected=!initial && !strcmp(argv[1],"inherited") ? -EPERM : (long)SYSCALL_ABI_VERSION;
  if(early_network!=-EPERM || early_abi!=expected) return 102;
  if(early_truncate!=-EPERM || early_read!=-EFAULT) return 104;
  if(__os_raw(SYSCALL_SOCKET,0,0,0,0,0,0)!=-EPERM ||
     __os_raw(SYSCALL_GET_ABI_VERSION,0,0,0,0,0,0)!=expected) return 103;
+ if(initial) {
+  puts("PSC_INIT_PASS");
+  return 0;
+ }
  return 42;
 }
