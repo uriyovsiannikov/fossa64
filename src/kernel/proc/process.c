@@ -1172,6 +1172,21 @@ process_syscall_allowed(uint64_t number)
 	return false;
 }
 
+bool
+process_pcc_status(struct os_pcc_status *status)
+{
+	struct process *caller = current_process;
+	if (!caller || !status)
+		return false;
+	const struct process_group *group = caller->group;
+	status->version = OS_PCC_STATUS_VERSION;
+	status->active = group->syscalls.active;
+	for (size_t i = 0; i < 4; i++)
+		status->allowed[i] = status->active ? group->syscalls.allowed[i] : UINT64_MAX;
+	status->denied_calls = __atomic_load_n(&group->denied_calls, __ATOMIC_RELAXED);
+	return true;
+}
+
 int
 process_restrict_syscalls(uint64_t image, uint64_t size)
 {

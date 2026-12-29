@@ -27,6 +27,7 @@ struct sysctl_value {
 		int32_t integer;
 		uint64_t wide;
 		struct os_ipv4_config ipv4;
+		struct os_pcc_status pcc;
 		uint8_t dns[4];
 		struct os_process_info processes[OS_PROCESS_INFO_MAX];
 	} number;
@@ -62,6 +63,12 @@ static int sysctl_value(const int name[2], struct sysctl_value *value)
 			break;
 		case KERN_MODULES:
 			return sysctl_report(KERNEL_INFO_MODULES, value);
+		case KERN_PCC:
+			if (!process_pcc_status(&value->number.pcc))
+				return ESRCH;
+			value->data = &value->number.pcc;
+			value->size = sizeof(value->number.pcc);
+			return 0;
 		case KERN_UPTIME_NS:
 			value->number.wide = timer_monotonic_ns();
 			value->data = &value->number.wide;

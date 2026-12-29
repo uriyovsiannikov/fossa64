@@ -28,6 +28,7 @@ enum os_sysctl_kind {
 	X(KERN_DRIVERAPI, CTL_KERN, 39, "kern.driverapi", OS_SYSCTL_INT32) \
 	X(KERN_MODULES, CTL_KERN, 40, "kern.modules", OS_SYSCTL_STRING) \
 	X(KERN_UPTIME_NS, CTL_KERN, 41, "kern.uptime_ns", OS_SYSCTL_UINT64) \
+	X(KERN_PCC, CTL_KERN, 42, "kern.pcc", OS_SYSCTL_BYTES) \
 	X(HW_CPUINFO, CTL_HW, 20, "hw.cpuinfo", OS_SYSCTL_STRING) \
 	X(HW_PCI, CTL_HW, 21, "hw.pci", OS_SYSCTL_STRING) \
 	X(HW_USB, CTL_HW, 22, "hw.usb", OS_SYSCTL_STRING) \

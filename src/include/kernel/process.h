@@ -9,6 +9,7 @@
 #include "kernel/fd.h"
 #include "kernel/signal_state.h"
 #include "abi/credentials.h"
+#include "abi/pcc.h"
 #include "abi/process_info.h"
 #include "abi/exec.h"
 
@@ -27,6 +28,7 @@ uint64_t process_current_tid(void);
 uint64_t process_current_ppid(void);
 bool process_current_credentials(struct os_credentials *credentials);
 bool process_syscall_allowed(uint64_t number);
+bool process_pcc_status(struct os_pcc_status *status);
 int process_restrict_syscalls(uint64_t image, uint64_t size);
 int process_set_uid(uint32_t id);
 int process_set_gid(uint32_t id);
