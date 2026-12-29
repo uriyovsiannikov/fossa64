@@ -116,7 +116,7 @@ number and argument pairs after merging. Blocking a number frees its slots.
 ## ABI and verification
 
 ABI v34 adds `SYSCALL_PCC_RESTRICT` (139). The musl wrapper in
-`<sys/opensillicon.h>` is `int os_pcc_restrict(const void *image, size_t size)`.
+`<sys/fossa64.h>` is `int os_pcc_restrict(const void *image, size_t size)`.
 It returns zero on success or -1 and sets `errno`.
 
 | Result | Reason |
@@ -161,7 +161,7 @@ src/build/musl/sysroot/bin/musl-gcc program.c note.o -o program
 readelf -n -l program
 ```
 
-Check for an OpenSillicon note of type `0x505343` in a `PT_NOTE` segment.
+Check for a Fossa64 note of type `0x505343` in a `PT_NOTE` segment.
 Use the supplied link scripts when building static programs. The kernel
 parses the main executable's program headers from the private image.
 It rejects duplicate certificates, invalid proofs and certificates on
