@@ -703,12 +703,7 @@ load_repository(void)
 	char path[256];
 	if (rooted(path, "etc/pkg.conf") < 0)
 		return 1;
-	int result = load_repository_file(path);
-#ifndef PKG_HOST
-	if (result == 0 && *root)
-		result = load_repository_file("/etc/pkg.conf");
-#endif
-	return result < 0;
+	return load_repository_file(path) < 0;
 }
 
 static int
