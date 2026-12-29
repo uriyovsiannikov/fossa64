@@ -4,7 +4,6 @@
 #include "kernel/heap.h"
 #include "kernel/log.h"
 #include "kernel/pipe.h"
-#include "kernel/process.h"
 #include "kernel/spinlock.h"
 
 struct pipe_state {
@@ -12,8 +11,6 @@ struct pipe_state {
 	struct pipe_buffer buffer;
 	uint32_t readers;
 	uint32_t writers;
-	uint8_t read_wait_channel;
-	uint8_t write_wait_channel;
 };
 
 enum pipe_end { PIPE_END_READ, PIPE_END_WRITE };
@@ -49,17 +46,12 @@ pipe_close(void *context)
 	struct pipe_endpoint *endpoint = context;
 	struct pipe_state *pipe = endpoint->pipe;
 	uint64_t flags = spinlock_lock_irqsave(&pipe->lock);
-	void *channel = endpoint->end == PIPE_END_READ ?
-	    (void *)&pipe->write_wait_channel : (void *)&pipe->read_wait_channel;
 	if (endpoint->end == PIPE_END_READ)
 		pipe->readers--;
 	else
 		pipe->writers--;
 	bool unused = pipe->readers == 0 && pipe->writers == 0;
 	spinlock_unlock_irqrestore(&pipe->lock, flags);
-	/* Another final close can now free pipe. Only the saved opaque channel
-	 * value is used below; callbacks never dereference channel addresses. */
-	process_wake_channel(channel);
 	fd_readiness_wake();
 	pipe_free(endpoint);
 	if (unused)
@@ -92,10 +84,8 @@ pipe_read_copy(struct pipe_state *pipe, size_t length, pipe_copy_function copy,
 		}
 	}
 	spinlock_unlock_irqrestore(&pipe->lock, flags);
-	if (*read_length != 0) {
-		process_wake_channel(&pipe->write_wait_channel);
+	if (*read_length != 0)
 		fd_readiness_wake();
-	}
 	return result;
 }
 
@@ -143,10 +133,8 @@ pipe_object_write(void *context, uint64_t offset, const void *buffer,
 	else
 		*write_length = pipe_buffer_write(&pipe->buffer, buffer, length);
 	spinlock_unlock_irqrestore(&pipe->lock, flags);
-	if (*write_length != 0) {
-		process_wake_channel(&pipe->read_wait_channel);
+	if (*write_length != 0)
 		fd_readiness_wake();
-	}
 	return result;
 }
 
@@ -167,7 +155,6 @@ pipe_create(struct fd_table *table, int *read_descriptor, int *write_descriptor)
 	pipe->lock = (struct spinlock)SPINLOCK_INITIALIZER;
 	pipe_buffer_init(&pipe->buffer);
 	pipe->readers = pipe->writers = 1;
-	pipe->read_wait_channel = pipe->write_wait_channel = 0;
 	*read_endpoint = (struct pipe_endpoint){pipe, PIPE_END_READ};
 	*write_endpoint = (struct pipe_endpoint){pipe, PIPE_END_WRITE};
 	struct fd_object *read_object = fd_object_create(&pipe_read_operations, read_endpoint);
