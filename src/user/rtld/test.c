@@ -6,6 +6,7 @@
 #if !defined(LIBRARY) && !defined(PIE_TEST)
 #include <sys/sysctl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -93,6 +94,17 @@ int main(void)
 {
 	snapshots();
 	CHECK(run("/bin/sh", 0) && run("/bin/libc-test", 0));
+	const char *client = "/usr/bin/package-pie";
+	const char *loader = "/usr/lib/ld-fossa64.so.1";
+	CHECK(run(client, 0));
+	CHECK(!chmod(client, 04755) && run(client, 126));
+	CHECK(!chmod(client, 02755) && run(client, 126));
+	CHECK(!chmod(client, 0755) && run(client, 0));
+	CHECK(!chmod(loader, 0775) && run(client, 126));
+	CHECK(!chmod(loader, 0755) && !chown(loader, 1000, 1000) && run(client, 126));
+	CHECK(!chown(loader, 0, 0) && run(client, 0));
+	CHECK(!unlink(loader) && run(client, 126) && run("/bin/sh", 0));
+	puts("packaged interpreter isolated from the base runtime");
 	CHECK(!unlink("/usr/local/lib/libfixture.so.1") && run("/bin/libc-test", 127));
 	CHECK(!unlink("/libexec/ld-fossa64.so.1"));
 	CHECK(run("/bin/sh", 126) && run("/bin/libc-test", 126));
