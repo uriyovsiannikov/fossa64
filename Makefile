@@ -68,4 +68,10 @@ include src/user/thirdparty/musl/fossa64/Makefile
 
 include tests/boot.mk
 include src/user/weston/Makefile
-include src/user/xfce/Makefile
+
+# Desktop packages, image assembly and QEMU checks live in the ports tree.
+.PHONY: xfce-deps xorg xfce xfce-iso run-xfce xfce-check
+xfce-deps xorg xfce xfce-iso run-xfce xfce-check:
+	@test -f "$(PORTS_DIR)/ports/xfce/Makefile" || { \
+		echo 'Set FOSSA64_REPO to the Fossa64 ports checkout containing ports/xfce.' >&2; exit 1; }
+	+$(MAKE) -C "$(PORTS_DIR)" FOSSA64_SRC="$(CURDIR)" $@
