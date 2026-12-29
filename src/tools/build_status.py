@@ -47,7 +47,8 @@ def dry_run():
 
 def label_for(target, source):
     fixed = {
-        "kernel.elf": "KERNEL link", "root.img": "ROOT filesystem",
+        "kernel.elf": "KERNEL link", "kernel-boot.elf": "KERNEL boot image",
+        "root.img": "ROOT filesystem", "live-root.img": "ROOT live filesystem",
         "fossa64.iso": "ISO boot image", "initramfs.cpio": "INITRAMFS",
         "libc.a": "LIB libc", "libncurses.a": "LIB ncurses",
         "populate_root": "HOST root image tools",
@@ -55,6 +56,8 @@ def label_for(target, source):
     basename = Path(target).name
     if basename in fixed:
         return fixed[basename]
+    if basename.endswith(".iso"):
+        return "ISO " + basename[:-4]
     if "/acpica/" in target:
         return "ACPICA " + target.split("/acpica/", 1)[1].removesuffix(".o")
     if "/cyclone/" in target:
