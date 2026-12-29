@@ -66,6 +66,8 @@ iwl_decode_nvm(const struct iwl_radio_config *cfg, const uint8_t *p,
 	n->tx = word(p + 12) & (cfg->phy >> 16) & 3U;
 	n->rx = word(p + 16) & (cfg->phy >> 20) & 3U;
 	n->lar = word(p + 20) != 0;
+	n->mcc_supported = n->lar && cfg->lar && cfg->mcc_cmd == 1 &&
+	    cfg->mcc_response == 5 && cfg->mcc_notice == 1;
 	for (unsigned int i = 0; i < word(p + 24) && i < IWL_SCAN_CHANNELS; i++) {
 		uint32_t band = i < 14 ? 1 : 2;
 		uint32_t flags = word(p + 28 + 4*i);
@@ -77,6 +79,47 @@ iwl_decode_nvm(const struct iwl_radio_config *cfg, const uint8_t *p,
 		}
 	}
 	return n->rx && n->tx && n->count;
+}
+
+static bool
+country_valid(uint8_t a, uint8_t b)
+{
+	return (a == '0' && b == '0') ||
+	    (a >= 'A' && a <= 'Z' && b >= 'A' && b <= 'Z');
+}
+
+bool
+iwl_mcc_notice(const uint8_t *p, size_t length)
+{
+	// only accept firmware location sources, never test or host overrides
+	return p && length == 4 && country_valid(p[1], p[0]) &&
+	    ((p[2] >= 1 && p[2] <= 5) || p[2] == 7);
+}
+
+bool
+iwl_mcc_response(struct iwl_nvm *n, const uint8_t *p, size_t length)
+{
+	// response v5 uses Intel's v4 layout. status 0 and 1 return a full
+	// profile, including when the firmware kept the previous country
+	if (!n || !n->mcc_supported || !p || length < 20 || word(p) > 1)
+		return false;
+	uint32_t count = word(p + 16);
+	if (!count || count > 110 || length != 20 + count * 4)
+		return false;
+	uint8_t a = p[5], b = p[4];
+	if (!a && !b)
+		a = b = '0';
+	if (!country_valid(a, b))
+		return false;
+	for (unsigned int i = 0; i < n->count; i++) {
+		unsigned int index = n->index[i];
+		// the firmware only defines the entries it returned. never
+		// carry permissions for missing channels across region changes
+		n->flags[i] = index < count ? p[20 + 4*index] : 0;
+	}
+	n->country[0] = a;
+	n->country[1] = b;
+	return true;
 }
 
 bool
