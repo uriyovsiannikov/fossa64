@@ -14,8 +14,6 @@
 #include "kernel/vfs.h"
 #include "kernel/vmm.h"
 
-#define NATIVE_AT_SYMLINK_NOFOLLOW 0x100U
-
 
 static int
 stat_to_user(const struct fd_metadata *metadata, uint64_t destination)
@@ -558,47 +556,6 @@ syscall_file_bsp(struct interrupt_frame *frame)
 			else frame->rax = 0;
 		}
 		break;
-	case SYSCALL_ACCESS:
-		{
-			char path[VFS_PATH_MAX], canonical[VFS_PATH_MAX];
-			char base[VFS_PATH_MAX];
-			struct os_credentials credentials;
-			struct vnode *node = NULL;
-			unsigned int requested;
-			int result;
-			if (frame->rsi > 7U) {
-				syscall_error(frame, EINVAL);
-				break;
-			}
-			result = copy_user_string(frame->rdi, path, sizeof(path));
-			if (result == 0 && !process_current_credentials(&credentials))
-				result = -ESRCH;
-			if (result == 0 && path[0] != '/') {
-				result = process_getcwd(base, sizeof(base));
-				if (result > 0)
-					result = 0;
-			}
-			if (result == 0)
-				result = vfs_resolve_path_as(path[0] == '/' ? "/" : base,
-				    path, canonical, sizeof(canonical),
-				    credentials.real_uid, credentials.real_gid);
-			if (result == 0)
-				result = vfs_lookup_as(canonical, credentials.real_uid,
-				    credentials.real_gid, &node);
-			requested = ((frame->rsi & 4U) ? VFS_ACCESS_READ : 0U) |
-			    ((frame->rsi & 2U) ? VFS_ACCESS_WRITE : 0U) |
-			    ((frame->rsi & 1U) ? VFS_ACCESS_EXEC : 0U);
-			if (result == 0 && !vfs_access(node, credentials.real_uid,
-			    credentials.real_gid, requested))
-				result = -13;
-			if (node != NULL)
-				vnode_put(node);
-			if (result != 0)
-				syscall_error(frame, errno_from_kernel(result));
-			else
-				frame->rax = 0;
-		}
-		break;
 	case SYSCALL_FCHMOD:
 		{
 			struct os_credentials credentials;
@@ -795,63 +752,75 @@ syscall_file_bsp(struct interrupt_frame *frame)
 			fd_object_put(object);
 		}
 		break;
+	case SYSCALL_ACCESS:
+	case SYSCALL_FACCESSAT:
 	case SYSCALL_FSTATAT:
 		{
-			char path[VFS_PATH_MAX];
-			char base_path[VFS_PATH_MAX];
+			char path[VFS_PATH_MAX], base_path[VFS_PATH_MAX];
 			struct fd_object *directory = NULL;
 			struct vnode *node = NULL;
 			struct fd_metadata metadata;
 			struct os_credentials credentials;
-			int64_t directory_fd = (int64_t)frame->rdi;
-			uint32_t flags;
+			bool legacy = number == SYSCALL_ACCESS;
+			bool check = number != SYSCALL_FSTATAT;
+			int64_t directory_fd = legacy ? OS_AT_FDCWD : (int64_t)frame->rdi;
+			uint64_t flags = legacy ? 0 : frame->r10;
+			uint64_t mode = legacy ? frame->rsi : frame->rdx;
+			uint64_t allowed = OS_AT_SYMLINK_NOFOLLOW;
 			int result;
 
-			if (frame->r10 > UINT32_MAX) {
+			// No symlink vnodes exist. Both follow modes resolve identically.
+			if (check)
+				allowed |= OS_AT_EACCESS;
+			if ((flags & ~allowed) || (check && mode > 7U)) {
 				syscall_error(frame, EINVAL);
 				break;
 			}
-			flags = (uint32_t)frame->r10;
-			// no vnode type represents a symlink yet, so no follow
-			// and ordinary lookup are equivalent. keep all other
-			// flags rejected
-			if ((flags & ~NATIVE_AT_SYMLINK_NOFOLLOW) != 0) {
-				syscall_error(frame, EINVAL);
-				break;
-			}
-			result = copy_user_string(frame->rsi, path, sizeof(path));
+			result = copy_user_string(legacy ? frame->rdi : frame->rsi,
+			    path, sizeof(path));
 			if (result != 0) {
 				syscall_error(frame, (uint64_t)(-result));
 				break;
 			}
+			if (!process_current_credentials(&credentials)) {
+				syscall_error(frame, ESRCH);
+				break;
+			}
+			bool effective = !check || (flags & OS_AT_EACCESS);
+			uint32_t uid = effective ? credentials.effective_uid : credentials.real_uid;
+			uint32_t gid = effective ? credentials.effective_gid : credentials.real_gid;
 			if (path[0] != '/' && directory_fd != OS_AT_FDCWD) {
-				directory = fd_object_acquire(current_fd_table(),
-				    frame->rdi);
+				directory = fd_object_acquire(current_fd_table(), directory_fd);
 				if (directory == NULL) {
 					syscall_error(frame, EBADF);
 					break;
 				}
-			} else if (path[0] != '/') {
-				result = process_getcwd(base_path, sizeof(base_path));
-				if (result < 0) {
-					syscall_error(frame, (uint64_t)-result);
-					break;
-				}
-			}
-			if (!process_current_credentials(&credentials)) {
+				result = fd_object_lookup_at_as(directory, path, uid, gid, &node);
 				fd_object_put(directory);
-				syscall_error(frame, ESRCH);
-				break;
+			} else {
+				if (path[0] != '/') {
+					result = process_getcwd(base_path, sizeof(base_path));
+					if (result < 0) {
+						syscall_error(frame, (uint64_t)-result);
+						break;
+					}
+				}
+				result = vfs_lookup_at_as(path[0] == '/' ? "/" : base_path,
+				    path, uid, gid, &node);
 			}
-			if (directory != NULL)
-				result = fd_object_lookup_at_as(directory, path,
-				    credentials.effective_uid, credentials.effective_gid, &node);
-			else
-				result = vfs_lookup_at_as(base_path, path,
-				    credentials.effective_uid, credentials.effective_gid, &node);
-			fd_object_put(directory);
 			if (result != 0) {
 				syscall_error(frame, errno_from_kernel(result));
+				break;
+			}
+			if (check) {
+				unsigned requested = ((mode & 4U) ? VFS_ACCESS_READ : 0U) |
+				    ((mode & 2U) ? VFS_ACCESS_WRITE : 0U) |
+				    ((mode & 1U) ? VFS_ACCESS_EXEC : 0U);
+				if (vfs_access(node, uid, gid, requested))
+					frame->rax = 0;
+				else
+					syscall_error(frame, EACCES);
+				vnode_put(node);
 				break;
 			}
 			metadata = (struct fd_metadata){

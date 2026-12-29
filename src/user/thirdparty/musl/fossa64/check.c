@@ -276,6 +276,22 @@ static int files_check(void)
  CHECK(mkdir("entry-dir",0700)==0);
  int raw_dir=open(".",O_RDONLY|O_DIRECTORY), fresh_dir=open(".",O_RDONLY|O_DIRECTORY);
  CHECK(raw_dir>=0 && fresh_dir>=0);
+ CHECK(faccessat(raw_dir,"data",R_OK,0)==0);
+ CHECK(faccessat(-1,"/musl-files",F_OK,AT_EACCESS|AT_SYMLINK_NOFOLLOW)==0);
+ CHECK(faccessat(-1,"data",F_OK,0)==-1 && errno==EBADF);
+ CHECK(faccessat(raw_dir,"missing",F_OK,AT_EACCESS)==-1 && errno==ENOENT);
+ CHECK(faccessat(raw_dir,"data",8,0)==-1 && errno==EINVAL);
+ CHECK(faccessat(raw_dir,"data",R_OK,0x4000)==-1 && errno==EINVAL);
+ pid_t checker=fork();
+ CHECK(checker>=0);
+ if(!checker) {
+  if(setgid(1000) || seteuid(1000)) _exit(70);
+  if(faccessat(AT_FDCWD,"/musl-files/data",R_OK,0)) _exit(71);
+  if(!faccessat(AT_FDCWD,"/musl-files/data",R_OK,AT_EACCESS) || errno!=EACCES) _exit(72);
+  _exit(0);
+ }
+ int check_status;
+ CHECK(waitpid(checker,&check_status,0)==checker && check_status==0);
  struct { uint64_t words[OS_GETDENTS_MAX/8]; uint64_t guard; } records;
  uint64_t fresh_records[OS_GETDENTS_MAX/8];
  memset(&records,0xff,sizeof records);

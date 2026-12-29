@@ -343,6 +343,11 @@ long __os_syscall(long n,long a,long b,long c,long d,long e,long f)
   return call(SYSCALL_MOUNT,a,b,d,0,0,0);
  case SYS_umount2: s=SYSCALL_UNMOUNT; break;
  case SYS_access: s=SYSCALL_ACCESS; break;
+ case SYS_faccessat: return call(SYSCALL_FACCESSAT,a,b,c,0,0,0);
+ case SYS_faccessat2:
+  _Static_assert(AT_EACCESS==OS_AT_EACCESS &&
+      AT_SYMLINK_NOFOLLOW==OS_AT_SYMLINK_NOFOLLOW, "access flags ABI");
+  return call(SYSCALL_FACCESSAT,a,b,c,d,0,0);
  case SYS_chmod: s=SYSCALL_CHMOD; break;
  case SYS_fchmod: s=SYSCALL_FCHMOD; break;
  case SYS_umask: s=SYSCALL_UMASK; break;
