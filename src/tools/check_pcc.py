@@ -40,6 +40,8 @@ def boot(iso, case, expected):
 
 def mutations(blob):
     module = b"module_string: net/pcc"
+    mode = b"cmdline: pcc=" + (b"native" if blob.startswith(b"\x7fELF") else b"required")
+    yield "unknown-option", mode, -1, ord("x"), b"pcc: invalid or duplicate boot option, halting"
     if blob.startswith(b"\x7fELF"):
         # sh_offset of section 3 in the assembler's canonical ELF64 layout.
         proof, = struct.unpack_from("<Q", blob, 64 + 3 * 64 + 24)
