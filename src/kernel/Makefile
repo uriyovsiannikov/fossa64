@@ -126,8 +126,9 @@ $(BUILD_DIR)/fd.o: src/kernel/proc/fd.c src/include/kernel/fd.h src/include/kern
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/pipe.o: src/kernel/ipc/pipe.c src/include/kernel/pipe.h \
-		src/include/kernel/process.h src/include/kernel/fd.h src/include/kernel/heap.h | $(BUILD_DIR)
-	$(CC) $(KERNEL_CFLAGS) -c src/kernel/ipc/pipe.c -o $@
+		src/include/kernel/fd.h src/include/kernel/heap.h src/include/kernel/log.h \
+		src/include/kernel/errno.h src/include/kernel/spinlock.h | $(BUILD_DIR)
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/pipe_buffer.o: src/kernel/ipc/pipe_buffer.c src/include/kernel/pipe.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
