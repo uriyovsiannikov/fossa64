@@ -77,7 +77,7 @@ show_init_banner(void)
 		};
 		(void)os_framebuffer_present_rect(&rect);
 	}
-	fputs("\033[3;11H\033[36mWelcome to Fossa64! Running on ", stdout);
+	fputs("\033[2;11H\033[93mWelcome to Fossa64!\033[4;11H\033[36mCPU  \033[0m", stdout);
 	if (processor_length != 0)
 		fwrite(processor, 1, processor_length, stdout);
 	else
