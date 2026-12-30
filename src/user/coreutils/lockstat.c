@@ -41,7 +41,7 @@ main(int argc, char **argv)
 		perror("lockstat: kern.lockprof");
 		return 1;
 	}
-	// The first query may itself register additional locks.
+	// The size query reserves space for registrations during the read.
 	struct os_lockprof_info *info = malloc(bytes);
 	if (!info) {
 		perror("lockstat");

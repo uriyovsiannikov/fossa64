@@ -368,6 +368,14 @@ static struct interrupt_frame *syscall_sysctl(struct interrupt_frame *frame)
 		syscall_error(frame, frame->r8 ? EPERM : EINVAL);
 		return frame;
 	}
+	// Report a stable upper bound. New locks can register between a
+	// size query and the data read. Avoid allocating on the sizing path.
+	if (name[0] == CTL_KERN && name[1] == KERN_LOCKPROF && !frame->rdx) {
+		value.size = sizeof(struct os_lockprof_info);
+		if (lockprof_enabled())
+			value.size += 2 * WITNESS_CAPACITY * sizeof(struct os_lockprof_record);
+		return sysctl_copy_result(frame, &value);
+	}
 	int error = sysctl_value(name, &value);
 	if (error)
 		syscall_error(frame, error);
