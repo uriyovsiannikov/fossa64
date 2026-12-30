@@ -527,7 +527,7 @@ free_filesystem(struct silliconfs *filesystem)
 		(void)kheap_free(filesystem->indexes[i]);
 	(void)kheap_free(filesystem->batch);
 	(void)kheap_free(filesystem->journal);
-	(void)kheap_free(filesystem->read_ahead);
+	(void)kheap_free(filesystem->io_storage);
 	(void)kheap_free(filesystem->cache);
 	(void)kheap_free(filesystem->inode_vnodes);
 	(void)kheap_free(filesystem->inode_unlinked);
@@ -622,8 +622,8 @@ silliconfs_mount(const struct silliconfs_device *device, struct vnode **root)
 	if (filesystem->journal && device->writeback)
 		sfs_batch_init(filesystem);
 	if (filesystem->journal && device->read_blocks &&
-	    filesystem->cache_sets >= SFS_READAHEAD_BLOCKS)
-		filesystem->read_ahead = kheap_alloc((SFS_READAHEAD_BLOCKS + 1) *
+	    filesystem->cache_sets >= SFS_IO_BLOCKS)
+		filesystem->io_storage = kheap_alloc((SFS_IO_BLOCKS + 1) *
 		    SILLICONFS_BLOCK_SIZE - 1);
 	*root = root_node;
 	return 0;

@@ -91,13 +91,12 @@ checksum(struct silliconfs *fs, uint32_t block, const void *buf, bool update)
 static bool
 fill_run(struct silliconfs *fs, uint32_t first, void *buffer, uint32_t count)
 {
-	if (!fs->read_ahead)
+	if (!fs->io_storage)
 		return false;
-	const uintptr_t mask = SILLICONFS_BLOCK_SIZE - 1;
-	uint8_t *data = (uint8_t *)(((uintptr_t)fs->read_ahead + mask) & ~mask);
-	uint64_t generations[SFS_READAHEAD_BLOCKS];
+	uint8_t *data = sfs_io_buffer(fs);
+	uint64_t generations[SFS_IO_BLOCKS];
 	uint32_t n = 1;
-	while (n < count && n < SFS_READAHEAD_BLOCKS && n < fs->super.data_end - first) {
+	while (n < count && n < SFS_IO_BLOCKS && n < fs->super.data_end - first) {
 		uint32_t block = first + n;
 		if (sfs_log_read(fs, block, NULL))
 			break;

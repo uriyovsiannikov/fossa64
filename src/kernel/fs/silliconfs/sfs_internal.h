@@ -84,7 +84,7 @@ sfs_in_extent(const struct sfs_inode *inode, uint32_t logical)
 	    logical - inode->extent_logical < inode->extent_count;
 }
 
-#define SFS_READAHEAD_BLOCKS 8U
+#define SFS_IO_BLOCKS 8U
 #define SFS_INDEX_SLOTS 8U
 struct silliconfs {
 	struct sfs_index *indexes[SFS_INDEX_SLOTS];
@@ -101,11 +101,19 @@ struct silliconfs {
 	uint32_t next_inode_bit;
 	struct sfs_cache_set *cache;
 	uint32_t cache_sets;
-	void *read_ahead;
+	void *io_storage;
 	uint32_t references;
 	struct sfs_node **inode_vnodes;
 	uint8_t *inode_unlinked;
 };
+
+// Shared by sequential reads and journal writes under journal_lock.
+static inline uint8_t *
+sfs_io_buffer(struct silliconfs *fs)
+{
+	const uintptr_t mask = SILLICONFS_BLOCK_SIZE - 1;
+	return (uint8_t *)(((uintptr_t)fs->io_storage + mask) & ~mask);
+}
 
 struct sfs_node {
 	struct vnode vnode;

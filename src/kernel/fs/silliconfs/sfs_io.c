@@ -319,16 +319,16 @@ read_inode_data(struct sfs_node *node,
 		if (amount > length - total)
 			amount = length - total;
 		cache.window = 1;
-		if (filesystem->read_ahead) {
+		if (filesystem->io_storage) {
 			// A first large request batches only the requested blocks.
 			// A following read at the previous end can look beyond it.
 			if (node->next_read == offset)
-				cache.window = SFS_READAHEAD_BLOCKS;
+				cache.window = SFS_IO_BLOCKS;
 			else if (length >= 2 * SILLICONFS_BLOCK_SIZE) {
 				uint64_t blocks = (within + length - total - 1) /
 				    SILLICONFS_BLOCK_SIZE + 1;
-				cache.window = blocks < SFS_READAHEAD_BLOCKS ?
-				    (uint32_t)blocks : SFS_READAHEAD_BLOCKS;
+				cache.window = blocks < SFS_IO_BLOCKS ?
+				    (uint32_t)blocks : SFS_IO_BLOCKS;
 			}
 		}
 		error = read_logical_block_cached(filesystem, inode, logical, block,
@@ -338,7 +338,7 @@ read_inode_data(struct sfs_node *node,
 		memcpy((uint8_t *)buffer + total, block + within, amount);
 		total += amount;
 	}
-	if (filesystem->read_ahead)
+	if (filesystem->io_storage)
 		node->next_read = offset + total;
 	*read_length = total;
 	return 0;
