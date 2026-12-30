@@ -258,6 +258,14 @@ static int files_check(void)
  CHECK(st.st_size==8*1024*1024+1 && st.st_blocks==0 && st.st_blksize==4096);
  CHECK(write(sparse,"X",1)==1 && stat("sparse",&st)==0 && st.st_blocks==8);
  CHECK(pread(sparse,buf,2,8*1024*1024)==2 && !buf[0] && buf[1]=='X');
+ CHECK(lseek(sparse,17,SEEK_HOLE)==17);
+ CHECK(lseek(sparse,0,SEEK_DATA)==8*1024*1024);
+ CHECK(lseek(sparse,st.st_size-1,SEEK_DATA)==st.st_size-1);
+ CHECK(lseek(sparse,st.st_size-1,SEEK_HOLE)==st.st_size);
+ CHECK(lseek(sparse,st.st_size,SEEK_DATA)==-1 && errno==ENXIO);
+ CHECK(lseek(sparse,st.st_size,SEEK_HOLE)==-1 && errno==ENXIO);
+ CHECK(lseek(sparse,-1,SEEK_DATA)==-1 && errno==EINVAL);
+ CHECK(lseek(sparse,0,SEEK_CUR)==st.st_size);
  CHECK(close(sparse)==0 && unlink("sparse")==0);
  int links_dir=open(".",O_RDONLY|O_DIRECTORY);
  CHECK(links_dir>=0);
