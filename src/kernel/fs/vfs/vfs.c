@@ -24,6 +24,7 @@ struct vfs_file_context {
 	uint32_t flags;
 	uint32_t lock;
 	struct spinlock lock_guard;
+	struct vfs_dir_cursor dir_cursor;
 };
 
 static struct vfs_mount *mounts;
@@ -938,6 +939,9 @@ file_readdir(void *context, uint64_t index, struct vfs_dirent *entry)
 		return -ENOTDIR;
 	if ((file->flags & OS_O_ACCMODE) != OS_O_RDONLY)
 		return -EBADF;
+	if (file->node->operations->readdir_cursor)
+		return file->node->operations->readdir_cursor(file->node, index,
+		    entry, &file->dir_cursor);
 	if (file->node->operations->readdir == NULL)
 		return -EBADF;
 	return file->node->operations->readdir(file->node, index, entry);
@@ -1205,6 +1209,7 @@ open_from_as(struct vnode *directory, const char *path, uint32_t flags,
 		return -ENOMEM;
 	context->node = NULL;
 	context->flags = flags;
+	context->dir_cursor = (struct vfs_dir_cursor){ 0 };
 	context->lock = 0;
 	context->lock_guard = (struct spinlock)SPINLOCK_INITIALIZER;
 	file = fd_object_create(&vfs_file_operations, context);

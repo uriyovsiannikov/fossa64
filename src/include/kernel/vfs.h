@@ -30,6 +30,13 @@ struct vfs_dirent {
 	char name[VFS_NAME_MAX + 1];
 };
 
+// Per-open hint only. The caller's entry index remains authoritative.
+struct vfs_dir_cursor {
+	uint64_t index;
+	uint64_t offset;
+	uint64_t generation;
+};
+
 struct vnode_operations {
 	// optional per open device session; called after permission checks
 	int (*open_device)(struct vnode *, uint32_t flags, struct fd_object **);
@@ -59,6 +66,8 @@ struct vnode_operations {
 	void (*destroy)(struct vnode *node);
 	int (*chmod)(struct vnode *node, uint32_t mode);
 	int (*chown)(struct vnode *node, uint32_t uid, uint32_t gid);
+	int (*readdir_cursor)(struct vnode *, uint64_t, struct vfs_dirent *,
+	    struct vfs_dir_cursor *);
 };
 
 struct vnode {
