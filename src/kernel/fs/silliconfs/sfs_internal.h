@@ -90,6 +90,8 @@ struct silliconfs {
 	struct silliconfs_device device;
 	struct sfs_superblock super;
 	struct sfs_journal *journal;
+	struct sfs_journal *batch;
+	unsigned batch_writes;
 	bool replay_pending;
 	bool primary_bad, backup_bad;
 	struct spinlock journal_lock;
@@ -186,6 +188,9 @@ uint32_t sfs_crc32(const uint8_t *bytes, size_t length);
 int sfs_barrier(struct silliconfs *fs);
 
 // sfs_journal.c
+void sfs_batch_init(struct silliconfs *fs);
+int sfs_batch_drain(struct silliconfs *fs);
+int sfs_batch_finish(struct silliconfs *fs, int error);
 #define SFS_LOG_SLOTS 64U
 int sfs_log_open(struct silliconfs *fs);
 int sfs_log_stage(struct silliconfs *fs, uint32_t block, const void *buf);

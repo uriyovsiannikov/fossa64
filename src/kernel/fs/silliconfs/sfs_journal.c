@@ -51,10 +51,9 @@ sfs_log_discard(struct silliconfs *fs)
 	fs->journal->count = 0;
 }
 
-bool
-sfs_log_read(struct silliconfs *fs, uint32_t block, void *buf)
+static bool
+read_image(struct sfs_journal *log, uint32_t block, void *buf)
 {
-	struct sfs_journal *log = fs->journal;
 	for (uint32_t i = 0; i < log->count; i++) {
 		if (log->targets[i] == block) {
 			memcpy(buf, log->data[i], BS);
@@ -64,12 +63,16 @@ sfs_log_read(struct silliconfs *fs, uint32_t block, void *buf)
 	return false;
 }
 
-int
-sfs_log_stage(struct silliconfs *fs, uint32_t block, const void *buf)
+bool
+sfs_log_read(struct silliconfs *fs, uint32_t block, void *buf)
 {
-	struct sfs_journal *log = fs->journal;
-	if (!valid_target(fs, block) || !fs->device.write_block)
-		return -EIO;
+	return read_image(fs->journal, block, buf) ||
+	    (fs->batch && read_image(fs->batch, block, buf));
+}
+
+static int
+stage_image(struct sfs_journal *log, uint32_t block, const void *buf)
+{
 	uint32_t i = 0;
 	while (i < log->count && log->targets[i] != block)
 		i++;
@@ -79,6 +82,14 @@ sfs_log_stage(struct silliconfs *fs, uint32_t block, const void *buf)
 		log->targets[log->count++] = block;
 	memcpy(log->data[i], buf, BS);
 	return 0;
+}
+
+int
+sfs_log_stage(struct silliconfs *fs, uint32_t block, const void *buf)
+{
+	if (!valid_target(fs, block) || !fs->device.write_block)
+		return -EIO;
+	return stage_image(fs->journal, block, buf);
 }
 
 // Load the entire committed overlay before validating it or writing anything.
@@ -204,17 +215,69 @@ sfs_log_commit(struct silliconfs *fs)
 
 // A failed commit may already be durable. Stop serving the mount instead
 // of allowing another operation to overwrite a possibly committed record.
+static int
+commit_current(struct silliconfs *fs)
+{
+	int error = sfs_log_commit(fs);
+	if (error) {
+		fs->device.write_block = NULL;
+		klog("SilliconFS: journal commit failed, remount required\n");
+	}
+	return error;
+}
+
+void
+sfs_batch_init(struct silliconfs *fs)
+{
+	fs->batch = kheap_alloc(sizeof(*fs->batch));
+	if (fs->batch)
+		fs->batch->count = 0;
+}
+
+// Called with journal_lock held. Keep the current operation isolated so
+// a rollback cannot discard earlier successful writes in the group.
+int
+sfs_batch_drain(struct silliconfs *fs)
+{
+	if (!fs->device.write_block)
+		return -EIO;
+	if (!fs->batch || !fs->batch->count)
+		return 0;
+	struct sfs_journal *current = fs->journal;
+	fs->journal = fs->batch;
+	int error = commit_current(fs);
+	fs->journal = current;
+	fs->batch_writes = 0;
+	return error;
+}
+
+int
+sfs_batch_finish(struct silliconfs *fs, int error)
+{
+	struct sfs_journal *log = fs->journal;
+	struct sfs_journal *batch = fs->batch;
+	if (!error && log->count) {
+		// Reserve for all images before merging, even if some overlap.
+		if (log->count > SFS_LOG_SLOTS - batch->count)
+			error = sfs_batch_drain(fs);
+		for (uint32_t i = 0; !error && i < log->count; i++)
+			error = stage_image(batch, log->targets[i], log->data[i]);
+		if (!error && (++fs->batch_writes >= 16 || batch->count >= 48))
+			error = sfs_batch_drain(fs);
+	}
+	sfs_log_discard(fs);
+	return error;
+}
+
 int
 sfs_log_finish(struct silliconfs *fs, int error)
 {
 	if (!fs->journal)
 		return error;
-	if (!error) {
-		error = sfs_log_commit(fs);
-		if (error) {
-			fs->device.write_block = NULL;
-			klog("SilliconFS: journal commit failed, remount required\n");
-		}
+	if (!error && sfs_log_pending(fs)) {
+		error = sfs_batch_drain(fs);
+		if (!error)
+			error = commit_current(fs);
 	}
 	sfs_log_discard(fs);
 	return error;

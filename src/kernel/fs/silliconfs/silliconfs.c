@@ -487,6 +487,7 @@ free_filesystem(struct silliconfs *filesystem)
 {
 	for (unsigned i = 0; i < SFS_INDEX_SLOTS; i++)
 		(void)kheap_free(filesystem->indexes[i]);
+	(void)kheap_free(filesystem->batch);
 	(void)kheap_free(filesystem->journal);
 	(void)kheap_free(filesystem->cache);
 	(void)kheap_free(filesystem->inode_vnodes);
