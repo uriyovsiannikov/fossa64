@@ -3,14 +3,20 @@
 #include "kernel/errno.h"
 
 static int
+read_blocks(void *context, uint32_t first, uint32_t count, void *buffer)
+{
+	struct block_silliconfs_adapter *adapter = context;
+	uint32_t scale = SILLICONFS_BLOCK_SIZE / adapter->block->logical_sector_size;
+	if (count > UINT32_MAX / scale)
+		return -EOVERFLOW;
+	return block_read(adapter->block, (uint64_t)first * scale, count * scale, buffer);
+}
+
+static int
 read_block(void *context, uint32_t block_number, void *buffer)
 {
 	struct block_silliconfs_adapter *adapter = context;
-	uint64_t first_sector = (uint64_t)block_number *
-	    (4096U / adapter->block->logical_sector_size);
-	uint32_t count = 4096U / adapter->block->logical_sector_size;
-	int error = block_read(adapter->block, first_sector, count,
-	    adapter->bounce);
+	int error = read_blocks(context, block_number, 1, adapter->bounce);
 
 	if (error == 0)
 		for (size_t i = 0; i < sizeof(adapter->bounce); i++)
@@ -80,7 +86,7 @@ block_silliconfs_init(struct block_silliconfs_adapter *adapter,
 	adapter->filesystem = (struct silliconfs_device){.context = adapter,
 	    .flush = flush_blocks, .now_ns = now_ns, .discard = discard_blocks,
 	    .block_count = (uint32_t)block_count,
-	    .read_block = read_block,
+	    .read_block = read_block, .read_blocks = read_blocks,
 	    .write_block = write_block, .writeback = true};
 	return true;
 }
