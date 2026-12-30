@@ -12,6 +12,7 @@
 #define BS SILLICONFS_BLOCK_SIZE
 #define BLOCKS 16
 static unsigned char disk[BLOCKS][BS], clean[BLOCKS][BS];
+static unsigned int device_reads;
 static int writes_left = -1;
 static int fail_block = -1;
 
@@ -31,6 +32,7 @@ read_block(void *ctx, uint32_t b, void *p)
 {
 	(void)ctx;
 	assert(b < BLOCKS);
+	device_reads++;
 	memcpy(p, disk[b], BS);
 	return 0;
 }
@@ -314,6 +316,37 @@ test_next_fit(void)
 	vnode_put(mount_image());
 }
 
+static void
+test_cache(void)
+{
+	memcpy(disk, clean, sizeof(disk));
+	struct vnode *root = mount_image(), *file = create(root, "a");
+	write_byte(file, 0, 'A');
+	assert(disk[5][0] == 'A');
+	vnode_put(file);
+	vnode_put(root);
+
+	root = mount_image();
+	assert(root->operations->lookup(root, "a", 1, &file) == 0);
+	device_reads = 0;
+	for (unsigned int i = 0; i < 100; i++)
+		check_byte(file, 0, 'A');
+	assert(device_reads == 1);
+	write_byte(file, 0, 'B');
+	assert(disk[5][0] == 'B');
+	check_byte(file, 0, 'B');
+	assert(device_reads == 1);
+
+	fail_block = 5;
+	size_t n;
+	assert(file->operations->write(file, 0, "C", 1, &n) == -EIO && n == 0);
+	fail_block = -1;
+	check_byte(file, 0, 'B');
+	assert(device_reads == 2);
+	vnode_put(file);
+	vnode_put(root);
+}
+
 int
 main(void)
 {
@@ -326,6 +359,7 @@ main(void)
 	test_rename();
 	test_barrier();
 	test_next_fit();
+	test_cache();
 	puts("SilliconFS tests passed");
 	return 0;
 }
