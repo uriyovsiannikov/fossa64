@@ -112,7 +112,7 @@ def check(work, device):
                 raise RuntimeError(f"{device}: guest exited or timed out\n{text[-1200:]}")
             if scheduler:
                 assert "SCHED_PASS BSP AP" in text, text[-1200:]
-                print(f"{device}: timer preemption passed on BSP and AP", flush=True)
+                print(f"{device}: timer preemption, inheritance and WITNESS passed on BSP and AP", flush=True)
             if writeback:
                 assert "/sbin/init exited" not in text and "running periodic writeback inline" not in text
                 assert persisted(image), text[-1200:]
@@ -151,9 +151,10 @@ with tempfile.TemporaryDirectory() as temp:
     for item in ["kernel.elf", "initramfs.cpio"]:
         source = "kernel-sched.elf" if scheduler and item == "kernel.elf" else item
         shutil.copyfile(build / source, iso / "boot" / item)
+    options = " cmdline: witness\n" if scheduler else ""
     (iso / "limine.conf").write_text(
         "timeout: 0\n/trim check\n protocol: limine\n path: boot():/boot/kernel.elf\n"
-        " module_path: boot():/boot/initramfs.cpio\n module_string: initramfs\n"
+        f"{options} module_path: boot():/boot/initramfs.cpio\n module_string: initramfs\n"
         " resolution: 1024x768x32\n")
     run("xorriso", "-as", "mkisofs", "-R", "-r", "-J", "--efi-boot",
         "boot/limine-uefi-cd.bin", "-efi-boot-part", "--efi-boot-image",

@@ -93,6 +93,46 @@ check_inheritance(void)
 	}
 }
 
+static struct mtx pair_locks[] = { MTX_NAMED("probe.left"), MTX_NAMED("probe.right") };
+static unsigned arrived, acquired, returned;
+
+static void
+opposite_order(void *arg)
+{
+	uintptr_t id = (uintptr_t)arg;
+	struct mtx *own = &pair_locks[id], *other = &pair_locks[id ^ 1];
+	if (!mtx_lock(own))
+		fail();
+	__atomic_add_fetch(&arrived, 1, __ATOMIC_ACQ_REL);
+	while (__atomic_load_n(&arrived, __ATOMIC_ACQUIRE) != 2)
+		__asm__ volatile ("pause");
+	if (mtx_lock(other)) {
+		__atomic_add_fetch(&acquired, 1, __ATOMIC_RELAXED);
+		if (!mtx_unlock(other))
+			fail();
+	}
+	if (!mtx_unlock(own))
+		fail();
+	__atomic_add_fetch(&returned, 1, __ATOMIC_ACQ_REL);
+}
+
+static void
+check_witness(void)
+{
+	if (witness_reversals() ||
+	    !thread_create_on_cpu(0, opposite_order, NULL) ||
+	    !thread_create_on_cpu(1, opposite_order, (void *)1))
+		fail();
+	uint64_t start = timer_ticks();
+	while (__atomic_load_n(&returned, __ATOMIC_ACQUIRE) != 2) {
+		if (timer_ticks() - start > 5 * TIMER_TICK_HZ)
+			fail();
+		thread_yield();
+	}
+	if (witness_reversals() != 1 || __atomic_load_n(&acquired, __ATOMIC_RELAXED) != 1)
+		fail();
+}
+
 void
 __wrap_vfs_writeback_start(void)
 {
@@ -109,6 +149,7 @@ __wrap_vfs_writeback_start(void)
 		thread_yield();
 	}
 	check_inheritance();
+	check_witness();
 	static const char message[] = "SCHED_PASS BSP AP\n";
 	serial_write(message, sizeof(message) - 1);
 	__real_vfs_writeback_start();
