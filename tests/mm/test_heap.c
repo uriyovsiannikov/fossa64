@@ -355,6 +355,8 @@ waiter(void *arg)
 	allocated = true;
 }
 
+void test_sync(void);
+
 static void
 scheduling(void)
 {
@@ -363,6 +365,7 @@ scheduling(void)
 	ap.logical_id = 1;
 	assert(scheduler_init() && scheduler_start_secondary_cpus());
 	assert(!thread_can_sleep() && !thread_sleep(&event, 0));
+	test_sync();
 	for (uintptr_t i = 1; i <= 3; i++)
 		assert(thread_create_on_cpu(0, sleeper, (void *)i));
 	thread_yield();
