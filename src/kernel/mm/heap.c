@@ -290,18 +290,22 @@ kheap_alloc_locked(size_t size)
 void *
 kheap_alloc(size_t size)
 {
-	if (!initialized || !size)
+	if (!initialized || !size || size > arena_limit - heap_start)
 		return NULL;
-	if (size <= HEAP_POOL_MAX) {
-		void *slot = heap_pool_alloc(size);
-		if (slot)
-			return slot;
+	for (unsigned attempt = 0; attempt < 2; attempt++) {
+		if (size <= HEAP_POOL_MAX) {
+			void *slot = heap_pool_alloc(size);
+			if (slot)
+				return slot;
+		}
+		uint64_t flags = spinlock_lock_irqsave(&heap_lock);
+		void *result = kheap_alloc_locked(size);
+		spinlock_unlock_irqrestore(&heap_lock, flags);
+		if (result || attempt || !kheap_trim())
+			return result;
+		// Never drain another CPU's spare pages under an allocator lock.
 	}
-	uint64_t flags = spinlock_lock_irqsave(&heap_lock);
-	void *result = kheap_alloc_locked(size);
-
-	spinlock_unlock_irqrestore(&heap_lock, flags);
-	return result;
+	return NULL;
 }
 
 static bool

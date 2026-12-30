@@ -18,7 +18,7 @@
 static unsigned char *arena;
 static uint64_t mapping[PAGES];
 static bool busy[PAGES];
-static unsigned pages;
+static unsigned pages, budget = PAGES;
 static int fail_alloc = -1, fail_map = -1;
 static struct address_space kernel;
 static _Thread_local struct smp_cpu cpu;
@@ -35,6 +35,10 @@ bool
 pmm_alloc_page(uint64_t *p)
 {
 	pthread_mutex_lock(&lock);
+	if (pages == budget) {
+		pthread_mutex_unlock(&lock);
+		return false;
+	}
 	if (fail_alloc > 0)
 		fail_alloc--;
 	else if (!fail_alloc) {
@@ -171,6 +175,16 @@ basic(void)
 	kheap_trim();
 	assert(pages == 1 && kheap_free(pin));
 	assert(kheap_trim() == 1 && !pages);
+	// A spare on a different CPU is the only frame available for growth.
+	budget = 1;
+	cpu.logical_id = 1;
+	void *small = kheap_alloc(48);
+	assert(small && kheap_free(small) && pages == 1);
+	cpu.logical_id = 0;
+	pin = kheap_alloc(3000);
+	assert(pin && pages == 1 && !kheap_alloc(3000));
+	assert(kheap_free(pin) && kheap_trim() == 1 && !pages);
+	budget = PAGES;
 	puts("heap: basic checks passed");
 }
 
