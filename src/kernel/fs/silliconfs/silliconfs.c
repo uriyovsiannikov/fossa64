@@ -37,6 +37,185 @@ static const struct vnode_operations sfs_operations = {
     .chmod = sfs_chmod,
     .chown = sfs_chown};
 
+// Only v3 uses the staged block overlay. Serialize vnode operations on
+// that mount so another reader cannot observe an unfinished transaction.
+// Device drivers here use synchronous polling, as for the fd offset lock.
+static int
+journal_lookup(struct vnode *vnode, const char *name, size_t length,
+    struct vnode **result)
+{
+	struct silliconfs *fs = sfs_node_from_vnode(vnode)->filesystem;
+	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
+	int error = fs->device.write_block ?
+	    sfs_lookup(vnode, name, length, result) : -EIO;
+	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+	return error;
+}
+
+static int
+journal_create(struct vnode *vnode, const char *name, size_t length,
+    enum vnode_type type, uint32_t mode, uint32_t uid, uint32_t gid,
+    struct vnode **result)
+{
+	struct silliconfs *fs = sfs_node_from_vnode(vnode)->filesystem;
+	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
+	struct vnode *child = NULL;
+	if (!result) {
+		spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+		return -EINVAL;
+	}
+	int error = fs->device.write_block ?
+	    sfs_create(vnode, name, length, type, mode, uid, gid, &child) : -EIO;
+	error = sfs_log_finish(fs, error);
+	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+	if (error)
+		vnode_put(child);
+	else
+		*result = child;
+	return error;
+}
+
+static int
+journal_remove(struct vnode *vnode, const char *name, size_t length,
+    bool directory)
+{
+	struct silliconfs *fs = sfs_node_from_vnode(vnode)->filesystem;
+	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
+	int error = fs->device.write_block ?
+	    sfs_remove(vnode, name, length, directory) : -EIO;
+	error = sfs_log_finish(fs, error);
+	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+	return error;
+}
+
+static int
+journal_rename_file(struct vnode *vnode, const char *old_name,
+    size_t old_length, const char *name, size_t length)
+{
+	struct silliconfs *fs = sfs_node_from_vnode(vnode)->filesystem;
+	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
+	int error = fs->device.write_block ?
+	    sfs_rename_file(vnode, old_name, old_length, name, length) : -EIO;
+	error = sfs_log_finish(fs, error);
+	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+	return error;
+}
+
+static int
+journal_read(struct vnode *vnode, uint64_t offset, void *buf, size_t length,
+    size_t *done)
+{
+	struct silliconfs *fs = sfs_node_from_vnode(vnode)->filesystem;
+	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
+	int error = fs->device.write_block ?
+	    sfs_read(vnode, offset, buf, length, done) : -EIO;
+	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+	return error;
+}
+
+static int
+journal_write(struct vnode *vnode, uint64_t offset, const void *buf,
+    size_t length, size_t *done)
+{
+	struct silliconfs *fs = sfs_node_from_vnode(vnode)->filesystem;
+	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
+	if (done)
+		*done = 0;
+	int error = fs->device.write_block ?
+	    sfs_write(vnode, offset, buf, length, done) : -EIO;
+	error = sfs_log_finish(fs, error);
+	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+	if (error && done)
+		*done = 0;
+	return error;
+}
+
+static int
+journal_truncate(struct vnode *vnode, uint64_t size)
+{
+	struct silliconfs *fs = sfs_node_from_vnode(vnode)->filesystem;
+	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
+	int error = fs->device.write_block ?
+	    sfs_truncate(vnode, size) : -EIO;
+	error = sfs_log_finish(fs, error);
+	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+	return error;
+}
+
+static int
+journal_readdir(struct vnode *vnode, uint64_t index, struct vfs_dirent *entry)
+{
+	struct silliconfs *fs = sfs_node_from_vnode(vnode)->filesystem;
+	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
+	int error = fs->device.write_block ?
+	    sfs_readdir(vnode, index, entry) : -EIO;
+	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+	return error;
+}
+
+static int
+journal_readdir_cursor(struct vnode *vnode, uint64_t index,
+    struct vfs_dirent *entry, struct vfs_dir_cursor *cursor)
+{
+	struct silliconfs *fs = sfs_node_from_vnode(vnode)->filesystem;
+	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
+	int error = fs->device.write_block ?
+	    sfs_readdir_cursor(vnode, index, entry, cursor) : -EIO;
+	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+	return error;
+}
+
+static int
+journal_chmod(struct vnode *vnode, uint32_t mode)
+{
+	struct silliconfs *fs = sfs_node_from_vnode(vnode)->filesystem;
+	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
+	int error = fs->device.write_block ?
+	    sfs_chmod(vnode, mode) : -EIO;
+	error = sfs_log_finish(fs, error);
+	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+	return error;
+}
+
+static int
+journal_chown(struct vnode *vnode, uint32_t uid, uint32_t gid)
+{
+	struct silliconfs *fs = sfs_node_from_vnode(vnode)->filesystem;
+	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
+	int error = fs->device.write_block ?
+	    sfs_chown(vnode, uid, gid) : -EIO;
+	error = sfs_log_finish(fs, error);
+	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+	return error;
+}
+
+static int
+journal_sync(struct vnode *vnode)
+{
+	struct silliconfs *fs = sfs_node_from_vnode(vnode)->filesystem;
+	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
+	int error = fs->device.write_block ?
+	    sfs_sync(vnode) : -EIO;
+	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+	return error;
+}
+
+static const struct vnode_operations journal_operations = {
+    .can_unmount = sfs_can_unmount,
+    .sync = journal_sync,
+    .lookup = journal_lookup,
+    .create = journal_create,
+    .remove = journal_remove,
+    .rename_file = journal_rename_file,
+    .read = journal_read,
+    .write = journal_write,
+    .truncate = journal_truncate,
+    .readdir = journal_readdir,
+    .readdir_cursor = journal_readdir_cursor,
+    .destroy = sfs_destroy,
+    .chmod = journal_chmod,
+    .chown = journal_chown};
+
 struct sfs_node *
 sfs_node_from_vnode(struct vnode *node)
 {
@@ -119,7 +298,7 @@ sfs_make_node(struct silliconfs *filesystem, uint32_t number,
 	node->unlinked_parent = NULL;
 	node->dir_generation = 0;
 	node->vnode = (struct vnode){
-		.operations = &sfs_operations,
+		.operations = filesystem->journal ? &journal_operations : &sfs_operations,
 		.inode = number,
 		.references = 1,
 		.private_data = node
@@ -150,8 +329,16 @@ sfs_destroy(struct vnode *vnode)
 	filesystem->inode_vnodes[number] = NULL;
 	(void)kheap_free(node);
 	if (filesystem->inode_unlinked[number]) {
-		(void)sfs_release_inode_storage(filesystem, number);
+		uint64_t flags = 0;
+		if (filesystem->journal)
+			flags = spinlock_lock_irqsave(&filesystem->journal_lock);
+		if (filesystem->device.write_block) {
+			int error = sfs_release_inode_storage(filesystem, number);
+			(void)sfs_log_finish(filesystem, error);
+		}
 		filesystem->inode_unlinked[number] = 0;
+		if (filesystem->journal)
+			spinlock_unlock_irqrestore(&filesystem->journal_lock, flags);
 	}
 	if (--filesystem->references == 0)
 		free_filesystem(filesystem);

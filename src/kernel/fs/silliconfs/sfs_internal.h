@@ -8,6 +8,7 @@
 #include "kernel/heap.h"
 #include "kernel/log.h"
 #include "kernel/silliconfs.h"
+#include "kernel/spinlock.h"
 
 #define SFS_DIRECT SILLICONFS_DIRECT_BLOCKS
 #define SFS_INDIRECT_COUNT SILLICONFS_INDIRECT_BLOCKS
@@ -71,6 +72,7 @@ struct silliconfs {
 	struct silliconfs_device device;
 	struct sfs_superblock super;
 	struct sfs_journal *journal;
+	struct spinlock journal_lock;
 	uint32_t next_block;
 	uint32_t next_inode_bit;
 	struct sfs_cache_set *cache;
