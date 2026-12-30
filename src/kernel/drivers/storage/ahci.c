@@ -35,6 +35,7 @@
 #define PORT_TFD_DRQ 0x08U
 #define AHCI_CMD_READ_DMA_EXT 0x25U
 #define AHCI_CMD_WRITE_DMA_EXT 0x35U
+#define AHCI_CMD_DSM 0x06U
 #define AHCI_CMD_IDENTIFY 0xecU
 #define AHCI_CMD_FLUSH_CACHE_EXT 0xeaU
 #define AHCI_CMD_FLUSH_CACHE 0xe7U
@@ -72,6 +73,7 @@ struct ahci_state {
 	uint32_t sector_size;
 	uint64_t sector_count;
 	bool lba48;
+	bool supports_trim;
 	bool supports_flush;
 	bool supports_flush_ext;
 	bool failed;
@@ -127,6 +129,11 @@ issue_command(struct ahci_state *state, uint8_t command, uint64_t lba, uint16_t 
 	fis[0] = 0x27;
 	fis[1] = 1U << 7;
 	fis[2] = command;
+	if (command == AHCI_CMD_DSM) {
+		fis[3] = 1; // TRIM
+		fis[7] = 1U << 6;
+		fis[12] = 1; // one 512-byte range list
+	}
 	if (command == AHCI_CMD_READ_DMA_EXT ||
 	    command == AHCI_CMD_WRITE_DMA_EXT) {
 		fis[4] = (uint8_t)lba;
@@ -230,7 +237,37 @@ device_flush(struct block_device *device)
 	return error;
 }
 
+static int
+device_discard(struct block_device *device, uint64_t first, uint32_t count)
+{
+	struct ahci_state *state = device->context;
+	if (!state->supports_trim)
+		return -EOPNOTSUPP;
+	if (first >= (1ULL << 48) || count > (1ULL << 48) - first)
+		return -EINVAL;
+	while (count) {
+		uint32_t n = count > UINT16_MAX ? UINT16_MAX : count;
+		uint64_t range = first | ((uint64_t)n << 48);
+		uint64_t flags = spinlock_lock_irqsave(&ahci_command_lock);
+		int error = -EIO;
+		if (!state->failed) {
+			memset(state->dma_buffer, 0, 512);
+			memcpy(state->dma_buffer, &range, sizeof(range));
+			error = issue_command(state, AHCI_CMD_DSM, 0, 0, true, 512);
+			if (error)
+				state->failed = true;
+		}
+		spinlock_unlock_irqrestore(&ahci_command_lock, flags);
+		if (error)
+			return error;
+		first += n;
+		count -= n;
+	}
+	return 0;
+}
+
 static const struct block_device_operations operations = {
+	.discard = device_discard,
 	.read = device_read,
 	.write = device_write,
 	.flush = device_flush
@@ -485,6 +522,8 @@ ahci_discover(const struct pci_device_info *controller)
 				return disk_count - before;
 			continue;
 		}
+		state->supports_trim = state->lba48 && identify[169] != 0xffff &&
+		    (identify[169] & 1U);
 		state->supports_flush = (identify[82] & (1U << 12)) != 0 ||
 		    (identify[83] & (1U << 13)) != 0;
 		state->supports_flush_ext = (identify[83] & (1U << 13)) != 0;
