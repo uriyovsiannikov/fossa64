@@ -7,6 +7,7 @@
 #define OS_DT_CHR 2U
 #define OS_DT_DIR 4U
 #define OS_DT_REG 8U
+#define OS_DT_LNK 10U
 #define OS_DT_SOCK 12U
 #define OS_DIRENT_ALIGNMENT 8U
 #define OS_GETDENTS_MAX 4096U

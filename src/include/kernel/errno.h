@@ -29,6 +29,8 @@
 #define ENOSPC 28
 #define ESPIPE 29
 #define EROFS 30
+#define EMLINK 31
+#define ELOOP 40
 #define EPIPE 32
 #define ERANGE 34
 #define ENAMETOOLONG 36

@@ -7,6 +7,7 @@
 // fixed width native file metadata shared by FSTAT and FSTATAT
 #define OS_S_IFMT 0170000U
 #define OS_S_IFREG 0100000U
+#define OS_S_IFLNK 0120000U
 #define OS_S_IFDIR 0040000U
 #define OS_S_IFCHR 0020000U
 #define OS_S_IFSOCK 0140000U
@@ -31,7 +32,9 @@ struct os_stat {
 	int64_t st_mtime_nsec;
 	int64_t st_ctime_sec;
 	int64_t st_ctime_nsec;
-	int64_t unused[3];
+	int64_t st_birthtime_sec;
+	int64_t st_birthtime_nsec;
+	int64_t unused;
 };
 
 _Static_assert(sizeof(struct os_stat) == 144, "native stat ABI size");
