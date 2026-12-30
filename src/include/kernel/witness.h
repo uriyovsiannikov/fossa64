@@ -52,6 +52,6 @@ size_t witness_snapshot(struct os_witness_info *info, struct os_witness_lock *ro
 bool witness_enter(struct thread *self, struct witness_lock *lock,
     bool rw, bool blocking);
 void witness_cancel(struct thread *self, const struct witness_lock *lock);
-void witness_leave(struct thread *self, const struct witness_lock *lock);
+void witness_leave(struct thread *self, const struct witness_lock *lock, uint64_t start);
 
 #endif

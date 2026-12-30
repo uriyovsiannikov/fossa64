@@ -198,7 +198,7 @@ mtx_unlock(struct mtx *m)
 		spinlock_unlock_irqrestore(&q->guard, flags);
 		return false;
 	}
-	witness_leave(self, &m->witness);
+	witness_leave(self, &m->witness, LOCK_NO_WAIT);
 	self->locks_held--;
 	if (q->first) {
 		uint64_t locked = spinlock_lock_irqsave(&turnstile);
@@ -298,34 +298,36 @@ rw_wowned(struct rwlock *rw)
 }
 
 // Reserve before taking the queue guard so handoff never needs memory.
-static bool
+static uint64_t *
 reserve_read(struct thread *self, struct rwlock *rw)
 {
 	for (struct read_holds *b = &self->reads; b; b = b->next) {
 		for (size_t n = 0; n < READ_SLOTS; n++) {
 			if (!b->locks[n]) {
 				b->locks[n] = rw;
-				return true;
+				return &b->acquired_ns[n];
 			}
 		}
 	}
 	struct read_holds *b = kmalloc(sizeof(*b), M_THREAD, M_NOWAIT | M_ZERO);
 	if (!b)
-		return false;
+		return NULL;
 	b->locks[0] = rw;
 	b->next = self->reads.next;
 	self->reads.next = b;
-	return true;
+	return &b->acquired_ns[0];
 }
 
 static bool
-drop_read(struct thread *self, struct rwlock *rw)
+drop_read(struct thread *self, struct rwlock *rw, uint64_t *start)
 {
 	struct read_holds *prev = NULL;
 	for (struct read_holds *b = &self->reads; b; prev = b, b = b->next) {
 		for (size_t n = 0; n < READ_SLOTS; n++) {
 			if (b->locks[n] != rw)
 				continue;
+			if (start)
+				*start = b->acquired_ns[n];
 			b->locks[n] = NULL;
 			if (prev) {
 				for (size_t j = 0; j < READ_SLOTS; j++)
@@ -347,7 +349,8 @@ rw_acquire(struct rwlock *rw, bool writer, bool wait)
 	struct thread *self = thread_current();
 	if (!self || (wait && !thread_can_sleep()) || rw_rowned(rw))
 		return false;
-	if (!writer && !reserve_read(self, rw))
+	uint64_t *read_start = writer ? NULL : reserve_read(self, rw);
+	if (!writer && !read_start)
 		return false;
 	struct sync_queue *q = &rw->queue;
 	uint64_t flags = spinlock_lock_irqsave(&q->guard);
@@ -358,9 +361,10 @@ rw_acquire(struct rwlock *rw, bool writer, bool wait)
 	    !witness_enter(self, &rw->witness, true, wait)) {
 		spinlock_unlock_irqrestore(&q->guard, flags);
 		if (!writer)
-			drop_read(self, rw);
+			drop_read(self, rw, NULL);
 		return false;
 	}
+	uint64_t start = LOCK_NO_WAIT;
 	if (available) {
 		if (writer)
 			rw->writer = self;
@@ -368,10 +372,13 @@ rw_acquire(struct rwlock *rw, bool writer, bool wait)
 			rw->readers++;
 		spinlock_unlock_irqrestore(&q->guard, flags);
 	} else {
+		start = lockprof_wait_start();
 		struct sync_waiter waiter = { .thread = self, .writer = writer };
 		park(q, flags, &waiter);
 	}
-	witness_acquired(rw->witness.id, false, LOCK_NO_WAIT);
+	uint64_t acquired = witness_acquired(rw->witness.id, false, start);
+	if (read_start)
+		*read_start = acquired;
 	self->locks_held++;
 	return true;
 }
@@ -385,7 +392,8 @@ static bool
 rw_release(struct rwlock *rw, bool writer)
 {
 	struct thread *self = thread_current();
-	if (!self || (!writer && !drop_read(self, rw)))
+	uint64_t start = LOCK_NO_WAIT;
+	if (!self || (!writer && !drop_read(self, rw, &start)))
 		return false;
 	struct sync_queue *q = &rw->queue;
 	uint64_t flags = spinlock_lock_irqsave(&q->guard);
@@ -398,7 +406,7 @@ rw_release(struct rwlock *rw, bool writer)
 	} else {
 		rw->readers--;
 	}
-	witness_leave(self, &rw->witness);
+	witness_leave(self, &rw->witness, start);
 	self->locks_held--;
 	// Give the lock to one writer or the entire leading group of readers.
 	if (!rw->readers && q->first) {

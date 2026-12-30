@@ -229,7 +229,7 @@ record_release(struct node *node, uint64_t start, uint64_t end)
 }
 
 static void
-remove_hold(struct thread *self, const struct witness_lock *lock, bool cancel)
+remove_hold(struct thread *self, const struct witness_lock *lock, bool cancel, uint64_t start)
 {
 	if (lock_tracking_enabled() && lock->id) {
 		unsigned id = lock->id - 1;
@@ -240,8 +240,11 @@ remove_hold(struct thread *self, const struct witness_lock *lock, bool cancel)
 		else {
 			struct node *node = &sleep_graph.nodes[id];
 			node->stats.holders--;
-			if (end != LOCK_NO_WAIT && node->stats.kind == OS_WITNESS_MTX)
-				record_release(node, node->exclusive_start, end);
+			// A shared reader keeps its own start in the thread's hold
+			// record. Exclusive owners can use the single node timestamp.
+			if (end != LOCK_NO_WAIT)
+				record_release(node, start == LOCK_NO_WAIT ?
+				    node->exclusive_start : start, end);
 		}
 		self->witness_held[id / 64] &= ~BIT(id);
 		spinlock_unlock_irqrestore(&graph, flags);
@@ -251,13 +254,13 @@ remove_hold(struct thread *self, const struct witness_lock *lock, bool cancel)
 void
 witness_cancel(struct thread *self, const struct witness_lock *lock)
 {
-	remove_hold(self, lock, true);
+	remove_hold(self, lock, true, LOCK_NO_WAIT);
 }
 
 void
-witness_leave(struct thread *self, const struct witness_lock *lock)
+witness_leave(struct thread *self, const struct witness_lock *lock, uint64_t start)
 {
-	remove_hold(self, lock, false);
+	remove_hold(self, lock, false, start);
 }
 
 // IRQs are masked across the entire spin interval. Scheduler switches may

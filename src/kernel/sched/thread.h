@@ -9,6 +9,7 @@ struct sched_process;
 // Touched only by the owning thread. Deeper read nesting adds blocks.
 struct read_holds {
 	struct rwlock *locks[4];
+	uint64_t acquired_ns[4];
 	struct read_holds *next;
 };
 
