@@ -425,6 +425,16 @@ syscall_file_bsp(struct interrupt_frame *frame)
 			frame->rax = (uint64_t)result;
 		break;
 	}
+	case SYSCALL_FALLOCATE: {
+		struct fd_object *file = fd_object_acquire(current_fd_table(), frame->rdi);
+		int result = vfs_fallocate(file, frame->rsi, frame->rdx, frame->r10);
+		fd_object_put(file);
+		if (result)
+			syscall_error(frame, errno_from_kernel(result));
+		else
+			frame->rax = 0;
+		break;
+	}
 	case SYSCALL_SHM_OPEN_ANON: {
 		struct os_credentials cred;
 		int result = process_current_credentials(&cred) ?

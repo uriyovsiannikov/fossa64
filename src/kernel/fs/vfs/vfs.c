@@ -1189,6 +1189,32 @@ static const struct fd_operations vfs_file_operations = {.sync = file_sync,
     .close = file_close};
 
 int
+vfs_fallocate(struct fd_object *object, uint64_t mode, uint64_t offset, uint64_t length)
+{
+	if (!object)
+		return -EBADF;
+	if (object->operations != &vfs_file_operations)
+		return -EOPNOTSUPP;
+	struct vfs_file_context *file = object->context;
+	struct vnode *node = file->node;
+	if ((file->flags & OS_O_ACCMODE) == OS_O_RDONLY)
+		return -EBADF;
+	if (!length || offset > INT64_MAX || length > INT64_MAX)
+		return -EINVAL;
+	if (length > INT64_MAX - offset)
+		return -EOVERFLOW;
+	if (mode & ~(uint64_t)(OS_FALLOC_FL_KEEP_SIZE | OS_FALLOC_FL_PUNCH_HOLE))
+		return -EOPNOTSUPP;
+	if (mode == OS_FALLOC_FL_PUNCH_HOLE)
+		return -EINVAL;
+	if ((mode & OS_FALLOC_FL_PUNCH_HOLE) && (object->status_flags & OS_O_APPEND))
+		return -EPERM;
+	if (node->type != VNODE_REGULAR || !node->operations->fallocate)
+		return -EOPNOTSUPP;
+	return node->operations->fallocate(node, mode, offset, length);
+}
+
+int
 vfs_ftruncate(struct fd_object *object, uint64_t size)
 {
 	if (!object)

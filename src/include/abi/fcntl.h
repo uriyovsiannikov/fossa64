@@ -15,6 +15,9 @@
 #define OS_O_NOFOLLOW 0x20000U
 #define OS_O_CLOEXEC 0x80000U
 
+#define OS_FALLOC_FL_KEEP_SIZE 1U
+#define OS_FALLOC_FL_PUNCH_HOLE 2U
+
 #define OS_F_DUPFD 0U
 #define OS_F_GETFD 1U
 #define OS_F_SETFD 2U

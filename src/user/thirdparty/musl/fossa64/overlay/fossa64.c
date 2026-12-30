@@ -360,6 +360,7 @@ long __os_syscall(long n,long a,long b,long c,long d,long e,long f)
  case SYS_sync: s=SYSCALL_SYNC; break;
  case SYS_munmap: s=SYSCALL_MUNMAP; break;
  case SYS_mprotect: s=SYSCALL_MPROTECT; break;
+ case SYS_fallocate: s=SYSCALL_FALLOCATE; break;
  case SYS_ftruncate: return call(SYSCALL_SHM_TRUNCATE,a,b,0,0,0,0);
  case SYS_mmap:
   if(!a && d==MAP_PRIVATE && e>=0) return map_file(b,c,e,f);

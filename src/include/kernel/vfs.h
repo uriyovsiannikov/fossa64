@@ -42,6 +42,7 @@ struct fd_metadata;
 int vfs_stat_node(struct vnode *, struct fd_metadata *);
 
 struct vnode_operations {
+	int (*fallocate)(struct vnode *, uint32_t, uint64_t, uint64_t);
 	int (*seek_region)(struct vnode *, uint64_t, bool data, uint64_t *result);
 	int (*allocation)(struct vnode *, uint64_t *blocks, uint32_t *blksize);
 	// optional per open device session; called after permission checks
@@ -129,6 +130,7 @@ int vfs_remove_path_as(const char *path, bool directory, uint32_t uid,
 int vfs_rename_file_as(const char *old_path, const char *new_path,
  uint32_t uid, uint32_t gid);
 bool vfs_path_has_dot_basename(const char *path);
+int vfs_fallocate(struct fd_object *, uint64_t, uint64_t, uint64_t);
 int vfs_ftruncate(struct fd_object *, uint64_t size);
 int vfs_open(const char *path, uint32_t flags, uint32_t mode,
 	struct fd_object **result);
