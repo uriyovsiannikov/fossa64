@@ -1479,9 +1479,37 @@ test_links(void)
 	vnode_put(mount_image());
 }
 
+extern uint32_t sfs_crc32(const uint8_t *, size_t);
+
+static void
+test_crc32(void)
+{
+	static uint8_t bytes[2 * BS + 8];
+	uint32_t seed = 42;
+	for (size_t i = 0; i < sizeof(bytes); i++) {
+		seed = seed * 1664525U + 1013904223U;
+		bytes[i] = seed >> 24;
+	}
+	assert(sfs_crc32((const uint8_t *)"123456789", 9) == 0xcbf43926U);
+	for (unsigned offset = 0; offset < 8; offset++) {
+		const uint8_t *p = bytes + offset;
+		uint32_t crc = UINT32_MAX;
+		for (unsigned n = 0; n <= 2 * BS; n++) {
+			if (n < 128 || (n >= BS - 16 && n <= BS + 16) || n >= 2 * BS - 16)
+				assert(sfs_crc32(p, n) == ~crc);
+			if (n == 2 * BS)
+				break;
+			crc ^= p[n];
+			for (unsigned bit = 0; bit < 8; bit++)
+				crc = (crc >> 1) ^ ((crc & 1) ? 0xedb88320U : 0);
+		}
+	}
+}
+
 int
 main(int argc, char **argv)
 {
+	test_crc32();
 	if (argc == 2 && !strcmp(argv[1], "--checksums")) {
 		assert(fread(clean, BS, BLOCKS, stdin) == BLOCKS);
 		assert(clean[0][16] == 1 && clean[0][20] == 1);
