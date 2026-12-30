@@ -1,12 +1,13 @@
 #include "kernel/log.h"
-#include "kernel/scheduler.h"
+#include "kernel/sync.h"
 #include "kernel/smp.h"
 #include "kernel/timer.h"
 #include "kernel/vfs.h"
 
 static bool worker_ready;
 static bool pending;
-static struct sleep_channel writeback_due;
+static struct mtx writeback_lock = MTX_INITIALIZER;
+static struct cv writeback_due = CV_INITIALIZER;
 static uint64_t last_run;
 
 // A cooperative BSP thread shares the mount list with the syscall path.
@@ -16,15 +17,15 @@ writeback_worker(void *argument)
 {
 	(void)argument;
 	for (;;) {
-		// Producer and consumer are pinned to the BSP. Preserve a tick
-		// that arrived before the worker first entered the sleep queue.
-		uint64_t seq = thread_sleep_snapshot(&writeback_due);
-		if (!pending) {
-			if (!thread_sleep(&writeback_due, seq))
+		if (!mtx_lock(&writeback_lock))
+			kernel_halt();
+		while (!pending) {
+			if (!cv_wait(&writeback_due, &writeback_lock))
 				kernel_halt();
-			continue;
 		}
 		pending = false;
+		if (!mtx_unlock(&writeback_lock))
+			kernel_halt();
 		vfs_writeback_all();
 	}
 }
@@ -49,11 +50,17 @@ vfs_writeback_poll(void)
 	uint64_t now = timer_ticks();
 	if (now - last_run < TIMER_TICK_HZ)
 		return;
-	last_run = now;
 	if (!worker_ready) {
+		last_run = now;
 		vfs_writeback_all();
 		return;
 	}
+	// The BSP dispatcher cannot sleep. A busy lock leaves the tick due.
+	if (!mtx_trylock(&writeback_lock))
+		return;
+	last_run = now;
 	pending = true;
-	thread_wakeup_one(&writeback_due);
+	cv_signal(&writeback_due);
+	if (!mtx_unlock(&writeback_lock))
+		kernel_halt();
 }
