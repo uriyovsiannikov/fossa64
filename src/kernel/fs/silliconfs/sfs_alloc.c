@@ -121,33 +121,22 @@ sfs_free_block(struct silliconfs *filesystem, uint32_t block)
 }
 
 int
-sfs_allocate_inode(struct silliconfs *filesystem, uint32_t *result)
+sfs_allocate_inode(struct silliconfs *fs, uint32_t *result)
 {
-	uint64_t candidate;
-	bool allocated;
 	struct sfs_inode empty = { 0 };
-	int error;
-
-	for (candidate = 2; candidate <= filesystem->super.inode_count;
-	    candidate++) {
-		uint32_t number = (uint32_t)candidate;
-		error = sfs_bitmap_get(filesystem, true, number - 1, &allocated);
-		if (error != 0)
-			return error;
-		if (allocated)
-			continue;
-		error = bitmap_set(filesystem, true, number - 1, true);
-		if (error != 0)
-			return error;
-		error = sfs_write_inode(filesystem, number, &empty);
-		if (error != 0) {
-			(void)bitmap_set(filesystem, true, number - 1, false);
-			return error;
-		}
-		*result = number;
-		return 0;
+	uint32_t bit;
+	// Inode numbers start at one. Bit zero belongs to the root.
+	int error = reserve_bit(fs, fs->super.inode_bitmap_start, 1,
+	    fs->super.inode_count, &fs->next_inode_bit, &bit);
+	if (error != 0)
+		return error;
+	error = sfs_write_inode(fs, bit + 1, &empty);
+	if (error != 0) {
+		(void)bitmap_set(fs, true, bit, false);
+		return error;
 	}
-	return -ENOSPC;
+	*result = bit + 1;
+	return 0;
 }
 
 int

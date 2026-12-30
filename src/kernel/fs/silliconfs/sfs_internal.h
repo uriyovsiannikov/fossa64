@@ -78,6 +78,7 @@ struct silliconfs {
 	struct silliconfs_device device;
 	struct sfs_superblock super;
 	uint32_t next_block;
+	uint32_t next_inode_bit;
 	struct sfs_validation_cache *validation_cache;
 	uint32_t references;
 	struct sfs_node **inode_vnodes;
