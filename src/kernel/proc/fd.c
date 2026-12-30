@@ -156,7 +156,7 @@ fd_table_init_empty(struct fd_table *table)
 
 	if (table == NULL)
 		return;
-	table->lock.held = 0;
+	table->lock = (struct spinlock)SPINLOCK_INITIALIZER;
 	for (i = 0; i < FD_TABLE_CAPACITY; i++) {
 		table->entries[i] = NULL;
 		table->descriptor_flags[i] = 0;
