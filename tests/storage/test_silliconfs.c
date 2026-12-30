@@ -411,10 +411,46 @@ test_directory_cursor(void)
 	vnode_put(root);
 }
 
+static void
+test_directory_blocks(void)
+{
+	memcpy(disk, clean, sizeof(disk));
+	struct vnode *root = mount_image();
+	char name[VFS_NAME_MAX + 1] = { 0 };
+	memset(name, 'x', VFS_NAME_MAX);
+	for (int i = 0; i < 31; i++) {
+		name[0] = 'A' + i;
+		vnode_put(create(root, name));
+	}
+	vnode_put(root);
+	alloc_limit = 16384; // count actual block accesses without the cache
+	root = mount_image();
+	struct vfs_dir_cursor cursor = { 0 };
+	struct vfs_dirent e, indexed;
+	unsigned int sequential = 0, rescanned = 0;
+	for (unsigned int i = 0; i < 33; i++) {
+		device_reads = 0;
+		assert(root->operations->readdir_cursor(root, i, &e, &cursor) == 1);
+		sequential += device_reads;
+		device_reads = 0;
+		assert(root->operations->readdir(root, i, &indexed) == 1);
+		rescanned += device_reads;
+		assert(e.inode == indexed.inode && !strcmp(e.name, indexed.name));
+	}
+	assert(cursor.offset >= 2 * BS && sequential < rescanned);
+	assert(root->operations->readdir_cursor(root, 33, &e, &cursor) == 0);
+	vnode_put(root);
+	alloc_limit = SIZE_MAX;
+}
+
 int
-main(void)
+main(int argc, char **argv)
 {
 	assert(fread(clean, 1, sizeof(clean), stdin) == sizeof(clean));
+	if (argc == 2 && !strcmp(argv[1], "--directory")) {
+		test_directory_blocks();
+		return 0;
+	}
 	test_sparse();
 	test_truncate();
 	test_enospc();
