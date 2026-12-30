@@ -27,6 +27,7 @@
 #include "kernel/syscall.h"
 #include "kernel/vmm.h"
 #include "kernel/vfs.h"
+#include "user_balance.h"
 
 #define PROCESS_KERNEL_STACK_SIZE 65536U
 #define PROCESS_STACK_SIZE (1024ULL * 1024ULL)
@@ -111,6 +112,7 @@ struct process {
 	uint64_t id;
 	enum process_state state;
 	bool resume_on_bsp;
+	uint32_t last_ap; // Updated only by the active frame owner.
 	enum process_slice_stop ap_stop_reason;
 	uint8_t requested_exit_status;
 	uint8_t thread_exit_status;
@@ -152,6 +154,7 @@ static struct process *ap_dispatch_cursor;
 static struct process *fallback_current_process;
 static uint64_t next_process_id = 1;
 static size_t ap_steal_cpu_cursor;
+static size_t ap_place_cursor;
 static uint32_t remote_channel_wake;
 static uint64_t channel_wake_generation;
 static bool initialized;
@@ -708,6 +711,7 @@ process_ap_run_assignment(void)
 
 	__asm__ volatile ("cli" : : : "memory");
 	current_process = process;
+	process->last_ap = cpu->logical_id;
 	if (!address_space_activate(process->group->address_space)) {
 		klog("panic: AP cannot load process address space\n");
 		kernel_halt();
@@ -795,32 +799,9 @@ static bool
 dispatch_ap_processes(void)
 {
 	bool dispatched = false;
-	if (process_head == NULL)
+	if (process_head == NULL || smp_discovered_count() <= 1)
 		return false;
 	for (;;) {
-		// fill the least occupied online queue, so a batch does not all
-		// land on the first AP. COMPLETE slots wait for BSP collection
-		struct smp_cpu *target = NULL;
-		size_t target_slot = 0, least = SMP_USER_QUEUE_CAPACITY;
-		for (size_t i = 1; i < smp_discovered_count(); i++) {
-			struct smp_cpu *cpu = smp_cpu_at(i);
-			if (__atomic_load_n(&cpu->state, __ATOMIC_ACQUIRE) != SMP_CPU_ONLINE)
-				continue;
-			size_t occupied = 0, free_slot = 0;
-			for (size_t q = 0; q < SMP_USER_QUEUE_CAPACITY; q++) {
-				if (__atomic_load_n(&cpu->user_queue[q].state, __ATOMIC_ACQUIRE) != SMP_USER_SLOT_EMPTY)
-					occupied++;
-				else
-					free_slot = q;
-			}
-			if (occupied < least) {
-				least = occupied;
-				target = cpu;
-				target_slot = free_slot;
-			}
-		}
-		if (target == NULL)
-			break;
 		struct process *start = ap_dispatch_cursor == NULL ? process_head : ap_dispatch_cursor;
 		struct process *process = start;
 		do {
@@ -832,10 +813,16 @@ dispatch_ap_processes(void)
 		if (process == current_process || process->state != PROCESS_READY ||
 		    process->saved_frame == NULL || process->resume_on_bsp || process->retry_pending)
 			break;
+		size_t target_slot = 0;
+		struct smp_cpu *target = user_target(ap_place_cursor,
+		    process->last_ap, &target_slot);
+		if (!target)
+			break;
 		uint32_t expected = SMP_USER_SLOT_EMPTY;
 		if (!__atomic_compare_exchange_n(&target->user_queue[target_slot].state, &expected,
 		    SMP_USER_SLOT_RESERVED, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
 			continue;
+		ap_place_cursor = target->logical_id;
 		ap_dispatch_cursor = process->next;
 		process->state = PROCESS_RUNNING;
 		__atomic_store_n(&target->user_queue[target_slot].process, process, __ATOMIC_RELAXED);
@@ -1194,6 +1181,7 @@ process_system_init(void)
 	ap_dispatch_cursor = NULL;
 	current_process = NULL;
 	next_process_id = 1;
+	ap_place_cursor = 0;
 	ap_steal_cpu_cursor = 1;
 	__atomic_store_n(&remote_channel_wake, 0, __ATOMIC_RELAXED);
 	__atomic_store_n(&channel_wake_generation, 0, __ATOMIC_RELAXED);
@@ -2091,6 +2079,7 @@ process_run_elf_internal(const void *image, size_t image_size,
 	root->group->credentials = (struct os_credentials){0};
 	root->group->file_creation_mask = 0022U;
 	root->state = PROCESS_RUNNING;
+	root->last_ap = 0;
 	root->resume_on_bsp = false;
 	root->requested_exit_status = 0;
 	root->thread_exit_status = 0;
@@ -2305,6 +2294,7 @@ process_fork(struct interrupt_frame *frame, uint64_t *error)
 	child->group->exec_contract = current_process->group->exec_contract;
 	child->group->file_creation_mask = current_process->group->file_creation_mask;
 	child->state = PROCESS_READY;
+	child->last_ap = 0;
 	child->resume_on_bsp = false;
 	child->requested_exit_status = 0;
 	child->thread_exit_status = 0;
