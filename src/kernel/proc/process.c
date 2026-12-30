@@ -1,5 +1,6 @@
 #include "kernel/hda_audio.h"
 #include <stdint.h>
+#include <string.h>
 
 #include "abi/syscall.h"
 #include "abi/pcc.h"
@@ -1470,6 +1471,51 @@ process_directory_busy(const char *path)
 		process = process->next;
 	} while (process != process_head);
 	return false;
+}
+
+// Working directories are physical paths shared by each thread group.
+// Preflight all replacements before committing the namespace transaction.
+int
+process_rename(const char *old_path, const char *new_path)
+{
+	if (!current_process || !process_table_owned_here())
+		return -ESRCH;
+	size_t old_len = strlen(old_path), new_len = strlen(new_path);
+	if (old_len > 1 && old_path[old_len - 1] == '/')
+		old_len--;
+	if (new_len > 1 && new_path[new_len - 1] == '/')
+		new_len--;
+	bool same = old_len == new_len && !memcmp(old_path, new_path, old_len);
+	for (int pass = 0; pass < 2; pass++) {
+		struct process *p = process_head;
+		do {
+			char *cwd = p->group->current_directory;
+			size_t len = strlen(cwd);
+			if (p->state != PROCESS_ZOMBIE && !same) {
+				if (!pass && len >= new_len && !memcmp(cwd, new_path, new_len) &&
+				    (!cwd[new_len] || cwd[new_len] == '/'))
+					return -EBUSY;
+				if (len >= old_len && !memcmp(cwd, old_path, old_len) &&
+				    (!cwd[old_len] || cwd[old_len] == '/')) {
+					if (new_len + len - old_len >= VFS_PATH_MAX)
+						return -ENAMETOOLONG;
+					if (pass) {
+						memmove(cwd + new_len, cwd + old_len, len - old_len + 1);
+						memcpy(cwd, new_path, new_len);
+					}
+				}
+			}
+			p = p->next;
+		} while (p != process_head);
+		if (!pass) {
+			int error = vfs_rename_file_as(old_path, new_path,
+			    current_process->group->credentials.effective_uid,
+			    current_process->group->credentials.effective_gid);
+			if (error)
+				return error;
+		}
+	}
+	return 0;
 }
 
 int
