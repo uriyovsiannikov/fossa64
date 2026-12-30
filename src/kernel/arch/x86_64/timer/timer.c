@@ -40,6 +40,7 @@ timer_cpu_time(unsigned id, struct os_cpu_time *out)
 }
 
 static uint64_t ticks;
+static uint64_t start_ns;
 static uint64_t tsc_frequency_hz;
 static uint32_t ap_initial_count;
 static bool initialized;
@@ -116,6 +117,7 @@ timer_init(uint64_t tsc_hz)
 	__atomic_store_n(&ticks, 0, __ATOMIC_RELAXED);
 	if (!lapic_timer_start(TIMER_VECTOR, initial_count))
 		goto out;
+	start_ns = timer_monotonic_ns();
 	__atomic_store_n(&initialized, true, __ATOMIC_RELEASE);
 	success = true;
 out:
@@ -174,6 +176,15 @@ timer_monotonic_ns(void)
 	cycles = ((uint64_t)high << 32) | low;
 	return (cycles / frequency) * UINT64_C(1000000000) +
 	    ((cycles % frequency) * UINT64_C(1000000000)) / frequency;
+}
+
+uint64_t
+timer_uptime_ns(void)
+{
+	if (!__atomic_load_n(&initialized, __ATOMIC_ACQUIRE))
+		return 0;
+	uint64_t now = timer_monotonic_ns();
+	return now >= start_ns ? now - start_ns : 0;
 }
 
 uint32_t

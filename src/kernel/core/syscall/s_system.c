@@ -107,7 +107,7 @@ static int sysctl_value(const int name[2], struct sysctl_value *value)
 			value->size = sizeof(value->number.pcc);
 			return 0;
 		case KERN_UPTIME_NS:
-			value->number.wide = timer_monotonic_ns();
+			value->number.wide = timer_uptime_ns();
 			value->data = &value->number.wide;
 			value->size = sizeof(value->number.wide);
 			return 0;

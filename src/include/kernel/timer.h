@@ -23,6 +23,7 @@ bool timer_realtime_epoch(uint64_t *seconds);
 // per CPU scheduler tick count; AP counts use the AP idle LAPIC timer
 uint64_t timer_jiffies(void);
 uint64_t timer_monotonic_ns(void);
+uint64_t timer_uptime_ns(void);
 uint32_t timer_ap_initial_count(void);
 // wait only outside locks/guards, after timer_init. temporarily enables
 // interrupts and restores the caller's interrupt enable state on return
