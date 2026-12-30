@@ -1,4 +1,4 @@
-"""Boot disposable disks to check DSM deallocation or periodic writeback."""
+"""Boot disposable disks to check discard, periodic writeback and DMA commands."""
 from pathlib import Path
 import re
 import shutil
@@ -54,7 +54,10 @@ def check_dma(image, trace, device):
               (journal + 1) * 4096 <= pos < start * 4096]
     limit = 8192 if device.endswith("-mdts1") else 32768
     assert reads and writes and max(reads) == max(writes) == limit, (device, reads, writes)
+    # The first page establishes the sequential hint. Expect full-size
+    # commands for the rest, allowing a final short transfer.
     assert sum(reads) == len(pattern), (device, reads)
+    assert len(reads) <= 1 + (len(pattern) - 4096 + limit - 1) // limit, (device, reads)
     print(f"{device}: {len(reads)} reads for 320 pages, max read/write {limit} bytes", flush=True)
 
 
