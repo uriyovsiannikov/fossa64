@@ -601,7 +601,7 @@ $(BUILD_DIR)/timer.o: src/kernel/arch/x86_64/timer/timer.c \
 $(BUILD_DIR)/scheduler.o: src/kernel/sched/scheduler.c \
 		src/include/kernel/scheduler.h src/include/kernel/heap.h src/include/kernel/vmm.h \
 		src/include/kernel/smp.h src/include/kernel/spinlock.h \
-		src/include/kernel/log.h | $(BUILD_DIR)
+		src/include/kernel/log.h src/include/kernel/malloc.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/gdt_asm.o: src/kernel/arch/x86_64/cpu/gdt.S | $(BUILD_DIR)

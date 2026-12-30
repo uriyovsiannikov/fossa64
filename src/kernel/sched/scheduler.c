@@ -1,7 +1,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#include "kernel/heap.h"
+#include "kernel/malloc.h"
 #include "kernel/log.h"
 #include "kernel/scheduler.h"
 #include "kernel/smp.h"
@@ -87,7 +87,7 @@ reap_dead_threads(void)
 	while (thread != NULL) {
 		struct thread *next = thread->dead_next;
 
-		if (!kheap_free(thread->stack) || !kheap_free(thread)) {
+		if (!free(thread->stack, M_THREAD) || !free(thread, M_THREAD)) {
 			klog("panic: failed to release thread resources\n");
 			kernel_halt();
 		}
@@ -242,12 +242,12 @@ thread_create_on_cpu(size_t logical_id, thread_entry entry, void *argument)
 	if (scheduler == NULL)
 		return false;
 	process = &kernel_processes[logical_id];
-	thread = kheap_alloc(sizeof(*thread));
+	thread = malloc(sizeof(*thread), M_THREAD, M_NOWAIT);
 	if (thread == NULL)
 		return false;
-	thread->stack = kheap_alloc(THREAD_STACK_SIZE);
+	thread->stack = malloc(THREAD_STACK_SIZE, M_THREAD, M_NOWAIT);
 	if (thread->stack == NULL) {
-		if (!kheap_free(thread)) {
+		if (!free(thread, M_THREAD)) {
 			klog("panic: failed to release thread control block\n");
 			kernel_halt();
 		}
