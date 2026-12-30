@@ -279,3 +279,76 @@ undo:
 		error = -EIO;
 	return error;
 }
+
+// Remove complete logical blocks. Rebuild only intersecting leaves so
+// a middle cut can retain both halves of a run.
+static int
+append_run(uint8_t *leaf, uint32_t off, uint32_t len, uint32_t block)
+{
+	if (!len)
+		return 0;
+	unsigned count = get_le32(leaf);
+	if (count == LIMIT)
+		return -ENOSPC;
+	uint8_t *p = entry(leaf, count);
+	put_le16(p, off);
+	put_le16(p + 2, len);
+	put_le32(p + 4, block);
+	put_le32(leaf, count + 1);
+	return 0;
+}
+
+int
+sfs_tree_punch(struct silliconfs *fs, struct sfs_inode *inode, uint32_t first, uint32_t end)
+{
+	if (!inode->extent_root || first >= end)
+		return 0;
+	uint8_t root[BS], leaf[BS], out[BS];
+	int error = sfs_read_block(fs, inode->extent_root, root);
+	if (error)
+		return error;
+	bool dirty = false;
+	for (unsigned i = first / SPAN; i <= (end - 1) / SPAN; i++) {
+		uint32_t number = get_le32(root + i * 4);
+		if (!number)
+			continue;
+		error = read_leaf(fs, number, leaf);
+		if (error)
+			return error;
+		memset(out, 0, BS);
+		for (unsigned j = 0; j < get_le32(leaf); j++) {
+			uint8_t *p = entry(leaf, j);
+			uint32_t off = get_le16(p), len = get_le16(p + 2);
+			uint32_t start = i * SPAN + off, block = get_le32(p + 4);
+			if (start >= end || start + len <= first) {
+				error = append_run(out, off, len, block);
+			} else {
+				uint32_t a = first > start ? first - start : 0;
+				uint32_t b = end < start + len ? end - start : len;
+				error = append_run(out, off, a, block);
+				if (!error)
+					error = append_run(out, off + b, len - b, block + b);
+				for (uint32_t k = a; k < b && !error; k++)
+					error = sfs_free_block(fs, block + k);
+			}
+			if (error)
+				return error;
+		}
+		if (!get_le32(out)) {
+			error = sfs_free_block(fs, number);
+			put_le32(root + i * 4, 0);
+			dirty = true;
+		} else if (memcmp(out, leaf, BS)) {
+			error = sfs_write_block(fs, number, out);
+		}
+		if (error)
+			return error;
+	}
+	if (!dirty)
+		return 0;
+	if (!sfs_zero_bytes(root, BS))
+		return sfs_write_block(fs, inode->extent_root, root);
+	error = sfs_free_block(fs, inode->extent_root);
+	inode->extent_root = 0;
+	return error;
+}
