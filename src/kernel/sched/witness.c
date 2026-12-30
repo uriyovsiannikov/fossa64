@@ -41,12 +41,6 @@ contains(const uint64_t *set, unsigned n)
 static void
 register_lock(struct witness_lock *lock, const char *kind)
 {
-	if (count == LIMIT) {
-		if (!exhausted)
-			klog("WITNESS: graph full, new locks will be untracked\n");
-		exhausted = true;
-		return;
-	}
 	char *dest = nodes[count].name;
 	const char *name = lock->name ? lock->name : kind;
 	unsigned n = 0;
@@ -126,12 +120,16 @@ witness_enter(struct thread *self, struct witness_lock *lock,
 	if (!__atomic_load_n(&enabled, __ATOMIC_ACQUIRE))
 		return true;
 	uint64_t flags = spinlock_lock_irqsave(&graph);
-	if (!lock->id)
-		register_lock(lock, kind);
-	if (!lock->id) {
+	if (!lock->id && count == LIMIT) {
+		bool warn = !exhausted;
+		exhausted = true;
 		spinlock_unlock_irqrestore(&graph, flags);
+		if (warn)
+			klog("WITNESS: graph full, new locks will be untracked\n");
 		return true;
 	}
+	if (!lock->id)
+		register_lock(lock, kind);
 	unsigned to = lock->id - 1;
 	if (blocking) {
 		// Check the entire held set before publishing any edge.
