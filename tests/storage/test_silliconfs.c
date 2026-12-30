@@ -10,9 +10,23 @@
 #include "kernel/silliconfs.h"
 
 #define BS SILLICONFS_BLOCK_SIZE
-#define BLOCKS 16
+#define BLOCKS 96
+#define LEGACY_BLOCKS 16
 static unsigned char disk[BLOCKS][BS], clean[BLOCKS][BS];
 static unsigned int device_reads;
+static unsigned char snapshots[48][BLOCKS][BS];
+static unsigned int snapshot_count;
+static bool recording;
+
+static void
+snapshot(void)
+{
+	if (recording) {
+		assert(snapshot_count < 48);
+		memcpy(snapshots[snapshot_count++], disk, sizeof(disk));
+	}
+}
+
 static int writes_left = -1;
 static int fail_block = -1;
 
@@ -48,6 +62,7 @@ write_block(void *ctx, uint32_t b, const void *p)
 	if (writes_left > 0)
 		writes_left--;
 	memcpy(disk[b], p, BS);
+	snapshot();
 	return 0;
 }
 
@@ -57,12 +72,13 @@ static int
 flush(void *ctx)
 {
 	(void)ctx;
+	snapshot();
 	return fail_flush ? -EIO : 0;
 }
 
-static const struct silliconfs_device device = {
+static struct silliconfs_device device = {
 	.flush = flush,
-	.block_count = BLOCKS, .read_block = read_block, .write_block = write_block
+	.block_count = LEGACY_BLOCKS, .read_block = read_block, .write_block = write_block
 };
 
 static struct vnode *
@@ -443,10 +459,98 @@ test_directory_blocks(void)
 	alloc_limit = SIZE_MAX;
 }
 
+// Save every write and barrier, then mount each possible crash prefix.
+static void
+test_journal(void)
+{
+	assert(clean[0][8] == 3 && clean[0][68] == 65);
+	device.block_count = BLOCKS;
+	for (unsigned int op = 0; op < 5; op++) {
+		memcpy(disk, clean, sizeof(disk));
+		struct vnode *root = mount_image(), *a = NULL, *b = NULL;
+		const struct vnode_operations *ops = root->operations;
+		const uint64_t pos = 1036 * BS;
+		if (op != 0)
+			a = create(root, "a");
+		if (op >= 2)
+			write_byte(a, pos, 'A');
+		if (op == 3) {
+			b = create(root, "b");
+			write_byte(b, 0, 'B');
+		}
+		snapshot_count = 0;
+		recording = true;
+		snapshot();
+		switch (op) {
+		case 0: a = create(root, "a"); break;
+		case 1: write_byte(a, pos, 'A'); break;
+		case 2: assert(ops->truncate(a, 0) == 0); break;
+		case 3: assert(ops->rename_file(root, "a", 1, "b", 1) == 0); break;
+		case 4: assert(ops->remove(root, "a", 1, false) == 0); break;
+		}
+		vnode_put(a);
+		vnode_put(b);
+		vnode_put(root);
+		recording = false;
+		bool old = false, updated = false, committed = false;
+		for (unsigned int i = 0; i < snapshot_count; i++) {
+			memcpy(disk, snapshots[i], sizeof(disk));
+			committed |= disk[4][0] != 0;
+			root = mount_image();
+			assert(!disk[4][0]);
+			a = b = NULL;
+			int found = ops->lookup(root, "a", 1, &a);
+			assert(found == 0 || found == -ENOENT);
+			bool changed = false;
+			switch (op) {
+			case 0:
+				changed = a != NULL;
+				break;
+			case 1:
+			case 2:
+				assert(a && (a->size == 0 || a->size == pos + 1));
+				if (a->size)
+					check_byte(a, pos, 'A');
+				changed = op == 1 ? a->size != 0 : a->size == 0;
+				break;
+			case 3:
+				assert(ops->lookup(root, "b", 1, &b) == 0);
+				if (a)
+					check_byte(b, 0, 'B');
+				else
+					check_byte(b, pos, 'A');
+				changed = !a;
+				break;
+			case 4:
+				if (a)
+					check_byte(a, pos, 'A');
+				else
+					assert(!memcmp(disk[1], clean[1], 2 * BS));
+				changed = !a;
+				break;
+			}
+			assert(changed == committed);
+			old |= !changed;
+			updated |= changed;
+			vnode_put(a);
+			vnode_put(b);
+			vnode_put(root);
+			vnode_put(mount_image());
+		}
+		assert(old && updated);
+		printf("journal operation %u: %u crash prefixes passed\n", op, snapshot_count);
+	}
+}
+
 int
 main(int argc, char **argv)
 {
-	assert(fread(clean, 1, sizeof(clean), stdin) == sizeof(clean));
+	if (argc == 2 && !strcmp(argv[1], "--journal")) {
+		assert(fread(clean, BS, BLOCKS, stdin) == BLOCKS);
+		test_journal();
+		return 0;
+	}
+	assert(fread(clean, BS, LEGACY_BLOCKS, stdin) == LEGACY_BLOCKS);
 	if (argc == 2 && !strcmp(argv[1], "--directory")) {
 		test_directory_blocks();
 		return 0;

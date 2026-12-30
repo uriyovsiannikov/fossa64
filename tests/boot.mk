@@ -55,6 +55,8 @@ silliconfs-check: | $(BUILD_DIR)
 	$(BUILD_DIR)/test_silliconfs < $(BUILD_DIR)/test_silliconfs.img
 	python3 src/tools/packers/mksilliconfs.py $(BUILD_DIR)/test_directory.img --version 2 --blocks 16 --inodes 32
 	$(BUILD_DIR)/test_silliconfs --directory < $(BUILD_DIR)/test_directory.img
+	python3 src/tools/packers/mksilliconfs.py $(BUILD_DIR)/test_journal.img --blocks 96 --inodes 32
+	$(BUILD_DIR)/test_silliconfs --journal < $(BUILD_DIR)/test_journal.img
 
 .PHONY: fsck-check
 fsck-check: $(BUILD_DIR)/fsck_silliconfs
