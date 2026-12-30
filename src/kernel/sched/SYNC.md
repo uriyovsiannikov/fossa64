@@ -179,6 +179,38 @@ extra bytes. A single block request may become multiple DMA commands.
 A renewed slice on the same thread adds no switch. NMI, spurious vectors
 and exceptions are excluded from the interrupt column.
 
+### Per-device I/O
+
+Run `iostat` for one row per whole disk. Use `iostat -x nvme0n1 1 5`
+for five extended samples of one device, or `iostat -w 2 -c 3` for three
+reports on all disks. An interval without a count repeats until interrupted.
+The first report averages events over kernel uptime. Later reports compare
+successive samples of the same disk name using elapsed nanoseconds.
+
+| Column | Meaning |
+| --- | --- |
+| IOPS | Successful block reads and writes per second |
+| rKiB/s, wKiB/s | Read and write throughput in KiB per second |
+| r_us, w_us | Mean elapsed microseconds per completed successful read or write |
+| %busy | Percentage of time with any read or write outstanding |
+| r/s, w/s | Separate read and write operation rates |
+| act | Requests in progress at the snapshot |
+| err/s | Failed driver reads and writes per second |
+
+The last four columns require `-x`. A dash indicates no completed operation
+of that type. The read-only `hw.diskstats` sysctl exports cumulative
+`struct os_diskstats` records. The block layer times the whole driver call,
+including any internal queueing and DMA splitting. Latency is charged on
+completion. Busy time includes failed and unfinished requests and counts
+overlapping intervals once. It measures block-layer activity, which can
+differ from hardware utilization. The clock falls back to scheduler ticks
+when no calibrated TSC is available.
+
+Partitions contribute to their parent disk. Invalid requests rejected before
+driver entry, flushes and discards are excluded. The live image appears as
+`ram0`. Use `make discard-check` for simulated overlap and error tests and
+`make storage-dma-check` for QEMU NVMe and AHCI counter comparisons.
+
 ## Mutexes and condition variables
 
 `mtx_lock` hands ownership to the highest effective priority waiter,
