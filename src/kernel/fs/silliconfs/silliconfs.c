@@ -460,6 +460,8 @@ sfs_make_node(struct silliconfs *filesystem, uint32_t number,
 static void
 free_filesystem(struct silliconfs *filesystem)
 {
+	for (unsigned i = 0; i < SFS_INDEX_SLOTS; i++)
+		(void)kheap_free(filesystem->indexes[i]);
 	(void)kheap_free(filesystem->journal);
 	(void)kheap_free(filesystem->cache);
 	(void)kheap_free(filesystem->inode_vnodes);
@@ -478,6 +480,7 @@ sfs_destroy(struct vnode *vnode)
 	filesystem->inode_vnodes[number] = NULL;
 	(void)kheap_free(node);
 	if (filesystem->inode_unlinked[number]) {
+		sfs_forget_index(filesystem, number);
 		uint64_t flags = 0;
 		if (filesystem->journal)
 			flags = spinlock_lock_irqsave(&filesystem->journal_lock);

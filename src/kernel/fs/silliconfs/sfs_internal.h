@@ -81,7 +81,9 @@ sfs_in_extent(const struct sfs_inode *inode, uint32_t logical)
 	    logical - inode->extent_logical < inode->extent_count;
 }
 
+#define SFS_INDEX_SLOTS 8U
 struct silliconfs {
+	struct sfs_index *indexes[SFS_INDEX_SLOTS];
 	struct silliconfs_device device;
 	struct sfs_superblock super;
 	struct sfs_journal *journal;
@@ -223,6 +225,10 @@ struct sfs_validation_result {
 };
 int sfs_validate_filesystem(struct silliconfs *filesystem,
 	struct sfs_validation_result *result);
+
+// sfs_index.c
+void sfs_forget_index(struct silliconfs *, uint32_t);
+int sfs_index_lookup(struct sfs_node *, const struct sfs_inode *, const char *, size_t, uint32_t *);
 
 // sfs_dir.c
 int sfs_move(struct vnode *, const char *, struct vnode *, const char *);

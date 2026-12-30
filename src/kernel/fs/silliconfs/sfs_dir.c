@@ -3,6 +3,13 @@
 static uint16_t align4_u16(uint32_t);
 static void write_dir_record(uint8_t *, uint32_t, uint16_t, const char *, uint8_t, uint8_t);
 
+static void
+directory_changed(struct sfs_node *node)
+{
+	node->dir_generation++;
+	sfs_forget_index(node->filesystem, node->inode_number);
+}
+
 static int
 find_directory_entry(struct silliconfs *filesystem,
 	const struct sfs_inode *directory, const char *name, size_t name_length,
@@ -136,7 +143,7 @@ sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length
   if(error) return error;
   if(fs->inode_vnodes[source.number]) sfs_sync_vnode(fs->inode_vnodes[source.number],&moved);
  }
- node->dir_generation++;
+ directory_changed(node);
  memcpy(new_source,old_source,sizeof(new_source));
  if(!replacing) {
   write_dir_record(new_source+source.offset,source.number,source.length,new_name,
@@ -282,7 +289,7 @@ sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
 		uint16_t length = get_le16(record + 4);
 		memset(record, 0, length);
 		put_le16(record + 4, length);
-		parent_node->dir_generation++;
+		directory_changed(parent_node);
 		error = sfs_write_block(fs, entry_physical, block);
 	}
 	if (error != 0) {
@@ -329,8 +336,13 @@ sfs_lookup(struct vnode *directory_node, const char *name, size_t name_length,
 	error = sfs_read_inode(node->filesystem, node->inode_number, &directory);
 	if (error != 0)
 		return error;
-	error = find_directory_entry(node->filesystem, &directory, name,
-	    name_length, &number, &type);
+	if (directory.size > SILLICONFS_BLOCK_SIZE)
+		error = sfs_index_lookup(node, &directory, name, name_length, &number);
+	else
+		error = -ENOMEM;
+	if (error == -ENOMEM)
+		error = find_directory_entry(node->filesystem, &directory, name,
+		    name_length, &number, &type);
 	if (error != 0)
 		return error;
 	return sfs_make_node(node->filesystem, number, result);
@@ -539,10 +551,12 @@ sfs_move(struct vnode *from, const char *old_name, struct vnode *to, const char 
 	if (fs->inode_vnodes[a.number])
 		sfs_sync_vnode(fs->inode_vnodes[a.number], &moved);
 	if (src != dst) {
+		if (directory)
+			sfs_forget_index(fs, a.number);
 		sfs_sync_vnode(src, &old_dir);
-		src->dir_generation++;
+		directory_changed(src);
 	}
-	dst->dir_generation++;
+	directory_changed(dst);
 	return 0;
 }
 
@@ -648,7 +662,7 @@ create_entry(struct vnode *directory_node, const char *name, size_t name_length,
 	error = sfs_make_node(filesystem, child_number, &child_node);
 	if (error != 0)
 		goto rollback;
-	parent_node->dir_generation++;
+	directory_changed(parent_node);
 	error = append_directory_entry(filesystem, parent_node->inode_number,
 	    &parent, name, name_length, child_number,
 	    type);
@@ -788,7 +802,7 @@ sfs_link(struct vnode *directory, const char *name, size_t length,
 		error = append_directory_entry(fs, parent->inode_number, &dir,
 		    name, length, target->inode_number, VNODE_REGULAR);
 	if (!error) {
-		parent->dir_generation++;
+		directory_changed(parent);
 		sfs_sync_vnode(target, &inode);
 	}
 	return error;
