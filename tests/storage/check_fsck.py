@@ -138,6 +138,28 @@ with tempfile.TemporaryDirectory() as tmp:
         check(8, "-y")
         assert image.read_bytes() == invalid
 
+    # An additional run at logical blocks 12 and 13, with both tree
+    # levels allocated. Corruptions must never be treated as bitmap leaks.
+    tree = extent.copy()
+    tree[BS + 9] |= 0x0f
+    struct.pack_into("<Q", tree, inode + 16, 14 * BS)
+    struct.pack_into("<I", tree, inode + 124, 72)
+    struct.pack_into("<I", tree, 72 * BS, 73)
+    leaf = 73 * BS
+    struct.pack_into("<IIHHI", tree, leaf, 1, 0, 12, 2, 74)
+    image.write_bytes(tree)
+    check(0)
+    for offset, fmt, value in [(inode + 124, "I", 69), (72 * BS, "I", 72),
+                               (leaf, "I", 512), (leaf + 4, "I", 1),
+                               (leaf + 8, "H", 2), (leaf + 10, "H", 0),
+                               (leaf + 10, "H", 3), (leaf + 12, "I", 70),
+                               (leaf + 12, "I", 95), (leaf + 16, "I", 1)]:
+        invalid = tree.copy()
+        struct.pack_into("<" + fmt, invalid, offset, value)
+        image.write_bytes(invalid)
+        check(8, "-y")
+        assert image.read_bytes() == invalid
+
     # A symlink may dangle, but its target cannot contain a NUL byte.
     symlink = bytearray(original)
     symlink[2 * BS] |= 2
