@@ -622,6 +622,7 @@ test_payload_failure(void)
 	device.write_blocks = write_blocks;
 	struct vnode *root = mount_image(), *a = create(root, "a");
 	const struct vnode_operations *ops = root->operations;
+	assert(!ops->sync(root));
 	for (unsigned i = 0; i < 12; i++)
 		write_byte(a, i * BS, 'A' + i);
 	payload_blocks = payload_calls = 0;
@@ -648,6 +649,8 @@ test_writeback(void)
 	struct vnode *root = mount_image(), *a = create(root, "a"), *b = create(root, "b");
 	const struct vnode_operations *ops = root->operations;
 	size_t done = 1;
+	// These crash snapshots assume both names already exist on disk.
+	assert(!ops->sync(root));
 	snapshot_count = 0;
 	recording = true;
 	payload_calls = 0;
@@ -703,6 +706,7 @@ test_writeback_limits(void)
 	struct vnode *root = mount_image(), *a = create(root, "a");
 	const struct vnode_operations *ops = root->operations;
 	size_t done;
+	assert(!ops->sync(root));
 	flushes_left = 4;
 	for (unsigned i = 0; i < 15; i++)
 		write_byte(a, 0, 'a' + i);
