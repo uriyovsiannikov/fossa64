@@ -223,6 +223,31 @@ test_recovery_restart(void)
 	}
 }
 
+static void
+test_rename(void)
+{
+	static unsigned char snapshot[sizeof(disk)];
+	memcpy(disk, clean, sizeof(disk));
+	struct vnode *root = mount_image(), *a = create(root, "a");
+	struct vnode *b = create(root, "b");
+	write_byte(a, 0, 'A');
+	write_byte(b, 0, 'B');
+	assert(root->operations->rename_file(root, "a", 1, "b", 1) == 0);
+	check_byte(b, 0, 'B');
+	memcpy(snapshot, disk, sizeof(disk));
+	vnode_put(a);
+	vnode_put(b);
+	vnode_put(root);
+	memcpy(disk, snapshot, sizeof(disk));
+	root = mount_image();
+	assert(root->operations->lookup(root, "a", 1, &a) == -ENOENT);
+	assert(root->operations->lookup(root, "b", 1, &b) == 0);
+	check_byte(b, 0, 'A');
+	vnode_put(b);
+	vnode_put(root);
+	vnode_put(mount_image());
+}
+
 int
 main(void)
 {
@@ -232,6 +257,7 @@ main(void)
 	test_enospc();
 	test_orphan();
 	test_recovery_restart();
+	test_rename();
 	puts("SilliconFS tests passed");
 	return 0;
 }
