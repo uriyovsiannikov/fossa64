@@ -600,7 +600,7 @@ $(BUILD_DIR)/timer.o: src/kernel/arch/x86_64/timer/timer.c src/include/kernel/sc
 		src/include/kernel/hda_audio.h src/include/kernel/i915.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/witness.o: src/kernel/sched/witness.c src/include/kernel/witness.h src/kernel/sched/thread.h src/include/kernel/scheduler.h src/include/kernel/spinlock.h src/include/kernel/log.h | $(BUILD_DIR)
+$(BUILD_DIR)/witness.o: src/kernel/sched/witness.c src/include/kernel/smp.h src/include/kernel/witness.h src/kernel/sched/thread.h src/include/kernel/scheduler.h src/include/kernel/spinlock.h src/include/kernel/log.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/sync.o: src/kernel/sched/sync.c src/include/kernel/witness.h src/include/kernel/heap.h src/kernel/sched/thread.h src/include/kernel/sync.h src/include/kernel/scheduler.h src/include/kernel/spinlock.h src/include/kernel/log.h | $(BUILD_DIR)

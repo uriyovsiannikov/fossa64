@@ -1,6 +1,8 @@
-// Optional lock-order checker for sleepable kernel locks. No allocation
+// Optional lock-order checker for kernel locks. No allocation
 // or sleeping is permitted while a queue guard is held.
+#define WITNESS_INTERNAL
 #include "kernel/witness.h"
+#include "kernel/smp.h"
 #include "kernel/log.h"
 #include "thread.h"
 
@@ -20,7 +22,12 @@ struct lock_graph {
 	uint64_t reversals;
 };
 
-static struct lock_graph sleep_graph;
+static struct lock_graph sleep_graph, spin_graph;
+#ifdef KERNEL_SPINLOCK_HOST_TEST
+static _Thread_local uint64_t host_held[WITNESS_WORDS];
+#else
+static uint64_t cpu_held[SMP_MAX_CPUS][WITNESS_WORDS];
+#endif
 static struct spinlock graph = SPINLOCK_INITIALIZER;
 static bool enabled;
 
@@ -44,16 +51,15 @@ contains(const uint64_t *set, unsigned n)
 
 // IDs are never recycled. A new lock at an old address starts fresh.
 static void
-register_lock(struct lock_graph *g, struct witness_lock *lock, const char *kind)
+register_lock(struct lock_graph *g, unsigned *id, const char *name)
 {
 	char *dest = g->nodes[g->count].name;
-	const char *name = lock->name ? lock->name : kind;
 	unsigned n = 0;
 	while (name[n] && n < sizeof(g->nodes[0].name) - 5) {
 		dest[n] = name[n];
 		n++;
 	}
-	lock->id = ++g->count;
+	*id = ++g->count;
 	dest[n++] = '#';
 	dest[n++] = '0' + g->count / 100;
 	dest[n++] = '0' + g->count / 10 % 10;
@@ -92,7 +98,9 @@ report(struct lock_graph *g, unsigned held, unsigned wanted, uint64_t flags)
 	// At most eleven names of 31 bytes plus separators and the prefix.
 	char message[512];
 	__atomic_add_fetch(&g->reversals, 1, __ATOMIC_RELAXED);
-	char *out = append(message, "WITNESS: lock order reversal, rejected ");
+	char *out = append(message, held == wanted ?
+	    "WITNESS: recursive acquisition, rejected " :
+	    "WITNESS: lock order reversal, rejected ");
 	out = append(out, g->nodes[held].name);
 	out = append(out, " -> ");
 	out = append(out, g->nodes[wanted].name);
@@ -119,11 +127,11 @@ report(struct lock_graph *g, unsigned held, unsigned wanted, uint64_t flags)
 }
 
 static bool
-enter(struct lock_graph *g, uint64_t *held_set, struct witness_lock *lock,
+enter(struct lock_graph *g, uint64_t *held_set, unsigned *id,
     const char *kind, bool blocking)
 {
 	uint64_t flags = spinlock_lock_irqsave(&graph);
-	if (!lock->id && g->count == LIMIT) {
+	if (!*id && g->count == LIMIT) {
 		bool warn = !g->exhausted;
 		g->exhausted = true;
 		spinlock_unlock_irqrestore(&graph, flags);
@@ -131,9 +139,18 @@ enter(struct lock_graph *g, uint64_t *held_set, struct witness_lock *lock,
 			klog("WITNESS: graph full, new locks will be untracked\n");
 		return true;
 	}
-	if (!lock->id)
-		register_lock(g, lock, kind);
-	unsigned to = lock->id - 1;
+	if (!*id)
+		register_lock(g, id, kind);
+	unsigned to = *id - 1;
+	if (to >= g->count) {
+		spinlock_unlock_irqrestore(&graph, flags);
+		klog("WITNESS: uninitialized lock ID\n");
+		return false;
+	}
+	if (contains(held_set, to)) {
+		report(g, to, to, flags);
+		return false;
+	}
 	if (blocking) {
 		// Check the entire held set before publishing any edge.
 		for (unsigned w = 0; w < WITNESS_WORDS; w++) {
@@ -163,7 +180,8 @@ witness_enter(struct thread *self, struct witness_lock *lock,
 {
 	if (!__atomic_load_n(&enabled, __ATOMIC_ACQUIRE))
 		return true;
-	return enter(&sleep_graph, self->witness_held, lock, kind, blocking);
+	return enter(&sleep_graph, self->witness_held, &lock->id,
+	    lock->name ? lock->name : kind, blocking);
 }
 
 void
@@ -173,4 +191,30 @@ witness_leave(struct thread *self, const struct witness_lock *lock)
 		unsigned id = lock->id - 1;
 		self->witness_held[id / 64] &= ~BIT(id);
 	}
+}
+
+// IRQs are masked across the entire spin interval. Scheduler switches may
+// publish a new current thread before the CPU queue lock is released.
+static uint64_t *
+local_spins(void)
+{
+#ifdef KERNEL_SPINLOCK_HOST_TEST
+	return host_held;
+#else
+	struct smp_cpu *cpu = smp_current_cpu();
+	return cpu_held[cpu ? cpu->logical_id : 0];
+#endif
+}
+
+bool
+witness_spin_enter(unsigned *id, const char *name)
+{
+	return enter(&spin_graph, local_spins(), id, name, true);
+}
+
+void
+witness_spin_leave(unsigned id)
+{
+	if (id && id <= LIMIT)
+		local_spins()[(id - 1) / 64] &= ~BIT(id - 1);
 }

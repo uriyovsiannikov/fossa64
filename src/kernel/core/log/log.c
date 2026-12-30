@@ -1,3 +1,5 @@
+// WITNESS reports must not recursively check the console lock.
+#define WITNESS_INTERNAL
 #include <stdint.h>
 #include <stddef.h>
 
