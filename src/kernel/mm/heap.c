@@ -9,13 +9,20 @@
 #define PAGE_SIZE 4096ULL
 #define HEAP_MAGIC 0x4f5348454150424cULL
 #define BLOCK_ALLOCATED 1ULL
-#define BLOCK_MIN_SIZE 32ULL
+#define BLOCK_MIN_SIZE 48ULL
 
 struct heap_block {
 	uint64_t size;
 	uint64_t state;
 };
 
+// Only free blocks carry list links, in their unused payload.
+struct free_links {
+	struct heap_block *prev, *next;
+};
+
+static struct heap_block *bins[64];
+static uint64_t nonempty;
 static uint64_t heap_start;
 static uint64_t heap_end;
 static bool initialized;
@@ -41,33 +48,89 @@ next_block(struct heap_block *block)
 	return (struct heap_block *)((uintptr_t)block + block->size);
 }
 
-static struct heap_block *
-last_block(void)
+static bool
+valid_block(struct heap_block *block)
 {
-	struct heap_block *block = (struct heap_block *)(uintptr_t)heap_start;
-	uint64_t block_address;
-	uint64_t next_address;
+	uintptr_t addr = (uintptr_t)block;
+	return addr >= heap_start && addr < heap_end && !(addr & 15) &&
+	    block->size >= BLOCK_MIN_SIZE && !(block->size & 15) &&
+	    block->size <= heap_end - addr && *footer(block) == block->size;
+}
 
-	if (heap_start == heap_end)
+static struct heap_block *
+previous_block(uintptr_t end)
+{
+	if (end == heap_start)
 		return NULL;
-	for (;;) {
-		block_address = (uint64_t)(uintptr_t)block;
-		if (block->size < BLOCK_MIN_SIZE || block->size > heap_end - block_address)
-			return NULL;
-		next_address = block_address + block->size;
-		if (next_address == heap_end)
-			return block;
-		block = next_block(block);
+	uint64_t size = *(uint64_t *)(end - sizeof(uint64_t));
+	if (size < BLOCK_MIN_SIZE || size > end - heap_start)
+		return NULL;
+	struct heap_block *block = (struct heap_block *)(end - size);
+	return valid_block(block) && block->size == size ? block : NULL;
+}
+
+static unsigned
+size_bin(uint64_t size)
+{
+	return 63U - __builtin_clzll(size);
+}
+
+static struct free_links *
+links(struct heap_block *block)
+{
+	return (struct free_links *)(block + 1);
+}
+
+static void
+insert_free(struct heap_block *block)
+{
+	unsigned bin = size_bin(block->size);
+	links(block)->prev = NULL;
+	links(block)->next = bins[bin];
+	if (bins[bin])
+		links(bins[bin])->prev = block;
+	bins[bin] = block;
+	nonempty |= UINT64_C(1) << bin;
+}
+
+static void
+remove_free(struct heap_block *block)
+{
+	unsigned bin = size_bin(block->size);
+	struct free_links list = *links(block);
+	if (list.prev)
+		links(list.prev)->next = list.next;
+	else
+		bins[bin] = list.next;
+	if (list.next)
+		links(list.next)->prev = list.prev;
+	if (!bins[bin])
+		nonempty &= ~(UINT64_C(1) << bin);
+}
+
+static struct heap_block *
+find_free(uint64_t needed)
+{
+	uint64_t candidates = nonempty & (UINT64_MAX << size_bin(needed));
+	while (candidates) {
+		unsigned bin = __builtin_ctzll(candidates);
+		for (struct heap_block *b = bins[bin]; b; b = links(b)->next)
+			if (b->size >= needed)
+				return b;
+		candidates &= candidates - 1;
 	}
+	return NULL;
 }
 
 static bool
 grow_heap(uint64_t minimum)
 {
-	uint64_t growth = (minimum + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
 	uint64_t old_end = heap_end;
 	uint64_t mapped = 0;
-	struct heap_block *previous = last_block();
+	struct heap_block *previous = previous_block(old_end);
+	if (previous && !previous->state)
+		minimum -= previous->size;
+	uint64_t growth = (minimum + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
 
 	// vmm_map_page serializes shared kernel page table updates and performs a
 	// synchronous shootdown on every other online CPU
@@ -101,10 +164,13 @@ grow_heap(uint64_t minimum)
 	}
 	heap_end += growth;
 	if (previous != NULL && previous->state == 0) {
+		remove_free(previous);
 		set_block(previous, previous->size + growth, 0);
 	} else {
-		set_block((struct heap_block *)(uintptr_t)old_end, growth, 0);
+		previous = (struct heap_block *)(uintptr_t)old_end;
+		set_block(previous, growth, 0);
 	}
+	insert_free(previous);
 	return true;
 }
 
@@ -143,29 +209,25 @@ kheap_alloc_locked(size_t size)
 	    & ~15ULL;
 	if (needed < BLOCK_MIN_SIZE)
 		needed = BLOCK_MIN_SIZE;
-	for (;;) {
-		block = (struct heap_block *)(uintptr_t)heap_start;
-		while ((uint64_t)(uintptr_t)block < heap_end) {
-			if (block->state == 0 && block->size >= needed) {
-				uint64_t remainder = block->size - needed;
-				uint64_t used = block->size;
-
-				if (remainder >= BLOCK_MIN_SIZE) {
-					used = needed;
-					set_block((struct heap_block *)((uintptr_t)block + used),
-					    remainder, 0);
-				}
-				set_block(block, used, HEAP_MAGIC | BLOCK_ALLOCATED);
-				return (void *)((uintptr_t)block + sizeof(*block));
-			}
-			if (block->size < BLOCK_MIN_SIZE || block->size > heap_end -
-			    (uint64_t)(uintptr_t)block)
-				return NULL;
-			block = next_block(block);
-		}
+	block = find_free(needed);
+	if (!block) {
 		if (!grow_heap(needed))
 			return NULL;
+		block = previous_block(heap_end);
 	}
+	if (!block || !valid_block(block) || block->state || block->size < needed)
+		return NULL;
+	remove_free(block);
+	uint64_t remainder = block->size - needed;
+	if (remainder >= BLOCK_MIN_SIZE) {
+		struct heap_block *tail = (struct heap_block *)((uintptr_t)block + needed);
+		set_block(tail, remainder, 0);
+		insert_free(tail);
+	} else {
+		needed = block->size;
+	}
+	set_block(block, needed, HEAP_MAGIC | BLOCK_ALLOCATED);
+	return block + 1;
 }
 
 void *
@@ -192,30 +254,26 @@ kheap_free_locked(void *allocation)
 	    (block_address & (sizeof(uint64_t) - 1)) != 0)
 		return false;
 	block = (struct heap_block *)(uintptr_t)block_address;
-	if (block->state != (HEAP_MAGIC | BLOCK_ALLOCATED) ||
-	    block->size < BLOCK_MIN_SIZE || block->size > heap_end - block_address ||
-	    *footer(block) != block->size)
+	if (!valid_block(block) || block->state != (HEAP_MAGIC | BLOCK_ALLOCATED))
 		return false;
-	set_block(block, block->size, 0);
-	if (block_address + block->size < heap_end) {
-		struct heap_block *next = next_block(block);
-
-		if (next->state == 0)
-			set_block(block, block->size + next->size, 0);
+	struct heap_block *prev = previous_block(block_address);
+	struct heap_block *next = next_block(block);
+	if ((block_address != heap_start && !prev) ||
+	    ((uintptr_t)next != heap_end && !valid_block(next)))
+		return false;
+	uint64_t size = block->size;
+	if ((uintptr_t)next < heap_end && !next->state) {
+		remove_free(next);
+		size += next->size;
 	}
-	if (block_address > heap_start) {
-		uint64_t previous_size = *(uint64_t *)(uintptr_t)(block_address -
-		    sizeof(uint64_t));
-
-		if (previous_size >= BLOCK_MIN_SIZE && previous_size <= block_address -
-		    heap_start) {
-			struct heap_block *previous = (struct heap_block *)(uintptr_t)
-			    (block_address - previous_size);
-
-			if (previous->state == 0 && previous->size == previous_size)
-				set_block(previous, previous->size + block->size, 0);
-		}
+	if (prev && !prev->state) {
+		remove_free(prev);
+		size += prev->size;
+		block->state = 0;
+		block = prev;
 	}
+	set_block(block, size, 0);
+	insert_free(block);
 	return true;
 }
 
