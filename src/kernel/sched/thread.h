@@ -2,6 +2,7 @@
 #define SCHED_THREAD_H
 
 #include "kernel/scheduler.h"
+#include "kernel/witness.h"
 
 struct sched_process;
 
@@ -32,6 +33,7 @@ struct thread {
 	struct scheduler_cpu *owner;
 	struct sched_process *process;
 	size_t locks_held;
+	uint64_t witness_held[WITNESS_WORDS];
 	struct read_holds reads;
 };
 
