@@ -151,7 +151,7 @@ with tempfile.TemporaryDirectory() as temp:
     for item in ["kernel.elf", "initramfs.cpio"]:
         source = "kernel-sched.elf" if scheduler and item == "kernel.elf" else item
         shutil.copyfile(build / source, iso / "boot" / item)
-    options = " cmdline: witness\n" if scheduler else ""
+    options = " cmdline: witness lockprof\n" if scheduler else ""
     (iso / "limine.conf").write_text(
         "timeout: 0\n/trim check\n protocol: limine\n path: boot():/boot/kernel.elf\n"
         f"{options} module_path: boot():/boot/initramfs.cpio\n module_string: initramfs\n"
@@ -165,7 +165,9 @@ with tempfile.TemporaryDirectory() as temp:
             check(work, device)
     elif writeback:
         if scheduler:
-            compiler.append("-DTEST_WITNESS")
+            run(*compiler[:-2], "-Dmain=lockstat_main", "-c", "src/user/coreutils/lockstat.c",
+                "-o", work / "lockstat.o")
+            compiler.extend(["-DTEST_WITNESS", work / "lockstat.o"])
         run(*compiler, "tests/storage/writeback_probe.c")
         check(work, "512")
         run(*compiler, "-DBUSY", "tests/storage/writeback_probe.c")

@@ -7,6 +7,39 @@
 #include <errno.h>
 #include <stdlib.h>
 
+extern int lockstat_main(int, char **);
+
+static int
+probe_profile(void)
+{
+	size_t bytes = 0;
+	if (sysctlbyname("kern.lockprof", NULL, &bytes, NULL, 0) ||
+	    bytes < sizeof(struct os_lockprof_info))
+		return 1;
+	struct os_lockprof_info *info = malloc(bytes);
+	if (!info || sysctlbyname("kern.lockprof", info, &bytes, NULL, 0))
+		return 2;
+	struct os_lockprof_record *rows = (void *)(info + 1);
+	if (info->version != OS_LOCKPROF_VERSION || !info->enabled ||
+	    info->record_size != sizeof(*rows) || info->count > info->capacity ||
+	    bytes != sizeof(*info) + info->count * sizeof(*rows))
+		return 3;
+	int found = 0;
+	for (unsigned i = 0; i < info->count; i++) {
+		struct os_lockprof_record *r = &rows[i];
+		if (r->kind == OS_WITNESS_MTX && !strncmp(r->name, "probe.remote#", 13) &&
+		    r->acquisitions == 2 && r->contended == 1 && r->releases == 2 &&
+		    r->wait_ns && r->wait_ns == r->max_wait_ns &&
+		    r->max_hold_ns && r->hold_ns >= r->max_hold_ns)
+			found++;
+	}
+	free(info);
+	if (found != 1)
+		return 4;
+	char *args[] = { "lockstat", NULL };
+	return lockstat_main(1, args);
+}
+
 static int
 probe_witness(void)
 {
@@ -50,6 +83,9 @@ main(void)
 	int status = probe_witness();
 	if (status)
 		return 20 + status;
+	status = probe_profile();
+	if (status)
+		return 30 + status;
 #endif
 	char data[4096];
 	memset(data, 0x5a, sizeof(data));

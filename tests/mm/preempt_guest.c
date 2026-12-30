@@ -43,7 +43,7 @@ worker(void *argument)
 	__atomic_add_fetch(&pair->finished, 1, __ATOMIC_RELEASE);
 }
 
-static struct mtx remote;
+static struct mtx remote = MTX_NAMED("probe.remote");
 static unsigned owned, completed;
 
 static void
@@ -59,6 +59,10 @@ ap_owner(void *arg)
 			fail();
 		__asm__ volatile ("pause");
 	}
+	// Keep the contended interval visible even on the tick-only clock.
+	start = timer_jiffies();
+	while (timer_jiffies() - start < 2)
+		__asm__ volatile ("pause");
 	if (!mtx_unlock(&remote) || thread_priority_current() != THREAD_PRIO_LOW)
 		fail();
 	__atomic_add_fetch(&completed, 1, __ATOMIC_RELEASE);
