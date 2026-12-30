@@ -378,7 +378,7 @@ write_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
 			if (!physical && !busy) {
 				if (inode->extent_count)
 					filesystem->next_block = next;
-				error = sfs_allocate_block(filesystem, &physical);
+				error = sfs_reserve_block(filesystem, &physical);
 				if (error)
 					break;
 				memset(block, 0, sizeof(block));
