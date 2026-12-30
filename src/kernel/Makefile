@@ -179,6 +179,10 @@ $(BUILD_DIR)/framebuffer_device.o: src/kernel/tty/fb/framebuffer_device.c \
 		src/include/kernel/vmm.h src/limine/limine.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
+$(BUILD_DIR)/tty.o $(BUILD_DIR)/ps2_keyboard.o $(BUILD_DIR)/smp.o: src/include/kernel/timer.h
+$(BUILD_DIR)/timer.o: src/include/abi/sysctl.h
+$(BUILD_DIR)/process.o $(BUILD_DIR)/syscall/s_system.o: src/include/abi/process_info.h
+
 $(BUILD_DIR)/tty.o: src/kernel/tty/term/tty.c src/include/kernel/tty.h \
 		src/include/kernel/terminal.h src/include/kernel/framebuffer.h \
 		src/include/arch/x86_64/ps2_keyboard.h | $(BUILD_DIR)
