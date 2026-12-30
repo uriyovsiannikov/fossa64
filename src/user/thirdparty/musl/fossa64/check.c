@@ -2559,8 +2559,12 @@ static int rename_check(void)
  CHECK(rename(to,"/tmp/rename-target/")==-1 && errno==ENOTDIR);
  CHECK(mkdir("/tmp/rename-directory",0700)==0);
  CHECK(rename(to,"/tmp/rename-directory")==-1 && errno==EISDIR);
- CHECK(rename("/tmp/rename-directory","/tmp/rename-other-directory")==-1 && errno==EOPNOTSUPP);
- CHECK(rename(to,"/tmp/rename-directory/target")==-1 && errno==EOPNOTSUPP);
+ CHECK(rename(to,"/tmp/rename-directory/target")==0);
+ CHECK(stat("/tmp/rename-directory/target",&after)==0 && after.st_ino==before.st_ino);
+ CHECK(rename("/tmp/rename-directory","/tmp/rename-other-directory")==0);
+ CHECK(rename("/tmp/rename-other-directory","/tmp/rename-other-directory/child")==-1 && errno==EINVAL);
+ CHECK(rename("/tmp/rename-other-directory/target",to)==0);
+ CHECK(rmdir("/tmp/rename-other-directory")==0);
  CHECK(close(target)==0 && close(source)==0);
  CHECK(mkdir("/tmp/rename-many",0700)==0);
  source=open("/tmp/rename-many/source-long.tmp",O_CREAT|O_RDWR,0600);
