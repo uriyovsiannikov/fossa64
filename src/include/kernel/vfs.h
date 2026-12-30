@@ -129,6 +129,7 @@ int vfs_remove_path_as(const char *path, bool directory, uint32_t uid,
 int vfs_rename_file_as(const char *old_path, const char *new_path,
  uint32_t uid, uint32_t gid);
 bool vfs_path_has_dot_basename(const char *path);
+int vfs_ftruncate(struct fd_object *, uint64_t size);
 int vfs_open(const char *path, uint32_t flags, uint32_t mode,
 	struct fd_object **result);
 int vfs_open_from_as(struct vnode *directory, const char *path, uint32_t flags,

@@ -441,9 +441,11 @@ syscall_file_bsp(struct interrupt_frame *frame)
 		struct shm_object *view = NULL;
 		uint64_t base = 0;
 		int error;
-		if (frame->rax == SYSCALL_SHM_TRUNCATE)
+		if (frame->rax == SYSCALL_SHM_TRUNCATE) {
 			error = shm_file_resize(file, frame->rsi);
-		else if (drm_card_is_object(file))
+			if (error == -EOPNOTSUPP)
+				error = vfs_ftruncate(file, frame->rsi);
+		} else if (drm_card_is_object(file))
 			error = drm_card_view(file, frame->rsi, frame->rdx, frame->r10, &view);
 		else
 			error = shm_file_view(file, frame->rsi, frame->rdx, frame->r10, &view);

@@ -1188,6 +1188,23 @@ static const struct fd_operations vfs_file_operations = {.sync = file_sync,
     .lookup_at = file_lookup_at,
     .close = file_close};
 
+int
+vfs_ftruncate(struct fd_object *object, uint64_t size)
+{
+	if (!object)
+		return -EBADF;
+	if (object->operations != &vfs_file_operations)
+		return -EOPNOTSUPP;
+	struct vfs_file_context *file = object->context;
+	if ((file->flags & OS_O_ACCMODE) == OS_O_RDONLY)
+		return -EBADF;
+	if (file->node->type != VNODE_REGULAR || size > INT64_MAX)
+		return -EINVAL;
+	if (!file->node->operations->truncate)
+		return -EROFS;
+	return file->node->operations->truncate(file->node, size);
+}
+
 static int
 open_from_as(struct vnode *directory, const char *path, uint32_t flags,
  uint32_t mode, uint32_t uid, uint32_t gid, struct fd_object **result)

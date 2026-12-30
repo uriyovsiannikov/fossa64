@@ -34,7 +34,8 @@ enum os_syscall_number {
 // PCC_CHECK_LAUNCH(path, image, size) additionally models installing a
 // PSC before exec. the inherited execution contract may be inactive
 // SHM_OPEN_ANON() returns a private, close on exec read/write descriptor.
-// SHM_TRUNCATE(fd, size) sizes it. SHM_MAP(fd, length, prot, byte_offset)
+// SHM_TRUNCATE(fd, size) resizes shared memory or a writable regular file.
+// SHM_MAP(fd, length, prot, byte_offset)
 // installs a page aligned shared view, released by MUNMAP(base, length)
 // FACCESSAT(dirfd, path, mode, flags) defaults to real credentials.
 // FSTATAT and FACCESSAT both accept AT_SYMLINK_NOFOLLOW.
