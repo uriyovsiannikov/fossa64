@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # A committed v3 chmod whose home inode table has not been written yet.
     subprocess.run([sys.executable, "src/tools/packers/mksilliconfs.py", image,
-                    "--blocks", "96", "--inodes", "32"], check=True)
+                    "--no-checksums", "--blocks", "96", "--inodes", "32"], check=True)
     original = image.read_bytes()
     assert struct.unpack_from("<H", original, 8)[0] == 3
     assert struct.unpack_from("<I", original, 68)[0] == 65

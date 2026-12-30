@@ -8,6 +8,7 @@ import zlib
 
 BLOCK_SIZE = 4096
 JOURNAL_BLOCKS = 65
+CRC_ENTRIES = 1023
 DIRECT_BLOCKS = 12
 POINTERS_PER_BLOCK = BLOCK_SIZE // 4
 BITS_PER_BLOCK = BLOCK_SIZE * 8
@@ -28,7 +29,7 @@ def blocks_for_file(path: Path) -> int:
             + (double_indirect_data > 0))
 
 
-def blocks_for_payload(paths: list[Path], inodes: int, reserve_mib: int, version: int = 3) -> int:
+def blocks_for_payload(paths: list[Path], inodes: int, reserve_mib: int, version: int = 3, checksums: bool = True) -> int:
     if reserve_mib < 0:
         raise ValueError("--reserve-mib must be nonnegative")
     # budget one block per directory entry and 32 more for directories
@@ -39,7 +40,14 @@ def blocks_for_payload(paths: list[Path], inodes: int, reserve_mib: int, version
                             + ceil_div(inodes, BITS_PER_BLOCK)
                             + ceil_div(inodes, INODES_PER_BLOCK))
     # each bitmap block describes its own block as well as other blocks
-    return without_block_bitmap + ceil_div(without_block_bitmap, BITS_PER_BLOCK - 1)
+    blocks = without_block_bitmap
+    while True:
+        total = without_block_bitmap + ceil_div(blocks, BITS_PER_BLOCK)
+        if checksums and version == 3:
+            total += ceil_div(blocks, CRC_ENTRIES)
+        if total == blocks:
+            return total
+        blocks = total
 
 
 def put_range(bitmap: bytearray, start: int, end: int) -> None:
@@ -61,10 +69,10 @@ def put_range(bitmap: bytearray, start: int, end: int) -> None:
 
 def superblock(blocks: int, inodes: int, bb_start: int, bb_count: int,
                ib_start: int, ib_count: int, it_start: int, it_count: int,
-               data_start: int, version: int) -> bytes:
+               data_start: int, version: int, checksums: bool) -> bytes:
     result = bytearray(BLOCK_SIZE)
     result[:8] = MAGIC
-    struct.pack_into("<HHIII", result, 8, version, 80, BLOCK_SIZE, 0, 0)
+    struct.pack_into("<HHIII", result, 8, version, 80, BLOCK_SIZE, int(checksums), 0)
     struct.pack_into("<I", result, 24, 0)
     struct.pack_into("<9I", result, 28, blocks, inodes, 1, bb_start,
                      bb_count, ib_start, ib_count, it_start, it_count)
@@ -83,7 +91,8 @@ def directory_record(inode: int, record_length: int, name: bytes,
     return contents + bytes(record_length - len(contents))
 
 
-def format_image(path: Path, blocks: int, inodes: int, version: int = 3) -> None:
+def format_image(path: Path, blocks: int, inodes: int, version: int = 3, checksums: bool = True) -> None:
+    checksums = checksums and version == 3
     if not 1 <= blocks <= U32_MAX:
         raise ValueError("--blocks must be in [1, UINT32_MAX]")
     if not 1 <= inodes <= U32_MAX:
@@ -95,17 +104,19 @@ def format_image(path: Path, blocks: int, inodes: int, version: int = 3) -> None
     it_start = ib_start + ib_count
     it_count = ceil_div(inodes, INODES_PER_BLOCK)
     data_start = it_start + it_count + (JOURNAL_BLOCKS if version == 3 else 0)
+    if checksums:
+        data_start += ceil_div(blocks, CRC_ENTRIES)
     if data_start + 1 > blocks:
         raise ValueError("image is too small for metadata and the root directory")
     if data_start >= U32_MAX:
         raise ValueError("metadata region exceeds v1 block-number range")
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("wb") as image:
+    with path.open("w+b") as image:
         image.truncate(blocks * BLOCK_SIZE)
         image.seek(0)
         image.write(superblock(blocks, inodes, bb_start, bb_count, ib_start,
-                               ib_count, it_start, it_count, data_start, version))
+                               ib_count, it_start, it_count, data_start, version, checksums))
 
         for map_block in range(bb_count):
             base = map_block * BLOCK_SIZE * 8
@@ -143,6 +154,20 @@ def format_image(path: Path, blocks: int, inodes: int, version: int = 3) -> None
         root_block[12:] = directory_record(1, BLOCK_SIZE - 12, b"..", 2)
         image.seek(data_start * BLOCK_SIZE)
         image.write(root_block)
+        if checksums:
+            start = it_start + it_count
+            for page in range(ceil_div(blocks, CRC_ENTRIES)):
+                buf = bytearray(BLOCK_SIZE)
+                base = page * CRC_ENTRIES
+                for number in range(max(1, base), min(start, base + CRC_ENTRIES)):
+                    image.seek(number * BLOCK_SIZE)
+                    struct.pack_into("<I", buf, (number - base) * 4,
+                                     zlib.crc32(image.read(BLOCK_SIZE)))
+                if base <= data_start < base + CRC_ENTRIES:
+                    struct.pack_into("<I", buf, (data_start - base) * 4, zlib.crc32(root_block))
+                struct.pack_into("<I", buf, BLOCK_SIZE - 4, zlib.crc32(buf[:-4]))
+                image.seek((start + page) * BLOCK_SIZE)
+                image.write(buf)
 
 
 def main() -> None:
@@ -158,14 +183,16 @@ def main() -> None:
     parser.add_argument("--inodes", type=int, default=128,
                         help="inode table capacity (default: 128)")
     parser.add_argument("--version", type=int, choices=(2, 3), default=3)
+    parser.add_argument("--no-checksums", action="store_true",
+                        help="create a v3 image compatible with pre-checksum drivers")
     args = parser.parse_args()
     if args.reserve_mib is not None and args.size_from is None:
         parser.error("--reserve-mib requires --size-from")
     try:
         blocks = args.blocks
         if args.size_from is not None:
-            blocks = blocks_for_payload(args.size_from, args.inodes, args.reserve_mib or 0, args.version)
-        format_image(args.image, blocks, args.inodes, args.version)
+            blocks = blocks_for_payload(args.size_from, args.inodes, args.reserve_mib or 0, args.version, not args.no_checksums)
+        format_image(args.image, blocks, args.inodes, args.version, not args.no_checksums)
     except (OSError, ValueError) as error:
         parser.error(str(error))
 
