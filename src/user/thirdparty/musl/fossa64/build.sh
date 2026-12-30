@@ -20,6 +20,7 @@ sed -i 's/if (phdr->p_type == PT_DYNAMIC/if (!aux[AT_BASE] \&\& phdr->p_type == 
 cp -p "$port/include/sys/icmp.h" "$build/source/include/sys/icmp.h"
 cp -p "$port/include/sys/fossa64.h" "$build/source/include/sys/fossa64.h"
 cp -p "$port/include/sys/sysctl.h" "$build/source/include/sys/sysctl.h"
+cp -p "$port/overlay/getloadavg.c" "$build/source/src/legacy/getloadavg.c"
 cp -p "$port/overlay/getrlimit.c" "$build/source/src/misc/getrlimit.c"
 cp -p "$port/overlay/openpty.c" "$build/source/src/misc/openpty.c"
 cp -p "$port/overlay/uname.c" "$build/source/src/misc/uname.c"
@@ -57,7 +58,7 @@ fi
 # adapters must be recompiled when their shared kernel ABI changes
 cat > fossa64-abi.mk <<EOF
 \$(ALL_OBJS) \$(AOBJS): config.mak
-obj/src/mman/shm_open.lo obj/src/conf/sysconf.lo obj/src/network/sendmmsg.lo obj/src/network/recvmmsg.lo obj/src/misc/openpty.lo obj/src/misc/fossa64.lo obj/src/misc/thread.lo obj/src/misc/network.lo obj/src/misc/sysctl.lo obj/src/misc/uname.lo obj/src/misc/getrlimit.lo obj/src/misc/icmp_echo.lo obj/src/misc/native_control.lo obj/src/thread/x86_64/__unmapself.lo obj/src/network/resolvconf.lo: $(printf '%s ' "$root"/src/include/abi/*.h)
+obj/src/mman/shm_open.lo obj/src/conf/sysconf.lo obj/src/network/sendmmsg.lo obj/src/network/recvmmsg.lo obj/src/misc/openpty.lo obj/src/misc/fossa64.lo obj/src/misc/thread.lo obj/src/misc/network.lo obj/src/misc/sysctl.lo obj/src/legacy/getloadavg.lo obj/src/misc/uname.lo obj/src/misc/getrlimit.lo obj/src/misc/icmp_echo.lo obj/src/misc/native_control.lo obj/src/thread/x86_64/__unmapself.lo obj/src/network/resolvconf.lo: $(printf '%s ' "$root"/src/include/abi/*.h)
 EOF
 make -f Makefile -f fossa64-abi.mk -j"${JOBS:-4}" > build.log 2>&1 || { tail -60 build.log; exit 1; }
 make install > install.log 2>&1
