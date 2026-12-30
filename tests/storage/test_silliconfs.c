@@ -121,6 +121,15 @@ test_sparse(void)
 {
 	memcpy(disk, clean, sizeof(disk));
 	struct vnode *root = mount_image(), *file = create(root, "a");
+	if (device.block_count == BLOCKS) {
+		write_byte(file, 1037 * BS, 0);
+		assert(file->size == 1037 * BS + 1);
+		assert(!memcmp(disk[1], clean[1], BS));
+		check_byte(file, 1037 * BS, 0);
+		write_byte(file, 0, 'Y');
+		write_byte(file, 0, 0);
+		check_byte(file, 0, 0);
+	}
 	write_byte(file, 1036 * BS, 'x');
 	check_byte(file, 12 * BS, 0);
 	check_byte(file, 1036 * BS, 'x');
@@ -675,6 +684,7 @@ main(int argc, char **argv)
 		assert(fread(clean, BS, BLOCKS, stdin) == BLOCKS);
 		test_journal();
 		test_journal_errors();
+		test_sparse();
 		test_links();
 		return 0;
 	}
