@@ -227,6 +227,23 @@ worker(void *arg)
 }
 
 static void
+guards(void)
+{
+	// These sizes end exactly at the slot guard and arena footer.
+	const size_t sizes[] = {24, 2056};
+	for (unsigned i = 0; i < 2; i++) {
+		unsigned char *p = kheap_alloc(sizes[i]);
+		assert(p && !kheap_free(p + 16));
+		p[sizes[i]] ^= 1;
+		assert(!kheap_free(p));
+		p[sizes[i]] ^= 1;
+		assert(kheap_free(p));
+		assert(kheap_trim() == 1 && !pages);
+		assert(!kheap_free(p));
+	}
+}
+
+static void
 statistics(void)
 {
 	struct kheap_stats s;
@@ -273,6 +290,7 @@ main(int argc, char **argv)
 		bench();
 	else {
 		basic();
+		guards();
 		statistics();
 		parallel();
 	}
