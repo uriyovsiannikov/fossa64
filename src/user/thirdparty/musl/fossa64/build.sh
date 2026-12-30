@@ -11,6 +11,10 @@ flock 9
 tar -C "$source" --exclude=./fossa64 -cf - . | tar -C "$build/source" -xf -
 # Use two reserved stat words for the BSD creation timestamp.
 sed -i 's/long __unused\[3\];/struct timespec st_birthtim; long __unused[1];/' "$build/source/arch/x86_64/bits/stat.h"
+sed -i 's/long __unused\[3\];/long st_birthtime_sec, st_birthtime_nsec, __unused[1];/' "$build/source/arch/x86_64/kstat.h"
+sed -i '/\.st_ctim.tv_nsec = kst.st_ctime_nsec,/a\
+        .st_birthtim = { kst.st_birthtime_sec, kst.st_birthtime_nsec },
+' "$build/source/src/stat/fstatat.c"
 # in shared libc _DYNAMIC belongs to libc, not the main TLS image
 sed -i 's/if (phdr->p_type == PT_DYNAMIC/if (!aux[AT_BASE] \&\& phdr->p_type == PT_DYNAMIC/' "$build/source/src/env/__init_tls.c"
 cp -p "$port/include/sys/icmp.h" "$build/source/include/sys/icmp.h"
