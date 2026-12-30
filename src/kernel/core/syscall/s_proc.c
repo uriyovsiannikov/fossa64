@@ -189,6 +189,17 @@ syscall_proc_bsp(struct interrupt_frame *frame)
 		return process_thread_exit(frame, frame->rdi);
 	case SYSCALL_EXIT_GROUP:
 		return process_exit(frame, frame->rdi);
+	case SYSCALL_GETPRIORITY:
+	case SYSCALL_SETPRIORITY: {
+		// PRIO_PROCESS only. PID zero names the calling process.
+		int result = frame->rdi ? -EINVAL : process_priority(frame->rsi,
+		    number == SYSCALL_SETPRIORITY, (int32_t)frame->rdx);
+		if (result < 0)
+			syscall_error(frame, errno_from_kernel(result));
+		else
+			frame->rax = result;
+		break;
+	}
 	case SYSCALL_GETPPID:
 		frame->rax = process_current_ppid();
 		break;

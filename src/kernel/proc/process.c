@@ -90,6 +90,7 @@ struct process_group {
 	struct os_signal_actions signal_actions;
 	uint64_t pending_signals;
 	struct os_credentials credentials;
+	int nice;
 	struct pcc_syscalls syscalls;
 	uint64_t denied_calls;
 	struct pcc_syscalls exec_contract;
@@ -560,6 +561,7 @@ process_group_create(struct address_space *address_space,
 	if (group == NULL)
 		return NULL;
 	group->references = 1;
+	group->nice = 0;
 	group->syscalls = loaded_image ? loaded_image->plan.syscalls :
 	    (struct pcc_syscalls){0};
 	group->denied_calls = 0;
@@ -1269,6 +1271,39 @@ process_current_credentials(struct os_credentials *credentials)
 	if ((flags & (1ULL << 9)) != 0)
 		__asm__ volatile ("sti" : : : "memory");
 	return true;
+}
+
+// The BSP owns PID lookup and changes to credentials and nice values.
+// Return 20 - nice so a successful negative nice cannot alias an errno.
+int
+process_priority(uint64_t pid, bool set, int value)
+{
+	if (!process_table_owned_here() || !current_process || !process_head)
+		return -ESRCH;
+	if (!pid)
+		pid = current_process->group->pid;
+	struct process *p = process_head;
+	do {
+		struct process_group *g = p->group;
+		if (g->pid == pid && p->state != PROCESS_ZOMBIE) {
+			if (!set)
+				return 20 - g->nice;
+			uint32_t uid = current_process->group->credentials.effective_uid;
+			if (uid && uid != g->credentials.real_uid &&
+			    uid != g->credentials.effective_uid)
+				return -EPERM;
+			if (value < -20)
+				value = -20;
+			if (value > 19)
+				value = 19;
+			if (uid && value < g->nice)
+				return -EACCES;
+			__atomic_store_n(&g->nice, value, __ATOMIC_RELAXED);
+			return 0;
+		}
+		p = p->next;
+	} while (p != process_head);
+	return -ESRCH;
 }
 
 int
@@ -2254,6 +2289,7 @@ process_fork(struct interrupt_frame *frame, uint64_t *error)
 	for (i = 0; i < sizeof(child->group->name); i++)
 		child->group->name[i] = current_process->group->name[i];
 	child->group->credentials = current_process->group->credentials;
+	child->group->nice = current_process->group->nice;
 	child->group->syscalls = current_process->group->syscalls;
 	child->group->exec_contract = current_process->group->exec_contract;
 	child->group->file_creation_mask = current_process->group->file_creation_mask;
@@ -2462,6 +2498,7 @@ replace_process_image(struct interrupt_frame *frame, const void *image,
 	replacement_group->pid = old_group->pid;
 	replacement_group->parent = old_group->parent;
 	replacement_group->credentials = old_group->credentials;
+	replacement_group->nice = old_group->nice;
 	replacement_group->denied_calls =
 	    __atomic_load_n(&old_group->denied_calls, __ATOMIC_RELAXED);
 	replacement_group->exec_contract = old_group->exec_contract;

@@ -111,6 +111,8 @@ static const struct syscall_route syscall_routes[] = {
 	[SYSCALL_SIGPROCMASK] = { .local = syscall_proc_local },
 	[SYSCALL_EXIT] = { .bsp = syscall_proc_bsp },
 	[SYSCALL_EXIT_GROUP] = { .bsp = syscall_proc_bsp },
+	[SYSCALL_GETPRIORITY] = { .bsp = syscall_proc_bsp },
+	[SYSCALL_SETPRIORITY] = { .bsp = syscall_proc_bsp },
 	[SYSCALL_GETPPID] = { .bsp = syscall_proc_bsp },
 	[SYSCALL_SETUID] = { .bsp = syscall_proc_bsp },
 	[SYSCALL_SETGID] = { .bsp = syscall_proc_bsp },
