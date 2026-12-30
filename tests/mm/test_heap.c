@@ -380,6 +380,22 @@ scheduling(void)
 	budget = PAGES;
 	kheap_trim();
 	assert(!pages);
+	// A partial mapping failure returns frames through the PMM too.
+	// Those notifications must not spin the allocating thread.
+	allocated = false;
+	assert(thread_create_on_cpu(0, waiter, NULL));
+	assert(pmm_alloc_page(&frame));
+	unsigned before = pages;
+	fail_map = 1;
+	thread_yield();
+	assert(!allocated && !scheduler_has_work() && pages == before);
+	fail_map = -1;
+	assert(pmm_free_page(frame) && scheduler_has_work());
+	thread_yield();
+	assert(allocated);
+	thread_yield();
+	kheap_trim();
+	assert(!pages);
 	puts("scheduler: early wake, FIFO, broadcast, remote dispatch and M_WAITOK passed");
 }
 
