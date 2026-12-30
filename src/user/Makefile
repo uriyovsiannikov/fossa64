@@ -83,7 +83,7 @@ RUNTIME_FILES := $(RTLD) $(SHARED_LIBC) $(BUILD_DIR)/rescue-sh.elf
 $(BUILD_DIR)/populate_root: $(wildcard src/kernel/fs/silliconfs/*.h) src/tools/populate_root.c src/kernel/fs/vfs/vfs.c \
 		$(SFS_SOURCES) src/kernel/proc/fd.c src/include/kernel/vfs.h \
 		src/include/kernel/silliconfs.h src/user/Makefile src/mk/common.mk | $(BUILD_DIR)
-	$(HOST_CC) -std=c11 -Wall -Wextra -Werror $(ROOT_UTILITY_FLAGS) -Isrc/include -Isrc/limine \
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -DKERNEL_SPINLOCK_HOST_TEST $(ROOT_UTILITY_FLAGS) -Isrc/include -Isrc/limine \
 		src/tools/populate_root.c src/kernel/fs/vfs/vfs.c $(SFS_SOURCES) \
 		src/kernel/proc/fd.c -o $@
 
