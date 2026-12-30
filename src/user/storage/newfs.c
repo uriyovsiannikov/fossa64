@@ -2,6 +2,7 @@
 #include <string.h>
 #include "storage.h"
 #define SFS_BLOCK 4096U
+#define JOURNAL_BLOCKS 65U
 static uint32_t
 ceiling(uint64_t a, uint32_t b)
 {
@@ -24,7 +25,7 @@ sfs_plan(const struct storage_io *io, uint32_t inodes, struct sfs_layout *p)
 	    .it_count = ceiling(inodes, 32)};
 	p->ib_start = p->bb_start + p->bb_count;
 	p->it_start = p->ib_start + p->ib_count;
-	uint64_t data = (uint64_t)p->it_start + p->it_count;
+	uint64_t data = (uint64_t)p->it_start + p->it_count + JOURNAL_BLOCKS;
 	if (data >= blocks)
 		return -ENOSPC;
 	p->data_start = (uint32_t)data;
@@ -81,7 +82,10 @@ sfs_format(const struct storage_io *io, uint32_t inodes)
 		if ((error = put_block(io, p.it_start + i, block)))
 			return error;
 	}
+	// A zero commit record invalidates any journal from a previous format.
 	memset(block, 0, sizeof(block));
+	if ((error = put_block(io, p.data_start - JOURNAL_BLOCKS, block)))
+		return error;
 	storage_le32(block, 1);
 	storage_le16(block + 4, 12);
 	block[6] = 1;
@@ -98,7 +102,8 @@ sfs_format(const struct storage_io *io, uint32_t inodes)
 		return error;
 	memset(block, 0, sizeof(block));
 	memcpy(block, "SILFS1\0\0", 8);
-	storage_le16(block + 8, 2);
+	storage_le16(block + 8, 3);
+	storage_le32(block + 68, JOURNAL_BLOCKS);
 	storage_le16(block + 10, 80);
 	storage_le32(block + 12, SFS_BLOCK);
 	uint32_t words[] = {p.blocks, p.inodes, 1, p.bb_start, p.bb_count,
