@@ -17,6 +17,10 @@ struct thread {
 	thread_entry entry;
 	void *argument;
 	enum thread_priority base_priority, priority;
+	// Protected by the mutex turnstile lock. One contribution per
+	// contended mutex, indexed by its highest waiting priority.
+	struct mtx *blocked_on;
+	size_t donations[THREAD_PRIO_COUNT];
 	unsigned preempt_depth;
 	unsigned remaining;
 	bool reschedule;

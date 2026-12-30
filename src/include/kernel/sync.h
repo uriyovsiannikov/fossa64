@@ -15,6 +15,7 @@ struct sync_queue {
 struct mtx {
 	struct sync_queue queue;
 	struct thread *owner;
+	enum thread_priority lent;
 };
 
 #define MTX_INITIALIZER { 0 }

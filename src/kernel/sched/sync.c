@@ -40,6 +40,84 @@ resume_first(struct sync_queue *q)
 	thread_wakeup_one(&w->ready);
 }
 
+// Lock order: mutex queue guard, turnstile, one CPU queue at a time.
+// Uncontended operations never take the turnstile lock. An owner link
+// followed through blocked_on is stable until handoff under this lock.
+static struct spinlock turnstile = SPINLOCK_INITIALIZER;
+
+static enum thread_priority
+effective(struct thread *t)
+{
+	for (int p = THREAD_PRIO_COUNT - 1; p > (int)t->base_priority; p--)
+		if (t->donations[p])
+			return (enum thread_priority)p;
+	return t->base_priority;
+}
+
+static bool
+lend_priority(struct mtx *m, struct thread *self)
+{
+	// Reject a dependency cycle before publishing any donation.
+	for (struct mtx *p = m; p; p = p->owner->blocked_on)
+		if (p->owner == self)
+			return false;
+	self->blocked_on = m;
+	enum thread_priority priority = self->priority;
+	while (m) {
+		struct thread *owner = m->owner;
+		if (m->queue.first && m->lent >= priority)
+			break;
+		if (m->queue.first)
+			owner->donations[m->lent]--;
+		m->lent = priority;
+		owner->donations[priority]++;
+		if (owner->priority >= priority)
+			break;
+		thread_reprioritize(owner, priority);
+		m = owner->blocked_on;
+	}
+	return true;
+}
+
+// The former owner is running and the successor is no longer blocked.
+// Neither can have an outgoing donation to adjust after this transfer.
+static void
+handoff(struct mtx *m)
+{
+	struct sync_queue *q = &m->queue;
+	struct sync_waiter *best = q->first, *before = NULL;
+	enum thread_priority remaining = THREAD_PRIO_LOW;
+	for (struct sync_waiter *w = q->first; w->next; w = w->next) {
+		struct sync_waiter *candidate = w->next;
+		if (candidate->thread->priority > best->thread->priority) {
+			remaining = best->thread->priority;
+			best = candidate;
+			before = w;
+		} else if (candidate->thread->priority > remaining) {
+			remaining = candidate->thread->priority;
+		}
+	}
+	// Move only the selected waiter. Equal priorities retain FIFO order.
+	if (before) {
+		before->next = best->next;
+		if (q->last == best)
+			q->last = before;
+		best->next = q->first;
+		q->first = best;
+	}
+	struct thread *old = m->owner;
+	old->donations[m->lent]--;
+	thread_reprioritize(old, effective(old));
+	struct thread *next = best->thread;
+	m->owner = next;
+	next->blocked_on = NULL;
+	m->lent = remaining;
+	if (best->next) {
+		next->donations[remaining]++;
+		thread_reprioritize(next, effective(next));
+	}
+}
+
 void
 mtx_init(struct mtx *m)
 {
@@ -65,6 +143,13 @@ acquire(struct mtx *m, bool wait)
 		return false;
 	}
 	struct sync_waiter waiter = { .thread = self };
+	uint64_t locked = spinlock_lock_irqsave(&turnstile);
+	bool allowed = lend_priority(m, self);
+	spinlock_unlock_irqrestore(&turnstile, locked);
+	if (!allowed) {
+		spinlock_unlock_irqrestore(&q->guard, flags);
+		return false;
+	}
 	park(q, flags, &waiter);
 	self->locks_held++;
 	return true;
@@ -102,12 +187,15 @@ mtx_unlock(struct mtx *m)
 		spinlock_unlock_irqrestore(&q->guard, flags);
 		return false;
 	}
-	// Reserve the mutex before waking the oldest waiter. A newcomer
-	// cannot steal it while the selected thread is still runnable.
 	self->locks_held--;
-	m->owner = q->first ? q->first->thread : NULL;
-	if (q->first)
+	if (q->first) {
+		uint64_t locked = spinlock_lock_irqsave(&turnstile);
+		handoff(m);
+		spinlock_unlock_irqrestore(&turnstile, locked);
 		resume_first(q);
+	} else {
+		m->owner = NULL;
+	}
 	spinlock_unlock_irqrestore(&q->guard, flags);
 	return true;
 }
