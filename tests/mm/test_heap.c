@@ -30,7 +30,19 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static struct smp_cpu ap;
 static uint64_t clock_ns;
 uint64_t timer_tsc_frequency(void) { return 1000000000; }
-uint64_t timer_monotonic_ns(void) { return __atomic_load_n(&clock_ns, __ATOMIC_RELAXED); }
+static _Thread_local unsigned *sample_event;
+void signal_next_sample(unsigned *event) { sample_event = event; }
+
+uint64_t
+timer_monotonic_ns(void)
+{
+	uint64_t now = __atomic_load_n(&clock_ns, __ATOMIC_RELAXED);
+	if (sample_event) {
+		__atomic_store_n(sample_event, 1, __ATOMIC_RELEASE);
+		sample_event = NULL;
+	}
+	return now;
+}
 void advance_ns(uint64_t ns) { __atomic_add_fetch(&clock_ns, ns, __ATOMIC_RELAXED); }
 static unsigned kicks;
 

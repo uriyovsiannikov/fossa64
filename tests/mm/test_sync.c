@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
+#include <pthread.h>
 #include "kernel/sync.h"
 #include "abi/sysctl.h"
 
@@ -443,6 +444,20 @@ profile_row(unsigned id, unsigned kind)
 	return NULL;
 }
 
+extern void signal_next_sample(unsigned *event);
+static unsigned sampled;
+
+static void *
+contended_spin(void *arg)
+{
+	struct spinlock *spin = arg;
+	signal_next_sample(&sampled);
+	uint64_t flags = spinlock_lock_irqsave(spin);
+	advance_ns(3);
+	spinlock_unlock_irqrestore(spin, flags);
+	return NULL;
+}
+
 static void
 profile_checks(void)
 {
@@ -481,7 +496,21 @@ profile_checks(void)
 	p = profile_row(spin.witness_id, OS_WITNESS_SPIN);
 	assert(p->acquisitions == 1 && p->releases == 1 && !p->contended);
 	assert(!p->wait_ns && p->hold_ns == 41 && p->max_hold_ns == 41);
-	puts("lockprof: mutex waits, overlapping readers and exclusive holds passed");
+	// The contender signals from the first clock sample after its
+	// failed exchange, so this test does not rely on host sleeps.
+	pthread_t peer;
+	flags = spinlock_lock_irqsave(&spin);
+	assert(!pthread_create(&peer, NULL, contended_spin, &spin));
+	while (!__atomic_load_n(&sampled, __ATOMIC_ACQUIRE))
+		__asm__ volatile ("pause");
+	advance_ns(17);
+	spinlock_unlock_irqrestore(&spin, flags);
+	assert(!pthread_join(peer, NULL));
+	p = profile_row(spin.witness_id, OS_WITNESS_SPIN);
+	assert(p->acquisitions == 3 && p->releases == 3 && p->contended == 1);
+	assert(p->wait_ns == 17 && p->max_wait_ns == 17);
+	assert(p->hold_ns == 61 && p->max_hold_ns == 41);
+	puts("lockprof: mutex waits, overlapping readers and spin contention passed");
 }
 
 static void
