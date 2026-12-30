@@ -36,7 +36,7 @@ KERNEL_ASFLAGS := -m64 -mno-red-zone
 USER_C_LDFLAGS := -nostdlib -static -no-pie -T src/user/c_linker.ld
 
 COREUTILS := ls ln mv readlink fallocate defrag fstrim cat echo pwd true false clear uname head tail wc seq mkdir rm \
-	touch stat basename dirname kill sleep which ps ping poweroff \
+	touch stat basename dirname kill nice sleep which ps ping poweroff \
 	reboot host ifconfig iw kldstat kldload kldunload pkg sysupgrade \
 	pciconf netconf usbconf cpuconf blkconf newfs_silliconfs fsck_silliconfs gpart \
 	installboot mount umount sync doas pccrun pcccat pcc-check lockstat
