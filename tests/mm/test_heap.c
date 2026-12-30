@@ -256,8 +256,16 @@ typed(void)
 	for (size_t size = 64; size <= 2048; size *= 32) {
 		unsigned char *p = malloc(size, M_TTY, M_NOWAIT);
 		assert(p && !free(p, M_PIPE) && !kheap_free(p));
+		struct kheap_stats stats;
+		kheap_get_stats(&stats);
+		assert(stats.usage[M_TTY].objects == 1 && stats.usage[M_TTY].bytes >= size);
+		assert(!stats.usage[M_PIPE].objects);
 		memset(p, 0xab, size);
+		cpu.logical_id = 1;
 		assert(free(p, M_TTY));
+		cpu.logical_id = 0;
+		kheap_get_stats(&stats);
+		assert(!stats.usage[M_TTY].objects && !stats.usage[M_TTY].bytes);
 		p = malloc(size, M_PIPE, M_NOWAIT | M_ZERO);
 		assert(p);
 		for (size_t i = 0; i < size; i++)
@@ -331,6 +339,8 @@ statistics(void)
 	assert(kheap_free(a) && kheap_free(c) && kheap_free(d));
 	kheap_get_stats(&s);
 	assert(!s.live_objects && s.spare_pages == 1);
+	for (unsigned t = 0; t < M_TYPE_COUNT; t++)
+		assert(!s.usage[t].objects && !s.usage[t].bytes);
 	assert(s.largest_free_block == s.arena_free_bytes && s.arena_free_bytes == s.arena_pages * P);
 	kheap_trim();
 	kheap_get_stats(&s);

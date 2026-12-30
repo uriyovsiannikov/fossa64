@@ -28,6 +28,7 @@ struct free_links {
 static struct heap_block *bins[64];
 static uint64_t nonempty;
 static size_t free_bytes, arena_objects;
+static struct malloc_usage usage[M_TYPE_COUNT];
 static uint64_t heap_start;
 static uint64_t heap_end;
 static uintptr_t arena_limit;
@@ -182,6 +183,7 @@ kheap_get_stats(struct kheap_stats *stats)
 		.arena_free_bytes = free_bytes,
 		.live_objects = arena_objects
 	};
+	memcpy(stats->usage, usage, sizeof(usage));
 	if (nonempty) {
 		unsigned bin = 63U - __builtin_clzll(nonempty);
 		for (struct heap_block *b = bins[bin]; b; b = links(b)->next)
@@ -308,6 +310,8 @@ kheap_alloc_locked(size_t size, unsigned type)
 		needed = block->size;
 	}
 	arena_objects++;
+	usage[type].objects++;
+	usage[type].bytes += needed;
 	set_block(block, needed, (HEAP_MAGIC ^ heap_type_tag(type)) | BLOCK_ALLOCATED);
 	return block + 1;
 }
@@ -366,6 +370,8 @@ kheap_free_locked(void *allocation, unsigned type)
 		block = prev;
 	}
 	arena_objects--;
+	usage[type].objects--;
+	usage[type].bytes -= ((struct heap_block *)block_address)->size;
 	set_block(block, size, 0);
 	insert_free(block);
 	if ((uintptr_t)next_block(block) == heap_end && size >= 16 * PAGE_SIZE)

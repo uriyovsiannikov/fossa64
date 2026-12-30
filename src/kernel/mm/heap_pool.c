@@ -35,6 +35,7 @@ struct cpu_pools {
 	uint64_t vacant[MAP_WORDS];
 	uint64_t nonfull;
 	size_t pages, objects;
+	struct malloc_usage usage[M_TYPE_COUNT];
 	struct pool zones[CLASSES];
 };
 
@@ -167,6 +168,8 @@ heap_pool_alloc(size_t size, unsigned type)
 	unsigned bit = __builtin_ctzll(s->available[word]);
 	s->available[word] &= ~(UINT64_C(1) << bit);
 	owner->objects++;
+	owner->usage[type].objects++;
+	owner->usage[type].bytes += strides[zone];
 	s->used++;
 	if (!(s->available[0] | s->available[1]))
 		unlink_partial(pool, s);
@@ -202,6 +205,8 @@ heap_pool_free(uintptr_t ptr, unsigned type)
 		link_partial(pool, s);
 	s->available[slot / 64] |= mask;
 	owner->objects--;
+	owner->usage[type].objects--;
+	owner->usage[type].bytes -= stride;
 	if (!--s->used) {
 		unlink_partial(pool, s);
 		if (!pool->spare)
@@ -223,6 +228,10 @@ heap_pool_stats(struct kheap_stats *stats)
 		uint64_t flags = spinlock_lock_irqsave(&owner->lock);
 		stats->pool_pages += owner->pages;
 		stats->live_objects += owner->objects;
+		for (unsigned t = 0; t < M_TYPE_COUNT; t++) {
+			stats->usage[t].objects += owner->usage[t].objects;
+			stats->usage[t].bytes += owner->usage[t].bytes;
+		}
 		for (unsigned z = 0; z < CLASSES; z++)
 			stats->spare_pages += owner->zones[z].spare != NULL;
 		spinlock_unlock_irqrestore(&owner->lock, flags);

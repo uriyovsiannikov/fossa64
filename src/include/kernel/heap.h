@@ -18,7 +18,12 @@ bool kfree(void *ptr, enum malloc_type type);
 
 // Arena byte counts include block headers and footers. Per-CPU pools
 // are sampled independently so the snapshot never nests allocator locks.
+struct malloc_usage {
+	size_t objects, bytes;
+};
+
 struct kheap_stats {
+	struct malloc_usage usage[M_TYPE_COUNT];
 	size_t arena_pages, arena_free_bytes, largest_free_block;
 	size_t pool_pages, spare_pages, live_objects;
 };
