@@ -10,6 +10,8 @@ context_switch:
 	pushq %r15
 	movq %rsp, (%rdi)
 	movq %rsi, %rsp
+	# x86 release store: publish saved_stack only after switching stacks.
+	movb $0, (%rdx)
 	popq %r15
 	popq %r14
 	popq %r13

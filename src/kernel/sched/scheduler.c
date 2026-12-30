@@ -38,7 +38,8 @@ static bool initialized;
 static volatile uint32_t secondary_init_failed;
 static volatile uint32_t secondary_started;
 
-extern void context_switch(uint64_t **old_stack, uint64_t *new_stack);
+extern void context_switch(uint64_t **old_stack, uint64_t *new_stack,
+    uint8_t *old_running);
 static void thread_bootstrap(void);
 
 static struct scheduler_cpu *
@@ -111,6 +112,7 @@ scheduler_cpu_init(struct smp_cpu *cpu)
 	process = &kernel_processes[logical_id];
 	*boot = (struct thread){0};
 	boot->base_priority = boot->priority = THREAD_PRIO_NORMAL;
+	boot->running = 1;
 	boot->owner = scheduler;
 	boot->process = process;
 	*process = (struct sched_process){
@@ -299,6 +301,7 @@ pick_next(struct scheduler_cpu *cpu)
 		return NULL;
 	struct thread *next = best->head;
 	ready_remove(cpu, next);
+	__atomic_store_n(&next->running, 1, __ATOMIC_RELAXED);
 	cpu->dispatches++;
 	next->remaining = THREAD_QUANTUM_TICKS;
 	next->reschedule = false;
@@ -445,7 +448,7 @@ reschedule_locked(struct scheduler_cpu *cpu, uint64_t locked)
 	cpu->current = next;
 	spinlock_unlock_irqrestore(&cpu->lock, locked);
 	if (next != self)
-		context_switch(&self->saved_stack, next->saved_stack);
+		context_switch(&self->saved_stack, next->saved_stack, &self->running);
 }
 
 void
@@ -495,7 +498,7 @@ thread_sleep(struct sleep_channel *channel, uint64_t snapshot)
 		return true;
 	}
 	// Always lock channel before run queue. A remote wakeup can publish
-	// this thread immediately, but only this CPU can resume its stack.
+	// this thread immediately, but running pins its stack through the switch.
 	uint64_t locked = spinlock_lock_irqsave(&cpu->lock);
 	struct thread *self = cpu->current;
 	struct thread *next = pick_next(cpu);
@@ -508,7 +511,7 @@ thread_sleep(struct sleep_channel *channel, uint64_t snapshot)
 	channel->tail = self;
 	spinlock_unlock_irqrestore(&cpu->lock, locked);
 	spinlock_unlock_irqrestore(&channel->lock, 0);
-	context_switch(&self->saved_stack, next->saved_stack);
+	context_switch(&self->saved_stack, next->saved_stack, &self->running);
 	interrupt_state_restore(flags);
 	return true;
 }
@@ -623,7 +626,7 @@ thread_yield(void)
 	cpu->current = next;
 	spinlock_unlock_irqrestore(&cpu->lock, lock_flags);
 	// Keep IRQs masked until the new stack matches cpu->current.
-	context_switch(&previous->saved_stack, next->saved_stack);
+	context_switch(&previous->saved_stack, next->saved_stack, &previous->running);
 	interrupt_state_restore(flags);
 }
 
@@ -655,7 +658,7 @@ thread_exit(void)
 	cpu->dead_threads = finished;
 	cpu->current = next;
 	spinlock_unlock_irqrestore(&cpu->lock, lock_flags);
-	context_switch(&finished->saved_stack, next->saved_stack);
+	context_switch(&finished->saved_stack, next->saved_stack, &finished->running);
 	for (;;)
 		__asm__ volatile ("cli; hlt");
 }
