@@ -510,7 +510,7 @@ select_disk:
 	}
 	if (!error)
 		error = install_tree_target_check(&tree, TARGET);
-	uint32_t inodes = 4096;
+	uint32_t inodes = 16384;
 	while (inodes < tree.count + 16)
 		inodes *= 2;
 	if (!error) {

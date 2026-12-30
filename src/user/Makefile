@@ -151,8 +151,8 @@ check-pcc-userspace: $(ROOT_PROGRAMS) $(BUILD_DIR)/pcc/netcalls.psc $(BUILD_DIR)
 
 LIVE_ROOT_RESERVE_MIB ?= 128
 ROOT_RESERVE_MIB ?= 256
-# Match scinstall so a fresh root has room for multi-package desktops.
-ROOT_INODES ?= 4096
+# Match scinstall so a fresh root has room for the desktop and its icon theme.
+ROOT_INODES ?= 16384
 # rebuild when switching between images with and without local firmware
 .PHONY: check-iwl-config
 check-iwl-config:
