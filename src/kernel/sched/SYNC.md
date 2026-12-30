@@ -35,15 +35,34 @@ preemption. Workers executing on APs must limit VMM changes to the heap.
 
 `make scheduler-check` boots a test kernel on four QEMU CPUs. Two pairs
 of pinned workers exchange turns without yielding on the BSP and one AP.
-The check also verifies writeback on disposable NVMe and AHCI disks.
+A high-priority BSP worker then waits for a low-priority AP owner and
+the AP verifies both boost and restoration. The check also verifies
+writeback on disposable NVMe and AHCI disks.
 
 ## Mutexes and condition variables
 
-`mtx_lock` hands ownership to the oldest queued worker. `mtx_trylock`
+`mtx_lock` hands ownership to the highest effective priority waiter,
+preserving FIFO order among equals. `mtx_trylock` never donates and
 fails while the mutex is owned or reserved for a waiter. `mtx_owned`
 reports ownership by the calling thread. Recursive acquisition and
 unlocking another thread's mutex return false. A kernel worker exiting
 with an outstanding lock triggers a panic.
+
+Each contested mutex lends its highest waiting priority to the owner.
+`thread_priority_current()` reports the greater of the base priority and
+all current loans. Releasing one mutex removes only its contribution.
+A worker blocked on another mutex passes increases along the owner
+chain. A mutex acquisition that would close a cycle fails before enqueue.
+This check covers mutex dependencies only.
+
+The implementation follows BSD turnstile principles with queue state
+embedded in the mutex and no heap allocation on contention. A shared
+spinlock serializes the donation graph. Lock order is the mutex queue
+guard, the graph lock, then one CPU queue lock at a time. Uncontended
+operations skip the graph lock. Handoff scans the current waiters to
+account for late priority changes. A queued owner moves to the tail
+of its new priority queue. Running workers observe priority changes at
+timer checks or scheduling points. This provides no real-time deadline.
 
 A producer changes the predicate under the mutex, then signals one
 waiter with `cv_signal` or all with `cv_broadcast`. The former reports
@@ -71,8 +90,9 @@ consume(void)
 }
 ```
 
-All simultaneous waiters on a CV use the same mutex. A rejected wait
-leaves ownership unchanged. The CV guard covers mutex release and FIFO
+All simultaneous waiters on a CV use the same mutex. Invalid entry
+leaves ownership unchanged. Avoid holding other mutexes across the wait.
+If reacquisition would close a cycle, the wait fails without ownership. The CV guard covers mutex release and FIFO
 insertion. A private sleep channel on each waiting stack handles a wake
 between queue insertion and context switch. The worker reacquires the
 mutex before a successful return. See `fs/vfs/writeback.c` for the BSP
@@ -90,7 +110,8 @@ Check every acquisition result. Four distinct shared holds fit in the
 thread itself. Deeper nesting can require an M_THREAD allocation with
 M_NOWAIT before the queue guard is taken, even for a try operation.
 Allocation failure leaves ownership unchanged. Mutex and CV waiters
-need no heap storage. There are no timed waits or priority inheritance.
+need no heap storage. There are no timed waits. Priority inheritance applies
+to mutex contention only. CV and reader/writer queues retain FIFO order.
 
 ## Checks
 
