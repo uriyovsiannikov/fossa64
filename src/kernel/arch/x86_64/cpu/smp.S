@@ -8,6 +8,7 @@ timer_idle_wait:
  hlt
 .global timer_idle_resume
 timer_idle_resume:
+ cli
  ret
 .size timer_idle_wait,.-timer_idle_wait
 

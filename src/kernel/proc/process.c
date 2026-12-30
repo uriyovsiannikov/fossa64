@@ -946,7 +946,6 @@ schedule_from(struct process *after)
 			if (blocked_exists) {
 				arch_fpu_restore_kernel_state();
 				timer_idle_wait();
-				__asm__ volatile ("cli" : : : "memory");
 				// the timer ISR only wakes/schedules; deferred work runs here,
 				// after it has returned to this blocked syscall idle path
 				kernel_work_poll();
@@ -3259,7 +3258,6 @@ process_stop_group_peers(struct process *caller)
 		// while waiting, including TLB shootdown requests from local calls.
 		// kernel mode timer/IPI handlers cannot schedule this caller away
 		timer_idle_wait();
-		__asm__ volatile ("cli" : : : "memory");
 	}
 	struct process *peer = process_head;
 	if (peer == NULL)

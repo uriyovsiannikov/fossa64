@@ -189,7 +189,7 @@ timer_wait_for_interrupt(void)
 	uint64_t flags;
 	__asm__ volatile ("pushfq; popq %0; cli" : "=r" (flags) : : "memory");
 	if (__atomic_load_n(&initialized, __ATOMIC_ACQUIRE))
-		__asm__ volatile ("sti; hlt; cli" : : : "memory");
+		timer_idle_wait();
 	if ((flags & (1ULL << 9)) != 0)
 		__asm__ volatile ("sti" : : : "memory");
 }

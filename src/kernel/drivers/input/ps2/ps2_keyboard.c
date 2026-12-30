@@ -103,7 +103,7 @@ wait_status(uint8_t mask, bool set)
 		ready = ((inb(PS2_STATUS_PORT) & mask) != 0) == set;
 		if (ready || timer_ticks() - start >= PS2_TIMEOUT_TICKS)
 			break;
-		__asm__ volatile ("sti; hlt; cli" : : : "memory");
+		timer_idle_wait();
 	}
 	if ((flags & (1ULL << 9)) != 0)
 		__asm__ volatile ("sti" : : : "memory");
@@ -171,7 +171,7 @@ mouse_response(uint8_t *response)
 					queue_event(event);
 			}
 		} else {
-			__asm__ volatile ("sti; hlt; cli" : : : "memory");
+			timer_idle_wait();
 		}
 	}
 	if ((flags & (1ULL << 9)) != 0)

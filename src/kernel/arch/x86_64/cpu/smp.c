@@ -371,8 +371,7 @@ smp_ap_online(struct smp_cpu *cpu)
 		if (request == acknowledged && !scheduler_has_work() &&
 		    !process_ap_has_assignment())
 			timer_idle_wait();
-		else
-			__asm__ volatile ("sti" : : : "memory");
+		__asm__ volatile ("sti" : : : "memory");
 		request = __atomic_load_n(&cpu->work_request, __ATOMIC_ACQUIRE);
 		acknowledged = __atomic_load_n(&cpu->work_acknowledged,
 		    __ATOMIC_RELAXED);

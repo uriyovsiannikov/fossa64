@@ -10,7 +10,7 @@
 _Static_assert(1000000000ULL % TIMER_TICK_HZ == 0, "timer ticks must divide a second");
 
 struct os_cpu_time;
-// Called with interrupts disabled. Returns with interrupts enabled.
+// Wait for an interrupt, entering and returning with interrupts disabled.
 void timer_idle_wait(void);
 void timer_account(unsigned id, uint64_t cs, uint64_t rip);
 void timer_cpu_time(unsigned id, struct os_cpu_time *out);

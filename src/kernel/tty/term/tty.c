@@ -128,7 +128,7 @@ tty_read(void *buffer, size_t length, size_t *read_length)
 		if (console_keyboard_poll(&event)) {
 			terminal_key_event(event);
 		} else {
-			__asm__ volatile ("sti; hlt; cli" : : : "memory");
+			timer_idle_wait();
 			if (terminal_raw_mode() && timer_ticks() - wait_start >=
 			    TTY_RAW_READ_TIMEOUT_TICKS) {
 				return -EAGAIN;
