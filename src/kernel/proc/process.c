@@ -28,6 +28,7 @@
 #include "kernel/vmm.h"
 #include "kernel/vfs.h"
 #include "user_balance.h"
+#include "user_priority.h"
 
 #define PROCESS_KERNEL_STACK_SIZE 65536U
 #define PROCESS_STACK_SIZE (1024ULL * 1024ULL)
@@ -113,6 +114,7 @@ struct process {
 	uint64_t id;
 	enum process_state state;
 	bool resume_on_bsp;
+	struct user_usage usage;
 	uint32_t last_ap; // Updated only by the active frame owner.
 	enum process_slice_stop ap_stop_reason;
 	uint8_t requested_exit_status;
@@ -837,6 +839,13 @@ steal_ap_process(bool need_work)
 	return process;
 }
 
+static uint64_t
+process_rank(const struct process *p)
+{
+	int nice = __atomic_load_n(&p->group->nice, __ATOMIC_RELAXED);
+	return user_rank(&p->usage, nice);
+}
+
 static struct process *
 find_next_ready(struct process *after)
 {
@@ -844,13 +853,15 @@ find_next_ready(struct process *after)
 
 	if (process_head == NULL)
 		return NULL;
+	struct process *best = NULL;
 	process = after == NULL ? process_head : after->next;
 	do {
-		if (process->state == PROCESS_READY)
-			return process;
+		if (process->state == PROCESS_READY &&
+		    (!best || process_rank(process) < process_rank(best)))
+			best = process;
 		process = process->next;
 	} while (process != (after == NULL ? process_head : after->next));
-	return NULL;
+	return best;
 }
 
 // Both BSP safe points enter with IRQs masked and no filesystem locks.
@@ -946,6 +957,7 @@ schedule_from(struct process *after)
 		kernel_halt();
 	}
 	current_process = next;
+	current_process->usage.last_run = timer_ticks();
 	current_process->state = PROCESS_RUNNING;
 	if (current_process->saved_frame == NULL ||
 	    !address_space_activate(current_process->group->address_space)) {
@@ -2078,6 +2090,7 @@ process_run_elf_internal(const void *image, size_t image_size,
 	root->group->credentials = (struct os_credentials){0};
 	root->group->file_creation_mask = 0022U;
 	root->state = PROCESS_RUNNING;
+	root->usage = user_usage_start(timer_ticks());
 	root->last_ap = 0;
 	root->resume_on_bsp = false;
 	root->requested_exit_status = 0;
@@ -2198,14 +2211,22 @@ process_run_path(const char *path)
 	return result;
 }
 
-struct interrupt_frame *
-process_timer_preempt(struct interrupt_frame *frame)
+static struct interrupt_frame *
+preempt_user(struct interrupt_frame *frame)
 {
 	if (current_process == NULL || (frame->cs & 3U) != 3U)
 		return frame;
 	current_process->saved_frame = frame;
 	current_process->state = PROCESS_READY;
 	return schedule_from(current_process);
+}
+
+struct interrupt_frame *
+process_timer_preempt(struct interrupt_frame *frame)
+{
+	if (current_process && (frame->cs & 3U) == 3U)
+		user_charge(&current_process->usage, timer_ticks());
+	return preempt_user(frame);
 }
 
 struct interrupt_frame *
@@ -2218,14 +2239,14 @@ process_reschedule_ipi(struct interrupt_frame *frame)
 		return frame;
 
 	if (drain_remote_channel_wakes())
-		return process_timer_preempt(frame);
+		return preempt_user(frame);
 	for (size_t i = 1; i < smp_discovered_count(); i++) {
 		struct smp_cpu *cpu = smp_cpu_at(i);
 
 		for (size_t q = 0; q < SMP_USER_QUEUE_CAPACITY; q++) {
 			if (__atomic_load_n(&cpu->user_queue[q].state, __ATOMIC_ACQUIRE) != SMP_USER_SLOT_COMPLETE)
 				continue;
-			return process_timer_preempt(frame);
+			return preempt_user(frame);
 		}
 	}
 	return frame;
@@ -2294,6 +2315,7 @@ process_fork(struct interrupt_frame *frame, uint64_t *error)
 	child->group->exec_contract = current_process->group->exec_contract;
 	child->group->file_creation_mask = current_process->group->file_creation_mask;
 	child->state = PROCESS_READY;
+	child->usage = user_usage_start(timer_ticks());
 	child->last_ap = 0;
 	child->resume_on_bsp = false;
 	child->requested_exit_status = 0;
@@ -2407,6 +2429,7 @@ process_thread_create(struct interrupt_frame *frame, uint64_t *error)
  child->id = next_process_id++;
  child->group = parent->group;
  child->state = PROCESS_READY;
+ child->usage = user_usage_start(timer_ticks());
  child->tls = parent->tls;
  child->initial_user_stack = request.stack;
  child->user_fs_base = request.tls;
