@@ -70,7 +70,39 @@ sfs_crc32(const uint8_t *bytes, size_t length)
 		0xb3667a2eU, 0xc4614ab8U, 0x5d681b02U, 0x2a6f2b94U,
 		0xb40bbe37U, 0xc30c8ea1U, 0x5a05df1bU, 0x2d02ef8dU,
 	};
+	// Each slice advances the previous CRC by one zero byte. Publish
+	// all seven together. Concurrent callers can use the byte loop
+	// during initialization without spinning in interrupt context.
+	static uint32_t slice[7][256];
+	static unsigned state;
+	enum { EMPTY, BUILDING, READY };
 	uint32_t crc = UINT32_MAX;
+	if (length >= 8) {
+		unsigned status = __atomic_load_n(&state, __ATOMIC_ACQUIRE);
+		if (status == EMPTY && __atomic_compare_exchange_n(&state, &status,
+		    BUILDING, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+			for (unsigned i = 0; i < 256; i++) {
+				uint32_t v = table[i];
+				for (unsigned s = 0; s < 7; s++) {
+					v = table[v & 255U] ^ (v >> 8);
+					slice[s][i] = v;
+				}
+			}
+			__atomic_store_n(&state, READY, __ATOMIC_RELEASE);
+			status = READY;
+		}
+		if (status == READY) {
+			while (length >= 8) {
+				uint32_t low = crc ^ get_le32(bytes);
+				crc = slice[6][low & 255U] ^ slice[5][(low >> 8) & 255U] ^
+				    slice[4][(low >> 16) & 255U] ^ slice[3][low >> 24] ^
+				    slice[2][bytes[4]] ^ slice[1][bytes[5]] ^
+				    slice[0][bytes[6]] ^ table[bytes[7]];
+				bytes += 8;
+				length -= 8;
+			}
+		}
+	}
 	for (size_t i = 0; i < length; i++)
 		crc = table[(crc ^ bytes[i]) & 255U] ^ (crc >> 8);
 	return crc ^ UINT32_MAX;
