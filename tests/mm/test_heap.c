@@ -527,6 +527,7 @@ balance(void)
 	assert(thread_create_unbound(mobile_worker, &lock, THREAD_PRIO_NORMAL));
 	assert(scheduler_worker_load(&ap) == 1 && !scheduler_worker_load(&cpu));
 	assert(thread_create_unbound(check_cpu, NULL, THREAD_PRIO_NORMAL));
+	assert(scheduler_worker_total() == 2);
 	thread_yield();
 	thread_yield();
 	assert(balance_steps == 1 && !scheduler_has_work());
@@ -547,6 +548,7 @@ balance(void)
 	scheduler_idle();
 	assert(balance_steps == 3 && !scheduler_has_work());
 	assert(!scheduler_worker_load(&ap) && !scheduler_worker_load(&cpu));
+	assert(scheduler_worker_total() == 0);
 	secondary = false;
 	puts("scheduler: balanced placement, lock pinning and stack migration passed");
 }
