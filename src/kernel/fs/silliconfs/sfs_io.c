@@ -329,13 +329,24 @@ write_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
 			error = -ENOSPC;
 			break;
 		}
+		if (amount > length - total)
+			amount = length - total;
+		// A zero write into a hole only advances EOF. Existing data
+		// still needs the ordinary read/modify/write path.
+		if (filesystem->journal && sfs_zero_bytes((const uint8_t *)buffer + total, amount)) {
+			error = sfs_map_block(filesystem, inode_number, inode, logical, false, &physical);
+			if (error)
+				break;
+			if (!physical) {
+				total += amount;
+				continue;
+			}
+		}
 		error = sfs_map_block(filesystem, inode_number, inode, logical, true,
 		    &physical);
 
 		if (error != 0)
 			break;
-		if (amount > length - total)
-			amount = length - total;
 		error = sfs_read_block(filesystem, physical, block);
 		if (error != 0)
 			break;
