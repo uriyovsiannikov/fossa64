@@ -10,7 +10,7 @@ enum malloc_type {
 
 #define M_NOWAIT 0x01U
 #define M_ZERO   0x02U
-// Kernel threads only, with interrupts enabled and no locks held.
+// Non-bootstrap kernel threads only, with interrupts enabled and no locks held.
 #define M_WAITOK 0x04U
 
 void *kmalloc(size_t size, enum malloc_type type, unsigned flags);

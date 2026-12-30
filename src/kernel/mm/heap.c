@@ -33,6 +33,8 @@ static uint64_t heap_start;
 static uint64_t heap_end;
 static uintptr_t arena_limit;
 static bool initialized;
+static struct sleep_channel memory_wait;
+static unsigned waiting;
 static struct spinlock heap_lock = SPINLOCK_INITIALIZER;
 
 static uint64_t *
@@ -387,12 +389,16 @@ kfree(void *allocation, enum malloc_type type)
 	uintptr_t ptr = (uintptr_t)allocation;
 	if (!initialized || !ptr || ptr >= vmm_heap_end() || (ptr & 15))
 		return false;
-	if (ptr >= arena_limit)
-		return heap_pool_free(ptr, type);
-	uint64_t flags = spinlock_lock_irqsave(&heap_lock);
-	bool result = kheap_free_locked(allocation, type);
-
-	spinlock_unlock_irqrestore(&heap_lock, flags);
+	bool result;
+	if (ptr >= arena_limit) {
+		result = heap_pool_free(ptr, type);
+	} else {
+		uint64_t flags = spinlock_lock_irqsave(&heap_lock);
+		result = kheap_free_locked(allocation, type);
+		spinlock_unlock_irqrestore(&heap_lock, flags);
+	}
+	if (result && __atomic_load_n(&waiting, __ATOMIC_SEQ_CST))
+		thread_wakeup(&memory_wait);
 	return result;
 }
 
@@ -403,7 +409,7 @@ kmalloc(size_t size, enum malloc_type type, unsigned flags)
 	if ((unsigned)type >= M_TYPE_COUNT || (mode != M_NOWAIT && mode != M_WAITOK))
 		return NULL;
 	if (mode == M_WAITOK) {
-		if (!initialized || !size || !scheduler_can_yield() ||
+		if (!initialized || !size || !thread_can_sleep() ||
 		    size > arena_limit - heap_start ||
 		    size > UINT64_MAX - sizeof(struct heap_block) - sizeof(uint64_t) - 15)
 			return NULL;
@@ -411,10 +417,18 @@ kmalloc(size_t size, enum malloc_type type, unsigned flags)
 		if (bytes > arena_limit - heap_start || bytes > pmm_usable_pages() * PAGE_SIZE)
 			return NULL;
 	}
-	void *ptr;
-	while (!(ptr = alloc_nowait(size, type)) && mode == M_WAITOK) {
-		// alloc_nowait has dropped all pool, arena and VM locks.
-		thread_yield();
+	void *ptr = alloc_nowait(size, type);
+	if (!ptr && mode == M_WAITOK) {
+		// Publish interest before rechecking. A free either makes the
+		// retry succeed or changes the generation before we can sleep.
+		__atomic_add_fetch(&waiting, 1, __ATOMIC_SEQ_CST);
+		for (;;) {
+			uint64_t seq = thread_sleep_snapshot(&memory_wait);
+			ptr = alloc_nowait(size, type);
+			if (ptr || !thread_sleep(&memory_wait, seq))
+				break;
+		}
+		__atomic_sub_fetch(&waiting, 1, __ATOMIC_SEQ_CST);
 	}
 	if (ptr && (flags & M_ZERO))
 		memset(ptr, 0, size);

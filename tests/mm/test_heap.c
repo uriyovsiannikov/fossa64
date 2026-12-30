@@ -347,7 +347,9 @@ scheduling(void)
 	assert(pin);
 	budget = pages;
 	thread_yield();
-	assert(!allocated && free(pin, M_PIPE));
+	assert(!allocated && !scheduler_has_work());
+	assert(!free(pin, M_THREAD) && !scheduler_has_work());
+	assert(free(pin, M_PIPE) && scheduler_has_work());
 	thread_yield();
 	assert(allocated);
 	thread_yield();
