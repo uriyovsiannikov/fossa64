@@ -2914,8 +2914,54 @@ static int spawn_check(void)
  return 0;
 }
 
+static int priority_check(void)
+{
+ pid_t parent=getpid();
+ CHECK(getpriority(PRIO_PROCESS,0)==0);
+ CHECK(getpriority(PRIO_PGRP,0)==-1 && errno==EINVAL);
+ CHECK(getpriority(PRIO_PROCESS,INT_MAX)==-1 && errno==ESRCH);
+ CHECK(!setpriority(PRIO_PROCESS,0,-100));
+ CHECK(getpriority(PRIO_PROCESS,parent)==-20);
+ errno=0;
+ CHECK(nice(19)==-1 && !errno);
+ pid_t child=fork();
+ CHECK(child>=0);
+ if(!child) {
+  errno=0;
+  if(getpriority(PRIO_PROCESS,0)!=-1 || errno || setuid(1000)) _exit(101);
+  if(setpriority(PRIO_PROCESS,parent,10)!=-1 || errno!=EPERM) _exit(102);
+  if(setpriority(PRIO_PROCESS,0,-2)!=-1 || errno!=EACCES) _exit(103);
+  if(nice(100)!=19 || getpriority(PRIO_PROCESS,0)!=19) _exit(104);
+  _exit(0);
+ }
+ int status;
+ CHECK(waitpid(child,&status,0)==child && status==0);
+ CHECK(!setpriority(PRIO_PROCESS,0,0));
+ child=fork();
+ CHECK(child>=0);
+ if(!child) {
+  execl("/bin/nice","nice","-n","7","/sbin/init","--nice-check",(char *)0);
+  _exit(105);
+ }
+ CHECK(waitpid(child,&status,0)==child && status==0);
+ child=fork();
+ CHECK(child>=0);
+ if(!child) {
+  char pid[32];
+  snprintf(pid,sizeof pid,"%d",parent);
+  execl("/bin/renice","renice","5","-p",pid,(char *)0);
+  _exit(106);
+ }
+ CHECK(waitpid(child,&status,0)==child && status==0);
+ CHECK(getpriority(PRIO_PROCESS,0)==5 && !setpriority(PRIO_PROCESS,0,0));
+ puts("PRIORITY_OK");
+ return 0;
+}
+
 int main(int argc, char **argv)
 {
+ if(argc==2 && !strcmp(argv[1],"--nice-check"))
+  return getpriority(PRIO_PROCESS,0)==7 ? 0 : 107;
  if(argc==2 && !strcmp(argv[1],"--pcc-args-check"))
   return pcc_argument_check(1);
  if(argc==2 && !strcmp(argv[1],"--pcc-exec-check"))
@@ -3002,6 +3048,8 @@ int main(int argc, char **argv)
  if(rights_result) return rights_result;
  int socket_capacity_result=unix_socket_capacity_check();
  if(socket_capacity_result) return socket_capacity_result;
+ int priority_result=priority_check();
+ if(priority_result) return priority_result;
  int pthread_result=pthread_check();
  if(pthread_result) return pthread_result;
  int umtx_result=umtx_check();
