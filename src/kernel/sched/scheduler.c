@@ -110,7 +110,7 @@ scheduler_cpu_init(struct smp_cpu *cpu)
 	scheduler = &scheduler_cpus[logical_id];
 	process = &kernel_processes[logical_id];
 	*boot = (struct thread){0};
-	boot->priority = THREAD_PRIO_NORMAL;
+	boot->base_priority = boot->priority = THREAD_PRIO_NORMAL;
 	boot->process = process;
 	*process = (struct sched_process){
 		.id = logical_id,
@@ -212,6 +212,8 @@ static void
 thread_enqueue(struct scheduler_cpu *cpu, struct thread *thread)
 {
 	struct ready_queue *q = &cpu->ready[thread->priority];
+	thread->queued = true;
+	thread->prev = q->tail;
 	thread->next = NULL;
 	thread->queued_at = cpu->dispatches;
 	if (q->tail)
@@ -220,6 +222,24 @@ thread_enqueue(struct scheduler_cpu *cpu, struct thread *thread)
 		q->head = thread;
 	q->tail = thread;
 	cpu->runnable++;
+}
+
+// All ready list mutations are serialized by the target CPU lock.
+static void
+ready_remove(struct scheduler_cpu *cpu, struct thread *t)
+{
+	struct ready_queue *q = &cpu->ready[t->priority];
+	if (t->prev)
+		t->prev->next = t->next;
+	else
+		q->head = t->next;
+	if (t->next)
+		t->next->prev = t->prev;
+	else
+		q->tail = t->prev;
+	t->prev = t->next = NULL;
+	t->queued = false;
+	cpu->runnable--;
 }
 
 // The running thread is off the queues. Inspect only the three FIFO heads.
@@ -242,10 +262,7 @@ pick_next(struct scheduler_cpu *cpu)
 	if (!best)
 		return NULL;
 	struct thread *next = best->head;
-	best->head = next->next;
-	if (!best->head)
-		best->tail = NULL;
-	cpu->runnable--;
+	ready_remove(cpu, next);
 	cpu->dispatches++;
 	next->remaining = THREAD_QUANTUM_TICKS;
 	next->reschedule = false;
@@ -305,7 +322,7 @@ thread_create_prio(size_t logical_id, thread_entry entry, void *argument,
 		}
 		return false;
 	}
-	thread->priority = priority;
+	thread->base_priority = thread->priority = priority;
 	thread->owner = scheduler;
 	thread->entry = entry;
 	thread->argument = argument;

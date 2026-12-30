@@ -16,12 +16,13 @@ struct thread {
 	void *stack;
 	thread_entry entry;
 	void *argument;
-	enum thread_priority priority;
+	enum thread_priority base_priority, priority;
 	unsigned preempt_depth;
 	unsigned remaining;
 	bool reschedule;
 	uint64_t queued_at;
-	struct thread *next;
+	bool queued;
+	struct thread *prev, *next;
 	struct thread *dead_next;
 	struct thread *sleep_next;
 	struct scheduler_cpu *owner;
