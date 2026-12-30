@@ -130,6 +130,7 @@ sfs_make_node(struct silliconfs *filesystem, uint32_t number,
 static void
 free_filesystem(struct silliconfs *filesystem)
 {
+	(void)kheap_free(filesystem->cache);
 	(void)kheap_free(filesystem->inode_vnodes);
 	(void)kheap_free(filesystem->inode_unlinked);
 	(void)kheap_free(filesystem);
@@ -154,7 +155,7 @@ sfs_destroy(struct vnode *vnode)
 	vnode_put(parent);
 }
 
-// Only mutate a fully validated image, with the read-only cache disabled.
+// Only mutate a fully validated image.
 // A surviving directory entry means the unlink never committed.
 static int
 recover_orphans(struct silliconfs *fs)
@@ -217,19 +218,10 @@ silliconfs_mount(const struct silliconfs_device *device, struct vnode **root)
 		}
 	}
 	if (error == 0) {
-		struct sfs_validation_cache *cache = kheap_alloc(sizeof(*cache));
-		if (cache == NULL) {
-			error = -ENOMEM;
-		} else {
-			for (unsigned int i = 0; i < 3; i++)
-				cache->slots[i].block = 0;
-			filesystem->validation_cache = cache;
-			error = sfs_validate_filesystem(filesystem);
-			filesystem->validation_cache = NULL;
-			(void)kheap_free(cache);
-			if (error == 0)
-				error = recover_orphans(filesystem);
-		}
+		sfs_cache_init(filesystem);
+		error = sfs_validate_filesystem(filesystem);
+		if (error == 0)
+			error = recover_orphans(filesystem);
 	}
 	if (error == 0)
 		error = sfs_make_node(filesystem, SFS_ROOT_INODE, &root_node);

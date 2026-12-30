@@ -17,48 +17,6 @@ crc32_block(const uint8_t *bytes, size_t length)
 	return crc ^ UINT32_MAX;
 }
 
-int
-sfs_read_block(struct silliconfs *filesystem, uint32_t block, void *buffer)
-{
-	int error;
-
-	if (block >= filesystem->super.total_blocks)
-		return -EIO;
-	if (filesystem->validation_cache &&
-	    block >= filesystem->super.block_bitmap_start &&
-	    block < filesystem->super.data_start) {
-		unsigned int slot = block < filesystem->super.inode_bitmap_start ? 0 :
-		    block < filesystem->super.inode_table_start ? 1 : 2;
-		struct sfs_validation_cache *cache = filesystem->validation_cache;
-		if (cache->slots[slot].block != block) {
-			error = filesystem->device.read_block(filesystem->device.context,
-			    block, cache->slots[slot].data);
-			if (error != 0)
-				return error < 0 ? error : -EIO;
-			cache->slots[slot].block = block;
-		}
-		memcpy(buffer, cache->slots[slot].data, SILLICONFS_BLOCK_SIZE);
-		return 0;
-	}
-	error = filesystem->device.read_block(filesystem->device.context, block,
-	    buffer);
-	return error == 0 ? 0 : (error < 0 ? error : -EIO);
-}
-
-int
-sfs_write_block(struct silliconfs *filesystem, uint32_t block,
-	const void *buffer)
-{
-	int error;
-
-	if (block >= filesystem->super.total_blocks ||
-	    filesystem->device.write_block == NULL)
-		return -EIO;
-	error = filesystem->device.write_block(filesystem->device.context, block,
-	    buffer);
-	return error == 0 ? 0 : (error < 0 ? error : -EIO);
-}
-
 static uint32_t
 blocks_for(uint64_t count, uint64_t per_block)
 {

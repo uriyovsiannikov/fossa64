@@ -1,0 +1,124 @@
+#include "sfs_internal.h"
+#include "kernel/spinlock.h"
+
+// Four-way set associative, LRU within a set. No dirty blocks: the device
+// always receives writes, and barriers retain their original semantics.
+#define WAYS 4U
+#define MAX_SETS 64U
+
+struct cache_entry {
+	uint64_t last_use;
+	uint32_t block;
+	uint8_t data[SILLICONFS_BLOCK_SIZE];
+};
+
+struct sfs_cache_set {
+	struct spinlock lock;
+	uint64_t clock;
+	uint64_t generation;
+	struct cache_entry entries[WAYS];
+};
+
+void
+sfs_cache_init(struct silliconfs *fs)
+{
+	uint32_t sets = MAX_SETS;
+	while (sets > 1 && sets / 2 * WAYS >= fs->super.total_blocks)
+		sets /= 2;
+	// Cache pressure must not prevent a mount. Zero sets means direct I/O.
+	while (sets != 0) {
+		fs->cache = kheap_alloc(sets * sizeof(*fs->cache));
+		if (fs->cache != NULL) {
+			memset(fs->cache, 0, sets * sizeof(*fs->cache));
+			fs->cache_sets = sets;
+			return;
+		}
+		sets /= 2;
+	}
+}
+
+// Return either the matching entry or a victim. A zero timestamp is empty.
+static struct cache_entry *
+find_entry(struct sfs_cache_set *set, uint32_t block)
+{
+	struct cache_entry *oldest = set->entries;
+	for (unsigned int i = 0; i < WAYS; i++) {
+		struct cache_entry *entry = &set->entries[i];
+		if (entry->last_use && entry->block == block)
+			return entry;
+		if (entry->last_use < oldest->last_use)
+			oldest = entry;
+	}
+	return oldest;
+}
+
+static void
+store_entry(struct sfs_cache_set *set, struct cache_entry *entry,
+	uint32_t block, const void *buffer)
+{
+	memcpy(entry->data, buffer, SILLICONFS_BLOCK_SIZE);
+	entry->block = block;
+	entry->last_use = ++set->clock;
+}
+
+int
+sfs_read_block(struct silliconfs *fs, uint32_t block, void *buffer)
+{
+	if (block >= fs->super.total_blocks)
+		return -EIO;
+	struct sfs_cache_set *set = fs->cache_sets ?
+	    &fs->cache[block % fs->cache_sets] : NULL;
+	uint64_t generation = 0;
+	if (set) {
+		uint64_t flags = spinlock_lock_irqsave(&set->lock);
+		struct cache_entry *entry = find_entry(set, block);
+		if (entry->last_use && entry->block == block) {
+			memcpy(buffer, entry->data, SILLICONFS_BLOCK_SIZE);
+			entry->last_use = ++set->clock;
+			spinlock_unlock_irqrestore(&set->lock, flags);
+			return 0;
+		}
+		generation = set->generation;
+		spinlock_unlock_irqrestore(&set->lock, flags);
+	}
+
+	// Never hold a spinlock over device I/O. A concurrent write makes
+	// this read unsuitable for insertion, even if it succeeded.
+	int error = fs->device.read_block(fs->device.context, block, buffer);
+	if (error != 0)
+		return error < 0 ? error : -EIO;
+	if (set) {
+		uint64_t flags = spinlock_lock_irqsave(&set->lock);
+		if (generation == set->generation)
+			store_entry(set, find_entry(set, block), block, buffer);
+		spinlock_unlock_irqrestore(&set->lock, flags);
+	}
+	return 0;
+}
+
+int
+sfs_write_block(struct silliconfs *fs, uint32_t block, const void *buffer)
+{
+	if (block >= fs->super.total_blocks || !fs->device.write_block)
+		return -EIO;
+	struct sfs_cache_set *set = fs->cache_sets ?
+	    &fs->cache[block % fs->cache_sets] : NULL;
+	uint64_t generation = 0;
+	if (set) {
+		uint64_t flags = spinlock_lock_irqsave(&set->lock);
+		generation = set->generation;
+		spinlock_unlock_irqrestore(&set->lock, flags);
+	}
+	int error = fs->device.write_block(fs->device.context, block, buffer);
+	if (set) {
+		uint64_t flags = spinlock_lock_irqsave(&set->lock);
+		struct cache_entry *entry = find_entry(set, block);
+		if (!error && generation == set->generation)
+			store_entry(set, entry, block, buffer);
+		else if (entry->block == block)
+			entry->last_use = 0; // Failed or overlapping write: reread.
+		set->generation++;
+		spinlock_unlock_irqrestore(&set->lock, flags);
+	}
+	return error > 0 ? -EIO : error;
+}

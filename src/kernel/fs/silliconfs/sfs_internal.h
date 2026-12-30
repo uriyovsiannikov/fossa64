@@ -66,20 +66,13 @@ struct sfs_inode {
 	uint32_t double_indirect;
 };
 
-// used only while validating a freshly mounted filesystem
-struct sfs_validation_cache {
-	struct {
-		uint32_t block;
-		uint8_t data[SILLICONFS_BLOCK_SIZE];
-	} slots[3];
-};
-
 struct silliconfs {
 	struct silliconfs_device device;
 	struct sfs_superblock super;
 	uint32_t next_block;
 	uint32_t next_inode_bit;
-	struct sfs_validation_cache *validation_cache;
+	struct sfs_cache_set *cache;
+	uint32_t cache_sets;
 	uint32_t references;
 	struct sfs_node **inode_vnodes;
 	uint8_t *inode_unlinked;
@@ -136,9 +129,14 @@ put_le64(uint8_t *bytes, uint64_t value)
 
 // sfs_disk.c
 int sfs_barrier(struct silliconfs *fs);
+
+// sfs_cache.c
+void sfs_cache_init(struct silliconfs *fs);
 int sfs_read_block(struct silliconfs *filesystem, uint32_t block, void *buffer);
 int sfs_write_block(struct silliconfs *filesystem, uint32_t block,
 	const void *buffer);
+
+// sfs_disk.c
 bool sfs_zero_bytes(const uint8_t *bytes, size_t length);
 int sfs_load_superblock(struct silliconfs *filesystem);
 int sfs_read_inode(struct silliconfs *filesystem, uint32_t number,
