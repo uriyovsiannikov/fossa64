@@ -114,6 +114,7 @@ struct sfs_node {
 	struct vnode *unlinked_parent;
 	uint64_t dir_generation;
 	bool buffered_writer;
+	uint64_t next_read;
 };
 
 static inline uint16_t

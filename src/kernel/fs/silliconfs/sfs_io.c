@@ -8,6 +8,7 @@ struct sfs_read_cache {
 	uint32_t level;
 	uint32_t level_table;
 	bool level_valid;
+	uint32_t window;
 	uint8_t bitmap[SILLICONFS_BLOCK_SIZE];
 	uint8_t table[SILLICONFS_BLOCK_SIZE];
 };
@@ -43,12 +44,14 @@ read_logical_block_cached(struct silliconfs *filesystem,
     uint32_t *physical, struct sfs_read_cache *cache)
 {
 	uint32_t number = 0;
+	uint32_t end = logical + 1;
 	int error;
 
 	if ((uint64_t)logical >= SILLICONFS_MAX_FILE_BLOCKS)
 		return -EIO;
 	if (sfs_in_extent(inode, logical)) {
 		number = inode->extent_start + (logical - inode->extent_logical);
+		end = inode->extent_logical + inode->extent_count;
 	} else if (logical < SFS_DIRECT) {
 		number = inode->direct[logical];
 	} else if (logical < SFS_DOUBLE_START) {
@@ -137,7 +140,6 @@ read_logical_block_cached(struct silliconfs *filesystem,
 		}
 	}
 	if (!number && inode->extent_root && logical >= SFS_DIRECT) {
-		uint32_t end;
 		error = sfs_tree_find(filesystem, inode, logical, &number, &end);
 		if (error)
 			return error;
@@ -151,8 +153,20 @@ read_logical_block_cached(struct silliconfs *filesystem,
 	error = check_read_block(filesystem, number, cache);
 	if (error != 0)
 		return error;
-	return (inode->mode & SFS_MODE_TYPE) == SFS_MODE_REGULAR ?
-	    sfs_read_raw(filesystem, number, block) : sfs_read_block(filesystem, number, block);
+	if ((inode->mode & SFS_MODE_TYPE) != SFS_MODE_REGULAR)
+		return sfs_read_block(filesystem, number, block);
+	// Only extend a proven contiguous mapping. Never fetch another bitmap
+	// page for speculation, cross a hole or read a reservation beyond EOF.
+	uint32_t count = 1;
+	if (cache && cache->window > 1 && end > logical + 1) {
+		uint32_t bit = number % 32768U;
+		while (count < cache->window && logical + count < end &&
+		    (uint64_t)(logical + count) * SILLICONFS_BLOCK_SIZE < inode->size &&
+		    bit + count < 32768U &&
+		    (cache->bitmap[(bit + count) / 8] & (1U << ((bit + count) % 8))))
+			count++;
+	}
+	return sfs_read_run(filesystem, number, block, count);
 }
 
 int
@@ -270,11 +284,12 @@ sfs_map_block(struct silliconfs *fs, uint32_t inode_number,
 }
 
 static int
-read_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
+read_inode_data(struct sfs_node *node,
 	struct sfs_inode *inode, uint64_t offset, void *buffer, size_t length,
 	size_t *read_length)
 {
 	uint8_t block[SILLICONFS_BLOCK_SIZE];
+	struct silliconfs *filesystem = node->filesystem;
 	struct sfs_read_cache cache;
 	size_t total = 0;
 
@@ -303,6 +318,19 @@ read_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
 
 		if (amount > length - total)
 			amount = length - total;
+		cache.window = 1;
+		if (filesystem->read_ahead) {
+			// A first large request batches only the requested blocks.
+			// A following read at the previous end can look beyond it.
+			if (node->next_read == offset)
+				cache.window = SFS_READAHEAD_BLOCKS;
+			else if (length >= 2 * SILLICONFS_BLOCK_SIZE) {
+				uint64_t blocks = (within + length - total - 1) /
+				    SILLICONFS_BLOCK_SIZE + 1;
+				cache.window = blocks < SFS_READAHEAD_BLOCKS ?
+				    (uint32_t)blocks : SFS_READAHEAD_BLOCKS;
+			}
+		}
 		error = read_logical_block_cached(filesystem, inode, logical, block,
 		    NULL, &cache);
 		if (error != 0)
@@ -310,7 +338,8 @@ read_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
 		memcpy((uint8_t *)buffer + total, block + within, amount);
 		total += amount;
 	}
-	(void)inode_number;
+	if (filesystem->read_ahead)
+		node->next_read = offset + total;
 	*read_length = total;
 	return 0;
 }
@@ -456,7 +485,7 @@ sfs_read(struct vnode *vnode, uint64_t offset, void *buffer, size_t length,
 
 	if (error != 0)
 		return error;
-	error = read_inode_data(node->filesystem, node->inode_number, &inode,
+	error = read_inode_data(node, &inode,
 	    offset, buffer, length, read_length);
 	uint64_t now = sfs_now(node->filesystem);
 	// relatime keeps repeated reads from forcing a journal commit.

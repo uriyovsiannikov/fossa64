@@ -508,6 +508,7 @@ sfs_make_node(struct silliconfs *filesystem, uint32_t number,
 	node->unlinked_parent = NULL;
 	node->dir_generation = 0;
 	node->buffered_writer = false;
+	node->next_read = UINT64_MAX;
 	node->vnode = (struct vnode){
 		.operations = filesystem->journal ? &journal_operations : &sfs_operations,
 		.inode = number,
