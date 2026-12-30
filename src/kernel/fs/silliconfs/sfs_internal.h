@@ -139,6 +139,17 @@ sfs_now(struct silliconfs *fs)
 	return fs->journal && fs->device.now_ns ? fs->device.now_ns() : 0;
 }
 
+static inline void
+sfs_touch(struct silliconfs *fs, struct sfs_inode *inode, bool created)
+{
+	uint64_t now = sfs_now(fs);
+	if (!now)
+		return;
+	inode->ctime = inode->mtime = now;
+	if (created)
+		inode->atime = inode->birthtime = now;
+}
+
 // sfs_disk.c
 uint32_t sfs_crc32(const uint8_t *bytes, size_t length);
 int sfs_barrier(struct silliconfs *fs);

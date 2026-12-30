@@ -349,8 +349,10 @@ write_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
 	if (total == 0)
 		return error;
 	// Commit only the prefix that reached the device.
-	if (offset + total > inode->size) {
-		inode->size = offset + total;
+	if (offset + total > inode->size || sfs_now(filesystem)) {
+		if (offset + total > inode->size)
+			inode->size = offset + total;
+		sfs_touch(filesystem, inode, false);
 		if (sfs_write_inode(filesystem, inode_number, inode) != 0)
 			return -EIO;
 	}
@@ -370,6 +372,14 @@ sfs_read(struct vnode *vnode, uint64_t offset, void *buffer, size_t length,
 		return error;
 	error = read_inode_data(node->filesystem, node->inode_number, &inode,
 	    offset, buffer, length, read_length);
+	uint64_t now = sfs_now(node->filesystem);
+	// relatime keeps repeated reads from forcing a journal commit.
+	if (!error && *read_length && now > inode.atime &&
+	    (inode.atime <= inode.mtime || inode.atime <= inode.ctime ||
+	    now - inode.atime >= 86400000000000ULL)) {
+		inode.atime = now;
+		error = sfs_write_inode(node->filesystem, node->inode_number, &inode);
+	}
 	if (error == 0)
 		sfs_sync_vnode(node, &inode);
 	return error;

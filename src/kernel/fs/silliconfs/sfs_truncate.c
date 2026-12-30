@@ -150,6 +150,7 @@ sfs_truncate(struct vnode *vnode, uint64_t size)
 		return -EISDIR;
 	if (size > SILLICONFS_MAX_FILE_SIZE)
 		return -EOVERFLOW;
+	sfs_touch(filesystem, &inode, false);
 	if (size < inode.size) {
 		struct cut *cuts = kheap_alloc(3 * sizeof(*cuts));
 		if (cuts == NULL)

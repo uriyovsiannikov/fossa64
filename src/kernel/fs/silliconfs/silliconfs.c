@@ -109,6 +109,7 @@ journal_read(struct vnode *vnode, uint64_t offset, void *buf, size_t length,
 	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
 	int error = fs->device.write_block ?
 	    sfs_read(vnode, offset, buf, length, done) : -EIO;
+	error = sfs_log_finish(fs, error);
 	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
 	return error;
 }
@@ -231,6 +232,9 @@ sfs_chmod(struct vnode *vnode, uint32_t mode)
 	if (error != 0)
 		return error;
 	inode.mode = (uint16_t)((inode.mode & SFS_MODE_TYPE) | (mode & 07777U));
+	uint64_t now = sfs_now(node->filesystem);
+	if (now)
+		inode.ctime = now;
 	error = sfs_write_inode(node->filesystem, node->inode_number, &inode);
 	if (error == 0)
 		sfs_sync_vnode(node, &inode);
@@ -248,6 +252,9 @@ sfs_chown(struct vnode *vnode, uint32_t uid, uint32_t gid)
 	inode.uid = uid;
 	inode.gid = gid;
 	inode.mode &= (uint16_t)~06000U;
+	uint64_t now = sfs_now(node->filesystem);
+	if (now)
+		inode.ctime = now;
 	error = sfs_write_inode(node->filesystem, node->inode_number, &inode);
 	if (error == 0)
 		sfs_sync_vnode(node, &inode);

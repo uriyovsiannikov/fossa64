@@ -392,6 +392,7 @@ initialize_directory(struct silliconfs *filesystem, uint32_t number,
 	inode->gid = gid;
 	inode->size = SILLICONFS_BLOCK_SIZE;
 	inode->direct[0] = physical;
+	sfs_touch(filesystem, inode, true);
 	error = sfs_write_inode(filesystem, number, inode);
 	if (error != 0)
 		return error;
@@ -453,6 +454,7 @@ sfs_create(struct vnode *directory_node, const char *name, size_t name_length,
 			.uid = uid,
 			.gid = gid
 		};
+		sfs_touch(filesystem, &child, true);
 		error = sfs_write_inode(filesystem, child_number, &child);
 	}
 	if (error != 0)
