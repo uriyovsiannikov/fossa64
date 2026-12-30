@@ -33,6 +33,7 @@ struct sysctl_value {
 		struct os_lockprof_info profile;
 		uint8_t dns[4];
 		struct os_malloc_type types[M_TYPE_COUNT];
+		struct os_loadavg load;
 		struct os_cpu_time cpus[SMP_MAX_CPUS];
 		struct os_process_info processes[OS_PROCESS_INFO_MAX];
 	} number;
@@ -167,6 +168,11 @@ static int sysctl_value(const int name[2], struct sysctl_value *value)
 		}
 	} else if (name[0] == CTL_VM) {
 		switch (name[1]) {
+		case VM_LOADAVG:
+			process_loadavg(&value->number.load);
+			value->data = &value->number.load;
+			value->size = sizeof(value->number.load);
+			return 0;
 		case VM_MALLOC_TYPES: {
 			static const char names[][16] = {
 				[M_TEMP] = "temp", [M_PIPE] = "pipe",

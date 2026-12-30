@@ -66,6 +66,7 @@ bool scheduler_has_work(void);
 
 struct smp_cpu;
 // Advisory count of running and ready kernel workers for user placement.
+uint64_t scheduler_worker_total(void);
 unsigned scheduler_worker_load(const struct smp_cpu *cpu);
 
 #endif

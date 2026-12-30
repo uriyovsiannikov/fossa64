@@ -29,6 +29,7 @@
 #include "kernel/vfs.h"
 #include "user_balance.h"
 #include "user_priority.h"
+#include "../sched/loadavg.h"
 
 #define PROCESS_KERNEL_STACK_SIZE 65536U
 #define PROCESS_STACK_SIZE (1024ULL * 1024ULL)
@@ -3110,15 +3111,35 @@ process_wake_channel(void *channel)
 	} while (process != process_head);
 }
 
+static struct load_meter system_load;
+
+void
+process_loadavg(struct os_loadavg *out)
+{
+	// The BSP handles both sysctl and the sampling interrupt.
+	uint64_t flags;
+	__asm__ volatile ("pushfq; popq %0; cli" : "=r" (flags) : : "memory");
+	load_read(&system_load, out);
+	if (flags & SPINLOCK_IRQ_ENABLED)
+		__asm__ volatile ("sti" : : : "memory");
+}
+
 void
 process_timer_wakeup(uint64_t ticks)
 {
-	struct process *process;
-
-	if (!process_table_owned_here() || process_head == NULL)
+	if (!process_table_owned_here())
 		return;
-	process = process_head;
+	uint64_t runnable = scheduler_worker_total();
+	struct process *process = process_head;
+	if (!process) {
+		load_sample(&system_load, runnable);
+		return;
+	}
 	do {
+		// AP assignment keeps the context RUNNING during migration.
+		// Count the table entry once, never the AP slots as well.
+		if (process->state == PROCESS_RUNNING || process->state == PROCESS_READY)
+			runnable++;
 		if (process->group->real_timer_deadline != 0 &&
 		    ticks >= process->group->real_timer_deadline) {
 			bool notify;
@@ -3158,6 +3179,7 @@ process_timer_wakeup(uint64_t ticks)
 		}
 		process = process->next;
 	} while (process != process_head);
+	load_sample(&system_load, runnable);
 }
 
 int

@@ -337,6 +337,21 @@ online_queue(size_t id)
 	return __atomic_load_n(&cpu->scheduler_context, __ATOMIC_ACQUIRE);
 }
 
+uint64_t
+scheduler_worker_total(void)
+{
+	if (!__atomic_load_n(&initialized, __ATOMIC_ACQUIRE))
+		return 0;
+	size_t count = smp_discovered_count();
+	uint64_t total = 0;
+	for (size_t i = 0; i < (count ? count : 1); i++) {
+		struct scheduler_cpu *cpu = online_queue(i);
+		if (cpu)
+			total += __atomic_load_n(&cpu->runnable, __ATOMIC_RELAXED);
+	}
+	return total;
+}
+
 // Both queues locked. A wakeup can enqueue a worker before its old
 // stack has been saved. Acquire running before inspecting worker state.
 static bool

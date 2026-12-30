@@ -3,6 +3,11 @@
 
 #include <stdint.h>
 
+// vm.loadavg exposes the 1, 5 and 15 minute means in units of fscale.
+struct os_loadavg {
+	uint32_t ldavg[3], fscale;
+};
+
 // kern.cp_times returns one record per online logical CPU.
 struct os_cpu_time {
 	uint32_t id, hz;
@@ -105,6 +110,7 @@ enum os_sysctl_kind {
 	X(VM_HEAP_FREEBYTES, CTL_VM, 8, "vm.heap_freebytes", OS_SYSCTL_UINT64) \
 	X(VM_HEAP_LARGEST, CTL_VM, 9, "vm.heap_largest", OS_SYSCTL_UINT64) \
 	X(VM_MALLOC_TYPES, CTL_VM, 10, "vm.malloc_types", OS_SYSCTL_BYTES) \
+	X(VM_LOADAVG, CTL_VM, 11, "vm.loadavg", OS_SYSCTL_BYTES) \
 	X(HW_MACHINE, CTL_HW, 1, "hw.machine", OS_SYSCTL_STRING) \
 	X(HW_NCPU, CTL_HW, 3, "hw.ncpu", OS_SYSCTL_INT32) \
 	X(HW_BYTEORDER, CTL_HW, 4, "hw.byteorder", OS_SYSCTL_INT32) \

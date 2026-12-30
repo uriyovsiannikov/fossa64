@@ -97,6 +97,8 @@ struct interrupt_frame *process_block_on_channel(
 struct interrupt_frame *process_block_on_channel_until(
 	struct interrupt_frame *frame, void *channel, uint64_t wake_tick);
 void process_wake_channel(void *channel);
+struct os_loadavg;
+void process_loadavg(struct os_loadavg *out);
 void process_timer_wakeup(uint64_t ticks);
 int process_real_timer(uint64_t value, uint64_t interval, bool update,
     uint64_t *old_value, uint64_t *old_interval);
