@@ -3,6 +3,26 @@
 
 #include <stdint.h>
 
+// kern.witness returns this header. kern.witness_locks appends the
+// sleep and spin records, in that order. IDs are local to each graph.
+#define OS_WITNESS_VERSION 1U
+#define OS_WITNESS_MTX 1U
+#define OS_WITNESS_RW 2U
+#define OS_WITNESS_SPIN 3U
+struct os_witness_graph {
+	uint32_t count, exhausted;
+	uint64_t violations;
+};
+struct os_witness_info {
+	uint32_t version, enabled, capacity, record_size;
+	struct os_witness_graph sleep, spin;
+};
+struct os_witness_lock {
+	char name[32];
+	uint32_t id, kind, holders, waiting;
+	uint64_t acquisitions, violations;
+};
+
 // vm.malloc_types returns an array of these records.
 struct os_malloc_type {
 	char name[16];

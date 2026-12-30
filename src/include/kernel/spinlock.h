@@ -68,6 +68,10 @@ spinlock_checked_irqsave(struct spinlock *lock, uint64_t *saved, const char *nam
 	(void)name;
 #endif
 	spinlock_raw_lock(lock);
+#ifdef CHECK_SPIN_ORDER
+	if (witness_enabled())
+		witness_acquired(lock->witness_id, true);
+#endif
 	*saved = flags;
 	return true;
 }

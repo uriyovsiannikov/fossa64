@@ -2,17 +2,18 @@
 // or sleeping is permitted while a queue guard is held.
 #define WITNESS_INTERNAL
 #include "kernel/witness.h"
+#include "abi/sysctl.h"
 #include "kernel/smp.h"
 #include "kernel/log.h"
 #include "thread.h"
 
-#define LIMIT (64U * WITNESS_WORDS)
+#define LIMIT WITNESS_CAPACITY
 #define BIT(n) (UINT64_C(1) << ((n) % 64))
 
 struct node {
 	uint64_t edges[WITNESS_WORDS];
 	uint64_t reachable[WITNESS_WORDS];
-	char name[32];
+	struct os_witness_lock stats;
 };
 
 struct lock_graph {
@@ -51,15 +52,17 @@ contains(const uint64_t *set, unsigned n)
 
 // IDs are never recycled. A new lock at an old address starts fresh.
 static void
-register_lock(struct lock_graph *g, unsigned *id, const char *name)
+register_lock(struct lock_graph *g, unsigned *id, const char *name, unsigned type)
 {
-	char *dest = g->nodes[g->count].name;
+	char *dest = g->nodes[g->count].stats.name;
 	unsigned n = 0;
-	while (name[n] && n < sizeof(g->nodes[0].name) - 5) {
+	while (name[n] && n < sizeof(g->nodes[0].stats.name) - 5) {
 		dest[n] = name[n];
 		n++;
 	}
+	g->nodes[g->count].stats.kind = type;
 	*id = ++g->count;
+	g->nodes[*id - 1].stats.id = *id;
 	dest[n++] = '#';
 	dest[n++] = '0' + g->count / 100;
 	dest[n++] = '0' + g->count / 10 % 10;
@@ -97,17 +100,18 @@ report(struct lock_graph *g, unsigned held, unsigned wanted, uint64_t flags)
 {
 	// At most eleven names of 31 bytes plus separators and the prefix.
 	char message[512];
+	g->nodes[wanted].stats.violations++;
 	__atomic_add_fetch(&g->reversals, 1, __ATOMIC_RELAXED);
 	char *out = append(message, held == wanted ?
 	    "WITNESS: recursive acquisition, rejected " :
 	    "WITNESS: lock order reversal, rejected ");
-	out = append(out, g->nodes[held].name);
+	out = append(out, g->nodes[held].stats.name);
 	out = append(out, " -> ");
-	out = append(out, g->nodes[wanted].name);
+	out = append(out, g->nodes[wanted].stats.name);
 	out = append(out, ", learned path ");
 	unsigned at = wanted;
 	for (unsigned depth = 0; at != held && depth < 8; depth++) {
-		out = append(out, g->nodes[at].name);
+		out = append(out, g->nodes[at].stats.name);
 		out = append(out, " -> ");
 		for (unsigned i = 0; i < g->count; i++) {
 			if (contains(g->nodes[at].edges, i) &&
@@ -119,7 +123,7 @@ report(struct lock_graph *g, unsigned held, unsigned wanted, uint64_t flags)
 	}
 	if (at != held)
 		out = append(out, "... -> ");
-	out = append(out, g->nodes[held].name);
+	out = append(out, g->nodes[held].stats.name);
 	*out++ = '\n';
 	*out = 0;
 	spinlock_unlock_irqrestore(&graph, flags);
@@ -128,7 +132,7 @@ report(struct lock_graph *g, unsigned held, unsigned wanted, uint64_t flags)
 
 static bool
 enter(struct lock_graph *g, uint64_t *held_set, unsigned *id,
-    const char *kind, bool blocking)
+    const char *kind, unsigned type, bool blocking)
 {
 	uint64_t flags = spinlock_lock_irqsave(&graph);
 	if (*id == UINT32_MAX && g == &spin_graph) {
@@ -144,7 +148,7 @@ enter(struct lock_graph *g, uint64_t *held_set, unsigned *id,
 		return true;
 	}
 	if (!*id)
-		register_lock(g, id, kind);
+		register_lock(g, id, kind, type);
 	unsigned to = *id - 1;
 	if (to >= g->count) {
 		spinlock_unlock_irqrestore(&graph, flags);
@@ -173,6 +177,7 @@ enter(struct lock_graph *g, uint64_t *held_set, unsigned *id,
 			}
 		}
 	}
+	g->nodes[to].stats.waiting++;
 	held_set[to / 64] |= BIT(to);
 	spinlock_unlock_irqrestore(&graph, flags);
 	return true;
@@ -185,7 +190,7 @@ witness_enter(struct thread *self, struct witness_lock *lock,
 	if (!witness_enabled())
 		return true;
 	return enter(&sleep_graph, self->witness_held, &lock->id,
-	    lock->name ? lock->name : kind, blocking);
+	    lock->name ? lock->name : kind, kind[0] == 'm' ? OS_WITNESS_MTX : OS_WITNESS_RW, blocking);
 }
 
 void
@@ -193,7 +198,10 @@ witness_leave(struct thread *self, const struct witness_lock *lock)
 {
 	if (witness_enabled() && lock->id) {
 		unsigned id = lock->id - 1;
+		uint64_t flags = spinlock_lock_irqsave(&graph);
+		sleep_graph.nodes[id].stats.holders--;
 		self->witness_held[id / 64] &= ~BIT(id);
+		spinlock_unlock_irqrestore(&graph, flags);
 	}
 }
 
@@ -213,12 +221,61 @@ local_spins(void)
 bool
 witness_spin_enter(unsigned *id, const char *name)
 {
-	return enter(&spin_graph, local_spins(), id, name, true);
+	return enter(&spin_graph, local_spins(), id, name, OS_WITNESS_SPIN, true);
 }
 
 void
 witness_spin_leave(unsigned id)
 {
-	if (id && id <= LIMIT)
+	if (id && id <= LIMIT) {
+		uint64_t flags = spinlock_lock_irqsave(&graph);
+		spin_graph.nodes[id - 1].stats.holders--;
 		local_spins()[(id - 1) / 64] &= ~BIT(id - 1);
+		spinlock_unlock_irqrestore(&graph, flags);
+	}
+}
+
+void
+witness_acquired(unsigned id, bool spin)
+{
+	if (!id || id > LIMIT)
+		return;
+	struct lock_graph *g = spin ? &spin_graph : &sleep_graph;
+	uint64_t flags = spinlock_lock_irqsave(&graph);
+	struct os_witness_lock *stats = &g->nodes[id - 1].stats;
+	stats->waiting--;
+	stats->holders++;
+	stats->acquisitions++;
+	spinlock_unlock_irqrestore(&graph, flags);
+}
+
+static struct os_witness_graph
+summary(const struct lock_graph *g)
+{
+	return (struct os_witness_graph){
+		.count = g->count, .exhausted = g->exhausted,
+		.violations = __atomic_load_n(&g->reversals, __ATOMIC_RELAXED)
+	};
+}
+
+// The optional destination has room for both full graphs. Never allocate
+// or copy to user memory while holding the diagnostic lock.
+size_t
+witness_snapshot(struct os_witness_info *info, struct os_witness_lock *rows)
+{
+	uint64_t flags = spinlock_lock_irqsave(&graph);
+	*info = (struct os_witness_info){
+		.version = OS_WITNESS_VERSION, .enabled = witness_enabled(),
+		.capacity = LIMIT, .record_size = sizeof(*rows),
+		.sleep = summary(&sleep_graph), .spin = summary(&spin_graph)
+	};
+	size_t n = 0;
+	if (rows) {
+		for (unsigned i = 0; i < sleep_graph.count; i++)
+			rows[n++] = sleep_graph.nodes[i].stats;
+		for (unsigned i = 0; i < spin_graph.count; i++)
+			rows[n++] = spin_graph.nodes[i].stats;
+	}
+	spinlock_unlock_irqrestore(&graph, flags);
+	return sizeof(*info) + n * sizeof(*rows);
 }

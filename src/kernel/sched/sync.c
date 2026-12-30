@@ -145,6 +145,7 @@ acquire(struct mtx *m, bool wait)
 	if (m->owner == NULL) {
 		m->lent = THREAD_PRIO_COUNT;
 		m->owner = self;
+		witness_acquired(m->witness.id, false);
 		self->locks_held++;
 		spinlock_unlock_irqrestore(&q->guard, flags);
 		return true;
@@ -154,11 +155,13 @@ acquire(struct mtx *m, bool wait)
 	bool allowed = lend_priority(m, self);
 	spinlock_unlock_irqrestore(&turnstile, locked);
 	if (!allowed) {
+		witness_acquired(m->witness.id, false);
 		witness_leave(self, &m->witness);
 		spinlock_unlock_irqrestore(&q->guard, flags);
 		return false;
 	}
 	park(q, flags, &waiter);
+	witness_acquired(m->witness.id, false);
 	self->locks_held++;
 	return true;
 }
@@ -368,6 +371,7 @@ rw_acquire(struct rwlock *rw, bool writer, bool wait)
 		struct sync_waiter waiter = { .thread = self, .writer = writer };
 		park(q, flags, &waiter);
 	}
+	witness_acquired(rw->witness.id, false);
 	self->locks_held++;
 	return true;
 }

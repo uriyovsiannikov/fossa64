@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 #define WITNESS_WORDS 4U
 
@@ -25,6 +26,11 @@ uint64_t witness_reversals(void);
 // Internal hooks called only with local maskable interrupts disabled.
 bool witness_spin_enter(unsigned *id, const char *name);
 void witness_spin_leave(unsigned id);
+void witness_acquired(unsigned id, bool spin);
+struct os_witness_info;
+struct os_witness_lock;
+size_t witness_snapshot(struct os_witness_info *info, struct os_witness_lock *rows);
+#define WITNESS_CAPACITY (64U * WITNESS_WORDS)
 bool witness_enter(struct thread *self, struct witness_lock *lock,
     const char *kind, bool blocking);
 void witness_leave(struct thread *self, const struct witness_lock *lock);
