@@ -284,6 +284,36 @@ test_barrier(void)
 	vnode_put(mount_image());
 }
 
+static void
+test_next_fit(void)
+{
+	memcpy(disk, clean, sizeof(disk));
+	struct vnode *root = mount_image(), *file = create(root, "a");
+	assert(file->inode == 2);
+	write_byte(file, 0, 'A');
+	assert(root->operations->remove(root, "a", 1, false) == 0);
+	vnode_put(file);
+
+	file = create(root, "b");
+	assert(file->inode == 3);
+	write_byte(file, 0, 'B');
+	assert(disk[6][0] == 'B'); // skip the hole at block 5
+	for (unsigned int i = 1; i < 11; i++)
+		write_byte(file, i * BS, 'Z');
+	assert(disk[5][0] == 'Z');
+	check_byte(file, 0, 'B');
+	vnode_put(file);
+	for (char name = 'c'; name <= 'h'; name++) {
+		file = create(root, (char[]){ name, 0 });
+		assert(file->inode == (name == 'h' ? 2U : 4U + name - 'c'));
+		vnode_put(file);
+	}
+	assert(root->operations->create(root, "i", 1, VNODE_REGULAR,
+	    0644, 0, 0, &file) == -ENOSPC);
+	vnode_put(root);
+	vnode_put(mount_image());
+}
+
 int
 main(void)
 {
@@ -295,6 +325,7 @@ main(void)
 	test_recovery_restart();
 	test_rename();
 	test_barrier();
+	test_next_fit();
 	puts("SilliconFS tests passed");
 	return 0;
 }
