@@ -101,4 +101,37 @@ with tempfile.TemporaryDirectory() as tmp:
         check(8, "-y")
         assert image.read_bytes() == invalid
 
+    # Two directory entries must agree with the stored extra link count.
+    inode = 3 * BS + 128
+    root = 69 * BS
+    linked = bytearray(original)
+    linked[2 * BS] |= 2
+    struct.pack_into("<H", linked, inode, 0o100644)
+    struct.pack_into("<I", linked, inode + 12, 1)
+    struct.pack_into("<H", linked, root + 16, 12)
+    struct.pack_into("<IHBBc", linked, root + 24, 2, 12, 1, 1, b"a")
+    struct.pack_into("<IHBBc", linked, root + 36, 2, BS - 36, 1, 1, b"b")
+    image.write_bytes(linked)
+    check(0)
+    struct.pack_into("<I", linked, inode + 12, 0)
+    image.write_bytes(linked)
+    check(8, "-y")
+    assert image.read_bytes() == linked
+
+    # A symlink may dangle, but its target cannot contain a NUL byte.
+    symlink = bytearray(original)
+    symlink[2 * BS] |= 2
+    symlink[BS + 70 // 8] |= 1 << (70 % 8)
+    struct.pack_into("<H", symlink, inode, 0o120777)
+    struct.pack_into("<QI", symlink, inode + 16, 3, 70)
+    struct.pack_into("<H", symlink, root + 16, 12)
+    struct.pack_into("<IHBBc", symlink, root + 24, 2, BS - 24, 1, 5, b"s")
+    symlink[70 * BS:70 * BS + 3] = b"abc"
+    image.write_bytes(symlink)
+    check(0)
+    symlink[70 * BS + 1] = 0
+    image.write_bytes(symlink)
+    check(8, "-y")
+    assert image.read_bytes() == symlink
+
 print("SilliconFS offline checks passed")
