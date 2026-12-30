@@ -4,6 +4,16 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+enum malloc_type {
+	M_TEMP, M_PIPE, M_SOCKET, M_TTY, M_RAMFS, M_THREAD, M_TYPE_COUNT
+};
+
+#define M_NOWAIT 0x01U
+#define M_ZERO   0x02U
+
+void *kmalloc(size_t size, enum malloc_type type, unsigned flags);
+bool kfree(void *ptr, enum malloc_type type);
+
 // Arena byte counts include block headers and footers. Per-CPU pools
 // are sampled independently so the snapshot never nests allocator locks.
 struct kheap_stats {

@@ -138,7 +138,7 @@ trailer(uintptr_t ptr, unsigned stride)
 }
 
 void *
-heap_pool_alloc(size_t size)
+heap_pool_alloc(size_t size, unsigned type)
 {
 	if (!base)
 		return NULL;
@@ -171,13 +171,13 @@ heap_pool_alloc(size_t size)
 	if (!(s->available[0] | s->available[1]))
 		unlink_partial(pool, s);
 	uintptr_t ptr = (uintptr_t)s + HEADER + (word * 64 + bit) * strides[zone];
-	*trailer(ptr, strides[zone]) = GUARD ^ ptr;
+	*trailer(ptr, strides[zone]) = GUARD ^ ptr ^ heap_type_tag(type);
 	spinlock_unlock_irqrestore(&owner->lock, flags);
 	return (void *)ptr;
 }
 
 bool
-heap_pool_free(uintptr_t ptr)
+heap_pool_free(uintptr_t ptr, unsigned type)
 {
 	unsigned cpu = (ptr - base) >> span_shift;
 	struct cpu_pools *owner = &owners[cpu];
@@ -195,7 +195,7 @@ heap_pool_free(uintptr_t ptr)
 	if ((offset - HEADER) % stride || slot >= (PAGE - HEADER) / stride)
 		goto out;
 	uint64_t mask = UINT64_C(1) << (slot % 64);
-	if ((s->available[slot / 64] & mask) || *trailer(ptr, stride) != (GUARD ^ ptr))
+	if ((s->available[slot / 64] & mask) || *trailer(ptr, stride) != (GUARD ^ ptr ^ heap_type_tag(type)))
 		goto out;
 	struct pool *pool = &owner->zones[s->zone];
 	if (!(s->available[0] | s->available[1]))

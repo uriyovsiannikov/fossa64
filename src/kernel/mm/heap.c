@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include <stddef.h>
+#include <string.h>
 
 #include "kernel/heap.h"
 #include "heap_pool.h"
@@ -276,7 +277,7 @@ kheap_init(void)
 }
 
 static void *
-kheap_alloc_locked(size_t size)
+kheap_alloc_locked(size_t size, unsigned type)
 {
 	uint64_t needed;
 	struct heap_block *block;
@@ -306,23 +307,23 @@ kheap_alloc_locked(size_t size)
 		needed = block->size;
 	}
 	arena_objects++;
-	set_block(block, needed, HEAP_MAGIC | BLOCK_ALLOCATED);
+	set_block(block, needed, (HEAP_MAGIC ^ heap_type_tag(type)) | BLOCK_ALLOCATED);
 	return block + 1;
 }
 
-void *
-kheap_alloc(size_t size)
+static void *
+alloc_nowait(size_t size, unsigned type)
 {
 	if (!initialized || !size || size > arena_limit - heap_start)
 		return NULL;
 	for (unsigned attempt = 0; attempt < 2; attempt++) {
 		if (size <= HEAP_POOL_MAX) {
-			void *slot = heap_pool_alloc(size);
+			void *slot = heap_pool_alloc(size, type);
 			if (slot)
 				return slot;
 		}
 		uint64_t flags = spinlock_lock_irqsave(&heap_lock);
-		void *result = kheap_alloc_locked(size);
+		void *result = kheap_alloc_locked(size, type);
 		spinlock_unlock_irqrestore(&heap_lock, flags);
 		if (result || attempt || !kheap_trim())
 			return result;
@@ -332,7 +333,7 @@ kheap_alloc(size_t size)
 }
 
 static bool
-kheap_free_locked(void *allocation)
+kheap_free_locked(void *allocation, unsigned type)
 {
 	struct heap_block *block;
 	uint64_t block_address;
@@ -345,7 +346,7 @@ kheap_free_locked(void *allocation)
 	    (block_address & (sizeof(uint64_t) - 1)) != 0)
 		return false;
 	block = (struct heap_block *)(uintptr_t)block_address;
-	if (!valid_block(block) || block->state != (HEAP_MAGIC | BLOCK_ALLOCATED))
+	if (!valid_block(block) || block->state != ((HEAP_MAGIC ^ heap_type_tag(type)) | BLOCK_ALLOCATED))
 		return false;
 	struct heap_block *prev = previous_block(block_address);
 	struct heap_block *next = next_block(block);
@@ -372,16 +373,41 @@ kheap_free_locked(void *allocation)
 }
 
 bool
-kheap_free(void *allocation)
+kfree(void *allocation, enum malloc_type type)
 {
+	if ((unsigned)type >= M_TYPE_COUNT)
+		return false;
 	uintptr_t ptr = (uintptr_t)allocation;
 	if (!initialized || !ptr || ptr >= vmm_heap_end() || (ptr & 15))
 		return false;
 	if (ptr >= arena_limit)
-		return heap_pool_free(ptr);
+		return heap_pool_free(ptr, type);
 	uint64_t flags = spinlock_lock_irqsave(&heap_lock);
-	bool result = kheap_free_locked(allocation);
+	bool result = kheap_free_locked(allocation, type);
 
 	spinlock_unlock_irqrestore(&heap_lock, flags);
 	return result;
+}
+
+void *
+kmalloc(size_t size, enum malloc_type type, unsigned flags)
+{
+	if ((unsigned)type >= M_TYPE_COUNT || (flags & ~M_ZERO) != M_NOWAIT)
+		return NULL;
+	void *ptr = alloc_nowait(size, type);
+	if (ptr && (flags & M_ZERO))
+		memset(ptr, 0, size);
+	return ptr;
+}
+
+void *
+kheap_alloc(size_t size)
+{
+	return kmalloc(size, M_TEMP, M_NOWAIT);
+}
+
+bool
+kheap_free(void *allocation)
+{
+	return kfree(allocation, M_TEMP);
 }
