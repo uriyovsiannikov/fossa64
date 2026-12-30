@@ -412,5 +412,17 @@ sync_verify(void)
 {
 	assert(count == 2 * EXCHANGES && value == count && !turn);
 	assert(!cv_broadcast(&available));
+	assert(witness_reversals() == 5);
+	// Exhaust the graph after the SMP checks. Previously learned edges
+	// must remain active even as new instances become untracked.
+	struct mtx spare;
+	for (unsigned i = 0; i <= 64 * WITNESS_WORDS; i++) {
+		mtx_init(&spare);
+		assert(mtx_trylock(&spare) && mtx_unlock(&spare));
+	}
+	assert(!spare.witness.id);
+	assert(thread_create_on_cpu(0, reverse_order, NULL));
+	drain();
+	assert(witness_reversals() == 8);
 	puts("sync: 20000 cross-CPU exchanges and protected read/write pairs passed");
 }
