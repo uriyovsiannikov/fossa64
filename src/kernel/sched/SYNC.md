@@ -42,6 +42,25 @@ ticks the worker rejoins its queue and can win another slice. Voluntary
 Bootstrap contexts enter the worker scheduler at explicit safe points.
 User process scheduling remains separate.
 
+### User process placement
+
+The BSP dispatches eligible user contexts to online APs with free slots.
+Each ready or running user context and each runnable kernel worker counts
+as one unit of load. Completed and reserved slots consume space only.
+Among equally loaded APs the last AP to run the context wins, otherwise
+selection rotates. This is soft affinity per execution context. Syscall
+continuations and pending retries that require the BSP stay there.
+
+Idle APs prefer the busiest source with a ready frame and a load gap of
+at least two. The receiver reserves a free slot, claims a RUNNABLE frame
+and samples both loads again before publishing the transfer. The BSP can
+take a lone ready frame when it has no local work. Queue samples are
+hints. Atomic slot transitions protect the stack and address space.
+
+Run `make user-balance-check` for deterministic placement and reservation
+tests. Set `MUSL_CHECK_CPUS=4` with `make musl-check` for multi-AP fork,
+pthread and syscall tests under QEMU. The default is two virtual CPUs.
+
 Use paired `thread_preempt_disable()` and `thread_preempt_enable()` only
 in workers with interrupts enabled. The outermost enable handles deferred
 rescheduling. These sections allow device IRQs and do not exclude other
