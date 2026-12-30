@@ -227,7 +227,10 @@ journal_remove(struct vnode *vnode, const char *name, size_t length,
 {
 	struct silliconfs *fs = sfs_node_from_vnode(vnode)->filesystem;
 	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
-	int error = sfs_batch_drain(fs);
+	// Large orphan reaps can still checkpoint via sfs_log_finish.
+	// The ordinary removal and its bitmap changes join the group.
+	fs->buffering = fs->batch != NULL;
+	int error = fs->device.write_block ? 0 : -EIO;
 	if (!error)
 		error = sfs_remove(vnode, name, length, directory);
 	error = finish_directory(vnode, error);
