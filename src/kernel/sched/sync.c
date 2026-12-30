@@ -160,9 +160,10 @@ acquire(struct mtx *m, bool wait)
 		spinlock_unlock_irqrestore(&q->guard, flags);
 		return false;
 	}
+	// Pin the waiter through ownership handoff and priority donation.
+	self->locks_held++;
 	park(q, flags, &waiter);
 	witness_acquired(m->witness.id, false, start);
-	self->locks_held++;
 	return true;
 }
 
@@ -365,6 +366,7 @@ rw_acquire(struct rwlock *rw, bool writer, bool wait)
 		return false;
 	}
 	uint64_t start = LOCK_NO_WAIT;
+	self->locks_held++;
 	if (available) {
 		if (writer)
 			rw->writer = self;
@@ -379,7 +381,6 @@ rw_acquire(struct rwlock *rw, bool writer, bool wait)
 	uint64_t acquired = witness_acquired(rw->witness.id, false, start);
 	if (read_start)
 		*read_start = acquired;
-	self->locks_held++;
 	return true;
 }
 
