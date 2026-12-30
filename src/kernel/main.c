@@ -829,6 +829,10 @@ virtio_rng_probe_done:
 		klog("root block flush failed\n");
 		kernel_halt();
 	}
+	if (boot_has_option("lockprof")) {
+		lockprof_enable();
+		klog("lockprof: measuring kernel lock contention and hold times\n");
+	}
 	if (boot_has_option("witness")) {
 		witness_enable();
 		klog("WITNESS: checking mutex, rwlock and spinlock order\n");

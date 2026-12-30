@@ -353,3 +353,42 @@ witness_snapshot(struct os_witness_info *info, struct os_witness_lock *rows)
 	spinlock_unlock_irqrestore(&graph, flags);
 	return sizeof(*info) + n * sizeof(*rows);
 }
+
+static void
+profile_record(struct os_lockprof_record *row, const struct node *node)
+{
+	for (unsigned i = 0; i < sizeof(row->name); i++)
+		row->name[i] = node->stats.name[i];
+	row->id = node->stats.id;
+	row->kind = node->stats.kind;
+	row->acquisitions = node->stats.acquisitions;
+	row->contended = node->contended;
+	row->releases = node->releases;
+	row->wait_ns = node->wait_ns;
+	row->max_wait_ns = node->max_wait_ns;
+	row->hold_ns = node->hold_ns;
+	row->max_hold_ns = node->max_hold_ns;
+}
+
+// A caller supplying rows reserves space for both full graphs.
+size_t
+lockprof_snapshot(struct os_lockprof_info *info, struct os_lockprof_record *rows)
+{
+	*info = (struct os_lockprof_info){
+		.version = OS_LOCKPROF_VERSION, .enabled = lockprof_enabled(),
+		.capacity = 2 * LIMIT, .record_size = sizeof(*rows),
+		.tick_fallback = timer_tsc_frequency() == 0
+	};
+	if (!info->enabled)
+		return sizeof(*info);
+	uint64_t flags = spinlock_lock_irqsave(&graph);
+	info->exhausted = sleep_graph.exhausted || spin_graph.exhausted;
+	if (rows) {
+		for (unsigned i = 0; i < sleep_graph.count; i++)
+			profile_record(&rows[info->count++], &sleep_graph.nodes[i]);
+		for (unsigned i = 0; i < spin_graph.count; i++)
+			profile_record(&rows[info->count++], &spin_graph.nodes[i]);
+	}
+	spinlock_unlock_irqrestore(&graph, flags);
+	return sizeof(*info) + info->count * sizeof(*rows);
+}
