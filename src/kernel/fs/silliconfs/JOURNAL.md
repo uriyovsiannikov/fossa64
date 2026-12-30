@@ -87,9 +87,21 @@ drain the group first. A read that updates atime also forces a commit.
 The final vnode release of a buffered writer drains the group. Unmount
 requires all writer references to be released.
 
-There is no background timer. An idle open file can retain dirty data
-until an explicit sync or another drain trigger. A crash can lose the
-pending group. Use fsync to ensure durability and check its result.
+The kernel schedules a cooperative writeback thread on the boot processor
+once per second of scheduler ticks. It checks mounted filesystems on
+return to userspace or while waiting for blocked processes. The timer
+interrupt handler performs no disk I/O. Clean mounts need no device flush.
+If thread allocation fails, the same periodic check runs inline at these
+points. Long kernel operations can delay a pass. The interval is a target,
+not a durability deadline. Host tools driving vnode operations directly
+must arrange their own periodic checks if they opt into writeback.
+
+A crash can lose the pending group. Use fsync to ensure durability and
+check its result. A failed background commit causes fsync to return EIO.
+The QEMU target `make writeback-check` verifies that open writers reach
+disk during sleep and during a busy loop, then checks each stopped image
+with offline fsck.
+
 Last-reference cleanup cannot report errors to the caller. A failed
 commit disables further I/O until remount. Global sync, reboot and poweroff
 sync mounted filesystems before flushing block devices.
