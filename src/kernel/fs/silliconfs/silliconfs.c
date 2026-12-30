@@ -527,6 +527,8 @@ silliconfs_mount(const struct silliconfs_device *device, struct vnode **root)
 	filesystem->device = *device;
 	filesystem->super.total_blocks = device->block_count;
 	error = sfs_load_superblock(filesystem);
+	if (!error && (filesystem->primary_bad || filesystem->backup_bad))
+		klog("SilliconFS: one superblock damaged, run offline fsck to restore it\n");
 	if (error == 0)
 		error = sfs_log_open(filesystem);
 	if (error == 0) {

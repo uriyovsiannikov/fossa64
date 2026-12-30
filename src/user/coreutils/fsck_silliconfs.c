@@ -95,6 +95,29 @@ scan_bitmap(struct silliconfs *fs, const uint8_t *seen, uint32_t *leaks, bool re
 }
 
 static int
+repair_superblock(struct silliconfs *fs)
+{
+	if (!fs->primary_bad && !fs->backup_bad)
+		return 0;
+	uint8_t block[BS], verify[BS];
+	uint32_t last = fs->device.block_count - 1;
+	uint32_t source = fs->primary_bad ? last : 0;
+	uint32_t target = fs->primary_bad ? 0 : last;
+	if (fs->device.read_block(fs->device.context, source, block))
+		return -EIO;
+	uint32_t crc = get_le32(block + 72);
+	put_le32(block + 72, 0);
+	if (sfs_crc32(block, BS) != crc)
+		return -EIO;
+	put_le32(block + 72, crc);
+	if (fs->device.write_block(fs->device.context, target, block) ||
+	    sfs_barrier(fs) || fs->device.read_block(fs->device.context, target, verify) ||
+	    memcmp(block, verify, BS))
+		return -EIO;
+	return 0;
+}
+
+static int
 check_image(struct silliconfs_device device, bool repair)
 {
 	struct silliconfs fs = { .device = device };
@@ -146,12 +169,15 @@ check_image(struct silliconfs_device device, bool repair)
 	}
 	printf("%u blocks, %u inodes, %u pending deletions, %u leaked blocks\n",
 	    fs.super.total_blocks, fs.super.inode_count, pending, leaks);
-	status = replay || pending || leaks ? 4 : 0;
+	if (fs.primary_bad || fs.backup_bad)
+		printf("Damaged %s superblock, valid mirror available\n",
+		    fs.primary_bad ? "primary" : "backup");
+	status = replay || pending || leaks || fs.primary_bad || fs.backup_bad ? 4 : 0;
 	if (status == 4 && repair) {
 		uint32_t cleared = 0;
 		if (sfs_log_replay(&fs) ||
 		    scan_bitmap(&fs, result.seen_blocks, &cleared, true) ||
-		    sfs_recover_orphans(&fs) || sfs_barrier(&fs)) {
+		    sfs_recover_orphans(&fs) || sfs_barrier(&fs) || repair_superblock(&fs)) {
 			fprintf(stderr, "Repair interrupted. Check the volume again.\n");
 			status = 8;
 		} else {
