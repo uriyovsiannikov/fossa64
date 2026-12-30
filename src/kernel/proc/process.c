@@ -694,6 +694,7 @@ process_ap_run_assignment(void)
 
 	__asm__ volatile ("cli" : : : "memory");
 	current_process = process;
+	scheduler_user_dispatch(process->id);
 	process->last_ap = cpu->logical_id;
 	process->usage.last_run = timer_ticks();
 	if (!address_space_activate(process->group->address_space)) {
@@ -960,6 +961,7 @@ schedule_from(struct process *after)
 		klog("panic: no runnable process\n");
 		kernel_halt();
 	}
+	scheduler_user_dispatch(next->id);
 	current_process = next;
 	current_process->usage.last_run = timer_ticks();
 	current_process->state = PROCESS_RUNNING;
@@ -2176,6 +2178,7 @@ process_run_elf_internal(const void *image, size_t image_size,
 		return UINT64_MAX;
 	}
 	insert_process(root);
+	scheduler_user_dispatch(root->id);
 	current_process = root;
 	if (!address_space_activate(root->group->address_space)) {
 		klog("panic: failed to activate initial process\n");

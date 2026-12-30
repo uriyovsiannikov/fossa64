@@ -24,6 +24,7 @@ struct scheduler_cpu {
 	uint32_t logical_id;
 	struct ready_queue ready[THREAD_PRIO_COUNT];
 	uint64_t dispatches;
+	uint64_t switches, user_switches, last_tid;
 	unsigned runnable;
 	struct thread *current;
 	struct thread *dead_threads;
@@ -307,6 +308,8 @@ pick_next(struct scheduler_cpu *cpu)
 	ready_remove(cpu, next);
 	__atomic_store_n(&next->running, 1, __ATOMIC_RELAXED);
 	cpu->dispatches++;
+	if (next != cpu->current)
+		__atomic_fetch_add(&cpu->switches, 1, __ATOMIC_RELAXED);
 	next->remaining = THREAD_QUANTUM_TICKS;
 	next->reschedule = false;
 	return next;
@@ -335,6 +338,33 @@ online_queue(size_t id)
 	if (!cpu || __atomic_load_n(&cpu->state, __ATOMIC_ACQUIRE) != SMP_CPU_ONLINE)
 		return NULL;
 	return __atomic_load_n(&cpu->scheduler_context, __ATOMIC_ACQUIRE);
+}
+
+// Each CPU is the sole writer of its last dispatched user TID. A renewed
+// timer slice for the same thread is not a switch, even on an AP.
+void
+scheduler_user_dispatch(uint64_t tid)
+{
+	struct scheduler_cpu *cpu = scheduler_cpu_current();
+	if (!cpu || tid == cpu->last_tid)
+		return;
+	if (cpu->last_tid)
+		__atomic_fetch_add(&cpu->user_switches, 1, __ATOMIC_RELAXED);
+	cpu->last_tid = tid;
+}
+
+void
+scheduler_switch_totals(uint64_t *kernel, uint64_t *user)
+{
+	size_t count = smp_discovered_count();
+	*kernel = *user = 0;
+	for (size_t i = 0; i < (count ? count : 1); i++) {
+		struct scheduler_cpu *cpu = online_queue(i);
+		if (!cpu)
+			continue;
+		*kernel += __atomic_load_n(&cpu->switches, __ATOMIC_RELAXED);
+		*user += __atomic_load_n(&cpu->user_switches, __ATOMIC_RELAXED);
+	}
 }
 
 uint64_t

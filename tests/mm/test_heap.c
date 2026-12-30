@@ -441,9 +441,16 @@ slices(void)
 	stage = 6;
 	thread_yield();
 	assert(stage == 7);
+	uint64_t kernel, user, before, previous;
+	scheduler_switch_totals(&before, &previous);
 	assert(thread_create_prio(0, deferred_high, NULL, THREAD_PRIO_HIGH));
 	thread_yield();
 	assert(stage == 8);
+	scheduler_user_dispatch(1);
+	scheduler_user_dispatch(1);
+	scheduler_user_dispatch(2);
+	scheduler_switch_totals(&kernel, &user);
+	assert(kernel == before + 2 && user == previous + 1);
 	thread_yield();
 	assert(!scheduler_has_work());
 	puts("scheduler: quantum, priority and deferred preemption passed");
