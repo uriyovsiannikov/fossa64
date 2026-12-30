@@ -626,6 +626,42 @@ test_move_crash(void)
 }
 
 static void
+test_tree_pressure(void)
+{
+	memcpy(disk, clean, sizeof(disk));
+	struct vnode *root = mount_image(), *file = create(root, "a");
+	struct vnode *filler = create(root, "b");
+	const struct vnode_operations *ops = root->operations;
+	size_t done;
+	write_byte(file, 0, 'A');
+	for (unsigned i = 0; i < 23; i++)
+		write_byte(filler, i * BS, 'B');
+	// Two free blocks are insufficient for a new tree or double-indirect
+	// path, but sufficient for a classic single-indirect entry.
+	uint8_t before[BS];
+	memcpy(before, disk[1], BS);
+	assert(ops->write(file, 1036 * BS, "X", 1, &done) == -ENOSPC && !done);
+	assert(!memcmp(before, disk[1], BS) && file->size == 1);
+	write_byte(file, 12 * BS, 'C');
+	assert(!disk[3][128 + 124] && disk[3][128 + 72]);
+	assert(!ops->truncate(filler, 0));
+	write_byte(file, 14 * BS, 'D');
+	vnode_put(filler);
+	vnode_put(file);
+	vnode_put(root);
+	root = mount_image();
+	assert(!ops->lookup(root, "a", 1, &file));
+	uint64_t where;
+	assert(!ops->seek_region(file, BS, true, &where) && where == 12 * BS);
+	assert(!ops->seek_region(file, where, false, &where) && where == 13 * BS);
+	assert(!ops->seek_region(file, where, true, &where) && where == 14 * BS);
+	check_byte(file, 12 * BS, 'C');
+	check_byte(file, 14 * BS, 'D');
+	vnode_put(file);
+	vnode_put(root);
+}
+
+static void
 test_extent_tree(void)
 {
 	memcpy(disk, clean, sizeof(disk));
@@ -865,6 +901,7 @@ main(int argc, char **argv)
 		test_journal_errors();
 		test_extent();
 		test_extent_tree();
+		test_tree_pressure();
 		test_move_crash();
 		test_sparse();
 		test_links();
