@@ -42,6 +42,8 @@ stat_to_user(const struct fd_metadata *metadata, uint64_t destination)
 		value.st_mode |= OS_S_IFREG;
 	else if (metadata->type == VNODE_DIRECTORY)
 		value.st_mode |= OS_S_IFDIR;
+	else if (metadata->type == VNODE_SYMLINK)
+		value.st_mode |= OS_S_IFLNK;
 	else if (metadata->type == VNODE_SOCKET)
 		value.st_mode |= OS_S_IFSOCK;
 	else if (metadata->type == VNODE_DEVICE)
@@ -127,6 +129,8 @@ syscall_getdents(struct interrupt_frame *frame)
 			type = OS_DT_DIR;
 		else if (entry.type == VNODE_REGULAR)
 			type = OS_DT_REG;
+		else if (entry.type == VNODE_SYMLINK)
+			type = OS_DT_LNK;
 		else if (entry.type == VNODE_SOCKET)
 			type = OS_DT_SOCK;
 		else if (entry.type == VNODE_DEVICE)

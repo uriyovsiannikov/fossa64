@@ -27,20 +27,23 @@
 #define SFS_MODE_TYPE 0170000U
 #define SFS_MODE_REGULAR 0100000U
 #define SFS_MODE_DIRECTORY 0040000U
+#define SFS_MODE_SYMLINK 0120000U
 #define SFS_MODE_SOCKET 0140000U
 #define SFS_DIR_HEADER 8U
 
 static inline uint16_t
 sfs_type_mode(enum vnode_type type)
 {
-	return type == VNODE_DIRECTORY ? SFS_MODE_DIRECTORY :
+	return type == VNODE_SYMLINK ? SFS_MODE_SYMLINK :
+	    type == VNODE_DIRECTORY ? SFS_MODE_DIRECTORY :
 	    type == VNODE_SOCKET ? SFS_MODE_SOCKET : SFS_MODE_REGULAR;
 }
 
 static inline enum vnode_type
 sfs_vnode_type(uint16_t mode)
 {
-	return (mode & SFS_MODE_TYPE) == SFS_MODE_DIRECTORY ? VNODE_DIRECTORY :
+	return (mode & SFS_MODE_TYPE) == SFS_MODE_SYMLINK ? VNODE_SYMLINK :
+	    (mode & SFS_MODE_TYPE) == SFS_MODE_DIRECTORY ? VNODE_DIRECTORY :
 	    (mode & SFS_MODE_TYPE) == SFS_MODE_SOCKET ? VNODE_SOCKET : VNODE_REGULAR;
 }
 
@@ -176,6 +179,7 @@ int sfs_write_block(struct silliconfs *filesystem, uint32_t block,
 
 // sfs_disk.c
 bool sfs_zero_bytes(const uint8_t *bytes, size_t length);
+int sfs_read_target(struct silliconfs *, const struct sfs_inode *, char *);
 int sfs_load_superblock(struct silliconfs *filesystem);
 int sfs_read_inode(struct silliconfs *filesystem, uint32_t number,
 	struct sfs_inode *inode);

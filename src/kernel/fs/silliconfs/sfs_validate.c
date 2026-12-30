@@ -194,7 +194,7 @@ validate_directory(struct silliconfs *filesystem, uint32_t number,
 		    !sfs_zero_bytes(record + SFS_DIR_HEADER + name_length,
 		    record_length - SFS_DIR_HEADER - name_length) ||
 		    (type != VNODE_REGULAR && type != VNODE_DIRECTORY &&
-		    type != VNODE_SOCKET)) {
+		    type != VNODE_SOCKET && type != VNODE_SYMLINK)) {
 			error = -EIO;
 			goto done;
 		}
@@ -366,6 +366,8 @@ sfs_validate_filesystem(struct silliconfs *filesystem,
 		if (error != 0)
 			goto done;
 		error = validate_inode_blocks(filesystem, &inode, seen_blocks);
+		if (!error && (inode.mode & SFS_MODE_TYPE) == SFS_MODE_SYMLINK)
+			error = sfs_read_target(filesystem, &inode, NULL);
 		if (error != 0)
 			goto done;
 	}

@@ -153,7 +153,11 @@ sfs_read_inode(struct silliconfs *filesystem, uint32_t number,
 	    inode->size > SILLICONFS_MAX_FILE_SIZE ||
 	    ((inode->mode & SFS_MODE_TYPE) != SFS_MODE_REGULAR &&
 	    (inode->mode & SFS_MODE_TYPE) != SFS_MODE_DIRECTORY &&
-	    (inode->mode & SFS_MODE_TYPE) != SFS_MODE_SOCKET) ||
+	    (inode->mode & SFS_MODE_TYPE) != SFS_MODE_SOCKET &&
+	    (inode->mode & SFS_MODE_TYPE) != SFS_MODE_SYMLINK) ||
+	    ((inode->mode & SFS_MODE_TYPE) == SFS_MODE_SYMLINK &&
+	    (!filesystem->journal || !inode->size || inode->size >= VFS_PATH_MAX ||
+	    !inode->direct[0] || !sfs_zero_bytes(record + 28, 52))) ||
 	    ((inode->mode & SFS_MODE_TYPE) == SFS_MODE_SOCKET && inode->size != 0) ||
 	    (inode->mode & ~(SFS_MODE_TYPE | 07777U)) != 0 ||
 	    ((inode->mode & SFS_MODE_TYPE) == SFS_MODE_DIRECTORY &&
@@ -206,4 +210,23 @@ sfs_barrier(struct silliconfs *fs)
 {
 	int error = fs->device.flush ? fs->device.flush(fs->device.context) : 0;
 	return error > 0 ? -EIO : error;
+}
+
+int
+sfs_read_target(struct silliconfs *fs, const struct sfs_inode *inode, char *target)
+{
+	uint8_t block[SILLICONFS_BLOCK_SIZE];
+	if ((inode->mode & SFS_MODE_TYPE) != SFS_MODE_SYMLINK)
+		return -EINVAL;
+	int error = sfs_read_block(fs, inode->direct[0], block);
+	if (error)
+		return error;
+	for (size_t i = 0; i < inode->size; i++)
+		if (!block[i])
+			return -EIO;
+	if (!sfs_zero_bytes(block + inode->size, sizeof(block) - inode->size))
+		return -EIO;
+	if (target)
+		memcpy(target, block, inode->size + 1);
+	return 0;
 }

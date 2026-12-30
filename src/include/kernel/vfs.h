@@ -21,7 +21,8 @@ enum vnode_type {
 	VNODE_REGULAR = 1,
 	VNODE_DIRECTORY = 2,
 	VNODE_DEVICE = 3,
-	VNODE_SOCKET = 4
+	VNODE_SOCKET = 4,
+	VNODE_SYMLINK = 5
 };
 
 struct vfs_dirent {
@@ -66,6 +67,9 @@ struct vnode_operations {
 	void (*destroy)(struct vnode *node);
 	int (*chmod)(struct vnode *node, uint32_t mode);
 	int (*chown)(struct vnode *node, uint32_t uid, uint32_t gid);
+	int (*readlink)(struct vnode *, char target[VFS_PATH_MAX]);
+	int (*symlink)(struct vnode *, const char *, size_t, const char *,
+	    uint32_t, uint32_t);
 	int (*link)(struct vnode *, const char *, size_t, struct vnode *);
 	int (*readdir_cursor)(struct vnode *, uint64_t, struct vfs_dirent *,
 	    struct vfs_dir_cursor *);
