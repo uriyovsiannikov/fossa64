@@ -273,6 +273,12 @@ static int files_check(void)
  CHECK(read(sparse,buf,1)==1 && buf[0]=='Y');
  CHECK(ftruncate(sparse,9*1024*1024)==0 && fstat(sparse,&st)==0 && st.st_blocks==8);
  CHECK(lseek(sparse,8*1024*1024+4096,SEEK_DATA)==-1 && errno==ENXIO);
+ CHECK(lseek(sparse,0,SEEK_CUR)==16*1024*1024+1);
+ CHECK(ftruncate(sparse,-1)==-1 && errno==EINVAL);
+ CHECK(close(sparse)==0);
+ sparse=open("sparse",O_RDONLY);
+ CHECK(sparse>=0 && ftruncate(sparse,0)==-1 && errno==EBADF);
+ CHECK(fstat(sparse,&st)==0 && st.st_size==9*1024*1024);
  CHECK(close(sparse)==0 && unlink("sparse")==0);
  int links_dir=open(".",O_RDONLY|O_DIRECTORY);
  CHECK(links_dir>=0);
