@@ -306,6 +306,39 @@ sleeper(void *arg)
 	assert(++resumed == (uintptr_t)arg);
 }
 
+// Race a separate host thread against the AP switching out. All context
+// switches still happen on the AP, including a wake before the stack save.
+enum { ROUNDS = 10000 };
+static unsigned requested, sent;
+static bool race_done;
+
+static void *
+notifier(void *arg)
+{
+	(void)arg;
+	for (unsigned i = 1; i <= ROUNDS; i++) {
+		while (__atomic_load_n(&requested, __ATOMIC_ACQUIRE) != i)
+			__asm__ volatile ("pause");
+		assert(thread_wakeup_one(&event) <= 1);
+		__atomic_store_n(&sent, i, __ATOMIC_RELEASE);
+	}
+	return NULL;
+}
+
+static void
+racer(void *arg)
+{
+	(void)arg;
+	for (unsigned i = 1; i <= ROUNDS; i++) {
+		uint64_t seq = thread_sleep_snapshot(&event);
+		__atomic_store_n(&requested, i, __ATOMIC_RELEASE);
+		assert(thread_sleep(&event, seq));
+		while (__atomic_load_n(&sent, __ATOMIC_ACQUIRE) != i)
+			__asm__ volatile ("pause");
+	}
+	race_done = true;
+}
+
 static bool allocated;
 static void
 waiter(void *arg)
@@ -350,6 +383,16 @@ scheduling(void)
 	scheduler_idle();
 	scheduler_idle();
 	assert(resumed == 4 && !scheduler_has_work());
+	secondary = false;
+	assert(thread_create_on_cpu(1, racer, NULL));
+	pthread_t sender;
+	assert(!pthread_create(&sender, NULL, notifier, NULL));
+	secondary = true;
+	while (!race_done)
+		scheduler_idle();
+	scheduler_idle();
+	assert(!pthread_join(sender, NULL));
+	assert(!scheduler_has_work() && !thread_wakeup(&event));
 	secondary = false;
 	kheap_trim();
 	assert(!pages && thread_create_on_cpu(0, waiter, NULL));
