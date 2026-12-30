@@ -206,6 +206,18 @@ sfs_release_tree(struct silliconfs *fs, uint32_t block, unsigned int depth)
 	return release_tree(fs, block, depth, false, false);
 }
 
+static int
+reap_range(struct silliconfs *fs, uint32_t first, uint32_t count, void *arg)
+{
+	bool replay = *(bool *)arg;
+	for (uint32_t i = 0; i < count; i++) {
+		int error = release_tree(fs, first + i, 0, replay, true);
+		if (error)
+			return error;
+	}
+	return 0;
+}
+
 int
 sfs_release_inode_storage(struct silliconfs *fs, uint32_t number)
 {
@@ -229,6 +241,7 @@ sfs_release_inode_storage(struct silliconfs *fs, uint32_t number)
 			return error;
 	}
 
+	error = sfs_tree_walk(fs, &inode, reap_range, &replay);
 	for (uint32_t i = 0; i < inode.extent_count && !error; i++)
 		error = release_tree(fs, inode.extent_start + i, 0, replay, true);
 	for (unsigned int i = 0; i < SFS_DIRECT && !error; i++)

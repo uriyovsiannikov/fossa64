@@ -136,6 +136,12 @@ read_logical_block_cached(struct silliconfs *filesystem,
 			}
 		}
 	}
+	if (!number && inode->extent_root && logical >= SFS_DIRECT) {
+		uint32_t end;
+		error = sfs_tree_find(filesystem, inode, logical, &number, &end);
+		if (error)
+			return error;
+	}
 	if (physical != NULL)
 		*physical = number;
 	if (number == 0) {
@@ -205,6 +211,12 @@ sfs_map_block(struct silliconfs *fs, uint32_t inode_number,
 	if (sfs_in_extent(inode, logical)) {
 		*physical = inode->extent_start + (logical - inode->extent_logical);
 		return sfs_validate_allocated_block(fs, *physical);
+	}
+	if (inode->extent_root && logical >= SFS_DIRECT) {
+		uint32_t end;
+		int error = sfs_tree_find(fs, inode, logical, physical, &end);
+		if (error || *physical)
+			return error ? error : sfs_validate_allocated_block(fs, *physical);
 	}
 	if (logical < SFS_DIRECT) {
 		root = &inode->direct[logical];

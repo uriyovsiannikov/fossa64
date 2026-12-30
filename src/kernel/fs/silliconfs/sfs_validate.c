@@ -22,6 +22,23 @@ mark_referenced_block(struct silliconfs *filesystem, uint8_t *seen,
 	return 0;
 }
 
+struct mark_context {
+	uint8_t *seen;
+	bool replay;
+};
+
+static int
+mark_range(struct silliconfs *fs, uint32_t first, uint32_t count, void *arg)
+{
+	struct mark_context *ctx = arg;
+	for (uint32_t i = 0; i < count; i++) {
+		int error = mark_referenced_block(fs, ctx->seen, first + i, ctx->replay);
+		if (error)
+			return error;
+	}
+	return 0;
+}
+
 static int
 mark_table_blocks(struct silliconfs *filesystem, uint32_t table_block,
 	uint8_t *seen_blocks, bool replay, const struct sfs_inode *inode, uint32_t base)
@@ -41,6 +58,12 @@ mark_table_blocks(struct silliconfs *filesystem, uint32_t table_block,
 			continue;
 		if (sfs_in_extent(inode, base + i))
 			return -EIO;
+		if (inode->extent_root) {
+			uint32_t mapped, end;
+			error = sfs_tree_find(filesystem, inode, base + i, &mapped, &end);
+			if (error || mapped)
+				return -EIO;
+		}
 		error = mark_referenced_block(filesystem, seen_blocks, block, replay);
 		if (error != 0)
 			return error;
@@ -56,6 +79,10 @@ validate_inode_blocks(struct silliconfs *filesystem,
 	bool replay = inode->flags == SFS_REAPING;
 	int error;
 
+	struct mark_context ctx = { seen_blocks, replay };
+	error = sfs_tree_walk(filesystem, inode, mark_range, &ctx);
+	if (error)
+		return error;
 	for (uint32_t i = 0; i < inode->extent_count; i++) {
 		error = mark_referenced_block(filesystem, seen_blocks,
 		    inode->extent_start + i, replay);

@@ -45,6 +45,15 @@ count_table(struct silliconfs *fs, uint32_t number, unsigned depth, uint64_t *co
 }
 
 static int
+count_range(struct silliconfs *fs, uint32_t first, uint32_t count, void *arg)
+{
+	(void)fs;
+	(void)first;
+	*(uint64_t *)arg += count;
+	return 0;
+}
+
+static int
 sfs_allocation(struct vnode *vnode, uint64_t *blocks, uint32_t *blksize)
 {
 	struct sfs_node *node = sfs_node_from_vnode(vnode);
@@ -59,7 +68,9 @@ sfs_allocation(struct vnode *vnode, uint64_t *blocks, uint32_t *blksize)
 		uint64_t count = inode.extent_count;
 		for (unsigned i = 0; i < SFS_DIRECT; i++)
 			count += inode.direct[i] != 0;
-		error = count_table(fs, inode.indirect, 1, &count);
+		error = sfs_tree_walk(fs, &inode, count_range, &count);
+		if (!error)
+			error = count_table(fs, inode.indirect, 1, &count);
 		if (!error)
 			error = count_table(fs, inode.double_indirect, 2, &count);
 		*blocks = count * (SILLICONFS_BLOCK_SIZE / 512);

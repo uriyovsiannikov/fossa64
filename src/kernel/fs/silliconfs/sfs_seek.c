@@ -62,6 +62,15 @@ seek_inode(struct silliconfs *fs, const struct sfs_inode *inode,
 			int error = pointer_run(fs, inode, logical, &mapped, &end);
 			if (error)
 				return error;
+			if (!mapped && inode->extent_root) {
+				uint32_t number, boundary;
+				error = sfs_tree_find(fs, inode, logical, &number, &boundary);
+				if (error)
+					return error;
+				mapped = number != 0;
+				if (boundary < end)
+					end = boundary;
+			}
 			if (logical < inode->extent_logical && end > inode->extent_logical)
 				end = inode->extent_logical;
 		}
