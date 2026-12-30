@@ -183,6 +183,30 @@ sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length
  return 0;
 }
 
+static int
+check_empty_directory(struct silliconfs *fs, const struct sfs_inode *child)
+{
+	uint64_t pos = 0;
+	unsigned int entries = 0;
+	uint8_t scan[SILLICONFS_BLOCK_SIZE];
+	while (pos < child->size) {
+		uint32_t physical;
+		int error = sfs_read_logical_block(fs, child,
+		    (uint32_t)(pos / SILLICONFS_BLOCK_SIZE), scan, &physical);
+		if (error != 0 || physical == 0) return -EIO;
+		for (uint32_t off = 0; off < SILLICONFS_BLOCK_SIZE;) {
+			uint16_t len = get_le16(scan + off + 4);
+			if (len < SFS_DIR_HEADER || len > SILLICONFS_BLOCK_SIZE-off)
+				return -EIO;
+			if (get_le32(scan + off) != 0) entries++;
+			off += len;
+		}
+		pos += SILLICONFS_BLOCK_SIZE;
+	}
+	if (entries > 2) return -ENOTEMPTY;
+	return 0;
+}
+
 int
 sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
 	bool remove_directory)
@@ -238,24 +262,9 @@ sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
 	error = sfs_read_inode(fs, child_number, &child);
 	if (error != 0) return error;
 	if (remove_directory) {
-		uint64_t pos = 0;
-		unsigned int entries = 0;
-		uint8_t scan[SILLICONFS_BLOCK_SIZE];
-		while (pos < child.size) {
-			uint32_t physical;
-			error = sfs_read_logical_block(fs, &child,
-			    (uint32_t)(pos / SILLICONFS_BLOCK_SIZE), scan, &physical);
-			if (error != 0 || physical == 0) return -EIO;
-			for (uint32_t off = 0; off < SILLICONFS_BLOCK_SIZE;) {
-				uint16_t len = get_le16(scan + off + 4);
-				if (len < SFS_DIR_HEADER || len > SILLICONFS_BLOCK_SIZE-off)
-					return -EIO;
-				if (get_le32(scan + off) != 0) entries++;
-				off += len;
-			}
-			pos += SILLICONFS_BLOCK_SIZE;
-		}
-		if (entries > 2) return -ENOTEMPTY;
+		error = check_empty_directory(fs, &child);
+		if (error)
+			return error;
 	}
 	// a zero inode marks a reusable directory record while preserving layout
 	error = sfs_read_block(fs, entry_physical, block);
@@ -368,6 +377,11 @@ append_directory_entry(struct silliconfs *filesystem, uint32_t parent_number,
 
 			if (old_length < minimal || old_length > SILLICONFS_BLOCK_SIZE - offset)
 				return -EIO;
+			if (!get_le32(record) && old_length >= needed) {
+				write_dir_record(record, child_number, old_length,
+				    name, (uint8_t)name_length, type);
+				return sfs_write_block(filesystem, physical, block);
+			}
 			if (old_length - minimal >= needed) {
 				uint16_t new_length = old_length - minimal;
 
