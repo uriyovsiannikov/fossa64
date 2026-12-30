@@ -145,6 +145,7 @@ int sfs_free_block(struct silliconfs *filesystem, uint32_t block);
 int sfs_allocate_inode(struct silliconfs *filesystem, uint32_t *result);
 int sfs_free_inode(struct silliconfs *filesystem, uint32_t number);
 int sfs_validate_allocated_block(struct silliconfs *filesystem, uint32_t block);
+int sfs_release_tree(struct silliconfs *fs, uint32_t block, unsigned int depth);
 int sfs_release_inode_storage(struct silliconfs *filesystem, uint32_t number);
 
 // sfs_validate.c

@@ -154,22 +154,28 @@ sfs_validate_allocated_block(struct silliconfs *filesystem, uint32_t block)
 	return 0;
 }
 
-// free every data block referenced by a table and the table itself
-static int
-release_indirect_table(struct silliconfs *filesystem, uint32_t table_block)
+// Depth 0 is a data block, 1 and 2 are indirect tables.
+int
+sfs_release_tree(struct silliconfs *fs, uint32_t block, unsigned int depth)
 {
-	uint8_t table[SILLICONFS_BLOCK_SIZE];
-	int error = sfs_read_block(filesystem, table_block, table);
+	if (block == 0)
+		return 0;
+	if (depth != 0) {
+		uint8_t table[SILLICONFS_BLOCK_SIZE];
+		int error = sfs_read_block(fs, block, table);
 
-	if (error != 0)
-		return error;
-	for (unsigned int i = 0; i < SFS_INDIRECT_COUNT; i++) {
-		uint32_t block = get_le32(table + i * 4);
-
-		if (block != 0 && (error = sfs_free_block(filesystem, block)) != 0)
+		if (error != 0)
 			return error;
+		for (unsigned int i = 0; i < SFS_INDIRECT_COUNT; i++) {
+			uint32_t child = get_le32(table + i * 4);
+			if (child == 0)
+				continue;
+			error = sfs_release_tree(fs, child, depth - 1);
+			if (error != 0)
+				return error;
+		}
 	}
-	return sfs_free_block(filesystem, table_block);
+	return sfs_free_block(fs, block);
 }
 
 int
@@ -177,30 +183,18 @@ sfs_release_inode_storage(struct silliconfs *filesystem, uint32_t number)
 {
 	struct sfs_inode inode;
 	int error = sfs_read_inode(filesystem, number, &inode);
-	if (error != 0) return error;
-	for (unsigned int i = 0; i < SFS_DIRECT; i++)
-		if (inode.direct[i] != 0 &&
-		    (error = sfs_free_block(filesystem, inode.direct[i])) != 0)
-			return error;
-	if (inode.indirect != 0 &&
-	    (error = release_indirect_table(filesystem, inode.indirect)) != 0)
+
+	if (error != 0)
 		return error;
-	if (inode.double_indirect != 0) {
-		uint8_t double_indirect[SILLICONFS_BLOCK_SIZE];
-
-		error = sfs_read_block(filesystem, inode.double_indirect,
-		    double_indirect);
-		if (error != 0) return error;
-		for (unsigned int i = 0; i < SFS_INDIRECT_COUNT; i++) {
-			uint32_t table = get_le32(double_indirect + i * 4);
-
-			if (table == 0)
-				continue;
-			error = release_indirect_table(filesystem, table);
-			if (error != 0) return error;
-		}
-		if ((error = sfs_free_block(filesystem, inode.double_indirect)) != 0)
+	for (unsigned int i = 0; i < SFS_DIRECT; i++) {
+		error = sfs_release_tree(filesystem, inode.direct[i], 0);
+		if (error != 0)
 			return error;
 	}
+	error = sfs_release_tree(filesystem, inode.indirect, 1);
+	if (error == 0)
+		error = sfs_release_tree(filesystem, inode.double_indirect, 2);
+	if (error != 0)
+		return error;
 	return sfs_free_inode(filesystem, number);
 }
