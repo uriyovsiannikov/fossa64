@@ -497,6 +497,58 @@ drive_ap(void *arg)
 	return NULL;
 }
 
+static unsigned balance_steps;
+
+static void
+check_cpu(void *arg)
+{
+	assert(smp_current_cpu()->logical_id == (uintptr_t)arg);
+	balance_steps++;
+}
+
+static void
+mobile_worker(void *arg)
+{
+	struct mtx *lock = arg;
+	struct thread *self = thread_current();
+	volatile unsigned cookie = 12345;
+	assert(secondary && mtx_lock(lock));
+	thread_yield();
+	assert(secondary && mtx_unlock(lock));
+	thread_yield();
+	assert(!secondary && thread_current() == self && cookie == 12345);
+	balance_steps++;
+}
+
+static void
+balance(void)
+{
+	struct mtx lock = MTX_NAMED("test.balance");
+	assert(thread_create_unbound(mobile_worker, &lock, THREAD_PRIO_NORMAL));
+	assert(thread_create_unbound(check_cpu, NULL, THREAD_PRIO_NORMAL));
+	thread_yield();
+	thread_yield();
+	assert(balance_steps == 1 && !scheduler_has_work());
+	secondary = true;
+	scheduler_idle();
+	secondary = false;
+	assert(thread_create_prio(1, check_cpu, (void *)1, THREAD_PRIO_LOW));
+	assert(!scheduler_has_work()); // The only movable worker owns a mutex.
+	secondary = true;
+	scheduler_idle();
+	secondary = false;
+	assert(scheduler_has_work());
+	thread_yield();
+	thread_yield();
+	assert(balance_steps == 2 && !scheduler_has_work());
+	secondary = true;
+	scheduler_idle();
+	scheduler_idle();
+	assert(balance_steps == 3 && !scheduler_has_work());
+	secondary = false;
+	puts("scheduler: balanced placement, lock pinning and stack migration passed");
+}
+
 static void
 scheduling(void)
 {
@@ -603,6 +655,9 @@ scheduling(void)
 	thread_yield();
 	assert(allocated);
 	thread_yield();
+	kheap_trim();
+	assert(!pages);
+	balance();
 	kheap_trim();
 	assert(!pages);
 	puts("scheduler: early wake, FIFO, broadcast, remote dispatch and M_WAITOK passed");
