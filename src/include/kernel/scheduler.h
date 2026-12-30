@@ -45,6 +45,10 @@ bool thread_create_on_cpu(size_t logical_id, thread_entry entry,
 // kernel threads are cooperative and yield explicitly or when they return.
 // AP entries must not change VMM mappings outside the kernel heap range
 void thread_yield(void);
+// Nestable worker-only sections keep interrupts enabled. Do not sleep
+// or explicitly yield inside one. The final enable honors a deferred tick.
+void thread_preempt_disable(void);
+void thread_preempt_enable(void);
 // Kernel thread context with local interrupts enabled is required to wait.
 bool scheduler_can_yield(void);
 // called by the AP idle loop to run its next cooperative kernel thread

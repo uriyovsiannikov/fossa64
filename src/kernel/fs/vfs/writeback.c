@@ -10,8 +10,8 @@ static struct mtx writeback_lock = MTX_INITIALIZER;
 static struct cv writeback_due = CV_INITIALIZER;
 static uint64_t last_run;
 
-// A cooperative BSP thread shares the mount list with the syscall path.
-// Never retain a mount pointer across a yield.
+// Keep the shared mount traversal atomic with respect to BSP syscalls.
+// Device interrupts must still run during writeback.
 static void
 writeback_worker(void *argument)
 {
@@ -26,7 +26,9 @@ writeback_worker(void *argument)
 		pending = false;
 		if (!mtx_unlock(&writeback_lock))
 			kernel_halt();
+		thread_preempt_disable();
 		vfs_writeback_all();
+		thread_preempt_enable();
 	}
 }
 

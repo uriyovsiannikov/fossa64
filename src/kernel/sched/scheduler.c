@@ -362,6 +362,36 @@ thread_current(void)
 	return cpu ? cpu->current : NULL;
 }
 
+void
+thread_preempt_disable(void)
+{
+	uint64_t flags = interrupt_state_disable();
+	struct thread *self = thread_current();
+	if (!self || !self->owner || self->preempt_depth == UINT32_MAX) {
+		klog("panic: invalid kernel preemption guard\n");
+		kernel_halt();
+	}
+	self->preempt_depth++;
+	interrupt_state_restore(flags);
+}
+
+void
+thread_preempt_enable(void)
+{
+	uint64_t flags = interrupt_state_disable();
+	struct thread *self = thread_current();
+	if (!self || !self->preempt_depth || !(flags & SPINLOCK_IRQ_ENABLED)) {
+		klog("panic: unbalanced kernel preemption guard\n");
+		kernel_halt();
+	}
+	bool yield = !--self->preempt_depth && self->reschedule;
+	if (yield)
+		self->reschedule = false;
+	interrupt_state_restore(flags);
+	if (yield)
+		thread_yield();
+}
+
 bool
 thread_can_sleep(void)
 {
@@ -369,7 +399,7 @@ thread_can_sleep(void)
 		return false;
 	struct scheduler_cpu *cpu = scheduler_cpu_current();
 	// The boot thread must always remain available for idle and dispatch.
-	return cpu->current != &boot_threads[cpu->logical_id];
+	return cpu->current != &boot_threads[cpu->logical_id] && !cpu->current->preempt_depth;
 }
 
 uint64_t
@@ -470,8 +500,8 @@ thread_yield(void)
 	if (!initialized || cpu == NULL)
 		return;
 	flags = interrupt_state_disable();
-	if ((flags & (1ULL << 9)) == 0) {
-		klog("panic: thread_yield with interrupts disabled\n");
+	if (!(flags & SPINLOCK_IRQ_ENABLED) || cpu->current->preempt_depth) {
+		klog("panic: thread_yield with scheduling disabled\n");
 		kernel_halt();
 	}
 	reap_dead_threads();
@@ -510,8 +540,8 @@ thread_exit(void)
 		klog("panic: bootstrap thread exited\n");
 		kernel_halt();
 	}
-	if (finished->locks_held) {
-		klog("panic: kernel thread exited holding sleepable locks\n");
+	if (finished->locks_held || finished->preempt_depth) {
+		klog("panic: kernel thread exited holding locks or preemption guards\n");
 		kernel_halt();
 	}
 	thread_remove(finished);
