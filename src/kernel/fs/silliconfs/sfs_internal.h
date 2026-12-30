@@ -129,6 +129,7 @@ put_le64(uint8_t *bytes, uint64_t value)
 }
 
 // sfs_disk.c
+uint32_t sfs_crc32(const uint8_t *bytes, size_t length);
 int sfs_barrier(struct silliconfs *fs);
 
 // sfs_cache.c

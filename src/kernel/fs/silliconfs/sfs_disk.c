@@ -1,14 +1,14 @@
 #include "sfs_internal.h"
 
-static uint32_t
-crc32_block(const uint8_t *bytes, size_t length)
+uint32_t
+sfs_crc32(const uint8_t *bytes, size_t length)
 {
 	uint32_t crc = UINT32_MAX;
 	size_t i;
 	unsigned int bit;
 
 	for (i = 0; i < length; i++) {
-		uint8_t value = (i >= 72 && i < 76) ? 0 : bytes[i];
+		uint8_t value = bytes[i];
 
 		crc ^= value;
 		for (bit = 0; bit < 8; bit++)
@@ -50,6 +50,8 @@ sfs_load_superblock(struct silliconfs *filesystem)
 	error = sfs_read_block(filesystem, 0, block);
 	if (error != 0)
 		return error;
+	uint32_t checksum = get_le32(bytes + 72);
+	put_le32(block + 72, 0);
 	version = get_le16(bytes + 8);
 	if (memcmp(bytes, "SILFS1\0\0", 8) != 0 || version == 0 ||
 	    version > SFS_VERSION ||
@@ -58,7 +60,7 @@ sfs_load_superblock(struct silliconfs *filesystem)
 	    get_le32(bytes + 20) != 0 || get_le32(bytes + 24) != 0 ||
 	    get_le32(bytes + 36) != SFS_ROOT_INODE || get_le32(bytes + 68) != 0 ||
 	    !sfs_zero_bytes(bytes + 76, SILLICONFS_BLOCK_SIZE - 76) ||
-	    get_le32(bytes + 72) != crc32_block(bytes, sizeof(block)))
+	    checksum != sfs_crc32(bytes, sizeof(block)))
 		return -EIO;
 	block_count = get_le32(bytes + 28);
 	inode_count = get_le32(bytes + 32);
