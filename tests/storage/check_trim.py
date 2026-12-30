@@ -128,6 +128,11 @@ def check(work, device):
             vm.terminate()
             vm.wait(timeout=5)
     if dma:
+        disk = "ada0" if device == "ahci" else "nvme0n1"
+        row = next(line for line in text.splitlines() if line.startswith(disk + " "))
+        fields = row.split()
+        assert len(fields) == 11 and 0 <= float(fields[6]) <= 100, row
+        print(f"{device}: {row}", flush=True)
         check_dma(image, trace, device)
         run(build / "fsck_silliconfs", "-n", image)
         return
@@ -166,7 +171,9 @@ with tempfile.TemporaryDirectory() as temp:
         "boot/limine-uefi-cd.bin", "-efi-boot-part", "--efi-boot-image",
         "--protective-msdos-label", iso, "-o", work / "boot.iso")
     if dma:
-        run(*compiler, "tests/storage/dma_probe.c")
+        run(*compiler[:-2], "-Dmain=iostat_main", "-c", "src/user/coreutils/iostat.c",
+            "-o", work / "iostat.o")
+        run(*compiler, "tests/storage/dma_probe.c", work / "iostat.o")
         for device in ["512", "4096", "512-mdts1", "ahci"]:
             check(work, device)
     elif writeback:

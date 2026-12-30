@@ -3,6 +3,17 @@
 #include <unistd.h>
 #include <sys/sysctl.h>
 
+int iostat_main(int argc, char **argv);
+
+static int
+disk_snapshot(struct os_diskstats *d)
+{
+	size_t size = sizeof *d;
+	return sysctlbyname("hw.diskstats", d, &size, NULL, 0) ||
+	    size != sizeof *d || d->version != OS_DISKSTATS_VERSION ||
+	    d->busy_ns > d->uptime_ns || d->active;
+}
+
 static int
 snapshot(struct os_vmstat *s)
 {
@@ -17,7 +28,8 @@ main(void)
 {
 	unsigned char buf[4096];
 	struct os_vmstat before, flushed, after;
-	if (snapshot(&before))
+	struct os_diskstats start, end;
+	if (disk_snapshot(&start) || snapshot(&before))
 		return 7;
 	int fd = open("/dma-test", O_RDWR | O_CREAT | O_EXCL, 0600);
 	if (fd < 0)
@@ -46,6 +58,16 @@ main(void)
 		return 9;
 	if (close(fd))
 		return 6;
+	if (disk_snapshot(&end) || end.busy_ns <= start.busy_ns ||
+	    end.read_ns <= start.read_ns || end.write_ns <= start.write_ns ||
+	    end.errors != start.errors || end.reads - start.reads != after.reads - before.reads ||
+	    end.writes - start.writes != after.writes - before.writes ||
+	    end.read_bytes - start.read_bytes != after.read_bytes - before.read_bytes ||
+	    end.written_bytes - start.written_bytes != after.written_bytes - before.written_bytes)
+		return 10;
+	char *args[] = { "iostat", "-x", end.name, NULL };
+	if (iostat_main(3, args))
+		return 11;
 	puts("DMA_PASS");
 	return 0;
 }
