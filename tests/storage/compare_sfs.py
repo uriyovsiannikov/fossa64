@@ -75,7 +75,7 @@ def main():
                     print(backend, i + 1, rev[:8], file=sys.stderr, flush=True)
                     rows = run(work / rev, backend, i + 1)
                     for row in csv.reader(rows.splitlines()):
-                        writer.writerow([rev[:8], backend, i + 1, *row, *([""] * (8 - len(row)))])
+                        writer.writerow([rev[:8], backend, i + 1, *row, *([""] * (9 - len(row)))])
                     sys.stdout.flush()
 
 
