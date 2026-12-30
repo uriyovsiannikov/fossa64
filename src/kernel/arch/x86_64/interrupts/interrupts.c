@@ -28,6 +28,35 @@ struct table_pointer {
 	uint64_t base;
 } __attribute__((packed));
 
+// Interrupt gates enter with IRQs masked. Each CPU writes its own row.
+// NMI and spurious vectors never touch the counters.
+static struct interrupt_row {
+	_Alignas(64) struct interrupt_stats events;
+} rows[SMP_MAX_CPUS];
+
+static void
+count_event(uint64_t vector)
+{
+	const struct smp_cpu *cpu = smp_current_cpu();
+	struct interrupt_stats *s = &rows[cpu ? cpu->logical_id : 0].events;
+	uint64_t *field = vector == USER_SYSCALL_VECTOR ? &s->syscalls :
+	    vector == 14 ? &s->faults : &s->interrupts;
+	__atomic_store_n(field, __atomic_load_n(field, __ATOMIC_RELAXED) + 1,
+	    __ATOMIC_RELAXED);
+}
+
+void
+interrupt_snapshot(struct interrupt_stats *out)
+{
+	*out = (struct interrupt_stats){0};
+	for (size_t i = 0; i < SMP_MAX_CPUS; i++) {
+		const struct interrupt_stats *s = &rows[i].events;
+		out->interrupts += __atomic_load_n(&s->interrupts, __ATOMIC_RELAXED);
+		out->syscalls += __atomic_load_n(&s->syscalls, __ATOMIC_RELAXED);
+		out->faults += __atomic_load_n(&s->faults, __ATOMIC_RELAXED);
+	}
+}
+
 static struct idt_gate idt[IDT_ENTRIES];
 static interrupt_handler handlers[IDT_ENTRIES];
 extern void *isr_stub_table[IDT_ENTRIES];
@@ -129,6 +158,8 @@ interrupt_dispatch(struct interrupt_frame *frame)
 		klog("panic: missing interrupt frame\n");
 		kernel_halt();
 	}
+	if (frame->vector == 14 || (frame->vector >= 32 && frame->vector < 255))
+		count_event(frame->vector);
 	if (frame->vector < IDT_ENTRIES)
 		handler = __atomic_load_n(&handlers[frame->vector], __ATOMIC_ACQUIRE);
 	if (frame->vector == 2 && handler != NULL) {

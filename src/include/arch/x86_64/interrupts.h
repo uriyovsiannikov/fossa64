@@ -32,6 +32,10 @@ struct interrupt_frame {
 typedef struct interrupt_frame *(*interrupt_handler)(
 	struct interrupt_frame *frame);
 
+struct interrupt_stats {
+	uint64_t interrupts, syscalls, faults;
+};
+void interrupt_snapshot(struct interrupt_stats *out);
 void idt_init(void);
 void idt_load(void);
 bool interrupt_register_handler(uint8_t vector, interrupt_handler handler);
