@@ -54,7 +54,7 @@ struct controller {
 	struct block_device disk;
 	uint8_t *page;
 	uint16_t cid;
-	bool failed;
+	bool failed, deallocate;
 };
 
 static struct controller controllers[MAX_CONTROLLERS];
@@ -142,6 +142,8 @@ identify(struct controller *c)
 	struct block_device *disk = &c->disk;
 	if (submit(c, 0, (struct command){ .op = 6, .cdw10 = 1 }, true))
 		return false;
+	// Identify Controller, ONCS bit 2 advertises Dataset Management.
+	c->deallocate = (c->page[520] & 4U) != 0;
 	identify_text(disk->ident, c->page + 4, 20);
 	identify_text(disk->model, c->page + 24, 40);
 	if (submit(c, 0, (struct command){ .op = 6, .nsid = NSID }, true))
@@ -246,7 +248,28 @@ nvme_flush(struct block_device *d)
 	return error;
 }
 
+static int
+nvme_discard(struct block_device *disk, uint64_t first, uint32_t count)
+{
+	struct controller *c = disk->context;
+	if (!c->deallocate)
+		return -EOPNOTSUPP;
+	uint64_t flags = spinlock_lock_irqsave(&c->lock);
+	int error = -EIO;
+	if (!c->failed) {
+		// One little-endian range, with a sector count (not zero based).
+		memset(c->page, 0, PAGE);
+		memcpy(c->page + 4, &count, sizeof(count));
+		memcpy(c->page + 8, &first, sizeof(first));
+		error = submit(c, 1, (struct command){
+		    .op = 0x09, .nsid = NSID, .cdw10 = 0, .cdw11 = 4 }, true);
+	}
+	spinlock_unlock_irqrestore(&c->lock, flags);
+	return error;
+}
+
 static const struct block_device_operations ops = {
+	.discard = nvme_discard,
 	.read = nvme_read, .write = nvme_write, .flush = nvme_flush
 };
 
