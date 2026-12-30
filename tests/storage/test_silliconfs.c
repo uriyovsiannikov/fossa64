@@ -382,6 +382,35 @@ test_cache_pressure(void)
 	alloc_limit = SIZE_MAX;
 }
 
+static void
+test_directory_cursor(void)
+{
+	memcpy(disk, clean, sizeof(disk));
+	struct vnode *root = mount_image();
+	struct vfs_dir_cursor first = { 0 }, second = { 0 };
+	struct vfs_dirent e;
+	const struct vnode_operations *ops = root->operations;
+	vnode_put(create(root, "a"));
+	vnode_put(create(root, "b"));
+	vnode_put(create(root, "c"));
+	for (uint64_t i = 0; i < 4; i++) {
+		uint64_t previous = first.offset;
+		assert(ops->readdir_cursor(root, i, &e, &first) == 1);
+		assert(first.index == i && (!i || first.offset > previous));
+	}
+	assert(!strcmp(e.name, "b"));
+	assert(ops->readdir_cursor(root, 1, &e, &second) == 1 && !strcmp(e.name, ".."));
+	assert(ops->readdir_cursor(root, 3, &e, &first) == 1 && !strcmp(e.name, "b"));
+	assert(ops->remove(root, "a", 1, false) == 0);
+	assert(ops->readdir_cursor(root, 3, &e, &first) == 1 && !strcmp(e.name, "c"));
+	assert(ops->readdir_cursor(root, 4, &e, &first) == 0);
+	assert(ops->readdir_cursor(root, 0, &e, &first) == 1 && !strcmp(e.name, "."));
+	assert(ops->rename_file(root, "b", 1, "c", 1) == 0);
+	assert(ops->readdir_cursor(root, 2, &e, &second) == 1 && !strcmp(e.name, "c"));
+	assert(ops->readdir_cursor(root, 3, &e, &second) == 0);
+	vnode_put(root);
+}
+
 int
 main(void)
 {
@@ -396,6 +425,7 @@ main(void)
 	test_next_fit();
 	test_cache();
 	test_cache_pressure();
+	test_directory_cursor();
 	puts("SilliconFS tests passed");
 	return 0;
 }
