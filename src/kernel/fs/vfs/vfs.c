@@ -1258,3 +1258,39 @@ vfs_open(const char *path, uint32_t flags, uint32_t mode,
 {
 	return vfs_open_as(path, flags, mode, 0, 0, result);
 }
+
+// Exactly one source is supplied: a regular vnode or a literal symlink target.
+int
+vfs_link_as(struct vnode *directory, const char *path, struct vnode *source,
+	const char *target, uint32_t uid, uint32_t gid)
+{
+	struct vnode *parent = NULL, *existing = NULL;
+	char name[VFS_PATH_MAX];
+	if (!!source == !!target)
+		return -EINVAL;
+	if (source && (source->type != VNODE_REGULAR || (uid && source->uid != uid)))
+		return -EPERM;
+	if (target && !*target)
+		return -ENOENT;
+	int error = walk(directory, path, uid, gid, false, &existing, NULL, false,
+	    &parent, name);
+	if (!error) {
+		vnode_put(existing);
+		return -EEXIST;
+	}
+	if (!parent)
+		return error;
+	if (!vfs_access(parent, uid, gid, VFS_ACCESS_EXEC | VFS_ACCESS_WRITE))
+		error = -EACCES;
+	else if (source && source->operations != parent->operations)
+		error = -EXDEV;
+	else if (source && parent->operations->link)
+		error = parent->operations->link(parent, name, strlen(name), source);
+	else if (target && parent->operations->symlink)
+		error = parent->operations->symlink(parent, name, strlen(name), target,
+		    uid, parent->mode & 02000U ? parent->gid : gid);
+	else
+		error = -EOPNOTSUPP;
+	vnode_put(parent);
+	return error;
+}

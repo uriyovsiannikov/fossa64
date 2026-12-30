@@ -99,6 +99,7 @@ int vfs_unmount_check(const char *path);
 int vfs_unmount(const char *path);
 int vfs_replace_root(struct vnode *root);
 int vfs_lookup(const char *path, struct vnode **result);
+int vfs_link_as(struct vnode *, const char *, struct vnode *, const char *, uint32_t, uint32_t);
 int vfs_walk_as(struct vnode *, const char *, uint32_t, uint32_t, bool, struct vnode **);
 int vfs_realpath_as(const char *, uint32_t, uint32_t, char *);
 int vfs_lookup_as(const char *path, uint32_t uid, uint32_t gid,
