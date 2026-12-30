@@ -345,17 +345,22 @@ rw_acquire(struct rwlock *rw, bool writer, bool wait)
 		return false;
 	struct sync_queue *q = &rw->queue;
 	uint64_t flags = spinlock_lock_irqsave(&q->guard);
-	if (!q->first && !rw->writer && (!writer || !rw->readers)) {
+	bool available = !q->first && !rw->writer && (!writer || !rw->readers);
+	// A FIFO reader can block behind a queued writer. Both modes
+	// therefore participate in the same lock order graph.
+	if ((!wait && !available) || rw->writer == self ||
+	    !witness_enter(self, &rw->witness, "rw", wait)) {
+		spinlock_unlock_irqrestore(&q->guard, flags);
+		if (!writer)
+			drop_read(self, rw);
+		return false;
+	}
+	if (available) {
 		if (writer)
 			rw->writer = self;
 		else
 			rw->readers++;
 		spinlock_unlock_irqrestore(&q->guard, flags);
-	} else if (!wait || rw->writer == self) {
-		spinlock_unlock_irqrestore(&q->guard, flags);
-		if (!writer)
-			drop_read(self, rw);
-		return false;
 	} else {
 		struct sync_waiter waiter = { .thread = self, .writer = writer };
 		park(q, flags, &waiter);
@@ -386,6 +391,7 @@ rw_release(struct rwlock *rw, bool writer)
 	} else {
 		rw->readers--;
 	}
+	witness_leave(self, &rw->witness);
 	self->locks_held--;
 	// Give the lock to one writer or the entire leading group of readers.
 	if (!rw->readers && q->first) {

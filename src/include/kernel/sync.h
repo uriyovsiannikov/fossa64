@@ -51,9 +51,11 @@ struct rwlock {
 	struct sync_queue queue;
 	struct thread *writer;
 	size_t readers;
+	struct witness_lock witness;
 };
 
 #define RW_INITIALIZER { 0 }
+#define RW_NAMED(label) { .witness = { .name = (label) } }
 
 void rw_init(struct rwlock *rw);
 bool rw_rlock(struct rwlock *rw);
