@@ -305,6 +305,7 @@ sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
 		held_child->unlinked_parent = directory_node;
 	fs->inode_unlinked[child_number] = SFS_RECLAIM;
 	if (fs->inode_vnodes[child_number] == NULL) {
+		sfs_forget_index(fs, child_number);
 		fs->inode_unlinked[child_number] = 0;
 		return sfs_release_inode_storage(fs, child_number);
 	}
@@ -338,9 +339,7 @@ sfs_lookup(struct vnode *directory_node, const char *name, size_t name_length,
 		return error;
 	if (directory.size > SILLICONFS_BLOCK_SIZE)
 		error = sfs_index_lookup(node, &directory, name, name_length, &number);
-	else
-		error = -ENOMEM;
-	if (error == -ENOMEM)
+	if (directory.size <= SILLICONFS_BLOCK_SIZE || error == -ENOMEM)
 		error = find_directory_entry(node->filesystem, &directory, name,
 		    name_length, &number, &type);
 	if (error != 0)
