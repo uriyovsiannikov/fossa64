@@ -61,7 +61,7 @@ void thread_preempt_enable(void);
 bool scheduler_can_yield(void);
 // called by the AP idle loop to run its next runnable kernel thread
 void scheduler_idle(void);
-// CPU local idle loop check, including deferred thread cleanup
+// Idle check includes deferred cleanup and may pull one unbound worker.
 bool scheduler_has_work(void);
 
 #endif

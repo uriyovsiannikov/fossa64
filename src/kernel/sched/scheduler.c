@@ -35,6 +35,8 @@ static struct scheduler_cpu scheduler_cpus[SMP_MAX_CPUS];
 static struct sched_process kernel_processes[SMP_MAX_CPUS];
 static struct scheduler_cpu *fallback_cpu;
 static bool initialized;
+static unsigned unbound_workers;
+static bool pull_work(struct scheduler_cpu *dst);
 static volatile uint32_t secondary_init_failed;
 static volatile uint32_t secondary_started;
 
@@ -209,6 +211,8 @@ scheduler_has_work(void)
 	uint64_t locked = spinlock_lock_irqsave(&cpu->lock);
 	pending = cpu->runnable != 0 || cpu->dead_threads != NULL;
 	spinlock_unlock_irqrestore(&cpu->lock, locked);
+	if (!pending && __atomic_load_n(&unbound_workers, __ATOMIC_RELAXED))
+		pending = pull_work(cpu);
 	interrupt_state_restore(flags);
 	return pending;
 }
@@ -325,6 +329,55 @@ online_queue(size_t id)
 	return __atomic_load_n(&cpu->scheduler_context, __ATOMIC_ACQUIRE);
 }
 
+// Both queues locked. A wakeup can enqueue a worker before its old
+// stack has been saved. Acquire running before inspecting worker state.
+static bool
+move_ready(struct scheduler_cpu *dst, struct scheduler_cpu *src)
+{
+	if (dst->runnable || src->runnable < 2)
+		return false;
+	for (int p = THREAD_PRIO_COUNT - 1; p >= 0; p--) {
+		for (struct thread *t = src->ready[p].head; t; t = t->next) {
+			if (!t->unbound || __atomic_load_n(&t->running, __ATOMIC_ACQUIRE)
+			    || t->locks_held || t->preempt_depth)
+				continue;
+			uint64_t age = src->dispatches - t->queued_at;
+			ready_remove(src, t);
+			t->process->thread_count--;
+			t->owner = dst;
+			t->process = &kernel_processes[dst->logical_id];
+			t->process->thread_count++;
+			thread_enqueue(dst, t);
+			t->queued_at = dst->dispatches - age;
+			return true;
+		}
+	}
+	return false;
+}
+
+// IRQs masked. Load hints may be stale. Recheck under both queue locks,
+// always acquired in logical CPU order, even for simultaneous pulls.
+static bool
+pull_work(struct scheduler_cpu *dst)
+{
+	for (size_t id = 0; id < smp_discovered_count(); id++) {
+		struct scheduler_cpu *src = online_queue(id);
+		if (!src || src == dst ||
+		    __atomic_load_n(&src->runnable, __ATOMIC_RELAXED) < 2)
+			continue;
+		struct scheduler_cpu *first = id < dst->logical_id ? src : dst;
+		struct scheduler_cpu *last = first == src ? dst : src;
+		uint64_t f = spinlock_lock_irqsave(&first->lock);
+		uint64_t g = spinlock_lock_irqsave(&last->lock);
+		bool moved = move_ready(dst, src);
+		spinlock_unlock_irqrestore(&last->lock, g);
+		spinlock_unlock_irqrestore(&first->lock, f);
+		if (moved)
+			return true;
+	}
+	return false;
+}
+
 static bool
 create_worker(size_t logical_id, thread_entry entry, void *argument,
     enum thread_priority priority, bool unbound)
@@ -377,6 +430,8 @@ create_worker(size_t logical_id, thread_entry entry, void *argument,
 	initial_stack[6] = (uintptr_t)thread_bootstrap;
 	thread->saved_stack = initial_stack;
 	flags = spinlock_lock_irqsave(&scheduler->lock);
+	if (unbound)
+		__atomic_add_fetch(&unbound_workers, 1, __ATOMIC_RELAXED);
 	thread_enqueue(scheduler, thread);
 	process->thread_count++;
 	remote = scheduler_cpu_current() != scheduler;
@@ -428,6 +483,8 @@ thread_remove(struct thread *thread)
 		klog("panic: invalid process thread count\n");
 		kernel_halt();
 	}
+	if (thread->unbound)
+		__atomic_sub_fetch(&unbound_workers, 1, __ATOMIC_RELAXED);
 	thread->process->thread_count--;
 }
 
