@@ -78,6 +78,61 @@ conditions(void)
 	puts("sync: signal, broadcast and mutex reacquisition passed");
 }
 
+static struct rwlock rw = RW_INITIALIZER;
+static unsigned phase, readers;
+
+static void
+reader(void *arg)
+{
+	unsigned expected = (uintptr_t)arg;
+	assert(!rw_runlock(&rw) && !rw_wunlock(&rw));
+	assert(rw_rlock(&rw) && rw_rowned(&rw));
+	assert(!rw_rlock(&rw) && !rw_wlock(&rw) && !rw_wowned(&rw));
+	assert(phase == expected);
+	readers++;
+	thread_yield();
+	assert(phase == expected && readers == 2);
+	assert(rw_runlock(&rw) && !rw_runlock(&rw));
+}
+
+static void
+writer(void *arg)
+{
+	unsigned expected = (uintptr_t)arg;
+	assert(!rw_try_wlock(&rw) && !rw_runlock(&rw));
+	assert(rw_wlock(&rw) && rw_wowned(&rw));
+	assert(!rw_wlock(&rw) && !rw_rlock(&rw) && !rw_runlock(&rw));
+	assert(readers == 2 && phase == expected);
+	readers = 0;
+	phase++;
+	assert(rw_wunlock(&rw) && !rw_wunlock(&rw));
+}
+
+static void
+reader_writer(void)
+{
+	assert(rw_try_rlock(&rw));
+	for (uintptr_t n = 0; n < 2; n++) {
+		assert(thread_create_on_cpu(0, reader, (void *)n));
+		assert(thread_create_on_cpu(0, reader, (void *)n));
+		assert(thread_create_on_cpu(0, writer, (void *)n));
+	}
+	thread_yield();
+	assert(readers == 2 && !phase && rw_runlock(&rw));
+	assert(!rw_try_rlock(&rw));
+	drain();
+	assert(phase == 2 && !readers && rw_try_wlock(&rw));
+	assert(!rw_try_rlock(&rw) && rw_wunlock(&rw));
+	struct rwlock nested[10];
+	for (unsigned n = 0; n < 10; n++) {
+		rw_init(&nested[n]);
+		assert(rw_try_rlock(&nested[n]));
+	}
+	for (unsigned n = 0; n < 10; n++)
+		assert(rw_runlock(&nested[(n * 7) % 10]));
+	puts("sync: shared reader batches, ordered writers and nested ownership passed");
+}
+
 void
 test_sync(void)
 {
@@ -91,4 +146,5 @@ test_sync(void)
 	assert(order == 3 && mtx_trylock(&mutex) && mtx_unlock(&mutex));
 	puts("sync: mutex ownership and FIFO handoff passed");
 	conditions();
+	reader_writer();
 }
