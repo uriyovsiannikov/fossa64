@@ -2914,6 +2914,51 @@ static int spawn_check(void)
  return 0;
 }
 
+static unsigned long priority_work(struct timespec start)
+{
+ struct timespec now;
+ unsigned long batches=0;
+ volatile unsigned v=1;
+ do {
+  if(clock_gettime(CLOCK_MONOTONIC,&now)) return 0;
+  long elapsed=(now.tv_sec-start.tv_sec)*1000000000L+now.tv_nsec-start.tv_nsec;
+  if(elapsed>=1500000000L) break;
+  if(elapsed<300000000L) continue;
+  for(unsigned i=0;i<50000;i++) v=v*1664525u+1013904223u;
+  batches++;
+ } while(1);
+ return batches;
+}
+
+static int priority_contention(void)
+{
+ int cpus=0,fd[2],status;
+ size_t size=sizeof cpus;
+ CHECK(!sysctlbyname("hw.ncpu",&cpus,&size,NULL,0));
+ if(cpus!=1) return 0;
+ CHECK(!pipe(fd));
+ struct timespec start;
+ CHECK(!clock_gettime(CLOCK_MONOTONIC,&start));
+ pid_t child=fork();
+ CHECK(child>=0);
+ if(!child) {
+  close(fd[0]);
+  if(setpriority(PRIO_PROCESS,0,19)) _exit(108);
+  unsigned long low=priority_work(start);
+  _exit(write(fd[1],&low,sizeof low)==sizeof low ? 0 : 109);
+ }
+ close(fd[1]);
+ CHECK(!setpriority(PRIO_PROCESS,0,-20));
+ unsigned long high=priority_work(start),low;
+ CHECK(!setpriority(PRIO_PROCESS,0,0));
+ CHECK(read(fd[0],&low,sizeof low)==sizeof low);
+ close(fd[0]);
+ CHECK(waitpid(child,&status,0)==child && status==0);
+ printf("PRIORITY_CPU nice=-20 batches=%lu nice=19 batches=%lu\n",high,low);
+ CHECK(high>low && low>0);
+ return 0;
+}
+
 static int priority_check(void)
 {
  pid_t parent=getpid();
@@ -2954,6 +2999,7 @@ static int priority_check(void)
  }
  CHECK(waitpid(child,&status,0)==child && status==0);
  CHECK(getpriority(PRIO_PROCESS,0)==5 && !setpriority(PRIO_PROCESS,0,0));
+ CHECK(priority_contention()==0);
  puts("PRIORITY_OK");
  return 0;
 }
