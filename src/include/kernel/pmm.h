@@ -29,5 +29,9 @@ uint64_t pmm_total_pages(void);
 // full usable frames, excluding reserved memory and physical address holes
 uint64_t pmm_usable_pages(void);
 uint64_t pmm_free_pages(void);
+struct pmm_page_stats {
+	uint64_t usable, free, allocated_total, freed_total;
+};
+void pmm_page_snapshot(struct pmm_page_stats *out);
 
 #endif

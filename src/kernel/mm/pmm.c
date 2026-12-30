@@ -16,6 +16,7 @@ struct pmm_state {
 	uint64_t frame_count;
 	uint64_t free_count;
 	uint64_t usable_count;
+	uint64_t allocated_total, freed_total;
 	uint64_t search_hint;
 	struct pmm_metadata_range metadata[2];
 	uint64_t code[PMM_CODE_FRAME_MAX];
@@ -240,6 +241,7 @@ pmm_alloc_page_locked(uint64_t *physical_address)
 			continue;
 		bit_set(pmm.used, frame);
 		pmm.free_count--;
+		pmm.allocated_total++;
 		pmm.search_hint = frame + 1;
 		if (pmm.search_hint == pmm.frame_count)
 			pmm.search_hint = 0;
@@ -273,6 +275,7 @@ pmm_free_page_locked(uint64_t physical_address)
 		return false;
 	bit_clear(pmm.used, frame);
 	pmm.free_count++;
+	pmm.freed_total++;
 	if (frame < pmm.search_hint)
 		pmm.search_hint = frame;
 	return true;
@@ -450,6 +453,7 @@ pmm_alloc_contiguous_locked(size_t page_count, size_t alignment_pages,
 	for (uint64_t i = 0; i < count; i++)
 		bit_set(pmm.used, found + i);
 	pmm.free_count -= count;
+	pmm.allocated_total += count;
 	pmm.search_hint = found + count;
 	if (pmm.search_hint >= pmm.frame_count)
 		pmm.search_hint = 0;
@@ -495,6 +499,7 @@ pmm_free_contiguous_locked(uint64_t physical_address, size_t page_count)
 	for (i = 0; i < count; i++)
 		bit_clear(pmm.used, first + i);
 	pmm.free_count += count;
+	pmm.freed_total += count;
 	if (first < pmm.search_hint)
 		pmm.search_hint = first;
 	return true;
@@ -528,6 +533,17 @@ pmm_usable_pages(void)
 	uint64_t result = pmm.initialized ? pmm.usable_count : 0;
 	spinlock_unlock_irqrestore(&pmm_lock, flags);
 	return result;
+}
+
+void
+pmm_page_snapshot(struct pmm_page_stats *out)
+{
+	uint64_t flags = spinlock_lock_irqsave(&pmm_lock);
+	*out = (struct pmm_page_stats){
+		.usable = pmm.usable_count, .free = pmm.free_count,
+		.allocated_total = pmm.allocated_total, .freed_total = pmm.freed_total
+	};
+	spinlock_unlock_irqrestore(&pmm_lock, flags);
 }
 
 uint64_t
