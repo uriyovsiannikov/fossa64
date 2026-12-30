@@ -105,3 +105,57 @@ mtx_unlock(struct mtx *m)
 	spinlock_unlock_irqrestore(&q->guard, flags);
 	return true;
 }
+
+void
+cv_init(struct cv *cv)
+{
+	*cv = (struct cv)CV_INITIALIZER;
+}
+
+bool
+cv_wait(struct cv *cv, struct mtx *m)
+{
+	if (!thread_can_sleep())
+		return false;
+	struct sync_waiter waiter = { .thread = thread_current() };
+	struct sync_queue *q = &cv->queue;
+	uint64_t flags = spinlock_lock_irqsave(&q->guard);
+	// A signal cannot pass the queue guard between unlock and enqueue.
+	if ((cv->mutex && cv->mutex != m) || !mtx_unlock(m)) {
+		spinlock_unlock_irqrestore(&q->guard, flags);
+		return false;
+	}
+	cv->mutex = m;
+	park(q, flags, &waiter);
+	return mtx_lock(m);
+}
+
+static size_t
+cv_wake(struct cv *cv, bool all)
+{
+	struct sync_queue *q = &cv->queue;
+	uint64_t flags = spinlock_lock_irqsave(&q->guard);
+	size_t count = 0;
+	while (q->first) {
+		resume_first(q);
+		count++;
+		if (!all)
+			break;
+	}
+	if (!q->first)
+		cv->mutex = NULL;
+	spinlock_unlock_irqrestore(&q->guard, flags);
+	return count;
+}
+
+bool
+cv_signal(struct cv *cv)
+{
+	return cv_wake(cv, false) != 0;
+}
+
+size_t
+cv_broadcast(struct cv *cv)
+{
+	return cv_wake(cv, true);
+}

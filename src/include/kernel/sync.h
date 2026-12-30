@@ -25,4 +25,18 @@ bool mtx_trylock(struct mtx *m);
 bool mtx_owned(struct mtx *m);
 bool mtx_unlock(struct mtx *m);
 
+struct cv {
+	struct sync_queue queue;
+	struct mtx *mutex;
+};
+
+#define CV_INITIALIZER { 0 }
+
+void cv_init(struct cv *cv);
+// Always check the predicate in a loop under the same mutex. A successful
+// wait has reacquired it. A rejected call leaves ownership unchanged.
+bool cv_wait(struct cv *cv, struct mtx *m);
+bool cv_signal(struct cv *cv);
+size_t cv_broadcast(struct cv *cv);
+
 #endif
