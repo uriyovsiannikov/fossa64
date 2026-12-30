@@ -3,6 +3,24 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
+#include "kernel/spinlock.h"
+
+// Zero-initialize and keep alive through the last wakeup. Sample the
+// generation before checking the condition and recheck it after sleeping.
+struct thread;
+struct sleep_channel {
+	struct spinlock lock;
+	struct thread *head, *tail;
+	uint64_t generation;
+};
+
+uint64_t thread_sleep_snapshot(struct sleep_channel *channel);
+bool thread_can_sleep(void);
+// False for invalid contexts. An intervening wakeup returns true immediately.
+bool thread_sleep(struct sleep_channel *channel, uint64_t snapshot);
+size_t thread_wakeup(struct sleep_channel *channel);
+size_t thread_wakeup_one(struct sleep_channel *channel);
 
 typedef void (*thread_entry)(void *argument);
 

@@ -20,6 +20,8 @@ struct thread {
 	struct thread *previous;
 	struct thread *next;
 	struct thread *dead_next;
+	struct thread *sleep_next;
+	struct scheduler_cpu *owner;
 	struct sched_process *process;
 };
 
@@ -264,6 +266,7 @@ thread_create_on_cpu(size_t logical_id, thread_entry entry, void *argument)
 		}
 		return false;
 	}
+	thread->owner = scheduler;
 	thread->entry = entry;
 	thread->argument = argument;
 	thread->dead_next = NULL;
@@ -320,6 +323,102 @@ scheduler_can_yield(void)
 	return (flags & SPINLOCK_IRQ_ENABLED) &&
 	    __atomic_load_n(&initialized, __ATOMIC_ACQUIRE) &&
 	    scheduler_cpu_current() != NULL;
+}
+
+bool
+thread_can_sleep(void)
+{
+	if (!scheduler_can_yield())
+		return false;
+	struct scheduler_cpu *cpu = scheduler_cpu_current();
+	// The boot thread must always remain available for idle and dispatch.
+	return cpu->current != &boot_threads[cpu->logical_id];
+}
+
+uint64_t
+thread_sleep_snapshot(struct sleep_channel *channel)
+{
+	return __atomic_load_n(&channel->generation, __ATOMIC_ACQUIRE);
+}
+
+bool
+thread_sleep(struct sleep_channel *channel, uint64_t snapshot)
+{
+	if (!thread_can_sleep())
+		return false;
+	struct scheduler_cpu *cpu = scheduler_cpu_current();
+	uint64_t flags = spinlock_lock_irqsave(&channel->lock);
+	if (snapshot != thread_sleep_snapshot(channel)) {
+		spinlock_unlock_irqrestore(&channel->lock, flags);
+		return true;
+	}
+	// Always lock channel before run queue. A remote wakeup can publish
+	// this thread immediately, but only this CPU can resume its stack.
+	uint64_t locked = spinlock_lock_irqsave(&cpu->lock);
+	struct thread *self = cpu->current;
+	struct thread *next = self->next;
+	thread_dequeue(cpu, self);
+	cpu->current = next;
+	self->sleep_next = NULL;
+	if (channel->tail)
+		channel->tail->sleep_next = self;
+	else
+		channel->head = self;
+	channel->tail = self;
+	spinlock_unlock_irqrestore(&cpu->lock, locked);
+	spinlock_unlock_irqrestore(&channel->lock, flags);
+	context_switch(&self->saved_stack, next->saved_stack);
+	return true;
+}
+
+static size_t
+wake_channel(struct sleep_channel *channel, bool one)
+{
+	size_t count = 0;
+	uint32_t targets = 0;
+	uint64_t flags = spinlock_lock_irqsave(&channel->lock);
+	__atomic_add_fetch(&channel->generation, 1, __ATOMIC_RELEASE);
+	while (channel->head) {
+		struct thread *t = channel->head;
+		channel->head = t->sleep_next;
+		if (!channel->head)
+			channel->tail = NULL;
+		struct scheduler_cpu *cpu = t->owner;
+		targets |= 1U << cpu->logical_id;
+		uint64_t locked = spinlock_lock_irqsave(&cpu->lock);
+		thread_enqueue(cpu, t);
+		spinlock_unlock_irqrestore(&cpu->lock, locked);
+		count++;
+		if (one)
+			break;
+	}
+	spinlock_unlock_irqrestore(&channel->lock, flags);
+	if (targets) {
+		struct scheduler_cpu *local = scheduler_cpu_current();
+		if (local)
+			targets &= ~(1U << local->logical_id);
+		while (targets) {
+			unsigned id = __builtin_ctz(targets);
+			targets &= targets - 1;
+			if (!(id ? smp_kick_cpu(id) : smp_kick_bsp())) {
+				klog("panic: failed to wake sleeping CPU\n");
+				kernel_halt();
+			}
+		}
+	}
+	return count;
+}
+
+size_t
+thread_wakeup(struct sleep_channel *channel)
+{
+	return wake_channel(channel, false);
+}
+
+size_t
+thread_wakeup_one(struct sleep_channel *channel)
+{
+	return wake_channel(channel, true);
 }
 
 void
