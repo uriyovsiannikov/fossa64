@@ -600,6 +600,9 @@ $(BUILD_DIR)/timer.o: src/kernel/arch/x86_64/timer/timer.c \
 		src/include/kernel/hda_audio.h src/include/kernel/i915.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
+$(BUILD_DIR)/sync.o: src/kernel/sched/sync.c src/include/kernel/sync.h src/include/kernel/scheduler.h src/include/kernel/spinlock.h src/include/kernel/log.h | $(BUILD_DIR)
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
+
 $(BUILD_DIR)/scheduler.o: src/kernel/sched/scheduler.c \
 		src/include/kernel/scheduler.h src/include/kernel/heap.h src/include/kernel/vmm.h \
 		src/include/kernel/smp.h src/include/kernel/spinlock.h \
@@ -655,7 +658,7 @@ KERNEL_OBJECTS := $(BUILD_DIR)/main.o $(BUILD_DIR)/boot.o $(BUILD_DIR)/boot_entr
 	$(BUILD_DIR)/network_service.o \
 	$(BUILD_DIR)/cyclone/fossa64/cyclone_net.o $(CYCLONE_STACK_OBJECTS) \
 	$(BUILD_DIR)/timer.o \
-	$(BUILD_DIR)/scheduler.o $(BUILD_DIR)/interrupts.o $(BUILD_DIR)/gdt_asm.o \
+	$(BUILD_DIR)/scheduler.o $(BUILD_DIR)/sync.o $(BUILD_DIR)/interrupts.o $(BUILD_DIR)/gdt_asm.o \
 	$(BUILD_DIR)/interrupts_asm.o $(BUILD_DIR)/context.o $(BUILD_DIR)/fd.o \
 	$(BUILD_DIR)/terminal.o $(BUILD_DIR)/keyboard.o \
 	$(BUILD_DIR)/framebuffer.o $(BUILD_DIR)/framebuffer_blit.o $(BUILD_DIR)/framebuffer_device.o $(BUILD_DIR)/tty.o \
