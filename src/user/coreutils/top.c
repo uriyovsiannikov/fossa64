@@ -243,8 +243,11 @@ main(int argc, char **argv)
 			if (key == 'm' || key == 'c' || key == 'p')
 				order = key;
 		}
-		struct snapshot *now = &samples[!prev];
-		if (sample(now))
+		// Resort the last full interval. Two keystrokes can be less than
+		// one scheduler tick apart, leaving no denominator for CPU%.
+		int redraw = ready && !first;
+		struct snapshot *now = &samples[redraw ? prev : !prev];
+		if (!redraw && sample(now))
 			return 1;
 		size_t visible = limit, width = OS_PROCESS_NAME_SIZE;
 		if (live) {
@@ -260,9 +263,11 @@ main(int argc, char **argv)
 			    order == 'c' ? "CPU" : order == 'm' ? "memory" : "PID");
 		} else if (!first)
 			putchar('\n');
-		display(&samples[prev], now, visible, width);
+		display(&samples[redraw ? !prev : prev], now, visible, width);
 		if (fflush(stdout) || ferror(stdout))
 			return 1;
+		if (redraw)
+			continue;
 		first = 0;
 		prev = !prev;
 		wait = delay * 1000;
