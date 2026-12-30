@@ -184,3 +184,98 @@ sfs_tree_trim(struct silliconfs *fs, struct sfs_inode *inode, uint64_t size)
 	inode->extent_root = 0;
 	return error;
 }
+
+// The caller has verified that this logical block is a hole. Reserve
+// metadata first so the next data block can extend the physical run.
+int
+sfs_tree_write(struct silliconfs *fs, struct sfs_inode *inode, uint32_t logical,
+    const uint8_t *data)
+{
+	uint8_t root[BS], leaf[BS];
+	uint32_t slot = logical / SPAN, off = logical % SPAN;
+	uint32_t top = inode->extent_root, number = 0, block;
+	int error;
+	if (top) {
+		error = sfs_read_block(fs, top, root);
+		if (error)
+			return error;
+		number = get_le32(root + slot * 4);
+	} else {
+		memset(root, 0, BS);
+	}
+	if (number) {
+		error = read_leaf(fs, number, leaf);
+		if (error)
+			return error;
+	} else {
+		memset(leaf, 0, BS);
+	}
+	unsigned count = get_le32(leaf), pos = 0;
+	if (count == LIMIT)
+		return -ENOSPC;
+	while (pos < count && get_le16(entry(leaf, pos)) < off)
+		pos++;
+	if (!top) {
+		error = sfs_allocate_block(fs, &top);
+		if (error)
+			return error;
+	}
+	if (!number) {
+		error = sfs_allocate_block(fs, &number);
+		if (error)
+			goto undo;
+	}
+	error = sfs_allocate_block(fs, &block);
+	if (error)
+		goto undo;
+	error = sfs_write_home(fs, block, data);
+	if (error) {
+		if (sfs_free_block(fs, block))
+			error = -EIO;
+		goto undo;
+	}
+
+	uint8_t *prev = pos ? entry(leaf, pos - 1) : NULL;
+	uint8_t *next = pos < count ? entry(leaf, pos) : NULL;
+	bool left = prev && get_le16(prev) + get_le16(prev + 2) == off &&
+	    get_le32(prev + 4) + get_le16(prev + 2) == block;
+	bool right = next && off + 1 == get_le16(next) && block + 1 == get_le32(next + 4);
+	if (left) {
+		uint32_t len = get_le16(prev + 2) + 1;
+		if (right) {
+			len += get_le16(next + 2);
+			memmove(next, next + 8, (count - pos - 1) * 8);
+			memset(entry(leaf, --count), 0, 8);
+		}
+		put_le16(prev + 2, len);
+	} else if (right) {
+		put_le16(next, off);
+		put_le16(next + 2, get_le16(next + 2) + 1);
+		put_le32(next + 4, block);
+	} else {
+		uint8_t *p = entry(leaf, pos);
+		memmove(p + 8, p, (count - pos) * 8);
+		put_le16(p, off);
+		put_le16(p + 2, 1);
+		put_le32(p + 4, block);
+		count++;
+	}
+	put_le32(leaf, count);
+	// The caller reserves journal room for both nodes and all bitmaps.
+	error = sfs_write_block(fs, number, leaf);
+	if (!error && !get_le32(root + slot * 4)) {
+		put_le32(root + slot * 4, number);
+		error = sfs_write_block(fs, top, root);
+	}
+	if (error)
+		return -EIO;
+	inode->extent_root = top;
+	return 0;
+
+undo:
+	if (!get_le32(root + slot * 4) && number && sfs_free_block(fs, number))
+		error = -EIO;
+	if (!inode->extent_root && sfs_free_block(fs, top))
+		error = -EIO;
+	return error;
+}

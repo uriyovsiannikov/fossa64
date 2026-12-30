@@ -397,6 +397,26 @@ write_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
 				continue;
 			}
 		}
+		// Additional runs beyond the cheap direct slots go into sorted
+		// leaves. A full leaf or volume can still use the old block map.
+		if (filesystem->journal && logical >= SFS_DIRECT) {
+			error = sfs_map_block(filesystem, inode_number, inode, logical, false, &physical);
+			if (error)
+				break;
+			if (!physical) {
+				memset(block, 0, sizeof(block));
+				memcpy(block + within, (const uint8_t *)buffer + total, amount);
+				error = sfs_tree_write(filesystem, inode, logical, block);
+				if (!error) {
+					total += amount;
+					continue;
+				}
+				if (error != -ENOSPC)
+					break;
+				if (!sfs_log_room(filesystem, 6))
+					break;
+			}
+		}
 		error = sfs_map_block(filesystem, inode_number, inode, logical, true,
 		    &physical);
 		if (error != 0)
