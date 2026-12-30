@@ -105,6 +105,29 @@ publication, so a renice can take until the next publication to appear
 in an AP queue. Run `MUSL_CHECK_CPUS=1 make musl-check` with OVMF_CODE
 set to test two competing processes on the same virtual CPU.
 
+### Monitoring scheduler activity
+
+Run `top` in a terminal. The first interval is 250 ms and subsequent
+intervals default to two seconds. Press `c` for CPU usage, `m` for
+resident memory, `p` for PID order and `q` to quit. Sorting reuses the
+last sample. For three reports one second apart with ten rows each, use
+`top -b -d 3 -s 1 -n 10 -o res`. Redirected output defaults to one report.
+
+The read-only `kern.cp_times` sysctl provides cumulative timer samples
+per online logical CPU. User samples interrupt user code. Idle samples
+wake a halted CPU in the common interrupt wait routine. Other samples
+count as system time. Short bursts between timer ticks may be missed.
+
+The separate `kern.proc.stats` sysctl reports one row per PID. THR counts
+live threads, NI is the base nice value and RES(K) counts mapped resident
+pages in KiB. Shared pages count in each mapping. The system memory line
+uses usable physical memory and free pages, so adding process rows will
+not reproduce that line. UTIME and CPU% measure user time across threads.
+One full CPU is 100%, so a multithreaded process can exceed 100%.
+CPU samples survive exec and start at zero on fork. The display uses
+the BSP tick interval for process percentages. The two sysctls are
+sampled separately and may differ by a tick at the interval boundary.
+
 ## Mutexes and condition variables
 
 `mtx_lock` hands ownership to the highest effective priority waiter,
