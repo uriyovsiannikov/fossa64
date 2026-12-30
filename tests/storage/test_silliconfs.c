@@ -592,6 +592,18 @@ test_writeback_limits(void)
 	root = mount_image();
 	assert(!ops->lookup(root, "a", 1, &a));
 	check_byte(a, 0, 'R');
+	write_byte(a, 0, 'W');
+	fail_flush = true;
+	ops->writeback(root);
+	fail_flush = false;
+	// A later successful device flush must not hide a failed worker.
+	assert(ops->sync(a) == -EIO);
+	assert(ops->write(a, 0, "X", 1, &done) == -EIO && !done);
+	vnode_put(a);
+	vnode_put(root);
+	root = mount_image();
+	assert(!ops->lookup(root, "a", 1, &a));
+	check_byte(a, 0, 'R');
 	vnode_put(a);
 	vnode_put(root);
 	device.writeback = false;
