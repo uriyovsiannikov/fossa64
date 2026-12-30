@@ -31,6 +31,12 @@ valid_target(struct silliconfs *fs, uint32_t block)
 }
 
 bool
+sfs_log_room(struct silliconfs *fs, unsigned int slots)
+{
+	return !fs->journal || slots <= SFS_LOG_SLOTS - fs->journal->count;
+}
+
+bool
 sfs_log_pending(struct silliconfs *fs)
 {
 	return fs->journal && fs->journal->count != 0;

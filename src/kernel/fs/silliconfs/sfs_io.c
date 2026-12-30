@@ -322,6 +322,13 @@ write_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
 		uint32_t physical;
 		size_t within = (size_t)(position % SILLICONFS_BLOCK_SIZE);
 		size_t amount = SILLICONFS_BLOCK_SIZE - within;
+		// In the worst case the next block needs three bitmap pages,
+		// two indirect tables and the inode. Return a short write before
+		// starting a path that might not fit in the transaction.
+		if (!sfs_log_room(filesystem, 6)) {
+			error = -ENOSPC;
+			break;
+		}
 		error = sfs_map_block(filesystem, inode_number, inode, logical, true,
 		    &physical);
 
