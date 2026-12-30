@@ -92,7 +92,7 @@ struct silliconfs {
 	struct sfs_superblock super;
 	struct sfs_journal *journal;
 	struct sfs_journal *batch;
-	unsigned batch_writes;
+	unsigned batch_operations;
 	bool buffering;
 	bool replay_pending;
 	bool primary_bad, backup_bad;

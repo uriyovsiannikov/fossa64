@@ -144,7 +144,8 @@ finish_directory(struct vnode *vnode, int error)
 			klog("SilliconFS: parent update failed, remount required\n");
 		}
 	}
-	error = sfs_log_finish(fs, error);
+	error = fs->buffering ? sfs_batch_finish(fs, error) : sfs_log_finish(fs, error);
+	fs->buffering = false;
 	if (!error && changed)
 		sfs_sync_vnode(parent, &inode);
 	return error;
@@ -162,7 +163,10 @@ journal_create(struct vnode *vnode, const char *name, size_t length,
 		spinlock_unlock_irqrestore(&fs->journal_lock, flags);
 		return -EINVAL;
 	}
-	int error = sfs_batch_drain(fs);
+	// Stage fresh block initialization too. Directory growth may reuse
+	// storage still referenced by the last committed directory tree.
+	fs->buffering = fs->batch != NULL;
+	int error = fs->device.write_block ? 0 : -EIO;
 	if (!error)
 		error = sfs_create(vnode, name, length, type, mode, uid, gid, &child);
 	error = finish_directory(vnode, error);

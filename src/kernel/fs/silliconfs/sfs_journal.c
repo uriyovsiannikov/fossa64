@@ -276,7 +276,7 @@ sfs_batch_drain(struct silliconfs *fs)
 	fs->journal = fs->batch;
 	int error = commit_current(fs);
 	fs->journal = current;
-	fs->batch_writes = 0;
+	fs->batch_operations = 0;
 	return error;
 }
 
@@ -291,7 +291,7 @@ sfs_batch_finish(struct silliconfs *fs, int error)
 			error = sfs_batch_drain(fs);
 		for (uint32_t i = 0; !error && i < log->count; i++)
 			error = stage_image(batch, log->targets[i], log->data[i]);
-		if (!error && (++fs->batch_writes >= 16 || batch->count >= 48))
+		if (!error && (++fs->batch_operations >= 16 || batch->count >= 48))
 			error = sfs_batch_drain(fs);
 	}
 	sfs_log_discard(fs);
