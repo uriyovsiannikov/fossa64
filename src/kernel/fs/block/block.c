@@ -5,6 +5,28 @@
 
 static struct block_device *devices[BLOCK_DEVICE_MAX];
 static size_t device_count;
+static struct block_io_stats totals;
+
+void
+block_io_snapshot(struct block_io_stats *out)
+{
+	out->reads = __atomic_load_n(&totals.reads, __ATOMIC_RELAXED);
+	out->writes = __atomic_load_n(&totals.writes, __ATOMIC_RELAXED);
+	out->read_bytes = __atomic_load_n(&totals.read_bytes, __ATOMIC_RELAXED);
+	out->written_bytes = __atomic_load_n(&totals.written_bytes, __ATOMIC_RELAXED);
+}
+
+// Partitions forward requests through the parent. Count the parent only.
+static void
+account_io(const struct block_device *device, uint32_t sectors, bool write)
+{
+	if (device->parent)
+		return;
+	uint64_t bytes = (uint64_t)sectors * device->logical_sector_size;
+	__atomic_fetch_add(write ? &totals.writes : &totals.reads, 1, __ATOMIC_RELAXED);
+	__atomic_fetch_add(write ? &totals.written_bytes : &totals.read_bytes,
+	    bytes, __ATOMIC_RELAXED);
+}
 
 int
 block_device_register(struct block_device *device)
@@ -71,6 +93,8 @@ block_read(struct block_device *device, uint64_t first_sector,
 	if (error != 0)
 		return error;
 	error = device->operations->read(device, first_sector, sector_count, buffer);
+	if (!error)
+		account_io(device, sector_count, false);
 	return error <= 0 ? error : -EIO;
 }
 
@@ -82,6 +106,8 @@ block_write(struct block_device *device, uint64_t first_sector,
 	if (error != 0)
 		return error;
 	error = device->operations->write(device, first_sector, sector_count, buffer);
+	if (!error)
+		account_io(device, sector_count, true);
 	return error <= 0 ? error : -EIO;
 }
 

@@ -10,6 +10,11 @@
 
 struct block_device;
 
+struct block_io_stats {
+	uint64_t reads, writes, read_bytes, written_bytes;
+};
+void block_io_snapshot(struct block_io_stats *out);
+
 struct block_device_operations {
 	int (*read)(struct block_device *device, uint64_t first_sector,
 	    uint32_t sector_count, void *buffer);
