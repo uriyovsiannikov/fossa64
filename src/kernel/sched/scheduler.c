@@ -3,27 +3,12 @@
 
 #include "kernel/malloc.h"
 #include "kernel/log.h"
-#include "kernel/scheduler.h"
+#include "thread.h"
 #include "kernel/smp.h"
 #include "kernel/spinlock.h"
 #include "kernel/vmm.h"
 
 #define THREAD_STACK_SIZE 16384U
-
-struct sched_process;
-
-struct thread {
-	uint64_t *saved_stack;
-	void *stack;
-	thread_entry entry;
-	void *argument;
-	struct thread *previous;
-	struct thread *next;
-	struct thread *dead_next;
-	struct thread *sleep_next;
-	struct scheduler_cpu *owner;
-	struct sched_process *process;
-};
 
 struct sched_process {
 	uint64_t id;
