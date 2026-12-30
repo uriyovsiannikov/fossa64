@@ -160,7 +160,10 @@ recover_orphans(struct silliconfs *fs)
 		int error;
 		if (fs->inode_unlinked[number] == 0)
 			continue;
-		if (fs->inode_unlinked[number] == SFS_RECLAIM) {
+		if (fs->inode_unlinked[number] == SFS_CLEAR_RECORD) {
+			struct sfs_inode empty = { 0 };
+			error = sfs_write_inode(fs, number, &empty);
+		} else if (fs->inode_unlinked[number] == SFS_RECLAIM) {
 			error = sfs_release_inode_storage(fs, number);
 		} else {
 			struct sfs_inode inode;

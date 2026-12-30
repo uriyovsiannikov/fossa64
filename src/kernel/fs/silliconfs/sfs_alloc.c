@@ -155,8 +155,9 @@ sfs_validate_allocated_block(struct silliconfs *filesystem, uint32_t block)
 }
 
 // Depth 0 is a data block, 1 and 2 are indirect tables.
-int
-sfs_release_tree(struct silliconfs *fs, uint32_t block, unsigned int depth)
+static int
+release_tree(struct silliconfs *fs, uint32_t block, unsigned int depth,
+	bool replay)
 {
 	if (block == 0)
 		return 0;
@@ -170,35 +171,65 @@ sfs_release_tree(struct silliconfs *fs, uint32_t block, unsigned int depth)
 			uint32_t child = get_le32(table + i * 4);
 			if (child == 0)
 				continue;
-			error = sfs_release_tree(fs, child, depth - 1);
+			error = release_tree(fs, child, depth - 1, replay);
 			if (error != 0)
 				return error;
 		}
+	}
+	if (replay) {
+		bool allocated;
+		int error = sfs_block_allocated(fs, block, &allocated);
+		if (error != 0 || !allocated)
+			return error;
 	}
 	return sfs_free_block(fs, block);
 }
 
 int
-sfs_release_inode_storage(struct silliconfs *filesystem, uint32_t number)
+sfs_release_tree(struct silliconfs *fs, uint32_t block, unsigned int depth)
 {
-	struct sfs_inode inode;
-	// The directory entry must be durably removed before recycling storage.
-	int error = sfs_barrier(filesystem);
-	if (error != 0)
-		return error;
-	error = sfs_read_inode(filesystem, number, &inode);
+	return release_tree(fs, block, depth, false);
+}
 
+int
+sfs_release_inode_storage(struct silliconfs *fs, uint32_t number)
+{
+	struct sfs_inode inode, empty = { 0 };
+	int error = sfs_read_inode(fs, number, &inode);
 	if (error != 0)
 		return error;
-	for (unsigned int i = 0; i < SFS_DIRECT; i++) {
-		error = sfs_release_tree(filesystem, inode.direct[i], 0);
+	bool replay = inode.flags == SFS_REAPING;
+	if (!replay) {
+		// Commit removal before allowing recovery to ignore cleared bits.
+		error = sfs_barrier(fs);
+		if (error != 0)
+			return error;
+		inode.flags = SFS_REAPING;
+		error = sfs_write_inode(fs, number, &inode);
+		if (error == 0)
+			error = sfs_barrier(fs);
 		if (error != 0)
 			return error;
 	}
-	error = sfs_release_tree(filesystem, inode.indirect, 1);
-	if (error == 0)
-		error = sfs_release_tree(filesystem, inode.double_indirect, 2);
-	if (error != 0)
-		return error;
-	return sfs_free_inode(filesystem, number);
+
+	for (unsigned int i = 0; i < SFS_DIRECT && !error; i++)
+		error = release_tree(fs, inode.direct[i], 0, replay);
+	if (!error)
+		error = release_tree(fs, inode.indirect, 1, replay);
+	if (!error)
+		error = release_tree(fs, inode.double_indirect, 2, replay);
+	if (!error)
+		error = sfs_barrier(fs);
+	if (!error)
+		error = bitmap_set(fs, true, number - 1, false);
+	if (!error)
+		error = sfs_barrier(fs);
+	if (!error)
+		error = sfs_write_inode(fs, number, &empty);
+	if (error != 0) {
+		// Replaying needs the old table contents. Prevent reuse until remount.
+		fs->device.write_block = NULL;
+		klog("SilliconFS: reclamation interrupted, writes disabled until remount\n");
+	}
+	return error;
 }

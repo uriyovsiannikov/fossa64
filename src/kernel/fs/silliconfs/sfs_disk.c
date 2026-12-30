@@ -174,7 +174,8 @@ sfs_read_inode(struct silliconfs *filesystem, uint32_t number,
 	inode->indirect = get_le32(record + 72);
 	inode->double_indirect = get_le32(record + 76);
 	if (get_le32(record + 12) != 0 || !sfs_zero_bytes(record + 80, 48) ||
-	    (inode->flags & ~SFS_ORPHAN) != 0 ||
+	    (inode->flags != 0 && inode->flags != SFS_ORPHAN &&
+	    inode->flags != SFS_REAPING) ||
 	    (inode->flags != 0 && number == SFS_ROOT_INODE) ||
 	    inode->size > SILLICONFS_MAX_FILE_SIZE ||
 	    ((inode->mode & SFS_MODE_TYPE) != SFS_MODE_REGULAR &&

@@ -7,13 +7,13 @@ struct sfs_name_slot {
 
 static int
 mark_referenced_block(struct silliconfs *filesystem, uint8_t *seen,
-	uint32_t block)
+	uint32_t block, bool replay)
 {
 	bool allocated;
 	uint8_t mask;
 	int error = sfs_block_allocated(filesystem, block, &allocated);
 
-	if (error != 0 || !allocated)
+	if (error != 0 || (!allocated && !replay))
 		return error != 0 ? error : -EIO;
 	mask = (uint8_t)(1U << (block % 8));
 	if ((seen[block / 8] & mask) != 0)
@@ -24,10 +24,10 @@ mark_referenced_block(struct silliconfs *filesystem, uint8_t *seen,
 
 static int
 mark_table_blocks(struct silliconfs *filesystem, uint32_t table_block,
-	uint8_t *seen_blocks)
+	uint8_t *seen_blocks, bool replay)
 {
 	uint8_t table[SILLICONFS_BLOCK_SIZE];
-	int error = mark_referenced_block(filesystem, seen_blocks, table_block);
+	int error = mark_referenced_block(filesystem, seen_blocks, table_block, replay);
 
 	if (error != 0)
 		return error;
@@ -39,7 +39,7 @@ mark_table_blocks(struct silliconfs *filesystem, uint32_t table_block,
 
 		if (block == 0)
 			continue;
-		error = mark_referenced_block(filesystem, seen_blocks, block);
+		error = mark_referenced_block(filesystem, seen_blocks, block, replay);
 		if (error != 0)
 			return error;
 	}
@@ -51,25 +51,26 @@ validate_inode_blocks(struct silliconfs *filesystem,
 	const struct sfs_inode *inode, uint8_t *seen_blocks)
 {
 	uint8_t double_indirect[SILLICONFS_BLOCK_SIZE];
+	bool replay = inode->flags == SFS_REAPING;
 	int error;
 
 	for (unsigned int i = 0; i < SFS_DIRECT; i++) {
 		if (inode->direct[i] == 0)
 			continue;
 		error = mark_referenced_block(filesystem, seen_blocks,
-		    inode->direct[i]);
+		    inode->direct[i], replay);
 		if (error != 0)
 			return error;
 	}
 	if (inode->indirect != 0) {
-		error = mark_table_blocks(filesystem, inode->indirect, seen_blocks);
+		error = mark_table_blocks(filesystem, inode->indirect, seen_blocks, replay);
 		if (error != 0)
 			return error;
 	}
 	if (inode->double_indirect == 0)
 		return 0;
 	error = mark_referenced_block(filesystem, seen_blocks,
-	    inode->double_indirect);
+	    inode->double_indirect, replay);
 	if (error != 0)
 		return error;
 	error = sfs_read_block(filesystem, inode->double_indirect, double_indirect);
@@ -80,7 +81,7 @@ validate_inode_blocks(struct silliconfs *filesystem,
 
 		if (table == 0)
 			continue;
-		error = mark_table_blocks(filesystem, table, seen_blocks);
+		error = mark_table_blocks(filesystem, table, seen_blocks, replay);
 		if (error != 0)
 			return error;
 	}
@@ -336,6 +337,13 @@ sfs_validate_filesystem(struct silliconfs *filesystem)
 		if (error != 0)
 			goto done;
 		if (!allocated) {
+			if (number != SFS_ROOT_INODE &&
+			    get_le16(raw + within + 2) == SFS_REAPING) {
+				// The inode bit was cleared after all blocks were freed.
+				// Never follow pointers from an unallocated record.
+				filesystem->inode_unlinked[number] = SFS_CLEAR_RECORD;
+				continue;
+			}
 			if (!sfs_zero_bytes(raw + within, 128)) {
 				error = -EIO;
 				goto done;
@@ -369,7 +377,8 @@ sfs_validate_filesystem(struct silliconfs *filesystem)
 		error = sfs_read_inode(filesystem, number, &inode);
 		if (error != 0)
 			goto done;
-		if ((inode.mode & SFS_MODE_TYPE) != SFS_MODE_DIRECTORY)
+		if (inode.flags == SFS_REAPING ||
+		    (inode.mode & SFS_MODE_TYPE) != SFS_MODE_DIRECTORY)
 			continue;
 		error = validate_directory(filesystem, number, &inode, references,
 		    parents, dotdot);
@@ -394,10 +403,11 @@ sfs_validate_filesystem(struct silliconfs *filesystem)
 				error = -EIO;
 				goto done;
 			}
-		} else if (inode.flags == SFS_ORPHAN && references[number] == 0) {
+		} else if (inode.flags != 0 && references[number] == 0) {
 			filesystem->inode_unlinked[number] = SFS_RECLAIM;
 			continue;
-		} else if (references[number] != 1 || parents[number] == 0) {
+		} else if (inode.flags == SFS_REAPING || references[number] != 1 ||
+		    parents[number] == 0) {
 			error = -EIO;
 			goto done;
 		}

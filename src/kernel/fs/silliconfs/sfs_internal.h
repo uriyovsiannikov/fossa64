@@ -18,6 +18,9 @@
 #define SFS_ROOT_INODE 1U
 // Persist unlink intent until the last open vnode is released.
 #define SFS_ORPHAN 0x0001U
+// All directory references are gone. Bitmap clearing may be replayed.
+#define SFS_REAPING 0x0002U
+#define SFS_CLEAR_RECORD 3U
 #define SFS_RECLAIM 1U
 #define SFS_CANCEL_UNLINK 2U
 #define SFS_MODE_TYPE 0170000U
