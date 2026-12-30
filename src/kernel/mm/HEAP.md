@@ -10,6 +10,34 @@ for NULL and detected errors. The pool checks slot occupancy and a guard
 at the end of the size class. Arena blocks carry boundary tags. Neither
 check catches writes inside padding or stale pointers after address reuse.
 
+## Typed kernel allocations
+
+Include `kernel/malloc.h` to opt into the BSD spelling. Code sharing a
+translation unit with libc can use `kmalloc` and `kfree` from
+`kernel/heap.h` directly.
+
+```c
+struct pipe_state *p = malloc(sizeof(*p), M_PIPE, M_NOWAIT | M_ZERO);
+if (!p)
+    return -ENOMEM;
+/* Use p, then release it with its original type. */
+if (!free(p, M_PIPE))
+    kernel_halt();
+```
+
+Choose exactly one mode. `M_NOWAIT` does not yield to another thread.
+It can still reclaim pages and synchronize mappings. `M_WAITOK` is for
+cooperative kernel threads with interrupts enabled and no locks held.
+It returns NULL for invalid requests, unavailable scheduling or requests
+exceeding the arena or usable physical memory. After allocation failure
+it yields without allocator locks and retries. This is cooperative polling,
+not a sleeping wait queue. It can retry indefinitely if no other thread
+can release memory. Use `M_NOWAIT` in interrupt and syscall paths.
+Add `M_ZERO` to clear the requested bytes before returning.
+
+A mismatched type returns false from `free` without releasing the object.
+The legacy functions use `M_TEMP` and the nonwaiting mode.
+
 ## Allocation and reclamation
 
 * Requests up to 1024 bytes first use one of 16 size classes. Each CPU
@@ -40,6 +68,23 @@ arena and each CPU separately, so values can change between samples.
 | vm.heap_spares | Empty pages cached by the pools |
 | vm.heap_freebytes | Free bytes in the arena, including block metadata |
 | vm.heap_largest | Largest free arena block, including metadata |
+
+### Per-type accounting
+
+Query `vm.malloc_types` with `sysctlbyname` for the array size in bytes,
+then read an array of `struct os_malloc_type` from `<sys/sysctl.h>`.
+Match records by name. Each reports live objects and occupied bytes
+including slot padding or arena metadata. Empty slabs, free arena blocks
+and shared slab headers carry no charge.
+
+| Record | Type | Scope |
+| --- | --- | --- |
+| temp | M_TEMP | Legacy and temporary allocations |
+| pipe | M_PIPE | Pipe state and endpoints |
+| socket | M_SOCKET | UNIX socket descriptor transfer records |
+| tty | M_TTY | Pseudoterminal state and endpoints |
+| ramfs | M_RAMFS | RAMFS nodes and file storage |
+| thread | M_THREAD | Cooperative thread descriptors and stacks |
 
 ## Host checks and measurements
 
