@@ -554,6 +554,50 @@ test_journal(void)
 }
 
 static void
+test_move_crash(void)
+{
+	memcpy(disk, clean, sizeof(disk));
+	struct vnode *root = mount_image(), *dir, *child, *victim;
+	const struct vnode_operations *ops = root->operations;
+	assert(!ops->create(root, "d", 1, VNODE_DIRECTORY, 0755, 0, 0, &dir));
+	assert(!ops->create(root, "a", 1, VNODE_DIRECTORY, 0755, 0, 0, &child));
+	assert(!ops->create(dir, "b", 1, VNODE_DIRECTORY, 0755, 0, 0, &victim));
+	vnode_put(create(child, "marker"));
+	snapshot_count = 0;
+	recording = true;
+	snapshot();
+	assert(!ops->move(root, "a", dir, "b"));
+	vnode_put(victim);
+	vnode_put(child);
+	vnode_put(dir);
+	vnode_put(root);
+	recording = false;
+	bool committed = false;
+	for (unsigned i = 0; i < snapshot_count; i++) {
+		memcpy(disk, snapshots[i], sizeof(disk));
+		committed |= disk[4][0] != 0;
+		root = mount_image();
+		struct vnode *marker = NULL, *up = NULL;
+		child = NULL;
+		assert(!ops->lookup(root, "d", 1, &dir));
+		assert(!ops->lookup(dir, "b", 1, &victim));
+		assert(ops->lookup(root, "a", 1, &child) == (committed ? -ENOENT : 0));
+		struct vnode *moved = committed ? victim : child;
+		assert(!ops->lookup(moved, "marker", 6, &marker));
+		assert(!ops->lookup(moved, "..", 2, &up));
+		assert(up == (committed ? dir : root));
+		vnode_put(marker);
+		vnode_put(up);
+		vnode_put(child);
+		vnode_put(victim);
+		vnode_put(dir);
+		vnode_put(root);
+	}
+	assert(committed);
+	printf("directory replacement: %u crash prefixes passed\n", snapshot_count);
+}
+
+static void
 test_extent(void)
 {
 	memcpy(disk, clean, sizeof(disk));
@@ -745,6 +789,7 @@ main(int argc, char **argv)
 		test_journal();
 		test_journal_errors();
 		test_extent();
+		test_move_crash();
 		test_sparse();
 		test_links();
 		return 0;
