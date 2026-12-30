@@ -804,6 +804,38 @@ test_directory_batch(void)
 }
 
 static void
+test_fsync_barriers(void)
+{
+	device.writeback = true;
+	for (int barrier = 0; barrier <= 4; barrier++) {
+		memcpy(disk, clean, sizeof(disk));
+		struct vnode *root = mount_image(), *file = create(root, "a");
+		const struct vnode_operations *ops = root->operations;
+		write_byte(file, 0, 'X');
+		flushes_left = barrier;
+		assert(ops->sync(file) == (barrier == 4 ? 0 : -EIO));
+		assert(!flushes_left);
+		if (barrier == 4) {
+			// A second fsync with no group still reaches the device.
+			assert(ops->sync(file) == -EIO);
+		}
+		flushes_left = -1;
+		assert(ops->sync(file) == (barrier == 4 ? 0 : -EIO));
+		vnode_put(file);
+		vnode_put(root);
+
+		root = mount_image();
+		assert(ops->lookup(root, "a", 1, &file) == (barrier ? 0 : -ENOENT));
+		if (barrier) {
+			check_byte(file, 0, 'X');
+			vnode_put(file);
+		}
+		vnode_put(root);
+	}
+	device.writeback = false;
+}
+
+static void
 test_writeback_limits(void)
 {
 	static unsigned char large[5 * BS];
@@ -1527,6 +1559,7 @@ main(int argc, char **argv)
 		test_writeback();
 		test_directory_reuse();
 		test_directory_batch();
+		test_fsync_barriers();
 		test_writeback_limits();
 		test_move_crash();
 		test_extent_tree();
@@ -1544,6 +1577,7 @@ main(int argc, char **argv)
 		test_writeback();
 		test_directory_reuse();
 		test_directory_batch();
+		test_fsync_barriers();
 		test_writeback_limits();
 		test_journal_errors();
 		test_extent();
