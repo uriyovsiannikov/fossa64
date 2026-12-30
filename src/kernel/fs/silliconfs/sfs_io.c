@@ -47,7 +47,9 @@ read_logical_block_cached(struct silliconfs *filesystem,
 
 	if ((uint64_t)logical >= SILLICONFS_MAX_FILE_BLOCKS)
 		return -EIO;
-	if (logical < SFS_DIRECT) {
+	if (sfs_in_extent(inode, logical)) {
+		number = inode->extent_start + (logical - inode->extent_logical);
+	} else if (logical < SFS_DIRECT) {
 		number = inode->direct[logical];
 	} else if (logical < SFS_DOUBLE_START) {
 		if (inode->indirect != 0) {
@@ -200,6 +202,10 @@ sfs_map_block(struct silliconfs *fs, uint32_t inode_number,
 
 	if ((uint64_t)logical >= SILLICONFS_MAX_FILE_BLOCKS || physical == NULL)
 		return -EOVERFLOW;
+	if (sfs_in_extent(inode, logical)) {
+		*physical = inode->extent_start + (logical - inode->extent_logical);
+		return sfs_validate_allocated_block(fs, *physical);
+	}
 	if (logical < SFS_DIRECT) {
 		root = &inode->direct[logical];
 		depth = 0;

@@ -96,6 +96,20 @@ shrink(struct sfs_node *node, struct sfs_inode inode, struct cut *cuts,
 	uint64_t remaining = size;
 	int error;
 
+	uint32_t extent_start = inode.extent_start, old_count = inode.extent_count;
+	uint64_t first = (uint64_t)inode.extent_logical * SILLICONFS_BLOCK_SIZE;
+	uint64_t retained = size > first ? size - first : 0;
+	if (retained < (uint64_t)old_count * SILLICONFS_BLOCK_SIZE) {
+		inode.extent_count = (retained + SILLICONFS_BLOCK_SIZE - 1) / SILLICONFS_BLOCK_SIZE;
+		if (!inode.extent_count)
+			inode.extent_start = inode.extent_logical = 0;
+		else if (retained % SILLICONFS_BLOCK_SIZE) {
+			uint32_t tail = extent_start + inode.extent_count - 1;
+			error = prepare_cut(fs, cuts, &count, &tail, 0, retained % SILLICONFS_BLOCK_SIZE);
+			if (error)
+				return error;
+		}
+	}
 	for (unsigned int i = 0; i < SFS_DIRECT + 2; i++) {
 		unsigned int depth = i < SFS_DIRECT ? 0 : i - SFS_DIRECT + 1;
 		uint32_t *ptr = depth == 0 ? &inode.direct[i] :
@@ -114,6 +128,11 @@ shrink(struct sfs_node *node, struct sfs_inode inode, struct cut *cuts,
 	error = commit_shrink(node, &inode, cuts, count);
 	if (error != 0)
 		return error;
+	for (uint32_t i = inode.extent_count; i < old_count; i++) {
+		error = sfs_free_block(fs, extent_start + i);
+		if (error)
+			return error;
+	}
 	for (unsigned int i = 0; i < count; i++) {
 		struct cut *cut = &cuts[i];
 		if (cut->depth == 0)

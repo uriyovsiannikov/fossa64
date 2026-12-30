@@ -139,13 +139,26 @@ sfs_read_inode(struct silliconfs *filesystem, uint32_t number,
 	inode->mtime = get_le64(record + 88);
 	inode->ctime = get_le64(record + 96);
 	inode->birthtime = get_le64(record + 104);
+	inode->extent_logical = get_le32(record + 112);
+	inode->extent_start = get_le32(record + 116);
+	inode->extent_count = get_le32(record + 120);
+	if (inode->extent_count) {
+		uint64_t end = (uint64_t)inode->extent_logical + inode->extent_count;
+		if (!filesystem->journal || (inode->mode & SFS_MODE_TYPE) != SFS_MODE_REGULAR ||
+		    inode->extent_start < filesystem->super.data_start ||
+		    (uint64_t)inode->extent_start + inode->extent_count > filesystem->super.total_blocks ||
+		    end > (inode->size + SILLICONFS_BLOCK_SIZE - 1) / SILLICONFS_BLOCK_SIZE)
+			return -EIO;
+	} else if (inode->extent_start || inode->extent_logical) {
+		return -EIO;
+	}
 	for (unsigned int i = 0; i < SFS_DIRECT; i++)
 		inode->direct[i] = get_le32(record + 24 + i * 4);
 	inode->indirect = get_le32(record + 72);
 	inode->double_indirect = get_le32(record + 76);
 	if ((inode->extra_links && (!filesystem->journal || inode->flags ||
 	    (inode->mode & SFS_MODE_TYPE) != SFS_MODE_REGULAR ||
-	    inode->extra_links == UINT32_MAX)) || !sfs_zero_bytes(record + 112, 16) ||
+	    inode->extra_links == UINT32_MAX)) || !sfs_zero_bytes(record + 124, 4) ||
 	    (!filesystem->journal && !sfs_zero_bytes(record + 80, 32)) ||
 	    (inode->flags != 0 && inode->flags != SFS_ORPHAN &&
 	    inode->flags != SFS_REAPING) ||
@@ -196,6 +209,9 @@ sfs_write_inode(struct silliconfs *filesystem, uint32_t number,
 		put_le64(record + 88, inode->mtime);
 		put_le64(record + 96, inode->ctime);
 		put_le64(record + 104, inode->birthtime);
+		put_le32(record + 112, inode->extent_logical);
+		put_le32(record + 116, inode->extent_start);
+		put_le32(record + 120, inode->extent_count);
 	}
 	for (unsigned int i = 0; i < SFS_DIRECT; i++)
 		put_le32(record + 24 + i * 4, inode->direct[i]);

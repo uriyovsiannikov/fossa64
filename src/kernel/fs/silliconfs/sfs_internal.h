@@ -71,7 +71,15 @@ struct sfs_inode {
 	uint32_t direct[SFS_DIRECT];
 	uint32_t indirect;
 	uint32_t double_indirect;
+	uint32_t extent_logical, extent_start, extent_count;
 };
+
+static inline bool
+sfs_in_extent(const struct sfs_inode *inode, uint32_t logical)
+{
+	return logical >= inode->extent_logical &&
+	    logical - inode->extent_logical < inode->extent_count;
+}
 
 struct silliconfs {
 	struct silliconfs_device device;

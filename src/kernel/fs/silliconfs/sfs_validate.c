@@ -24,7 +24,7 @@ mark_referenced_block(struct silliconfs *filesystem, uint8_t *seen,
 
 static int
 mark_table_blocks(struct silliconfs *filesystem, uint32_t table_block,
-	uint8_t *seen_blocks, bool replay)
+	uint8_t *seen_blocks, bool replay, const struct sfs_inode *inode, uint32_t base)
 {
 	uint8_t table[SILLICONFS_BLOCK_SIZE];
 	int error = mark_referenced_block(filesystem, seen_blocks, table_block, replay);
@@ -39,6 +39,8 @@ mark_table_blocks(struct silliconfs *filesystem, uint32_t table_block,
 
 		if (block == 0)
 			continue;
+		if (sfs_in_extent(inode, base + i))
+			return -EIO;
 		error = mark_referenced_block(filesystem, seen_blocks, block, replay);
 		if (error != 0)
 			return error;
@@ -54,16 +56,25 @@ validate_inode_blocks(struct silliconfs *filesystem,
 	bool replay = inode->flags == SFS_REAPING;
 	int error;
 
+	for (uint32_t i = 0; i < inode->extent_count; i++) {
+		error = mark_referenced_block(filesystem, seen_blocks,
+		    inode->extent_start + i, replay);
+		if (error)
+			return error;
+	}
 	for (unsigned int i = 0; i < SFS_DIRECT; i++) {
 		if (inode->direct[i] == 0)
 			continue;
+		if (sfs_in_extent(inode, i))
+			return -EIO;
 		error = mark_referenced_block(filesystem, seen_blocks,
 		    inode->direct[i], replay);
 		if (error != 0)
 			return error;
 	}
 	if (inode->indirect != 0) {
-		error = mark_table_blocks(filesystem, inode->indirect, seen_blocks, replay);
+		error = mark_table_blocks(filesystem, inode->indirect, seen_blocks, replay,
+		    inode, SFS_DIRECT);
 		if (error != 0)
 			return error;
 	}
@@ -81,7 +92,8 @@ validate_inode_blocks(struct silliconfs *filesystem,
 
 		if (table == 0)
 			continue;
-		error = mark_table_blocks(filesystem, table, seen_blocks, replay);
+		error = mark_table_blocks(filesystem, table, seen_blocks, replay,
+		    inode, SFS_DOUBLE_START + i * SFS_INDIRECT_COUNT);
 		if (error != 0)
 			return error;
 	}

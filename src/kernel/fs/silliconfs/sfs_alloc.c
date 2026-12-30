@@ -229,6 +229,8 @@ sfs_release_inode_storage(struct silliconfs *fs, uint32_t number)
 			return error;
 	}
 
+	for (uint32_t i = 0; i < inode.extent_count && !error; i++)
+		error = release_tree(fs, inode.extent_start + i, 0, replay, true);
 	for (unsigned int i = 0; i < SFS_DIRECT && !error; i++)
 		error = release_tree(fs, inode.direct[i], 0, replay, true);
 	if (!error)
