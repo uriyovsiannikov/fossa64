@@ -1,84 +1,4 @@
-#include <stdint.h>
-#include <string.h>
-
-#include "kernel/errno.h"
-#include "kernel/heap.h"
-#include "kernel/log.h"
-#include "kernel/silliconfs.h"
-
-#define SFS_DIRECT SILLICONFS_DIRECT_BLOCKS
-#define SFS_INDIRECT_COUNT SILLICONFS_INDIRECT_BLOCKS
-// double indirect blocks start after the direct and single indirect ranges
-#define SFS_DOUBLE_START (SFS_DIRECT + SFS_INDIRECT_COUNT)
-// version 2 added the double indirect block; version 1 images still mount
-#define SFS_VERSION 2U
-#define SFS_ROOT_INODE 1U
-#define SFS_MODE_TYPE 0170000U
-#define SFS_MODE_REGULAR 0100000U
-#define SFS_MODE_DIRECTORY 0040000U
-#define SFS_MODE_SOCKET 0140000U
-#define SFS_DIR_HEADER 8U
-
-static uint16_t
-sfs_type_mode(enum vnode_type type)
-{
-	return type == VNODE_DIRECTORY ? SFS_MODE_DIRECTORY :
-	    type == VNODE_SOCKET ? SFS_MODE_SOCKET : SFS_MODE_REGULAR;
-}
-
-static enum vnode_type
-sfs_vnode_type(uint16_t mode)
-{
-	return (mode & SFS_MODE_TYPE) == SFS_MODE_DIRECTORY ? VNODE_DIRECTORY :
-	    (mode & SFS_MODE_TYPE) == SFS_MODE_SOCKET ? VNODE_SOCKET : VNODE_REGULAR;
-}
-
-struct sfs_superblock {
-	uint32_t total_blocks;
-	uint32_t inode_count;
-	uint32_t block_bitmap_start;
-	uint32_t block_bitmap_blocks;
-	uint32_t inode_bitmap_start;
-	uint32_t inode_bitmap_blocks;
-	uint32_t inode_table_start;
-	uint32_t inode_table_blocks;
-	uint32_t data_start;
-};
-
-struct sfs_inode {
-	uint16_t mode;
-	uint16_t flags;
-	uint32_t uid;
-	uint32_t gid;
-	uint64_t size;
-	uint32_t direct[SFS_DIRECT];
-	uint32_t indirect;
-	uint32_t double_indirect;
-};
-
-// used only while validating a freshly mounted filesystem
-struct sfs_validation_cache {
-	struct {
-		uint32_t block;
-		uint8_t data[SILLICONFS_BLOCK_SIZE];
-	} slots[3];
-};
-
-struct silliconfs {
-	struct silliconfs_device device;
-	struct sfs_superblock super;
-	struct sfs_validation_cache *validation_cache;
-	uint32_t references;
-	struct sfs_node **inode_vnodes;
-	uint8_t *inode_unlinked;
-};
-
-struct sfs_node {
-	struct vnode vnode;
-	struct silliconfs *filesystem;
-	uint32_t inode_number;
-	struct vnode *unlinked_parent;
-};
+#include "sfs_internal.h"
 
 struct sfs_name_slot {
 	uint32_t hash;
@@ -87,20 +7,11 @@ struct sfs_name_slot {
 
 static uint16_t align4_u16(uint32_t);
 static void write_dir_record(uint8_t *, uint32_t, uint16_t, const char *, uint8_t, uint8_t);
-static int sfs_lookup(struct vnode *, const char *, size_t, struct vnode **);
-static int sfs_create(struct vnode *, const char *, size_t, enum vnode_type,
-	uint32_t, uint32_t, uint32_t, struct vnode **);
-static int sfs_remove(struct vnode *, const char *, size_t, bool);
-static int sfs_rename_file(struct vnode *, const char *, size_t, const char *, size_t);
-static int sfs_read(struct vnode *, uint64_t, void *, size_t, size_t *);
-static int sfs_write(struct vnode *, uint64_t, const void *, size_t, size_t *);
-static int sfs_truncate(struct vnode *, uint64_t);
-static int sfs_readdir(struct vnode *, uint64_t, struct vfs_dirent *);
+
 static void sfs_destroy(struct vnode *);
 static int sfs_chmod(struct vnode *, uint32_t);
 static int sfs_chown(struct vnode *, uint32_t, uint32_t);
 static void sync_vnode(struct sfs_node *, const struct sfs_inode *);
-static int release_inode_storage(struct silliconfs *, uint32_t);
 
 static int
 sfs_can_unmount(struct vnode *root)
@@ -134,189 +45,8 @@ static const struct vnode_operations sfs_operations = {
     .chmod = sfs_chmod,
     .chown = sfs_chown};
 
-static uint16_t
-get_le16(const uint8_t *bytes)
-{
-	return (uint16_t)bytes[0] | ((uint16_t)bytes[1] << 8);
-}
-
-static uint32_t
-get_le32(const uint8_t *bytes)
-{
-	return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8) |
-	    ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
-}
-
-static uint64_t
-get_le64(const uint8_t *bytes)
-{
-	return (uint64_t)get_le32(bytes) | ((uint64_t)get_le32(bytes + 4) << 32);
-}
-
-static void
-put_le16(uint8_t *bytes, uint16_t value)
-{
-	bytes[0] = (uint8_t)value;
-	bytes[1] = (uint8_t)(value >> 8);
-}
-
-static void
-put_le32(uint8_t *bytes, uint32_t value)
-{
-	bytes[0] = (uint8_t)value;
-	bytes[1] = (uint8_t)(value >> 8);
-	bytes[2] = (uint8_t)(value >> 16);
-	bytes[3] = (uint8_t)(value >> 24);
-}
-
-static void
-put_le64(uint8_t *bytes, uint64_t value)
-{
-	put_le32(bytes, (uint32_t)value);
-	put_le32(bytes + 4, (uint32_t)(value >> 32));
-}
-
-static uint32_t
-crc32_block(const uint8_t *bytes, size_t length)
-{
-	uint32_t crc = UINT32_MAX;
-	size_t i;
-	unsigned int bit;
-
-	for (i = 0; i < length; i++) {
-		uint8_t value = (i >= 72 && i < 76) ? 0 : bytes[i];
-
-		crc ^= value;
-		for (bit = 0; bit < 8; bit++)
-			crc = (crc >> 1) ^ ((crc & 1U) ? 0xEDB88320U : 0U);
-	}
-	return crc ^ UINT32_MAX;
-}
-
-static int
-read_block(struct silliconfs *filesystem, uint32_t block, void *buffer)
-{
-	int error;
-
-	if (block >= filesystem->super.total_blocks)
-		return -EIO;
-	if (filesystem->validation_cache &&
-	    block >= filesystem->super.block_bitmap_start &&
-	    block < filesystem->super.data_start) {
-		unsigned int slot = block < filesystem->super.inode_bitmap_start ? 0 :
-		    block < filesystem->super.inode_table_start ? 1 : 2;
-		struct sfs_validation_cache *cache = filesystem->validation_cache;
-		if (cache->slots[slot].block != block) {
-			error = filesystem->device.read_block(filesystem->device.context,
-			    block, cache->slots[slot].data);
-			if (error != 0)
-				return error < 0 ? error : -EIO;
-			cache->slots[slot].block = block;
-		}
-		memcpy(buffer, cache->slots[slot].data, SILLICONFS_BLOCK_SIZE);
-		return 0;
-	}
-	error = filesystem->device.read_block(filesystem->device.context, block,
-	    buffer);
-	return error == 0 ? 0 : (error < 0 ? error : -EIO);
-}
-
-static int
-write_block(struct silliconfs *filesystem, uint32_t block,
-	const void *buffer)
-{
-	int error;
-
-	if (block >= filesystem->super.total_blocks ||
-	    filesystem->device.write_block == NULL)
-		return -EIO;
-	error = filesystem->device.write_block(filesystem->device.context, block,
-	    buffer);
-	return error == 0 ? 0 : (error < 0 ? error : -EIO);
-}
-
-static uint32_t
-blocks_for(uint64_t count, uint64_t per_block)
-{
-	return (uint32_t)(count / per_block + (count % per_block != 0));
-}
-
-static bool
-zero_bytes(const uint8_t *bytes, size_t length)
-{
-	size_t i;
-
-	for (i = 0; i < length; i++) {
-		if (bytes[i] != 0)
-			return false;
-	}
-	return true;
-}
-
-static int
-load_superblock(struct silliconfs *filesystem)
-{
-	uint8_t block[SILLICONFS_BLOCK_SIZE];
-	const uint8_t *bytes = block;
-	uint32_t block_count;
-	uint32_t inode_count;
-	uint32_t version;
-	uint64_t expected;
-	uint64_t end;
-	int error;
-
-	error = read_block(filesystem, 0, block);
-	if (error != 0)
-		return error;
-	version = get_le16(bytes + 8);
-	if (memcmp(bytes, "SILFS1\0\0", 8) != 0 || version == 0 ||
-	    version > SFS_VERSION ||
-	    get_le16(bytes + 10) != 80 || get_le32(bytes + 12) !=
-	    SILLICONFS_BLOCK_SIZE || get_le32(bytes + 16) != 0 ||
-	    get_le32(bytes + 20) != 0 || get_le32(bytes + 24) != 0 ||
-	    get_le32(bytes + 36) != SFS_ROOT_INODE || get_le32(bytes + 68) != 0 ||
-	    !zero_bytes(bytes + 76, SILLICONFS_BLOCK_SIZE - 76) ||
-	    get_le32(bytes + 72) != crc32_block(bytes, sizeof(block)))
-		return -EIO;
-	block_count = get_le32(bytes + 28);
-	inode_count = get_le32(bytes + 32);
-	if (block_count != filesystem->device.block_count || block_count == 0 ||
-	    inode_count == 0)
-		return -EIO;
-	filesystem->super = (struct sfs_superblock){
-		.total_blocks = block_count,
-		.inode_count = inode_count,
-		.block_bitmap_start = get_le32(bytes + 40),
-		.block_bitmap_blocks = get_le32(bytes + 44),
-		.inode_bitmap_start = get_le32(bytes + 48),
-		.inode_bitmap_blocks = get_le32(bytes + 52),
-		.inode_table_start = get_le32(bytes + 56),
-		.inode_table_blocks = get_le32(bytes + 60),
-		.data_start = get_le32(bytes + 64)
-	};
-	if (filesystem->super.block_bitmap_start != 1 ||
-	    filesystem->super.block_bitmap_blocks !=
-	    blocks_for(block_count, 32768) ||
-	    filesystem->super.inode_bitmap_start != 1 +
-	    filesystem->super.block_bitmap_blocks ||
-	    filesystem->super.inode_bitmap_blocks !=
-	    blocks_for(inode_count, 32768) ||
-	    filesystem->super.inode_table_start !=
-	    filesystem->super.inode_bitmap_start +
-	    filesystem->super.inode_bitmap_blocks ||
-	    filesystem->super.inode_table_blocks != blocks_for(inode_count, 32))
-		return -EIO;
-	expected = (uint64_t)filesystem->super.inode_table_start +
-	    filesystem->super.inode_table_blocks;
-	end = expected + 1;
-	if (expected > UINT32_MAX || end > block_count ||
-	    filesystem->super.data_start != expected)
-		return -EIO;
-	return 0;
-}
-
-static int
-bitmap_get(struct silliconfs *filesystem, bool inode_map, uint32_t bit,
+int
+sfs_bitmap_get(struct silliconfs *filesystem, bool inode_map, uint32_t bit,
 	bool *allocated)
 {
 	uint32_t start = inode_map ? filesystem->super.inode_bitmap_start :
@@ -328,7 +58,7 @@ bitmap_get(struct silliconfs *filesystem, bool inode_map, uint32_t bit,
 
 	if (allocated == NULL || block_number >= filesystem->super.total_blocks)
 		return -EIO;
-	error = read_block(filesystem, block_number, block);
+	error = sfs_read_block(filesystem, block_number, block);
 	if (error != 0)
 		return error;
 	*allocated = (block[within / 8] & (1U << (within % 8))) != 0;
@@ -345,7 +75,7 @@ bitmap_set(struct silliconfs *filesystem, bool inode_map, uint32_t bit,
 	uint32_t within = bit % 32768U;
 	uint8_t block[SILLICONFS_BLOCK_SIZE];
 	uint8_t mask = (uint8_t)(1U << (within % 8));
-	int error = read_block(filesystem, block_number, block);
+	int error = sfs_read_block(filesystem, block_number, block);
 
 	if (error != 0)
 		return error;
@@ -353,7 +83,7 @@ bitmap_set(struct silliconfs *filesystem, bool inode_map, uint32_t bit,
 		block[within / 8] |= mask;
 	else
 		block[within / 8] &= (uint8_t)~mask;
-	return write_block(filesystem, block_number, block);
+	return sfs_write_block(filesystem, block_number, block);
 }
 
 static int
@@ -362,85 +92,7 @@ block_allocated(struct silliconfs *filesystem, uint32_t block, bool *allocated)
 	if (block < filesystem->super.data_start ||
 	    block >= filesystem->super.total_blocks)
 		return -EIO;
-	return bitmap_get(filesystem, false, block, allocated);
-}
-
-static int
-read_inode(struct silliconfs *filesystem, uint32_t number,
-	struct sfs_inode *inode)
-{
-	uint8_t block[SILLICONFS_BLOCK_SIZE];
-	uint64_t record_offset;
-	uint32_t block_number;
-	uint32_t offset;
-	bool allocated;
-	const uint8_t *record;
-	int error;
-
-	if (number == 0 || number > filesystem->super.inode_count || inode == NULL)
-		return -EIO;
-	error = bitmap_get(filesystem, true, number - 1, &allocated);
-	if (error != 0 || !allocated)
-		return error != 0 ? error : -EIO;
-	record_offset = (uint64_t)(number - 1) * 128;
-	block_number = filesystem->super.inode_table_start +
-	    (uint32_t)(record_offset / SILLICONFS_BLOCK_SIZE);
-	offset = (uint32_t)(record_offset % SILLICONFS_BLOCK_SIZE);
-	error = read_block(filesystem, block_number, block);
-	if (error != 0)
-		return error;
-	record = block + offset;
-	inode->mode = get_le16(record);
-	inode->flags = get_le16(record + 2);
-	inode->uid = get_le32(record + 4);
-	inode->gid = get_le32(record + 8);
-	inode->size = get_le64(record + 16);
-	for (unsigned int i = 0; i < SFS_DIRECT; i++)
-		inode->direct[i] = get_le32(record + 24 + i * 4);
-	inode->indirect = get_le32(record + 72);
-	inode->double_indirect = get_le32(record + 76);
-	if (get_le32(record + 12) != 0 || !zero_bytes(record + 80, 48) ||
-	    inode->flags != 0 || inode->size > SILLICONFS_MAX_FILE_SIZE ||
-	    ((inode->mode & SFS_MODE_TYPE) != SFS_MODE_REGULAR &&
-	    (inode->mode & SFS_MODE_TYPE) != SFS_MODE_DIRECTORY &&
-	    (inode->mode & SFS_MODE_TYPE) != SFS_MODE_SOCKET) ||
-	    ((inode->mode & SFS_MODE_TYPE) == SFS_MODE_SOCKET && inode->size != 0) ||
-	    (inode->mode & ~(SFS_MODE_TYPE | 07777U)) != 0 ||
-	    ((inode->mode & SFS_MODE_TYPE) == SFS_MODE_DIRECTORY &&
-	    (inode->size == 0 || inode->size % SILLICONFS_BLOCK_SIZE != 0)))
-		return -EIO;
-	return 0;
-}
-
-static int
-write_inode(struct silliconfs *filesystem, uint32_t number,
-	const struct sfs_inode *inode)
-{
-	uint8_t block[SILLICONFS_BLOCK_SIZE];
-	uint64_t record_offset = (uint64_t)(number - 1) * 128;
-	uint32_t block_number = filesystem->super.inode_table_start +
-	    (uint32_t)(record_offset / SILLICONFS_BLOCK_SIZE);
-	uint32_t offset = (uint32_t)(record_offset % SILLICONFS_BLOCK_SIZE);
-	uint8_t *record;
-	int error;
-
-	if (number == 0 || number > filesystem->super.inode_count)
-		return -EINVAL;
-	error = read_block(filesystem, block_number, block);
-	if (error != 0)
-		return error;
-	record = block + offset;
-	memset(record, 0, 128);
-	put_le16(record, inode->mode);
-	put_le16(record + 2, inode->flags);
-	put_le32(record + 4, inode->uid);
-	put_le32(record + 8, inode->gid);
-	put_le64(record + 16, inode->size);
-	for (unsigned int i = 0; i < SFS_DIRECT; i++)
-		put_le32(record + 24 + i * 4, inode->direct[i]);
-	put_le32(record + 72, inode->indirect);
-	put_le32(record + 76, inode->double_indirect);
-	return write_block(filesystem, block_number, block);
+	return sfs_bitmap_get(filesystem, false, block, allocated);
 }
 
 static int
@@ -469,7 +121,7 @@ mark_table_blocks(struct silliconfs *filesystem, uint32_t table_block,
 
 	if (error != 0)
 		return error;
-	error = read_block(filesystem, table_block, table);
+	error = sfs_read_block(filesystem, table_block, table);
 	if (error != 0)
 		return error;
 	for (unsigned int i = 0; i < SFS_INDIRECT_COUNT; i++) {
@@ -510,7 +162,7 @@ validate_inode_blocks(struct silliconfs *filesystem,
 	    inode->double_indirect);
 	if (error != 0)
 		return error;
-	error = read_block(filesystem, inode->double_indirect, double_indirect);
+	error = sfs_read_block(filesystem, inode->double_indirect, double_indirect);
 	if (error != 0)
 		return error;
 	for (unsigned int i = 0; i < SFS_INDIRECT_COUNT; i++) {
@@ -552,7 +204,7 @@ check_read_block(struct silliconfs *filesystem, uint32_t block,
 	uint32_t bitmap_block = filesystem->super.block_bitmap_start +
 	    block / 32768U;
 	if (cache->bitmap_block != bitmap_block) {
-		int error = read_block(filesystem, bitmap_block, cache->bitmap);
+		int error = sfs_read_block(filesystem, bitmap_block, cache->bitmap);
 		if (error != 0)
 			return error;
 		cache->bitmap_block = bitmap_block;
@@ -583,7 +235,7 @@ read_logical_block_cached(struct silliconfs *filesystem,
 				    cache);
 				if (error != 0)
 					return error;
-				error = read_block(filesystem, inode->indirect, table);
+				error = sfs_read_block(filesystem, inode->indirect, table);
 				if (error != 0)
 					return error;
 				if (cache)
@@ -604,7 +256,7 @@ read_logical_block_cached(struct silliconfs *filesystem,
 			    NULL);
 			if (error != 0)
 				return error;
-			error = read_block(filesystem, inode->double_indirect,
+			error = sfs_read_block(filesystem, inode->double_indirect,
 			    block);
 			if (error != 0)
 				return error;
@@ -614,7 +266,7 @@ read_logical_block_cached(struct silliconfs *filesystem,
 				    table_number, NULL);
 				if (error != 0)
 					return error;
-				error = read_block(filesystem, table_number,
+				error = sfs_read_block(filesystem, table_number,
 				    block);
 				if (error != 0)
 					return error;
@@ -632,7 +284,7 @@ read_logical_block_cached(struct silliconfs *filesystem,
 				    inode->double_indirect, cache);
 				if (error != 0)
 					return error;
-				error = read_block(filesystem,
+				error = sfs_read_block(filesystem,
 				    inode->double_indirect, cache->table);
 				if (error != 0)
 					return error;
@@ -646,7 +298,7 @@ read_logical_block_cached(struct silliconfs *filesystem,
 					    table_number, cache);
 					if (error != 0)
 						return error;
-					error = read_block(filesystem,
+					error = sfs_read_block(filesystem,
 					    table_number, cache->table);
 					if (error != 0)
 						return error;
@@ -668,7 +320,7 @@ read_logical_block_cached(struct silliconfs *filesystem,
 	error = check_read_block(filesystem, number, cache);
 	if (error != 0)
 		return error;
-	return read_block(filesystem, number, block);
+	return sfs_read_block(filesystem, number, block);
 }
 
 static int
@@ -695,7 +347,7 @@ allocate_block(struct silliconfs *filesystem, uint32_t *result)
 		uint32_t count = 32768U - within;
 		if (count > total - first)
 			count = total - first;
-		int error = read_block(filesystem, map_number, map);
+		int error = sfs_read_block(filesystem, map_number, map);
 		if (error != 0)
 			return error;
 		for (uint32_t i = 0; i < count; i++) {
@@ -704,13 +356,13 @@ allocate_block(struct silliconfs *filesystem, uint32_t *result)
 			if (map[bit / 8] & mask)
 				continue;
 			map[bit / 8] |= mask;
-			error = write_block(filesystem, map_number, map);
+			error = sfs_write_block(filesystem, map_number, map);
 			if (error != 0)
 				return error;
-			error = write_block(filesystem, first + i, zero);
+			error = sfs_write_block(filesystem, first + i, zero);
 			if (error != 0) {
 				map[bit / 8] &= (uint8_t)~mask;
-				(void)write_block(filesystem, map_number, map);
+				(void)sfs_write_block(filesystem, map_number, map);
 				return error;
 			}
 			*result = first + i;
@@ -743,7 +395,7 @@ allocate_inode(struct silliconfs *filesystem, uint32_t *result)
 	for (candidate = 2; candidate <= filesystem->super.inode_count;
 	    candidate++) {
 		uint32_t number = (uint32_t)candidate;
-		error = bitmap_get(filesystem, true, number - 1, &allocated);
+		error = sfs_bitmap_get(filesystem, true, number - 1, &allocated);
 		if (error != 0)
 			return error;
 		if (allocated)
@@ -751,7 +403,7 @@ allocate_inode(struct silliconfs *filesystem, uint32_t *result)
 		error = bitmap_set(filesystem, true, number - 1, true);
 		if (error != 0)
 			return error;
-		error = write_inode(filesystem, number, &empty);
+		error = sfs_write_inode(filesystem, number, &empty);
 		if (error != 0) {
 			(void)bitmap_set(filesystem, true, number - 1, false);
 			return error;
@@ -766,7 +418,7 @@ static int
 free_inode(struct silliconfs *filesystem, uint32_t number)
 {
 	struct sfs_inode empty = { 0 };
-	int error = write_inode(filesystem, number, &empty);
+	int error = sfs_write_inode(filesystem, number, &empty);
 
 	if (error != 0)
 		return error;
@@ -789,7 +441,7 @@ static int
 release_indirect_table(struct silliconfs *filesystem, uint32_t table_block)
 {
 	uint8_t table[SILLICONFS_BLOCK_SIZE];
-	int error = read_block(filesystem, table_block, table);
+	int error = sfs_read_block(filesystem, table_block, table);
 
 	if (error != 0)
 		return error;
@@ -806,7 +458,7 @@ static int
 release_inode_storage(struct silliconfs *filesystem, uint32_t number)
 {
 	struct sfs_inode inode;
-	int error = read_inode(filesystem, number, &inode);
+	int error = sfs_read_inode(filesystem, number, &inode);
 	if (error != 0) return error;
 	for (unsigned int i = 0; i < SFS_DIRECT; i++)
 		if (inode.direct[i] != 0 &&
@@ -818,7 +470,7 @@ release_inode_storage(struct silliconfs *filesystem, uint32_t number)
 	if (inode.double_indirect != 0) {
 		uint8_t double_indirect[SILLICONFS_BLOCK_SIZE];
 
-		error = read_block(filesystem, inode.double_indirect,
+		error = sfs_read_block(filesystem, inode.double_indirect,
 		    double_indirect);
 		if (error != 0) return error;
 		for (unsigned int i = 0; i < SFS_INDIRECT_COUNT; i++) {
@@ -842,7 +494,7 @@ map_table_entry(struct silliconfs *filesystem, uint32_t table_block,
 {
 	uint8_t table[SILLICONFS_BLOCK_SIZE];
 	uint32_t block;
-	int error = read_block(filesystem, table_block, table);
+	int error = sfs_read_block(filesystem, table_block, table);
 
 	if (error != 0)
 		return error;
@@ -852,7 +504,7 @@ map_table_entry(struct silliconfs *filesystem, uint32_t table_block,
 		if (error != 0)
 			return error;
 		put_le32(table + entry * 4, block);
-		error = write_block(filesystem, table_block, table);
+		error = sfs_write_block(filesystem, table_block, table);
 		if (error != 0)
 			return error;
 	}
@@ -885,7 +537,7 @@ map_block(struct silliconfs *filesystem, uint32_t inode_number,
 			if (error != 0)
 				return error;
 			inode->direct[logical] = block;
-			error = write_inode(filesystem, inode_number, inode);
+			error = sfs_write_inode(filesystem, inode_number, inode);
 			if (error != 0)
 				return error;
 		}
@@ -906,7 +558,7 @@ map_block(struct silliconfs *filesystem, uint32_t inode_number,
 			error = allocate_block(filesystem, &inode->indirect);
 			if (error != 0)
 				return error;
-			error = write_inode(filesystem, inode_number, inode);
+			error = sfs_write_inode(filesystem, inode_number, inode);
 			if (error != 0)
 				return error;
 		} else {
@@ -929,7 +581,7 @@ map_block(struct silliconfs *filesystem, uint32_t inode_number,
 		error = allocate_block(filesystem, &inode->double_indirect);
 		if (error != 0)
 			return error;
-		error = write_inode(filesystem, inode_number, inode);
+		error = sfs_write_inode(filesystem, inode_number, inode);
 		if (error != 0)
 			return error;
 	} else {
@@ -1029,18 +681,18 @@ write_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
 			return error;
 		if (amount > length - total)
 			amount = length - total;
-		error = read_block(filesystem, physical, block);
+		error = sfs_read_block(filesystem, physical, block);
 		if (error != 0)
 			return error;
 		memcpy(block + within, (const uint8_t *)buffer + total, amount);
-		error = write_block(filesystem, physical, block);
+		error = sfs_write_block(filesystem, physical, block);
 		if (error != 0)
 			return error;
 		total += amount;
 	}
 	if (end > inode->size) {
 		inode->size = end;
-		if (write_inode(filesystem, inode_number, inode) != 0)
+		if (sfs_write_inode(filesystem, inode_number, inode) != 0)
 			return -EIO;
 	}
 	*write_length = total;
@@ -1138,7 +790,7 @@ validate_directory(struct silliconfs *filesystem, uint32_t number,
 		if (target == 0 && name_length == 0 && type == 0) {
 			if (record_length < SFS_DIR_HEADER || record_length % 4 != 0 ||
 			    record_length > block_end - position ||
-			    !zero_bytes(record + SFS_DIR_HEADER,
+			    !sfs_zero_bytes(record + SFS_DIR_HEADER,
 			    record_length - SFS_DIR_HEADER)) {
 				error = -EIO;
 				goto done;
@@ -1150,7 +802,7 @@ validate_directory(struct silliconfs *filesystem, uint32_t number,
 		    name_length == 0 ||
 		    record_length < ((SFS_DIR_HEADER + name_length + 3U) & ~3U) ||
 		    record_length % 4 != 0 || record_length > block_end - position ||
-		    !zero_bytes(record + SFS_DIR_HEADER + name_length,
+		    !sfs_zero_bytes(record + SFS_DIR_HEADER + name_length,
 		    record_length - SFS_DIR_HEADER - name_length) ||
 		    (type != VNODE_REGULAR && type != VNODE_DIRECTORY &&
 		    type != VNODE_SOCKET)) {
@@ -1164,7 +816,7 @@ validate_directory(struct silliconfs *filesystem, uint32_t number,
 				goto done;
 			}
 		}
-		if (read_inode(filesystem, target, &target_inode) != 0 ||
+		if (sfs_read_inode(filesystem, target, &target_inode) != 0 ||
 		    (target_inode.mode & SFS_MODE_TYPE) !=
 		    sfs_type_mode((enum vnode_type)type)) {
 			error = -EIO;
@@ -1249,7 +901,7 @@ validate_filesystem(struct silliconfs *filesystem)
 	memset(seen_blocks, 0, seen_blocks_size);
 	for (uint32_t block = 0; block < filesystem->super.block_bitmap_blocks;
 	    block++) {
-		error = read_block(filesystem,
+		error = sfs_read_block(filesystem,
 		    filesystem->super.block_bitmap_start + block, bitmap);
 		if (error != 0)
 			goto done;
@@ -1266,7 +918,7 @@ validate_filesystem(struct silliconfs *filesystem)
 	}
 	for (uint32_t block = 0; block < filesystem->super.inode_bitmap_blocks;
 	    block++) {
-		error = read_block(filesystem,
+		error = sfs_read_block(filesystem,
 		    filesystem->super.inode_bitmap_start + block, bitmap);
 		if (error != 0)
 			goto done;
@@ -1289,20 +941,20 @@ validate_filesystem(struct silliconfs *filesystem)
 		    (uint32_t)(record_offset / SILLICONFS_BLOCK_SIZE);
 		uint32_t within = (uint32_t)(record_offset % SILLICONFS_BLOCK_SIZE);
 
-		error = bitmap_get(filesystem, true, number - 1, &allocated);
+		error = sfs_bitmap_get(filesystem, true, number - 1, &allocated);
 		if (error != 0)
 			goto done;
-		error = read_block(filesystem, table_block, raw);
+		error = sfs_read_block(filesystem, table_block, raw);
 		if (error != 0)
 			goto done;
 		if (!allocated) {
-			if (!zero_bytes(raw + within, 128)) {
+			if (!sfs_zero_bytes(raw + within, 128)) {
 				error = -EIO;
 				goto done;
 			}
 			continue;
 		}
-		error = read_inode(filesystem, number, &inode);
+		error = sfs_read_inode(filesystem, number, &inode);
 		if (error != 0)
 			goto done;
 		error = validate_inode_blocks(filesystem, &inode, seen_blocks);
@@ -1311,7 +963,7 @@ validate_filesystem(struct silliconfs *filesystem)
 	}
 	{
 		struct sfs_inode root;
-		error = read_inode(filesystem, SFS_ROOT_INODE, &root);
+		error = sfs_read_inode(filesystem, SFS_ROOT_INODE, &root);
 		if (error != 0 || (root.mode & SFS_MODE_TYPE) != SFS_MODE_DIRECTORY) {
 			error = -EIO;
 			goto done;
@@ -1321,12 +973,12 @@ validate_filesystem(struct silliconfs *filesystem)
 		uint32_t number = (uint32_t)candidate;
 		struct sfs_inode inode;
 
-		error = bitmap_get(filesystem, true, number - 1, &allocated);
+		error = sfs_bitmap_get(filesystem, true, number - 1, &allocated);
 		if (error != 0)
 			goto done;
 		if (!allocated)
 			continue;
-		error = read_inode(filesystem, number, &inode);
+		error = sfs_read_inode(filesystem, number, &inode);
 		if (error != 0)
 			goto done;
 		if ((inode.mode & SFS_MODE_TYPE) != SFS_MODE_DIRECTORY)
@@ -1340,12 +992,12 @@ validate_filesystem(struct silliconfs *filesystem)
 		uint32_t number = (uint32_t)candidate;
 		struct sfs_inode inode;
 
-		error = bitmap_get(filesystem, true, number - 1, &allocated);
+		error = sfs_bitmap_get(filesystem, true, number - 1, &allocated);
 		if (error != 0)
 			goto done;
 		if (!allocated)
 			continue;
-		error = read_inode(filesystem, number, &inode);
+		error = sfs_read_inode(filesystem, number, &inode);
 		if (error != 0)
 			goto done;
 		if (number == SFS_ROOT_INODE) {
@@ -1371,7 +1023,7 @@ validate_filesystem(struct silliconfs *filesystem)
 		bool inode_allocated;
 		uint32_t cursor;
 
-		error = bitmap_get(filesystem, true, number - 1, &inode_allocated);
+		error = sfs_bitmap_get(filesystem, true, number - 1, &inode_allocated);
 		if (error != 0)
 			goto done;
 		if (!inode_allocated)
@@ -1415,11 +1067,11 @@ sfs_chmod(struct vnode *vnode, uint32_t mode)
 {
 	struct sfs_node *node = node_from_vnode(vnode);
 	struct sfs_inode inode;
-	int error = read_inode(node->filesystem, node->inode_number, &inode);
+	int error = sfs_read_inode(node->filesystem, node->inode_number, &inode);
 	if (error != 0)
 		return error;
 	inode.mode = (uint16_t)((inode.mode & SFS_MODE_TYPE) | (mode & 07777U));
-	error = write_inode(node->filesystem, node->inode_number, &inode);
+	error = sfs_write_inode(node->filesystem, node->inode_number, &inode);
 	if (error == 0)
 		sync_vnode(node, &inode);
 	return error;
@@ -1430,13 +1082,13 @@ sfs_chown(struct vnode *vnode, uint32_t uid, uint32_t gid)
 {
 	struct sfs_node *node = node_from_vnode(vnode);
 	struct sfs_inode inode;
-	int error = read_inode(node->filesystem, node->inode_number, &inode);
+	int error = sfs_read_inode(node->filesystem, node->inode_number, &inode);
 	if (error != 0)
 		return error;
 	inode.uid = uid;
 	inode.gid = gid;
 	inode.mode &= (uint16_t)~06000U;
-	error = write_inode(node->filesystem, node->inode_number, &inode);
+	error = sfs_write_inode(node->filesystem, node->inode_number, &inode);
 	if (error == 0)
 		sync_vnode(node, &inode);
 	return error;
@@ -1458,7 +1110,7 @@ make_node(struct silliconfs *filesystem, uint32_t number,
 {
 	struct sfs_inode inode;
 	struct sfs_node *node;
-	int error = read_inode(filesystem, number, &inode);
+	int error = sfs_read_inode(filesystem, number, &inode);
 
 	if (error != 0)
 		return error;
@@ -1593,14 +1245,14 @@ static void
 sfs_restore_rename(struct silliconfs *fs, uint32_t first, const uint8_t *first_data,
  uint32_t second, const uint8_t *second_data)
 {
- int a=write_block(fs,first,first_data);
- int b=second==first ? 0 : write_block(fs,second,second_data);
+ int a=sfs_write_block(fs,first,first_data);
+ int b=second==first ? 0 : sfs_write_block(fs,second,second_data);
  if(a || b) {
   klog("panic: cannot restore failed rename directory records\n");
   kernel_halt();
  }
 }
-static int
+int
 sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length,
  const char *new_name, size_t new_length)
 {
@@ -1613,7 +1265,7 @@ sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length
  int error;
  if(!old_length || !new_length || new_length>VFS_NAME_MAX) return -EINVAL;
  if(fs->inode_unlinked[node->inode_number]) return -ENOENT;
- error=read_inode(fs,node->inode_number,&inode);
+ error=sfs_read_inode(fs,node->inode_number,&inode);
  if(error) return error;
  error=sfs_record_find(fs,&inode,old_name,old_length,&source);
  if(error) return error;
@@ -1625,13 +1277,13 @@ sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length
  if(replacing && target.type!=VNODE_REGULAR) return -EISDIR;
  if(!replacing && align4_u16(SFS_DIR_HEADER+new_length)>source.length)
   return -EOPNOTSUPP;
- error=read_block(fs,source.physical,old_source);
+ error=sfs_read_block(fs,source.physical,old_source);
  if(error) return error;
  memcpy(new_source,old_source,sizeof(new_source));
  if(!replacing) {
   write_dir_record(new_source+source.offset,source.number,source.length,new_name,
       (uint8_t)new_length,source.type);
-  error=write_block(fs,source.physical,new_source);
+  error=sfs_write_block(fs,source.physical,new_source);
   if(error) sfs_restore_rename(fs,source.physical,old_source,source.physical,old_source);
   return error;
  }
@@ -1639,17 +1291,17 @@ sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length
   put_le32(new_source+target.offset,source.number);
   memset(new_source+source.offset,0,source.length);
   put_le16(new_source+source.offset+4,source.length);
-  error=write_block(fs,source.physical,new_source);
+  error=sfs_write_block(fs,source.physical,new_source);
   if(error) sfs_restore_rename(fs,source.physical,old_source,source.physical,old_source);
  } else {
-  error=read_block(fs,target.physical,old_target);
+  error=sfs_read_block(fs,target.physical,old_target);
   if(error) return error;
   memcpy(new_target,old_target,sizeof(new_target));
   put_le32(new_target+target.offset,source.number);
   memset(new_source+source.offset,0,source.length);
   put_le16(new_source+source.offset+4,source.length);
-  error=write_block(fs,target.physical,new_target);
-  if(!error) error=write_block(fs,source.physical,new_source);
+  error=sfs_write_block(fs,target.physical,new_target);
+  if(!error) error=sfs_write_block(fs,source.physical,new_source);
   if(error) sfs_restore_rename(fs,source.physical,old_source,target.physical,old_target);
  }
  if(error) return error;
@@ -1663,7 +1315,7 @@ sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length
  return 0;
 }
 
-static int
+int
 sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
 	bool remove_directory)
 {
@@ -1681,7 +1333,7 @@ sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
 	    name_is((const uint8_t *)name, (uint8_t)name_length, ".") ||
 	    name_is((const uint8_t *)name, (uint8_t)name_length, ".."))
 		return -EINVAL;
-	error = read_inode(fs, parent_node->inode_number, &parent);
+	error = sfs_read_inode(fs, parent_node->inode_number, &parent);
 	if (error != 0) return error;
 	while (position < parent.size) {
 		uint32_t physical;
@@ -1715,7 +1367,7 @@ sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
 	if (child_number == 0) return -ENOENT;
 	if ((child_type == VNODE_DIRECTORY) != remove_directory)
 		return remove_directory ? -ENOTDIR : -EISDIR;
-	error = read_inode(fs, child_number, &child);
+	error = sfs_read_inode(fs, child_number, &child);
 	if (error != 0) return error;
 	if (remove_directory) {
 		uint64_t pos = 0;
@@ -1738,7 +1390,7 @@ sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
 		if (entries > 2) return -ENOTEMPTY;
 	}
 	// a zero inode marks a reusable directory record while preserving layout
-	error = read_block(fs, entry_physical, block);
+	error = sfs_read_block(fs, entry_physical, block);
 	if (error != 0) return error;
 	// retain the actual parent, so '..' cannot resolve a recycled inode
 	struct sfs_node *held_child = remove_directory ?
@@ -1750,7 +1402,7 @@ sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
 		uint16_t length = get_le16(record + 4);
 		memset(record, 0, length);
 		put_le16(record + 4, length);
-		error = write_block(fs, entry_physical, block);
+		error = sfs_write_block(fs, entry_physical, block);
 	}
 	if (error != 0) {
 		if (held_child != NULL)
@@ -1767,7 +1419,7 @@ sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
 	return 0;
 }
 
-static int
+int
 sfs_lookup(struct vnode *directory_node, const char *name, size_t name_length,
 	struct vnode **result)
 {
@@ -1789,7 +1441,7 @@ sfs_lookup(struct vnode *directory_node, const char *name, size_t name_length,
 		*result = node->unlinked_parent;
 		return 0;
 	}
-	error = read_inode(node->filesystem, node->inode_number, &directory);
+	error = sfs_read_inode(node->filesystem, node->inode_number, &directory);
 	if (error != 0)
 		return error;
 	error = find_directory_entry(node->filesystem, &directory, name,
@@ -1846,7 +1498,7 @@ append_directory_entry(struct silliconfs *filesystem, uint32_t parent_number,
 				put_le16(record + 4, minimal);
 				write_dir_record(record + minimal, child_number, new_length,
 				    name, (uint8_t)name_length, type);
-				return write_block(filesystem, physical, block);
+				return sfs_write_block(filesystem, physical, block);
 			}
 			offset += old_length;
 		}
@@ -1862,11 +1514,11 @@ append_directory_entry(struct silliconfs *filesystem, uint32_t parent_number,
 		memset(block, 0, sizeof(block));
 		write_dir_record(block, child_number, SILLICONFS_BLOCK_SIZE, name,
 		    (uint8_t)name_length, type);
-		error = write_block(filesystem, physical, block);
+		error = sfs_write_block(filesystem, physical, block);
 		if (error != 0)
 			return error;
 		parent->size += SILLICONFS_BLOCK_SIZE;
-		return write_inode(filesystem, parent_number, parent);
+		return sfs_write_inode(filesystem, parent_number, parent);
 	}
 }
 
@@ -1888,17 +1540,17 @@ initialize_directory(struct silliconfs *filesystem, uint32_t number,
 	inode->gid = gid;
 	inode->size = SILLICONFS_BLOCK_SIZE;
 	inode->direct[0] = physical;
-	error = write_inode(filesystem, number, inode);
+	error = sfs_write_inode(filesystem, number, inode);
 	if (error != 0)
 		return error;
 	memset(block, 0, sizeof(block));
 	write_dir_record(block, number, 12, ".", 1, VNODE_DIRECTORY);
 	write_dir_record(block + 12, parent_number, SILLICONFS_BLOCK_SIZE - 12,
 	    "..", 2, VNODE_DIRECTORY);
-	return write_block(filesystem, physical, block);
+	return sfs_write_block(filesystem, physical, block);
 }
 
-static int
+int
 sfs_create(struct vnode *directory_node, const char *name, size_t name_length,
 	enum vnode_type type, uint32_t mode, uint32_t uid, uint32_t gid,
 	struct vnode **result)
@@ -1928,7 +1580,7 @@ sfs_create(struct vnode *directory_node, const char *name, size_t name_length,
 		if (name[i] == '/' || name[i] == '\0')
 			return -EINVAL;
 	}
-	error = read_inode(filesystem, parent_node->inode_number, &parent);
+	error = sfs_read_inode(filesystem, parent_node->inode_number, &parent);
 	if (error != 0)
 		return error;
 	error = find_directory_entry(filesystem, &parent, name, name_length,
@@ -1949,7 +1601,7 @@ sfs_create(struct vnode *directory_node, const char *name, size_t name_length,
 			.uid = uid,
 			.gid = gid
 		};
-		error = write_inode(filesystem, child_number, &child);
+		error = sfs_write_inode(filesystem, child_number, &child);
 	}
 	if (error != 0)
 		goto rollback;
@@ -1976,13 +1628,13 @@ rollback:
 	return error;
 }
 
-static int
+int
 sfs_read(struct vnode *vnode, uint64_t offset, void *buffer, size_t length,
 	size_t *read_length)
 {
 	struct sfs_node *node = node_from_vnode(vnode);
 	struct sfs_inode inode;
-	int error = read_inode(node->filesystem, node->inode_number, &inode);
+	int error = sfs_read_inode(node->filesystem, node->inode_number, &inode);
 
 	if (error != 0)
 		return error;
@@ -1993,13 +1645,13 @@ sfs_read(struct vnode *vnode, uint64_t offset, void *buffer, size_t length,
 	return error;
 }
 
-static int
+int
 sfs_write(struct vnode *vnode, uint64_t offset, const void *buffer,
 	size_t length, size_t *write_length)
 {
 	struct sfs_node *node = node_from_vnode(vnode);
 	struct sfs_inode inode;
-	int error = read_inode(node->filesystem, node->inode_number, &inode);
+	int error = sfs_read_inode(node->filesystem, node->inode_number, &inode);
 
 	if (error != 0)
 		return error;
@@ -2010,7 +1662,7 @@ sfs_write(struct vnode *vnode, uint64_t offset, const void *buffer,
 	return error;
 }
 
-static int
+int
 sfs_truncate(struct vnode *vnode, uint64_t size)
 {
 	struct sfs_node *node = node_from_vnode(vnode);
@@ -2018,7 +1670,7 @@ sfs_truncate(struct vnode *vnode, uint64_t size)
 	struct sfs_inode inode;
 	uint8_t block[SILLICONFS_BLOCK_SIZE];
 	uint8_t table[SILLICONFS_BLOCK_SIZE];
-	int error = read_inode(filesystem, node->inode_number, &inode);
+	int error = sfs_read_inode(filesystem, node->inode_number, &inode);
 
 	if (error != 0)
 		return error;
@@ -2037,13 +1689,13 @@ sfs_truncate(struct vnode *vnode, uint64_t size)
 			if (error != 0)
 				return error;
 			if (physical != 0) {
-				error = read_block(filesystem, physical, block);
+				error = sfs_read_block(filesystem, physical, block);
 				if (error != 0)
 					return error;
 				memset(block + size % SILLICONFS_BLOCK_SIZE, 0,
 				    SILLICONFS_BLOCK_SIZE -
 				    (size_t)(size % SILLICONFS_BLOCK_SIZE));
-				error = write_block(filesystem, physical, block);
+				error = sfs_write_block(filesystem, physical, block);
 				if (error != 0)
 					return error;
 			}
@@ -2059,7 +1711,7 @@ sfs_truncate(struct vnode *vnode, uint64_t size)
 		if (inode.indirect != 0) {
 			bool any = false;
 
-			error = read_block(filesystem, inode.indirect, table);
+			error = sfs_read_block(filesystem, inode.indirect, table);
 			if (error != 0)
 				return error;
 			for (uint32_t i = 0; i < SFS_INDIRECT_COUNT; i++) {
@@ -2076,7 +1728,7 @@ sfs_truncate(struct vnode *vnode, uint64_t size)
 				}
 			}
 			if (any) {
-				error = write_block(filesystem, inode.indirect, table);
+				error = sfs_write_block(filesystem, inode.indirect, table);
 				if (error != 0)
 					return error;
 			} else {
@@ -2089,7 +1741,7 @@ sfs_truncate(struct vnode *vnode, uint64_t size)
 		if (inode.double_indirect != 0) {
 			bool any_level = false;
 
-			error = read_block(filesystem, inode.double_indirect, block);
+			error = sfs_read_block(filesystem, inode.double_indirect, block);
 			if (error != 0)
 				return error;
 			for (uint32_t level = 0; level < SFS_INDIRECT_COUNT;
@@ -2100,7 +1752,7 @@ sfs_truncate(struct vnode *vnode, uint64_t size)
 
 				if (table_number == 0)
 					continue;
-				error = read_block(filesystem, table_number, table);
+				error = sfs_read_block(filesystem, table_number, table);
 				if (error != 0)
 					return error;
 				for (uint32_t i = 0; i < SFS_INDIRECT_COUNT;
@@ -2122,7 +1774,7 @@ sfs_truncate(struct vnode *vnode, uint64_t size)
 					}
 				}
 				if (any) {
-					error = write_block(filesystem,
+					error = sfs_write_block(filesystem,
 					    table_number, table);
 					if (error != 0)
 						return error;
@@ -2136,7 +1788,7 @@ sfs_truncate(struct vnode *vnode, uint64_t size)
 				}
 			}
 			if (any_level) {
-				error = write_block(filesystem,
+				error = sfs_write_block(filesystem,
 				    inode.double_indirect, block);
 				if (error != 0)
 					return error;
@@ -2150,13 +1802,13 @@ sfs_truncate(struct vnode *vnode, uint64_t size)
 		}
 	}
 	inode.size = size;
-	error = write_inode(filesystem, node->inode_number, &inode);
+	error = sfs_write_inode(filesystem, node->inode_number, &inode);
 	if (error == 0)
 		sync_vnode(node, &inode);
 	return error;
 }
 
-static int
+int
 sfs_readdir(struct vnode *vnode, uint64_t index, struct vfs_dirent *entry)
 {
 	struct sfs_node *node = node_from_vnode(vnode);
@@ -2169,7 +1821,7 @@ sfs_readdir(struct vnode *vnode, uint64_t index, struct vfs_dirent *entry)
 		return -ENOTDIR;
 	if (entry == NULL)
 		return -EINVAL;
-	error = read_inode(node->filesystem, node->inode_number, &directory);
+	error = sfs_read_inode(node->filesystem, node->inode_number, &directory);
 	if (error != 0)
 		return error;
 	for (uint32_t logical = 0; logical < directory.size / SILLICONFS_BLOCK_SIZE;
@@ -2195,7 +1847,7 @@ sfs_readdir(struct vnode *vnode, uint64_t index, struct vfs_dirent *entry)
 				struct sfs_inode target;
 				uint32_t number = get_le32(record);
 
-				error = read_inode(node->filesystem, number, &target);
+				error = sfs_read_inode(node->filesystem, number, &target);
 				if (error != 0)
 					return error;
 				memset(entry, 0, sizeof(*entry));
@@ -2227,7 +1879,7 @@ silliconfs_mount(const struct silliconfs_device *device, struct vnode **root)
 	memset(filesystem, 0, sizeof(*filesystem));
 	filesystem->device = *device;
 	filesystem->super.total_blocks = device->block_count;
-	error = load_superblock(filesystem);
+	error = sfs_load_superblock(filesystem);
 	if (error == 0) {
 		size_t refs_size = ((size_t)filesystem->super.inode_count + 1U) *
 		    sizeof(*filesystem->inode_vnodes);

@@ -1,0 +1,158 @@
+#ifndef SFS_INTERNAL_H
+#define SFS_INTERNAL_H
+
+#include <stdint.h>
+#include <string.h>
+
+#include "kernel/errno.h"
+#include "kernel/heap.h"
+#include "kernel/log.h"
+#include "kernel/silliconfs.h"
+
+#define SFS_DIRECT SILLICONFS_DIRECT_BLOCKS
+#define SFS_INDIRECT_COUNT SILLICONFS_INDIRECT_BLOCKS
+// double indirect blocks start after the direct and single indirect ranges
+#define SFS_DOUBLE_START (SFS_DIRECT + SFS_INDIRECT_COUNT)
+// version 2 added the double indirect block; version 1 images still mount
+#define SFS_VERSION 2U
+#define SFS_ROOT_INODE 1U
+#define SFS_MODE_TYPE 0170000U
+#define SFS_MODE_REGULAR 0100000U
+#define SFS_MODE_DIRECTORY 0040000U
+#define SFS_MODE_SOCKET 0140000U
+#define SFS_DIR_HEADER 8U
+
+static inline uint16_t
+sfs_type_mode(enum vnode_type type)
+{
+	return type == VNODE_DIRECTORY ? SFS_MODE_DIRECTORY :
+	    type == VNODE_SOCKET ? SFS_MODE_SOCKET : SFS_MODE_REGULAR;
+}
+
+static inline enum vnode_type
+sfs_vnode_type(uint16_t mode)
+{
+	return (mode & SFS_MODE_TYPE) == SFS_MODE_DIRECTORY ? VNODE_DIRECTORY :
+	    (mode & SFS_MODE_TYPE) == SFS_MODE_SOCKET ? VNODE_SOCKET : VNODE_REGULAR;
+}
+
+struct sfs_superblock {
+	uint32_t total_blocks;
+	uint32_t inode_count;
+	uint32_t block_bitmap_start;
+	uint32_t block_bitmap_blocks;
+	uint32_t inode_bitmap_start;
+	uint32_t inode_bitmap_blocks;
+	uint32_t inode_table_start;
+	uint32_t inode_table_blocks;
+	uint32_t data_start;
+};
+
+struct sfs_inode {
+	uint16_t mode;
+	uint16_t flags;
+	uint32_t uid;
+	uint32_t gid;
+	uint64_t size;
+	uint32_t direct[SFS_DIRECT];
+	uint32_t indirect;
+	uint32_t double_indirect;
+};
+
+// used only while validating a freshly mounted filesystem
+struct sfs_validation_cache {
+	struct {
+		uint32_t block;
+		uint8_t data[SILLICONFS_BLOCK_SIZE];
+	} slots[3];
+};
+
+struct silliconfs {
+	struct silliconfs_device device;
+	struct sfs_superblock super;
+	struct sfs_validation_cache *validation_cache;
+	uint32_t references;
+	struct sfs_node **inode_vnodes;
+	uint8_t *inode_unlinked;
+};
+
+struct sfs_node {
+	struct vnode vnode;
+	struct silliconfs *filesystem;
+	uint32_t inode_number;
+	struct vnode *unlinked_parent;
+};
+
+static inline uint16_t
+get_le16(const uint8_t *bytes)
+{
+	return (uint16_t)bytes[0] | ((uint16_t)bytes[1] << 8);
+}
+
+static inline uint32_t
+get_le32(const uint8_t *bytes)
+{
+	return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8) |
+	    ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
+}
+
+static inline uint64_t
+get_le64(const uint8_t *bytes)
+{
+	return (uint64_t)get_le32(bytes) | ((uint64_t)get_le32(bytes + 4) << 32);
+}
+
+static inline void
+put_le16(uint8_t *bytes, uint16_t value)
+{
+	bytes[0] = (uint8_t)value;
+	bytes[1] = (uint8_t)(value >> 8);
+}
+
+static inline void
+put_le32(uint8_t *bytes, uint32_t value)
+{
+	bytes[0] = (uint8_t)value;
+	bytes[1] = (uint8_t)(value >> 8);
+	bytes[2] = (uint8_t)(value >> 16);
+	bytes[3] = (uint8_t)(value >> 24);
+}
+
+static inline void
+put_le64(uint8_t *bytes, uint64_t value)
+{
+	put_le32(bytes, (uint32_t)value);
+	put_le32(bytes + 4, (uint32_t)(value >> 32));
+}
+
+// sfs_disk.c
+int sfs_read_block(struct silliconfs *filesystem, uint32_t block, void *buffer);
+int sfs_write_block(struct silliconfs *filesystem, uint32_t block,
+	const void *buffer);
+bool sfs_zero_bytes(const uint8_t *bytes, size_t length);
+int sfs_load_superblock(struct silliconfs *filesystem);
+int sfs_read_inode(struct silliconfs *filesystem, uint32_t number,
+	struct sfs_inode *inode);
+int sfs_write_inode(struct silliconfs *filesystem, uint32_t number,
+	const struct sfs_inode *inode);
+
+// silliconfs.c
+int sfs_bitmap_get(struct silliconfs *filesystem, bool inode_map, uint32_t bit,
+	bool *allocated);
+int sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length,
+ const char *new_name, size_t new_length);
+int sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
+	bool remove_directory);
+int sfs_lookup(struct vnode *directory_node, const char *name, size_t name_length,
+	struct vnode **result);
+int sfs_create(struct vnode *directory_node, const char *name, size_t name_length,
+	enum vnode_type type, uint32_t mode, uint32_t uid, uint32_t gid,
+	struct vnode **result);
+int sfs_read(struct vnode *vnode, uint64_t offset, void *buffer, size_t length,
+	size_t *read_length);
+int sfs_write(struct vnode *vnode, uint64_t offset, const void *buffer,
+	size_t length, size_t *write_length);
+int sfs_truncate(struct vnode *vnode, uint64_t size);
+int sfs_readdir(struct vnode *vnode, uint64_t index, struct vfs_dirent *entry);
+
+#endif
