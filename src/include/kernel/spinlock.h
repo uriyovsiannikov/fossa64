@@ -70,7 +70,7 @@ spinlock_checked_irqsave(struct spinlock *lock, uint64_t *saved, const char *nam
 	spinlock_raw_lock(lock);
 #ifdef CHECK_SPIN_ORDER
 	if (lock_tracking_enabled())
-		witness_acquired(lock->witness_id, true);
+		witness_acquired(lock->witness_id, true, LOCK_NO_WAIT);
 #endif
 	*saved = flags;
 	return true;

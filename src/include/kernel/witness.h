@@ -39,7 +39,12 @@ uint64_t witness_reversals(void);
 // Internal hooks called only with local maskable interrupts disabled.
 bool witness_spin_enter(unsigned *id, const char *name);
 void witness_spin_leave(unsigned id);
-void witness_acquired(unsigned id, bool spin);
+#define LOCK_NO_WAIT UINT64_MAX
+uint64_t lockprof_wait_start(void);
+uint64_t witness_acquired(unsigned id, bool spin, uint64_t wait_start);
+struct os_lockprof_info;
+struct os_lockprof_record;
+size_t lockprof_snapshot(struct os_lockprof_info *info, struct os_lockprof_record *rows);
 struct os_witness_info;
 struct os_witness_lock;
 size_t witness_snapshot(struct os_witness_info *info, struct os_witness_lock *rows);

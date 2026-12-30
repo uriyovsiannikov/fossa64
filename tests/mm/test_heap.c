@@ -14,6 +14,7 @@
 #include "kernel/pmm.h"
 #include "kernel/smp.h"
 #include "kernel/vmm.h"
+#include "kernel/timer.h"
 
 #define P PMM_PAGE_SIZE
 #define PAGES 8192
@@ -27,6 +28,10 @@ static _Thread_local struct smp_cpu cpu;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
 static struct smp_cpu ap;
+static uint64_t clock_ns;
+uint64_t timer_tsc_frequency(void) { return 1000000000; }
+uint64_t timer_monotonic_ns(void) { return __atomic_load_n(&clock_ns, __ATOMIC_RELAXED); }
+void advance_ns(uint64_t ns) { __atomic_add_fetch(&clock_ns, ns, __ATOMIC_RELAXED); }
 static unsigned kicks;
 
 uint64_t

@@ -84,7 +84,7 @@ heap-check heap-bench: $(BUILD_DIR)/test_heap
 	$< $(if $(filter heap-bench,$@),--bench)
 
 HEAP_SCHED_SRC := src/kernel/sched/witness.c tests/mm/test_sync.c src/kernel/sched/sync.c src/kernel/sched/scheduler.c src/kernel/arch/x86_64/context/context.S
-$(BUILD_DIR)/test_heap: tests/mm/test_heap.c src/include/abi/sysctl.h src/include/kernel/spinlock.h src/include/kernel/witness.h src/kernel/sched/thread.h src/include/kernel/sync.h $(HEAP_SCHED_SRC) src/kernel/mm/heap.c src/kernel/mm/heap_pool.c src/kernel/mm/heap_pool.h src/include/kernel/heap.h src/include/kernel/malloc.h src/include/kernel/scheduler.h | $(BUILD_DIR)
+$(BUILD_DIR)/test_heap: tests/mm/test_heap.c src/include/kernel/timer.h src/include/abi/sysctl.h src/include/kernel/spinlock.h src/include/kernel/witness.h src/kernel/sched/thread.h src/include/kernel/sync.h $(HEAP_SCHED_SRC) src/kernel/mm/heap.c src/kernel/mm/heap_pool.c src/kernel/mm/heap_pool.h src/include/kernel/heap.h src/include/kernel/malloc.h src/include/kernel/scheduler.h | $(BUILD_DIR)
 	$(HOST_CC) -std=c11 -O2 -Wall -Wextra -Werror -pthread -DKERNEL_SPINLOCK_HOST_TEST -DKERNEL_WITNESS_SPIN \
 		-Isrc/include -Isrc/limine tests/mm/test_heap.c src/kernel/mm/heap.c src/kernel/mm/heap_pool.c $(HEAP_SCHED_SRC) -o $@
 

@@ -145,11 +145,12 @@ acquire(struct mtx *m, bool wait)
 	if (m->owner == NULL) {
 		m->lent = THREAD_PRIO_COUNT;
 		m->owner = self;
-		witness_acquired(m->witness.id, false);
+		witness_acquired(m->witness.id, false, LOCK_NO_WAIT);
 		self->locks_held++;
 		spinlock_unlock_irqrestore(&q->guard, flags);
 		return true;
 	}
+	uint64_t start = lockprof_wait_start();
 	struct sync_waiter waiter = { .thread = self };
 	uint64_t locked = spinlock_lock_irqsave(&turnstile);
 	bool allowed = lend_priority(m, self);
@@ -160,7 +161,7 @@ acquire(struct mtx *m, bool wait)
 		return false;
 	}
 	park(q, flags, &waiter);
-	witness_acquired(m->witness.id, false);
+	witness_acquired(m->witness.id, false, start);
 	self->locks_held++;
 	return true;
 }
@@ -370,7 +371,7 @@ rw_acquire(struct rwlock *rw, bool writer, bool wait)
 		struct sync_waiter waiter = { .thread = self, .writer = writer };
 		park(q, flags, &waiter);
 	}
-	witness_acquired(rw->witness.id, false);
+	witness_acquired(rw->witness.id, false, LOCK_NO_WAIT);
 	self->locks_held++;
 	return true;
 }

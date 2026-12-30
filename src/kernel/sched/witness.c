@@ -4,6 +4,7 @@
 #include "kernel/witness.h"
 #include "abi/sysctl.h"
 #include "kernel/smp.h"
+#include "kernel/timer.h"
 #include "kernel/log.h"
 #include "thread.h"
 
@@ -14,6 +15,9 @@ struct node {
 	uint64_t edges[WITNESS_WORDS];
 	uint64_t reachable[WITNESS_WORDS];
 	struct os_witness_lock stats;
+	uint64_t exclusive_start;
+	uint64_t contended, releases;
+	uint64_t wait_ns, max_wait_ns, hold_ns, max_hold_ns;
 };
 
 struct lock_graph {
@@ -203,15 +207,42 @@ witness_enter(struct thread *self, struct witness_lock *lock,
 }
 
 static void
+accumulate(uint64_t *total, uint64_t *maximum, uint64_t start, uint64_t end)
+{
+	uint64_t delta = end >= start ? end - start : 0;
+	if (delta > *maximum)
+		*maximum = delta;
+	*total = delta > UINT64_MAX - *total ? UINT64_MAX : *total + delta;
+}
+
+uint64_t
+lockprof_wait_start(void)
+{
+	return lockprof_enabled() ? timer_monotonic_ns() : LOCK_NO_WAIT;
+}
+
+static void
+record_release(struct node *node, uint64_t start, uint64_t end)
+{
+	node->releases++;
+	accumulate(&node->hold_ns, &node->max_hold_ns, start, end);
+}
+
+static void
 remove_hold(struct thread *self, const struct witness_lock *lock, bool cancel)
 {
 	if (lock_tracking_enabled() && lock->id) {
 		unsigned id = lock->id - 1;
+		uint64_t end = lockprof_wait_start();
 		uint64_t flags = spinlock_lock_irqsave(&graph);
 		if (cancel)
 			sleep_graph.nodes[id].stats.waiting--;
-		else
-			sleep_graph.nodes[id].stats.holders--;
+		else {
+			struct node *node = &sleep_graph.nodes[id];
+			node->stats.holders--;
+			if (end != LOCK_NO_WAIT && node->stats.kind == OS_WITNESS_MTX)
+				record_release(node, node->exclusive_start, end);
+		}
 		self->witness_held[id / 64] &= ~BIT(id);
 		spinlock_unlock_irqrestore(&graph, flags);
 	}
@@ -259,18 +290,27 @@ witness_spin_leave(unsigned id)
 	}
 }
 
-void
-witness_acquired(unsigned id, bool spin)
+uint64_t
+witness_acquired(unsigned id, bool spin, uint64_t wait_start)
 {
 	if (!id || id > LIMIT)
-		return;
+		return LOCK_NO_WAIT;
+	uint64_t now = lockprof_wait_start();
 	struct lock_graph *g = spin ? &spin_graph : &sleep_graph;
 	uint64_t flags = spinlock_lock_irqsave(&graph);
-	struct os_witness_lock *stats = &g->nodes[id - 1].stats;
-	stats->waiting--;
-	stats->holders++;
-	stats->acquisitions++;
+	struct node *node = &g->nodes[id - 1];
+	node->stats.waiting--;
+	node->stats.holders++;
+	node->stats.acquisitions++;
+	if (now != LOCK_NO_WAIT) {
+		node->exclusive_start = now;
+		if (wait_start != LOCK_NO_WAIT) {
+			node->contended++;
+			accumulate(&node->wait_ns, &node->max_wait_ns, wait_start, now);
+		}
+	}
 	spinlock_unlock_irqrestore(&graph, flags);
+	return now;
 }
 
 static struct os_witness_graph

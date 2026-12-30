@@ -23,6 +23,19 @@ struct os_witness_lock {
 	uint64_t acquisitions, violations;
 };
 
+// kern.lockprof returns a header followed by count complete records.
+#define OS_LOCKPROF_VERSION 1U
+struct os_lockprof_info {
+	uint32_t version, enabled, capacity, record_size;
+	uint32_t count, exhausted, tick_fallback, reserved;
+};
+struct os_lockprof_record {
+	char name[32];
+	uint32_t id, kind;
+	uint64_t acquisitions, contended, releases;
+	uint64_t wait_ns, max_wait_ns, hold_ns, max_hold_ns;
+};
+
 // vm.malloc_types returns an array of these records.
 struct os_malloc_type {
 	char name[16];
