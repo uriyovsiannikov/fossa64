@@ -1093,6 +1093,7 @@ test_links(void)
 {
 	memcpy(disk, clean, sizeof(disk));
 	device.now_ns = fake_clock;
+	device.writeback = true;
 	clock_ns = 1000000000;
 	struct vnode *root = mount_image(), *dir, *file, *alias;
 	struct fd_object *fd;
@@ -1105,6 +1106,10 @@ test_links(void)
 	clock_ns++;
 	write_byte(file, 0, 'Q');
 	assert(file->mtime == clock_ns && file->ctime == clock_ns);
+	flushes_left = 5;
+	assert(!vfs_sync_all() && !flushes_left);
+	flushes_left = -1;
+	device.writeback = false;
 	clock_ns++;
 	check_byte(file, 0, 'Q');
 	assert(file->atime == clock_ns);
