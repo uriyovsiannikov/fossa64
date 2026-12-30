@@ -128,12 +128,42 @@ test_truncate(void)
 	}
 }
 
+static void
+test_enospc(void)
+{
+	static char data[12 * BS];
+	size_t n = 99;
+	memcpy(disk, clean, sizeof(disk));
+	memset(data, 'Q', sizeof(data));
+	struct vnode *root = mount_image(), *file = create(root, "a");
+	// Eleven data blocks. Leave one free, too few for an indirect path.
+	assert(file->operations->write(file, 0, data, 10 * BS, &n) == 0);
+	assert(n == 10 * BS);
+	assert(file->operations->write(file, 12 * BS, data, 1, &n) == -ENOSPC);
+	assert(n == 0 && file->size == 10 * BS);
+	assert(file->operations->write(file, 10 * BS, data, 2 * BS, &n) == 0);
+	assert(n == BS && file->size == 11 * BS);
+	assert(file->operations->write(file, 11 * BS, data, 1, &n) == -ENOSPC);
+	assert(n == 0);
+	vnode_put(file);
+	vnode_put(root);
+	root = mount_image();
+	assert(root->operations->lookup(root, "a", 1, &file) == 0);
+	assert(file->size == 11 * BS);
+	check_byte(file, 11 * BS - 1, 'Q');
+	assert(file->operations->truncate(file, 12 * BS) == 0);
+	check_byte(file, 11 * BS, 0);
+	vnode_put(file);
+	vnode_put(root);
+}
+
 int
 main(void)
 {
 	assert(fread(clean, 1, sizeof(clean), stdin) == sizeof(clean));
 	test_sparse();
 	test_truncate();
+	test_enospc();
 	puts("SilliconFS tests passed");
 	return 0;
 }
