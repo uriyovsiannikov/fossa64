@@ -19,6 +19,7 @@
 #include "kernel/pmm.h"
 #include "kernel/pcc_syscall.h"
 #include "kernel/smp.h"
+#include "kernel/scheduler.h"
 #include "kernel/spinlock.h"
 #include "kernel/timer.h"
 #include "kernel/process.h"
@@ -899,6 +900,22 @@ find_next_ready(struct process *after)
 	return NULL;
 }
 
+// Both BSP safe points enter with IRQs masked and no filesystem locks.
+// Dispatch runnable kernel threads independently of the writeback period.
+static void
+kernel_work_poll(void)
+{
+	const struct smp_cpu *cpu = smp_current_cpu();
+	if (cpu && !cpu->bsp)
+		return;
+	vfs_writeback_poll();
+	if (!scheduler_has_work())
+		return;
+	__asm__ volatile ("sti" : : : "memory");
+	thread_yield();
+	__asm__ volatile ("cli" : : : "memory");
+}
+
 static struct interrupt_frame *
 schedule_from(struct process *after)
 {
@@ -964,7 +981,7 @@ schedule_from(struct process *after)
 				__asm__ volatile ("sti; hlt; cli" : : : "memory");
 				// the timer ISR only wakes/schedules; deferred work runs here,
 				// after it has returned to this blocked syscall idle path
-				vfs_writeback_poll();
+				kernel_work_poll();
 				(void)network_service_request(NETWORK_SERVICE_POLL_RX);
 				(void)network_service_run(NETWORK_SERVICE_MAX_EVENTS, NULL);
 				usb_host_poll();
@@ -1820,7 +1837,7 @@ process_prepare_user_return(struct interrupt_frame *frame)
 
 	struct interrupt_frame *stack_frame = frame;
 
-	vfs_writeback_poll();
+	kernel_work_poll();
 
 	while (frame == stack_frame && frame != NULL && (frame->cs & 3U) == 3U &&
 	    current_process != NULL) {

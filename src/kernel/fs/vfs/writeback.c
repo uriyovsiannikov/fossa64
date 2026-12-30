@@ -5,6 +5,8 @@
 #include "kernel/vfs.h"
 
 static bool worker_ready;
+static bool pending;
+static struct sleep_channel writeback_due;
 static uint64_t last_run;
 
 // A cooperative BSP thread shares the mount list with the syscall path.
@@ -14,8 +16,16 @@ writeback_worker(void *argument)
 {
 	(void)argument;
 	for (;;) {
+		// Producer and consumer are pinned to the BSP. Preserve a tick
+		// that arrived before the worker first entered the sleep queue.
+		uint64_t seq = thread_sleep_snapshot(&writeback_due);
+		if (!pending) {
+			if (!thread_sleep(&writeback_due, seq))
+				kernel_halt();
+			continue;
+		}
+		pending = false;
 		vfs_writeback_all();
-		thread_yield();
 	}
 }
 
@@ -44,9 +54,6 @@ vfs_writeback_poll(void)
 		vfs_writeback_all();
 		return;
 	}
-	// Both safe points enter with IRQs masked. Cooperative kernel
-	// context switches require interrupts enabled.
-	__asm__ volatile ("sti" : : : "memory");
-	thread_yield();
-	__asm__ volatile ("cli" : : : "memory");
+	pending = true;
+	thread_wakeup_one(&writeback_due);
 }

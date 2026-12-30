@@ -250,7 +250,7 @@ $(BUILD_DIR)/module_loader.o: src/kernel/module/loader.c src/include/kernel/modu
 		src/include/kernel/spinlock.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/process.o: src/kernel/proc/process.c src/include/kernel/process.h \
+$(BUILD_DIR)/process.o: src/kernel/proc/process.c src/include/kernel/process.h src/include/kernel/scheduler.h \
 		src/include/kernel/syscall.h src/include/abi/syscall.h \
 		src/include/kernel/signal_state.h src/include/kernel/elf.h src/include/kernel/vmm.h src/include/kernel/heap.h \
 		src/include/kernel/pmm.h src/include/kernel/fd.h src/include/kernel/timer.h \
