@@ -107,6 +107,26 @@ set to test two competing processes on the same virtual CPU.
 
 ### Monitoring scheduler activity
 
+Run `uptime` for elapsed time since the kernel timer started and the
+1, 5 and 15 minute load averages. The UTC clock is included when available.
+The same elapsed time and averages appear in `top`. A load of 2.00 means
+two runnable contexts on average across the whole system. Compare this
+with the number of online CPUs to estimate CPU demand.
+
+The BSP samples ready and running user threads and kernel workers on
+each timer tick. It counts user threads from the process table, including
+AP assignments once. Worker counts use per-CPU queue snapshots. Sleeping
+threads, zombies and idle bootstrap contexts contribute nothing. A remote
+queue may change while sampled. Once per second the kernel smooths the
+mean of that second's samples with exponential time constants of 60, 300
+and 900 seconds, starting at zero. Short intervals of work can round
+to 0.00 on the display.
+
+Use `getloadavg(values, 3)` from user space or read the `vm.loadavg`
+sysctl and divide each `ldavg` entry by `fscale`. The `kern.uptime_ns`
+sysctl returns elapsed nanoseconds. Run `make loadavg-check` to compare
+the integer implementation against exponential reference curves.
+
 Run `top` in a terminal. The first interval is 250 ms and subsequent
 intervals default to two seconds. Press `c` for CPU usage, `m` for
 resident memory, `p` for PID order and `q` to quit. Sorting reuses the
