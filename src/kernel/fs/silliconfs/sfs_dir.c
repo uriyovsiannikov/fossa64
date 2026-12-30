@@ -580,3 +580,52 @@ sfs_readdir(struct vnode *vnode, uint64_t index, struct vfs_dirent *entry)
 {
 	return sfs_readdir_cursor(vnode, index, entry, NULL);
 }
+
+int
+sfs_link(struct vnode *directory, const char *name, size_t length,
+	struct vnode *source)
+{
+	struct sfs_node *parent = sfs_node_from_vnode(directory);
+	struct silliconfs *fs = parent->filesystem;
+	if (source->operations != directory->operations ||
+	    sfs_node_from_vnode(source)->filesystem != fs)
+		return -EXDEV;
+	struct sfs_node *target = sfs_node_from_vnode(source);
+	if (source->type != VNODE_REGULAR)
+		return -EPERM;
+	if (fs->inode_unlinked[parent->inode_number] ||
+	    fs->inode_unlinked[target->inode_number])
+		return -ENOENT;
+	if (!length || length > VFS_NAME_MAX || directory->type != VNODE_DIRECTORY)
+		return -EINVAL;
+	for (size_t i = 0; i < length; i++)
+		if (!name[i] || name[i] == '/')
+			return -EINVAL;
+	struct sfs_inode dir, inode;
+	int error = sfs_read_inode(fs, parent->inode_number, &dir);
+	if (error)
+		return error;
+	uint32_t existing;
+	uint8_t type;
+	error = find_directory_entry(fs, &dir, name, length, &existing, &type);
+	if (error != -ENOENT)
+		return error ? error : -EEXIST;
+	error = sfs_read_inode(fs, target->inode_number, &inode);
+	if (error)
+		return error;
+	if (inode.extra_links == UINT32_MAX - 1)
+		return -EMLINK;
+	inode.extra_links++;
+	uint64_t now = sfs_now(fs);
+	if (now)
+		inode.ctime = now;
+	error = sfs_write_inode(fs, target->inode_number, &inode);
+	if (!error)
+		error = append_directory_entry(fs, parent->inode_number, &dir,
+		    name, length, target->inode_number, VNODE_REGULAR);
+	if (!error) {
+		parent->dir_generation++;
+		sfs_sync_vnode(target, &inode);
+	}
+	return error;
+}

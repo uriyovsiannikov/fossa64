@@ -66,6 +66,7 @@ struct vnode_operations {
 	void (*destroy)(struct vnode *node);
 	int (*chmod)(struct vnode *node, uint32_t mode);
 	int (*chown)(struct vnode *node, uint32_t uid, uint32_t gid);
+	int (*link)(struct vnode *, const char *, size_t, struct vnode *);
 	int (*readdir_cursor)(struct vnode *, uint64_t, struct vfs_dirent *,
 	    struct vfs_dir_cursor *);
 };

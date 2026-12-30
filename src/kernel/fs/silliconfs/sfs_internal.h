@@ -212,6 +212,7 @@ int sfs_validate_filesystem(struct silliconfs *filesystem,
 // sfs_dir.c
 int sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length,
  const char *new_name, size_t new_length);
+int sfs_link(struct vnode *, const char *, size_t, struct vnode *);
 int sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
 	bool remove_directory);
 int sfs_lookup(struct vnode *directory_node, const char *name, size_t name_length,

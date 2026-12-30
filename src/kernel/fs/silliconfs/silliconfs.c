@@ -96,6 +96,19 @@ journal_create(struct vnode *vnode, const char *name, size_t length,
 }
 
 static int
+journal_link(struct vnode *directory, const char *name, size_t length,
+    struct vnode *source)
+{
+	struct silliconfs *fs = sfs_node_from_vnode(directory)->filesystem;
+	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
+	int error = fs->device.write_block ?
+	    sfs_link(directory, name, length, source) : -EIO;
+	error = finish_directory(directory, error);
+	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+	return error;
+}
+
+static int
 journal_remove(struct vnode *vnode, const char *name, size_t length,
     bool directory)
 {
@@ -226,6 +239,7 @@ static const struct vnode_operations journal_operations = {
     .sync = journal_sync,
     .lookup = journal_lookup,
     .create = journal_create,
+    .link = journal_link,
     .remove = journal_remove,
     .rename_file = journal_rename_file,
     .read = journal_read,
