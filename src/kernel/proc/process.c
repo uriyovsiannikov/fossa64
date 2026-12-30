@@ -622,6 +622,8 @@ release_process(struct process *process)
 	}
 }
 
+static uint64_t process_rank(const struct process *p);
+
 bool
 process_ap_has_assignment(void)
 {
@@ -666,6 +668,7 @@ steal_for_ap(struct smp_cpu *target)
 		return false;
 	}
 	struct process *process = __atomic_load_n(&slot->process, __ATOMIC_RELAXED);
+	__atomic_store_n(&destination->rank, process_rank(process), __ATOMIC_RELAXED);
 	__atomic_store_n(&destination->process, process, __ATOMIC_RELAXED);
 	// The BSP may reclaim the frame immediately after publication.
 	__atomic_store_n(&destination->state, SMP_USER_SLOT_RUNNABLE, __ATOMIC_RELEASE);
@@ -682,17 +685,7 @@ process_ap_run_assignment(void)
 		return;
 	if (!process_ap_has_assignment())
 		(void)steal_for_ap(cpu);
-	struct smp_user_slot *slot = NULL;
-	for (size_t n = 0; n < SMP_USER_QUEUE_CAPACITY; n++) {
-		size_t index = (cpu->user_queue_cursor + n) % SMP_USER_QUEUE_CAPACITY;
-		uint32_t expected = SMP_USER_SLOT_RUNNABLE;
-		if (__atomic_compare_exchange_n(&cpu->user_queue[index].state, &expected,
-		    SMP_USER_SLOT_ACTIVE, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
-			slot = &cpu->user_queue[index];
-			cpu->user_queue_cursor = (index + 1) % SMP_USER_QUEUE_CAPACITY;
-			break;
-		}
-	}
+	struct smp_user_slot *slot = user_pick(cpu);
 	if (slot == NULL)
 		return;
 	struct process *process = __atomic_load_n(&slot->process, __ATOMIC_RELAXED);
@@ -700,6 +693,7 @@ process_ap_run_assignment(void)
 	__asm__ volatile ("cli" : : : "memory");
 	current_process = process;
 	process->last_ap = cpu->logical_id;
+	process->usage.last_run = timer_ticks();
 	if (!address_space_activate(process->group->address_space)) {
 		klog("panic: AP cannot load process address space\n");
 		kernel_halt();
@@ -718,6 +712,10 @@ process_ap_run_assignment(void)
 	// shared resources. publish COMPLETE only after leaving its CR3/stack
 	bool local = process->ap_stop_reason == PROCESS_SLICE_TIMER &&
 	    !__atomic_load_n(&process->group->terminating, __ATOMIC_ACQUIRE);
+	if (local) {
+		user_charge(&process->usage, timer_ticks());
+		__atomic_store_n(&slot->rank, process_rank(process), __ATOMIC_RELAXED);
+	}
 	// no process access after this release: another CPU may reclaim it
 	__atomic_store_n(&slot->state,
 	    local ? SMP_USER_SLOT_RUNNABLE : SMP_USER_SLOT_COMPLETE, __ATOMIC_RELEASE);
@@ -813,6 +811,8 @@ dispatch_ap_processes(void)
 		ap_place_cursor = target->logical_id;
 		ap_dispatch_cursor = process->next;
 		process->state = PROCESS_RUNNING;
+		__atomic_store_n(&target->user_queue[target_slot].rank,
+		    process_rank(process), __ATOMIC_RELAXED);
 		__atomic_store_n(&target->user_queue[target_slot].process, process, __ATOMIC_RELAXED);
 		__atomic_store_n(&target->user_queue[target_slot].state, SMP_USER_SLOT_RUNNABLE, __ATOMIC_RELEASE);
 		(void)smp_kick_cpu(target->logical_id);

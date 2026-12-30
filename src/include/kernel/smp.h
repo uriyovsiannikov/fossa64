@@ -30,6 +30,7 @@ enum smp_user_slot_state {
 };
 struct smp_user_slot {
 	struct process *process;
+	uint64_t rank; // Advisory until the consumer owns the slot.
 	uint32_t state;
 };
 struct smp_cpu {
