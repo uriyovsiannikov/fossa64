@@ -1,7 +1,7 @@
 #include <stddef.h>
 
 #include "kernel/errno.h"
-#include "kernel/heap.h"
+#include "kernel/malloc.h"
 #include "kernel/log.h"
 #include "kernel/pipe.h"
 #include "kernel/spinlock.h"
@@ -34,7 +34,7 @@ static const struct fd_operations pipe_write_operations = {
 static void
 pipe_free(void *allocation)
 {
-	if (!kheap_free(allocation)) {
+	if (!free(allocation, M_PIPE)) {
 		klog("panic: cannot release pipe allocation\n");
 		kernel_halt();
 	}
@@ -143,9 +143,9 @@ pipe_create(struct fd_table *table, int *read_descriptor, int *write_descriptor)
 {
 	if (table == NULL || read_descriptor == NULL || write_descriptor == NULL)
 		return -EINVAL;
-	struct pipe_state *pipe = kheap_alloc(sizeof(*pipe));
-	struct pipe_endpoint *read_endpoint = kheap_alloc(sizeof(*read_endpoint));
-	struct pipe_endpoint *write_endpoint = kheap_alloc(sizeof(*write_endpoint));
+	struct pipe_state *pipe = malloc(sizeof(*pipe), M_PIPE, M_NOWAIT);
+	struct pipe_endpoint *read_endpoint = malloc(sizeof(*read_endpoint), M_PIPE, M_NOWAIT);
+	struct pipe_endpoint *write_endpoint = malloc(sizeof(*write_endpoint), M_PIPE, M_NOWAIT);
 	if (pipe == NULL || read_endpoint == NULL || write_endpoint == NULL) {
 		if (pipe != NULL) pipe_free(pipe);
 		if (read_endpoint != NULL) pipe_free(read_endpoint);
