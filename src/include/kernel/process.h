@@ -44,6 +44,7 @@ int process_rename(const char *old_path, const char *new_path);
 bool process_directory_busy(const char *canonical_path);
 int process_getcwd(char *buffer, size_t capacity);
 int process_resolve_path(const char *path, char *output, size_t capacity);
+int process_stats_snapshot(struct os_process_stats *entries, size_t capacity);
 int process_info_snapshot(struct os_process_info *entries, size_t capacity);
 void process_syscall_retry_begin(void);
 // snapshot readiness before a local I/O attempt; publish a wait only if

@@ -82,6 +82,7 @@ enum os_sysctl_kind {
 	X(KERN_WITNESS_LOCKS, CTL_KERN, 45, "kern.witness_locks", OS_SYSCTL_BYTES) \
 	X(KERN_LOCKPROF, CTL_KERN, 46, "kern.lockprof", OS_SYSCTL_BYTES) \
 	X(KERN_CP_TIMES, CTL_KERN, 47, "kern.cp_times", OS_SYSCTL_BYTES) \
+	X(KERN_PROC_STATS, CTL_KERN, 48, "kern.proc.stats", OS_SYSCTL_BYTES) \
 	X(HW_CPUINFO, CTL_HW, 20, "hw.cpuinfo", OS_SYSCTL_STRING) \
 	X(HW_PCI, CTL_HW, 21, "hw.pci", OS_SYSCTL_STRING) \
 	X(HW_USB, CTL_HW, 22, "hw.usb", OS_SYSCTL_STRING) \

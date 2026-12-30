@@ -136,6 +136,19 @@ static int sysctl_value(const int name[2], struct sysctl_value *value)
 			value->size = n * sizeof(value->number.cpus[0]);
 			return 0;
 		}
+		case KERN_PROC_STATS: {
+			struct os_process_stats *stats = kheap_alloc(
+			    OS_PROCESS_INFO_MAX * sizeof(*stats));
+			if (!stats)
+				return ENOMEM;
+			value->allocated = stats;
+			int count = process_stats_snapshot(stats, OS_PROCESS_INFO_MAX);
+			if (count < 0)
+				return -count;
+			value->data = stats;
+			value->size = (size_t)count * sizeof(*stats);
+			return 0;
+		}
 		case KERN_PROC_ALL: {
 			int count = process_info_snapshot(
 			    value->number.processes, OS_PROCESS_INFO_MAX);

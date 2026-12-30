@@ -21,6 +21,15 @@ struct os_process_info {
 	char name[OS_PROCESS_NAME_SIZE];
 };
 
+// kern.proc.stats groups threads by PID. User ticks persist across exec.
+struct os_process_stats {
+	struct os_process_info info;
+	uint64_t user_ticks, resident_pages;
+	int32_t nice;
+	uint32_t threads;
+};
+
+_Static_assert(sizeof(struct os_process_stats) == 80, "process stats ABI size");
 _Static_assert(sizeof(struct os_process_info) == 56, "process info ABI size");
 
 #endif

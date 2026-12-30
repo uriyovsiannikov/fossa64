@@ -86,7 +86,7 @@ _Static_assert(_Alignof(struct process_signal_context) >= 16,
 // group; future CLONE_VM threads can retain the caller's group
 struct process_group {
 	uint32_t references;
-	uint64_t pid;
+	uint64_t pid, user_ticks;
 	char name[OS_PROCESS_NAME_SIZE];
 	struct os_signal_actions signal_actions;
 	uint64_t pending_signals;
@@ -564,6 +564,7 @@ process_group_create(struct address_space *address_space,
 		return NULL;
 	group->references = 1;
 	group->nice = 0;
+	group->user_ticks = 0;
 	group->syscalls = loaded_image ? loaded_image->plan.syscalls :
 	    (struct pcc_syscalls){0};
 	group->denied_calls = 0;
@@ -735,6 +736,8 @@ process_ap_stop(struct interrupt_frame *frame, enum process_slice_stop reason)
 	}
 	process->saved_frame = frame;
 	process->ap_stop_reason = reason;
+	if (reason == PROCESS_SLICE_TIMER)
+		__atomic_fetch_add(&process->group->user_ticks, 1, __ATOMIC_RELAXED);
 	arch_fpu_save(process->fpu_state);
 	user_return_to_kernel(0);
 }
@@ -1563,6 +1566,47 @@ process_resolve_path(const char *path, char *output, size_t capacity)
 }
 
 int
+process_stats_snapshot(struct os_process_stats *entries, size_t capacity)
+{
+	if (!process_table_owned_here())
+		return -EBUSY;
+	struct process *p = process_head;
+	if (!p)
+		return 0;
+	size_t count = 0;
+	do {
+		struct process_group *g = p->group;
+		size_t i = 0;
+		while (i < count && entries[i].info.pid != g->pid)
+			i++;
+		if (i == count) {
+			if (count == capacity)
+				return -E2BIG;
+			count++;
+			entries[i] = (struct os_process_stats){
+				.info = { .pid = g->pid, .parent_pid = g->parent ? g->parent->pid : 0,
+				    .uid = g->credentials.effective_uid, .state = PROCESS_ZOMBIE },
+				.nice = g->nice,
+				.user_ticks = __atomic_load_n(&g->user_ticks, __ATOMIC_RELAXED),
+				.resident_pages = __atomic_load_n(&g->address_space->resident_pages,
+				    __ATOMIC_RELAXED)
+			};
+			for (size_t j = 0; j + 1 < OS_PROCESS_NAME_SIZE && g->name[j]; j++)
+				entries[i].info.name[j] = g->name[j];
+		}
+		// Prefer a running thread, then ready, blocked and zombie.
+		struct os_process_stats *entry = &entries[i];
+		if (p->state != PROCESS_ZOMBIE)
+			entry->threads++;
+		if (p->state == PROCESS_RUNNING ||
+		    (entry->info.state != PROCESS_RUNNING && p->state < entry->info.state))
+			entry->info.state = p->state;
+		p = p->next;
+	} while (p != process_head);
+	return (int)count;
+}
+
+int
 process_info_snapshot(struct os_process_info *entries, size_t capacity)
 {
 	struct process *process = process_head;
@@ -2225,8 +2269,10 @@ preempt_user(struct interrupt_frame *frame)
 struct interrupt_frame *
 process_timer_preempt(struct interrupt_frame *frame)
 {
-	if (current_process && (frame->cs & 3U) == 3U)
+	if (current_process && (frame->cs & 3U) == 3U) {
+		__atomic_fetch_add(&current_process->group->user_ticks, 1, __ATOMIC_RELAXED);
 		user_charge(&current_process->usage, timer_ticks());
+	}
 	return preempt_user(frame);
 }
 
@@ -2523,6 +2569,7 @@ replace_process_image(struct interrupt_frame *frame, const void *image,
 	replacement_group->parent = old_group->parent;
 	replacement_group->credentials = old_group->credentials;
 	replacement_group->nice = old_group->nice;
+	replacement_group->user_ticks = old_group->user_ticks;
 	replacement_group->denied_calls =
 	    __atomic_load_n(&old_group->denied_calls, __ATOMIC_RELAXED);
 	replacement_group->exec_contract = old_group->exec_contract;
