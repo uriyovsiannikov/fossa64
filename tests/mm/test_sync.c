@@ -237,6 +237,50 @@ transitive(void)
 	puts("sync: transitive donation, cycle rejection and restoration passed");
 }
 
+static unsigned acquired;
+
+static void
+multiple_owner(void *arg)
+{
+	(void)arg;
+	assert(mtx_lock(&first) && mtx_lock(&second));
+	thread_yield();
+	assert(thread_priority_current() == THREAD_PRIO_HIGH);
+	assert(mtx_unlock(&first));
+	assert(thread_priority_current() == THREAD_PRIO_NORMAL);
+	assert(mtx_unlock(&second));
+	assert(thread_priority_current() == THREAD_PRIO_LOW);
+}
+
+static void
+take_mutex(void *arg)
+{
+	struct mtx *m = arg;
+	assert(mtx_lock(m));
+	if (thread_priority_current() == THREAD_PRIO_HIGH) {
+		assert(!acquired && m == &first);
+	} else {
+		assert(acquired && thread_priority_current() == THREAD_PRIO_NORMAL);
+	}
+	acquired++;
+	assert(mtx_unlock(m));
+}
+
+static void
+multiple(void)
+{
+	assert(thread_create_prio(0, multiple_owner, NULL, THREAD_PRIO_LOW));
+	thread_yield();
+	assert(thread_create_on_cpu(0, take_mutex, &first));
+	assert(thread_create_on_cpu(0, take_mutex, &second));
+	thread_yield();
+	assert(!acquired);
+	assert(thread_create_prio(0, take_mutex, &first, THREAD_PRIO_HIGH));
+	drain();
+	assert(acquired == 3);
+	puts("sync: priority handoff and independent mutex donations passed");
+}
+
 void
 test_sync(void)
 {
@@ -251,6 +295,7 @@ test_sync(void)
 	puts("sync: mutex ownership and FIFO handoff passed");
 	conditions();
 	reader_writer();
+	multiple();
 	transitive();
 	inversion();
 }
