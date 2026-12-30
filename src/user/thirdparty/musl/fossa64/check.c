@@ -1591,6 +1591,39 @@ static int uptime_check(uint64_t start)
  return 0;
 }
 
+static int read_vmstat(struct os_vmstat *s)
+{
+ size_t n=sizeof *s;
+ CHECK(!sysctlbyname("vm.stats",s,&n,NULL,0));
+ CHECK(n==sizeof *s && s->version==OS_VMSTAT_VERSION);
+ CHECK(s->page_size==4096 && s->free_pages<=s->usable_pages && s->runnable);
+ return 0;
+}
+
+static int vmstat_check(void)
+{
+ struct os_vmstat start,end;
+ CHECK(!read_vmstat(&start));
+ for(int i=0;i<2;i++) {
+  pid_t child=fork(); CHECK(child>=0);
+  if(!child) {
+   if(i) execl("/bin/vmstat","vmstat","-s",(char *)0);
+   else execl("/bin/vmstat","vmstat","1","2",(char *)0);
+   _exit(119);
+  }
+  int status;
+  CHECK(waitpid(child,&status,0)==child && status==0);
+ }
+ CHECK(!read_vmstat(&end));
+ CHECK(end.uptime_ns>start.uptime_ns && end.interrupts>start.interrupts);
+ CHECK(end.syscalls>start.syscalls && end.allocated_total>start.allocated_total);
+ CHECK(end.freed_total>start.freed_total && end.user_switches>=start.user_switches);
+ CHECK(end.user_ticks+end.system_ticks+end.idle_ticks>
+       start.user_ticks+start.system_ticks+start.idle_ticks);
+ puts("VMSTAT_OK");
+ return 0;
+}
+
 static int top_check(void)
 {
  int status,pair[2];
@@ -3212,6 +3245,7 @@ int main(int argc, char **argv)
  if(rights_result) return rights_result;
  int socket_capacity_result=unix_socket_capacity_check();
  if(socket_capacity_result) return socket_capacity_result;
+ CHECK(vmstat_check()==0);
  CHECK(top_check()==0);
  int priority_result=priority_check();
  if(priority_result) return priority_result;

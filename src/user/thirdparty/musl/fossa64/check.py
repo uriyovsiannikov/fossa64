@@ -83,7 +83,7 @@ run('src/build/musl/sysroot/bin/musl-gcc','-O2','-fno-stack-protector','-mno-red
 run('python3','src/tools/packers/mksilliconfs.py',p/'root.img','--inodes','1024','--reserve-mib','32','--size-from',p/'check.elf',fixture)
 stage=p/'priority-stage'
 (stage/'bin').mkdir(parents=True,exist_ok=True)
-for command in ('nice','renice','ps','top','uptime'):
+for command in ('nice','renice','ps','top','uptime','vmstat'):
  shutil.copy('src/build/coreutils/'+command+'.elf',stage/'bin'/command)
 run('src/build/populate_root',p/'root.img',str(p/'check.elf'),'src/build/shell.elf','--runtime',
     'src/build/ld-fossa64.so.1','src/build/musl/sysroot/lib/libc.so.1','src/build/rescue-sh.elf',
