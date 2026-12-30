@@ -53,3 +53,9 @@ silliconfs-check: | $(BUILD_DIR)
 		$(SFS_SOURCES) -o $(BUILD_DIR)/test_silliconfs
 	python3 src/tools/packers/mksilliconfs.py $(BUILD_DIR)/test_silliconfs.img --blocks 16 --inodes 8
 	$(BUILD_DIR)/test_silliconfs < $(BUILD_DIR)/test_silliconfs.img
+
+.PHONY: fsck-check
+fsck-check: $(BUILD_DIR)/fsck_silliconfs
+	python3 -B tests/storage/check_fsck.py $<
+
+silliconfs-check: fsck-check
