@@ -1,6 +1,16 @@
 #include "abi/syscall.h"
 
 .text
+.global timer_idle_wait
+.type timer_idle_wait,@function
+timer_idle_wait:
+ sti
+ hlt
+.global timer_idle_resume
+timer_idle_resume:
+ ret
+.size timer_idle_wait,.-timer_idle_wait
+
 .global smp_ap_entry_trampoline
 .type smp_ap_entry_trampoline,@function
 smp_ap_entry_trampoline:

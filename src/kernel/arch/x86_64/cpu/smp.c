@@ -12,6 +12,7 @@
 #include "kernel/process.h"
 #include "kernel/scheduler.h"
 #include "kernel/smp.h"
+#include "kernel/timer.h"
 #include "kernel/spinlock.h"
 #include "kernel/vmm.h"
 
@@ -369,7 +370,7 @@ smp_ap_online(struct smp_cpu *cpu)
 		    __ATOMIC_RELAXED);
 		if (request == acknowledged && !scheduler_has_work() &&
 		    !process_ap_has_assignment())
-			__asm__ volatile ("sti; hlt" : : : "memory");
+			timer_idle_wait();
 		else
 			__asm__ volatile ("sti" : : : "memory");
 		request = __atomic_load_n(&cpu->work_request, __ATOMIC_ACQUIRE);
@@ -422,6 +423,7 @@ smp_ap_timer_interrupt(struct interrupt_frame *frame)
 	    __atomic_load_n(&cpu->state, __ATOMIC_RELAXED) != SMP_CPU_ONLINE)
 		for (;;)
 			__asm__ volatile ("cli; hlt" : : : "memory");
+	timer_account(cpu->logical_id, frame->cs, frame->rip);
 	__atomic_add_fetch(&cpu->idle_timer_ticks, 1, __ATOMIC_RELAXED);
 	lapic_eoi();
 	if ((frame->cs & 3U) == 3U && cpu->current_process != NULL)

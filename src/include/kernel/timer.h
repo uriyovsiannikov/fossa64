@@ -9,6 +9,12 @@
 #define TIMER_TICK_NS (1000000000ULL / TIMER_TICK_HZ)
 _Static_assert(1000000000ULL % TIMER_TICK_HZ == 0, "timer ticks must divide a second");
 
+struct os_cpu_time;
+// Called with interrupts disabled. Returns with interrupts enabled.
+void timer_idle_wait(void);
+void timer_account(unsigned id, uint64_t cs, uint64_t rip);
+void timer_cpu_time(unsigned id, struct os_cpu_time *out);
+
 bool timer_init(uint64_t tsc_frequency_hz);
 uint64_t timer_tsc_frequency(void);
 uint64_t timer_ticks(void);

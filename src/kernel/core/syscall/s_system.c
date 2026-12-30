@@ -33,6 +33,7 @@ struct sysctl_value {
 		struct os_lockprof_info profile;
 		uint8_t dns[4];
 		struct os_malloc_type types[M_TYPE_COUNT];
+		struct os_cpu_time cpus[SMP_MAX_CPUS];
 		struct os_process_info processes[OS_PROCESS_INFO_MAX];
 	} number;
 	void *allocated;
@@ -122,6 +123,19 @@ static int sysctl_value(const int name[2], struct sysctl_value *value)
 		case KERN_HOSTNAME:
 			text = KERNEL_HOSTNAME;
 			break;
+		case KERN_CP_TIMES: {
+			size_t n = 0;
+			for (size_t i = 0; i < smp_discovered_count(); i++) {
+				struct smp_cpu *cpu = smp_cpu_at(i);
+				if (__atomic_load_n(&cpu->state, __ATOMIC_ACQUIRE) == SMP_CPU_ONLINE)
+					timer_cpu_time(i, &value->number.cpus[n++]);
+			}
+			if (!n)
+				timer_cpu_time(0, &value->number.cpus[n++]);
+			value->data = value->number.cpus;
+			value->size = n * sizeof(value->number.cpus[0]);
+			return 0;
+		}
 		case KERN_PROC_ALL: {
 			int count = process_info_snapshot(
 			    value->number.processes, OS_PROCESS_INFO_MAX);

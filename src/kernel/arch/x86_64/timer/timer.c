@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include "abi/sysctl.h"
 
 #include "arch/x86_64/interrupts.h"
 #include "kernel/hda_audio.h"
@@ -13,6 +14,31 @@
 #define PIC_MASTER_DATA 0x21U
 #define PIC_SLAVE_DATA 0xa1U
 
+extern char timer_idle_resume[];
+static struct os_cpu_time samples[SMP_MAX_CPUS];
+
+void
+timer_account(unsigned id, uint64_t cs, uint64_t rip)
+{
+	struct os_cpu_time *t = &samples[id];
+	// A timer waking HLT points exactly at the following instruction.
+	uint64_t *field = (cs & 3) == 3 ? &t->user :
+	    rip == (uintptr_t)timer_idle_resume ? &t->idle : &t->system;
+	__atomic_fetch_add(field, 1, __ATOMIC_RELAXED);
+}
+
+void
+timer_cpu_time(unsigned id, struct os_cpu_time *out)
+{
+	const struct os_cpu_time *t = &samples[id];
+	*out = (struct os_cpu_time){
+		.id = id, .hz = TIMER_TICK_HZ,
+		.user = __atomic_load_n(&t->user, __ATOMIC_RELAXED),
+		.system = __atomic_load_n(&t->system, __ATOMIC_RELAXED),
+		.idle = __atomic_load_n(&t->idle, __ATOMIC_RELAXED)
+	};
+}
+
 static uint64_t ticks;
 static uint64_t tsc_frequency_hz;
 static uint32_t ap_initial_count;
@@ -25,6 +51,7 @@ timer_interrupt(struct interrupt_frame *frame)
 {
 	uint64_t current = __atomic_load_n(&ticks, __ATOMIC_RELAXED);
 
+	timer_account(0, frame->cs, frame->rip);
 	if (current != UINT64_MAX)
 		current = __atomic_add_fetch(&ticks, 1, __ATOMIC_RELAXED);
 	lapic_eoi();
