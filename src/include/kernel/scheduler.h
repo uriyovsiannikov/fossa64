@@ -64,4 +64,8 @@ void scheduler_idle(void);
 // Idle check includes deferred cleanup and may pull one unbound worker.
 bool scheduler_has_work(void);
 
+struct smp_cpu;
+// Advisory count of running and ready kernel workers for user placement.
+unsigned scheduler_worker_load(const struct smp_cpu *cpu);
+
 #endif

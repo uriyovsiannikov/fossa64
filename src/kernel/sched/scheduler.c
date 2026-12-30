@@ -318,6 +318,14 @@ thread_create_on_cpu(size_t logical_id, thread_entry entry, void *argument)
 	return thread_create_prio(logical_id, entry, argument, THREAD_PRIO_NORMAL);
 }
 
+unsigned
+scheduler_worker_load(const struct smp_cpu *cpu)
+{
+	struct scheduler_cpu *queue = __atomic_load_n(&cpu->scheduler_context,
+	    __ATOMIC_ACQUIRE);
+	return queue ? __atomic_load_n(&queue->runnable, __ATOMIC_RELAXED) : 0;
+}
+
 static struct scheduler_cpu *
 online_queue(size_t id)
 {
