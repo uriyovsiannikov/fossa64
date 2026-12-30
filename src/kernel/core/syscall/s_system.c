@@ -105,6 +105,25 @@ static int sysctl_value(const int name[2], struct sysctl_value *value)
 		}
 	} else if (name[0] == CTL_VM) {
 		switch (name[1]) {
+		case VM_HEAP_PAGES:
+		case VM_HEAP_OBJECTS:
+		case VM_HEAP_POOLPAGES:
+		case VM_HEAP_SPARES:
+		case VM_HEAP_FREEBYTES:
+		case VM_HEAP_LARGEST:
+		{
+			struct kheap_stats stats;
+			kheap_get_stats(&stats);
+			switch (name[1]) {
+			case VM_HEAP_PAGES: value->number.wide = stats.arena_pages + stats.pool_pages; break;
+			case VM_HEAP_OBJECTS: value->number.wide = stats.live_objects; break;
+			case VM_HEAP_POOLPAGES: value->number.wide = stats.pool_pages; break;
+			case VM_HEAP_SPARES: value->number.wide = stats.spare_pages; break;
+			case VM_HEAP_FREEBYTES: value->number.wide = stats.arena_free_bytes; break;
+			case VM_HEAP_LARGEST: value->number.wide = stats.largest_free_block; break;
+			}
+			break;
+		}
 		case VM_FREEPAGES:
 			value->number.wide = pmm_free_pages();
 			break;

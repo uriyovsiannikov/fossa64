@@ -2536,6 +2536,11 @@ static int sysctl_check(void)
  CHECK(sysctlbyname("hw.physmem",&memory,&length,NULL,0)==0 && memory>0 && memory%4096==0);
  length=sizeof free_pages;
  CHECK(sysctlbyname("vm.freepages",&free_pages,&length,NULL,0)==0 && free_pages<=memory/4096);
+ uint64_t heap_pages, heap_objects;
+ length=sizeof heap_pages;
+ CHECK(!sysctlbyname("vm.heap_pages",&heap_pages,&length,NULL,0) && heap_pages && heap_pages<=memory/4096);
+ length=sizeof heap_objects;
+ CHECK(!sysctlbyname("vm.heap_objects",&heap_objects,&length,NULL,0) && heap_objects);
  length=0;
  CHECK(sysctl(mib,2,output.text,&length,NULL,0)==-1 && errno==ENOMEM && length==0);
  length=SIZE_MAX;

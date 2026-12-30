@@ -45,6 +45,12 @@ enum os_sysctl_kind {
 	X(VM_FREEPAGES, CTL_VM, 1, "vm.freepages", OS_SYSCTL_UINT64) \
 	X(VM_TEXTPAGES, CTL_VM, 2, "vm.textpages", OS_SYSCTL_UINT64) \
 	X(VM_TEXTREFS, CTL_VM, 3, "vm.textrefs", OS_SYSCTL_UINT64) \
+	X(VM_HEAP_PAGES, CTL_VM, 4, "vm.heap_pages", OS_SYSCTL_UINT64) \
+	X(VM_HEAP_OBJECTS, CTL_VM, 5, "vm.heap_objects", OS_SYSCTL_UINT64) \
+	X(VM_HEAP_POOLPAGES, CTL_VM, 6, "vm.heap_poolpages", OS_SYSCTL_UINT64) \
+	X(VM_HEAP_SPARES, CTL_VM, 7, "vm.heap_spares", OS_SYSCTL_UINT64) \
+	X(VM_HEAP_FREEBYTES, CTL_VM, 8, "vm.heap_freebytes", OS_SYSCTL_UINT64) \
+	X(VM_HEAP_LARGEST, CTL_VM, 9, "vm.heap_largest", OS_SYSCTL_UINT64) \
 	X(HW_MACHINE, CTL_HW, 1, "hw.machine", OS_SYSCTL_STRING) \
 	X(HW_NCPU, CTL_HW, 3, "hw.ncpu", OS_SYSCTL_INT32) \
 	X(HW_BYTEORDER, CTL_HW, 4, "hw.byteorder", OS_SYSCTL_INT32) \
