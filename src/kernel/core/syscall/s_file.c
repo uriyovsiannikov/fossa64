@@ -581,7 +581,10 @@ syscall_file_bsp(struct interrupt_frame *frame)
 		fd_object_put(object);
 	} break;
 	case SYSCALL_SYNC: {
-		int result = block_flush_all();
+		int result = vfs_sync_all();
+		int flush_error = block_flush_all();
+		if (!result)
+			result = flush_error;
 		if (result)
 			syscall_error(frame, errno_from_kernel(result));
 		else

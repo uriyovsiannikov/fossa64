@@ -244,6 +244,20 @@ vfs_mount(const char *path, struct vnode *root)
 }
 
 int
+vfs_sync_all(void)
+{
+	int result = 0;
+	for (struct vfs_mount *m = mounts; m; m = m->next) {
+		if (!m->root->operations->sync)
+			continue;
+		int error = m->root->operations->sync(m->root);
+		if (error && error != -EOPNOTSUPP && !result)
+			result = error;
+	}
+	return result;
+}
+
+int
 vfs_unmount_check(const char *path)
 {
 	char canonical[VFS_PATH_MAX];

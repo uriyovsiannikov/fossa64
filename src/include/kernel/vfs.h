@@ -103,6 +103,7 @@ bool vnode_get(struct vnode *node);
 void vnode_put(struct vnode *node);
 uint64_t vfs_allocate_inode(void);
 int vfs_mount(const char *path, struct vnode *root);
+int vfs_sync_all(void);
 int vfs_unmount_check(const char *path);
 int vfs_unmount(const char *path);
 int vfs_replace_root(struct vnode *root);

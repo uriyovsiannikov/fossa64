@@ -343,7 +343,10 @@ syscall_system_bsp(struct interrupt_frame *frame)
 			syscall_error(frame, EINVAL);
 			break;
 		}
-		int result = block_flush_all();
+		int result = vfs_sync_all();
+		int flush_error = block_flush_all();
+		if (!result)
+			result = flush_error;
 		if (result != 0) {
 			syscall_error(frame, errno_from_kernel(result));
 			break;
