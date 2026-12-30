@@ -65,9 +65,11 @@ lend_priority(struct mtx *m, struct thread *self)
 	enum thread_priority priority = self->priority;
 	while (m) {
 		struct thread *owner = m->owner;
-		if (m->queue.first && m->lent >= priority)
+		// Never inspect a downstream queue without its guard. The
+		// donation is published before its waiter actually parks.
+		if (m->lent != THREAD_PRIO_COUNT && m->lent >= priority)
 			break;
-		if (m->queue.first)
+		if (m->lent != THREAD_PRIO_COUNT)
 			owner->donations[m->lent]--;
 		m->lent = priority;
 		owner->donations[priority]++;
@@ -111,7 +113,7 @@ handoff(struct mtx *m)
 	struct thread *next = best->thread;
 	m->owner = next;
 	next->blocked_on = NULL;
-	m->lent = remaining;
+	m->lent = best->next ? remaining : THREAD_PRIO_COUNT;
 	if (best->next) {
 		next->donations[remaining]++;
 		thread_reprioritize(next, effective(next));
@@ -133,6 +135,7 @@ acquire(struct mtx *m, bool wait)
 	struct sync_queue *q = &m->queue;
 	uint64_t flags = spinlock_lock_irqsave(&q->guard);
 	if (m->owner == NULL) {
+		m->lent = THREAD_PRIO_COUNT;
 		m->owner = self;
 		self->locks_held++;
 		spinlock_unlock_irqrestore(&q->guard, flags);
