@@ -1,4 +1,6 @@
 #include <assert.h>
+#include <string.h>
+#include "abi/sysctl.h"
 #include "kernel/block_silliconfs.h"
 #include "kernel/errno.h"
 
@@ -8,6 +10,7 @@ uint64_t timer_ticks(void) { return 0; }
 bool timer_realtime_epoch(uint64_t *sec) { (void)sec; return false; }
 
 static int io_result;
+static int nested;
 static _Alignas(4096) unsigned char data[8192];
 
 static int
@@ -15,6 +18,20 @@ read_sectors(struct block_device *d, uint64_t first, uint32_t count, void *buf)
 {
 	assert(!d->parent && first > 0 && buf == data);
 	assert((uint64_t)count * d->logical_sector_size == sizeof data);
+	if (nested == 1) {
+		nested = 2;
+		now += 3;
+		assert(!block_write(d, first, count, buf));
+		now += 4;
+		nested = 0;
+	} else if (nested == 2) {
+		struct os_diskstats live;
+		now += 5;
+		assert(block_disk_snapshot(d, &live));
+		assert(live.active == 2 && live.busy_ns == 8);
+	} else if (io_result) {
+		now += 2;
+	}
 	return io_result;
 }
 
@@ -66,6 +83,27 @@ main(void)
 		assert(after.reads == before.reads + 2 && after.writes == before.writes + 1);
 		assert(after.read_bytes == before.read_bytes + 2 * sizeof data);
 		assert(after.written_bytes == before.written_bytes + sizeof data);
+		struct os_diskstats disk;
+		assert(!block_disk_snapshot(&part, &disk));
+		assert(block_disk_snapshot(&parent, &disk));
+		assert(!strcmp(disk.name, "disk") && disk.sector_size == 4096 / scale);
+		assert(disk.reads == 2 && disk.writes == 1 && disk.errors == 2);
+		assert(disk.read_bytes == 16384 && disk.written_bytes == 8192);
+		assert(disk.busy_ns == 4 && !disk.read_ns && !disk.write_ns);
+		now += 100;
+		io_result = 0;
+		nested = 1;
+		struct block_device other = {
+			.name = "other", .registered = true, .sector_count = 100,
+			.logical_sector_size = 4096 / scale, .operations = &ops
+		};
+		assert(!block_read(&other, 1, 2 * scale, data));
+		now += 100;
+		assert(block_disk_snapshot(&other, &disk));
+		assert(!strcmp(disk.name, "other") && !disk.active && !disk.errors);
+		assert(disk.read_ns == 12 && disk.write_ns == 5 && disk.busy_ns == 12);
+		assert(disk.reads == 1 && disk.writes == 1);
+		assert(block_disk_snapshot(&parent, &disk) && disk.busy_ns == 4);
 		struct block_silliconfs_adapter adapter;
 		assert(block_silliconfs_init(&adapter, &part));
 		struct silliconfs_device *fs = &adapter.filesystem;
