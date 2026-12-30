@@ -3,6 +3,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 BS = 4096
@@ -61,5 +62,43 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "Unreferenced block 32768" in check(4)
     check(1, "-y")
     check(0)
+
+    # A committed v3 chmod whose home inode table has not been written yet.
+    subprocess.run([sys.executable, "src/tools/packers/mksilliconfs.py", image,
+                    "--blocks", "96", "--inodes", "32"], check=True)
+    original = image.read_bytes()
+    assert struct.unpack_from("<H", original, 8)[0] == 3
+    assert struct.unpack_from("<I", original, 68)[0] == 65
+
+    def journal(target, payload):
+        header = bytearray(BS)
+        struct.pack_into("<8sI4xI", header, 0, b"SFS3REDO", 1, target)
+        struct.pack_into("<I", header, 272, zlib.crc32(payload))
+        struct.pack_into("<I", header, 12, zlib.crc32(header))
+        result = bytearray(original)
+        result[4 * BS:6 * BS] = header + payload
+        return result
+
+    payload = bytearray(original[3 * BS:4 * BS])
+    struct.pack_into("<H", payload, 0, 0o40700)
+    committed = journal(3, payload)
+    image.write_bytes(committed)
+    assert "awaiting replay" in check(4, "-n")
+    assert image.read_bytes() == committed
+    check(1, "-y")
+    recovered = image.read_bytes()
+    assert recovered[3 * BS:4 * BS] == payload
+    assert recovered[4 * BS:5 * BS] == bytes(BS)
+    check(0)
+
+    bad_payload = committed.copy()
+    bad_payload[5 * BS] ^= 1
+    bad_header = committed.copy()
+    bad_header[4 * BS + 12] ^= 1
+    for invalid in [bad_header, bad_payload, journal(0, payload),
+                    journal(4, payload), journal(96, payload), journal(3, bytes(BS))]:
+        image.write_bytes(invalid)
+        check(8, "-y")
+        assert image.read_bytes() == invalid
 
 print("SilliconFS offline checks passed")
