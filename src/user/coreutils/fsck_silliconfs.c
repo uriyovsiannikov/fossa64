@@ -11,6 +11,32 @@ void *kheap_alloc(size_t size) { return malloc(size); }
 bool kheap_free(void *ptr) { free(ptr); return true; }
 void klog(const char *msg) { fputs(msg, stderr); }
 
+#ifdef SFS_NATIVE
+#include <sys/disk.h>
+#include <sys/ioctl.h>
+#include "../storage/storage.h"
+
+static int
+read_image(void *ctx, uint32_t block, void *buf)
+{
+	struct storage_io *io = ctx;
+	return io->read(io->context, (uint64_t)block * BS, buf, BS);
+}
+
+static int
+write_image(void *ctx, uint32_t block, const void *buf)
+{
+	struct storage_io *io = ctx;
+	return io->write(io->context, (uint64_t)block * BS, buf, BS);
+}
+
+static int
+flush_image(void *ctx)
+{
+	struct storage_io *io = ctx;
+	return io->flush(io->context);
+}
+#else
 static int
 read_image(void *ctx, uint32_t block, void *buf)
 {
@@ -30,6 +56,8 @@ flush_image(void *ctx)
 {
 	return fflush(ctx) == 0 && fsync(fileno(ctx)) == 0 ? 0 : -EIO;
 }
+
+#endif
 
 // Inspect only data bits. The validator already checked metadata and
 // padding bits and rejected blocks owned by more than one inode.
@@ -122,10 +150,29 @@ main(int argc, char **argv)
 	bool repair = argc == 3 && !strcmp(argv[1], "-y");
 	if ((argc != 2 && !repair && !(argc == 3 && !strcmp(argv[1], "-n"))) ||
 	    argv[argc - 1][0] == '-') {
-		fprintf(stderr, "usage: fsck_silliconfs [-n | -y] image\n");
+		fprintf(stderr, "usage: fsck_silliconfs [-n | -y] volume\n");
 		return 8;
 	}
 	const char *path = argv[argc - 1];
+#ifdef SFS_NATIVE
+	struct storage_device disk;
+	int error = storage_open(&disk, path, repair);
+	if (error) {
+		fprintf(stderr, "Cannot open %s (error %d)\n", path, -error);
+		return 8;
+	}
+	struct os_disk_partinfo info;
+	if (ioctl(disk.fd, DIOCGPARTINFO, &info) != 0 ||
+	    (info.flags & OS_DISK_MOUNTED) ||
+	    (repair && !(info.flags & OS_DISK_RAW_WRITE_ALLOWED)) ||
+	    disk.io.bytes % BS || disk.io.bytes / BS > UINT32_MAX) {
+		fprintf(stderr, "Expected an unmounted, accessible volume: %s\n", path);
+		storage_close(&disk);
+		return 8;
+	}
+	struct silliconfs_device dev = { .context = &disk.io, .read_block = read_image,
+	    .block_count = (uint32_t)(disk.io.bytes / BS) };
+#else
 	FILE *file = fopen(path, repair ? "r+b" : "rb");
 	struct stat st;
 	if (!file || fstat(fileno(file), &st) || !S_ISREG(st.st_mode) ||
@@ -137,6 +184,7 @@ main(int argc, char **argv)
 	}
 	struct silliconfs_device dev = { .context = file, .read_block = read_image,
 	    .block_count = (uint32_t)(st.st_size / BS) };
+#endif
 	if (repair) {
 		dev.write_block = write_image;
 		dev.flush = flush_image;
@@ -148,5 +196,9 @@ main(int argc, char **argv)
 		if (check_image(dev, false) != 0)
 			status = 4;
 	}
+#ifdef SFS_NATIVE
+	return storage_close(&disk) ? 8 : status;
+#else
 	return fclose(file) ? 8 : status;
+#endif
 }

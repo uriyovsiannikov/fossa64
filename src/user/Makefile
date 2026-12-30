@@ -300,3 +300,20 @@ $(BUILD_DIR)/fsck_silliconfs: src/user/coreutils/fsck_silliconfs.c $(FSCK_SOURCE
 		$(SFS_DIR)/sfs_internal.h src/include/kernel/silliconfs.h src/user/Makefile | $(BUILD_DIR)
 	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200809L \
 		-Isrc/include $(FSCK_FLAGS) $< $(FSCK_SOURCES) -Wl,--gc-sections -o $@
+
+FSCK_OBJECTS := $(addprefix $(BUILD_DIR)/fsck/,$(addsuffix .o,$(FSCK_MODULES)))
+$(FSCK_OBJECTS): $(BUILD_DIR)/fsck/%.o: $(SFS_DIR)/%.c $(SFS_DIR)/sfs_internal.h \
+		src/include/kernel/silliconfs.h $(LIBC_ARCHIVE) src/user/Makefile
+	mkdir -p $(@D)
+	$(CC) $(LIBC_CFLAGS) $(FSCK_FLAGS) -c $< -o $@
+
+$(BUILD_DIR)/coreutils/fsck_silliconfs.o: src/user/coreutils/fsck_silliconfs.c \
+		$(SFS_DIR)/sfs_internal.h src/user/storage/storage.h $(LIBC_ARCHIVE) src/user/Makefile
+	mkdir -p $(@D)
+	$(CC) $(LIBC_CFLAGS) $(FSCK_FLAGS) -DSFS_NATIVE -c $< -o $@
+
+$(BUILD_DIR)/coreutils/fsck_silliconfs.elf: $(BUILD_DIR)/coreutils/fsck_silliconfs.o \
+		$(FSCK_OBJECTS) $(BUILD_DIR)/storage/device.o $(LIBC_BUILD_DIR)/crt1.o \
+		$(LIBC_ARCHIVE) src/user/c_linker.ld
+	$(LD) $(USER_C_LDFLAGS) --gc-sections $(LIBC_BUILD_DIR)/crt1.o $< \
+		$(FSCK_OBJECTS) $(BUILD_DIR)/storage/device.o $(LIBC_ARCHIVE) -o $@
