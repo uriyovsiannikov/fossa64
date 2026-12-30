@@ -157,6 +157,9 @@ int sfs_validate_allocated_block(struct silliconfs *filesystem, uint32_t block);
 int sfs_release_tree(struct silliconfs *fs, uint32_t block, unsigned int depth);
 int sfs_release_inode_storage(struct silliconfs *filesystem, uint32_t number);
 
+// sfs_recovery.c
+int sfs_recover_orphans(struct silliconfs *fs);
+
 // sfs_validate.c
 bool sfs_name_is(const uint8_t *name, uint8_t length, const char *literal);
 int sfs_validate_filesystem(struct silliconfs *filesystem);
