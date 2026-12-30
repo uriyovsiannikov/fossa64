@@ -13,6 +13,22 @@ checksum pages. The first data block follows the journal. Both bitmaps
 and the inode table retain their v2 layout. The block bitmap reserves
 the checksum pages and journal.
 
+## Mirrored superblock
+
+New checksummed v3 images set the u32 at offset 20 to 1 and reserve the
+last 4096-byte block for an identical copy of block zero. The volume size
+includes that block. The allocator, journal and discard path exclude it.
+Both copies have the same CRC32 at offset 72. A zero flag preserves the
+older layout and all previously usable blocks. Mount never adds a mirror
+to an existing volume.
+
+Mount accepts a single valid copy and reports a degraded volume. If the
+primary is invalid, the final block must explicitly declare a mirror and
+match the device size. Conflicting valid mirrored layouts are rejected.
+After successful validation, offline `fsck_silliconfs -y` restores the
+damaged copy from its peer, flushes it and verifies the result. Earlier
+drivers reject the new flag. Upgrade the kernel and offline tools together.
+
 ## Metadata CRC32
 
 New v3 volumes set the u32 at superblock offset 16 to 1. Zero retains
@@ -79,6 +95,27 @@ Large writes may return a short count at the journal limit. A single
 truncate touching too many distinct bitmap pages can fail with ENOSPC
 even with free disk space. The v3 lock serializes synchronous device I/O
 on each mount. This can increase latency under concurrent workloads.
+
+## Online maintenance
+
+Run `defrag path` on a writable regular file. It moves only physically
+fragmented runs. Each run needs a contiguous free destination of equal
+length. The old mapping remains usable until the journal commits. A
+failure leaves completed runs in place. Sparse gaps and reservations
+past EOF are preserved. Copying a large run holds the mount lock during
+synchronous I/O, so schedule this operation during quiet periods.
+
+As root, use `fstrim /mountpoint` on the root directory of a mounted v3
+volume. This explicit operation issues synchronous deallocation requests
+for free bitmap ranges after a successful flush. The allocator cannot
+reuse those blocks while a request is in flight. SATA TRIM and NVMe
+Dataset Management require device support. Unsupported devices return
+EOPNOTSUPP. The operation can stop after a partially completed scan.
+Discard does not guarantee secure erasure or subsequent zero reads.
+
+Run `make trim-check` with OVMF configured to exercise both drivers on
+temporary QEMU disks. The test checks a free block, the adjacent backup
+superblock and offline filesystem integrity.
 
 ## Offline checks
 
