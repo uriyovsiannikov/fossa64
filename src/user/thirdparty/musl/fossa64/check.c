@@ -2536,6 +2536,25 @@ static int sysctl_check(void)
  CHECK(sysctlbyname("hw.physmem",&memory,&length,NULL,0)==0 && memory>0 && memory%4096==0);
  length=sizeof free_pages;
  CHECK(sysctlbyname("vm.freepages",&free_pages,&length,NULL,0)==0 && free_pages<=memory/4096);
+ struct os_malloc_type types[32];
+ size_t type_bytes=sizeof types;
+ CHECK(!sysctlbyname("vm.malloc_types",types,&type_bytes,NULL,0));
+ CHECK(type_bytes>=6*sizeof types[0] && type_bytes%sizeof types[0]==0);
+ size_t pipe_index=type_bytes/sizeof types[0];
+ for(size_t i=0;i<type_bytes/sizeof types[0];i++) {
+  CHECK(types[i].name[0] && memchr(types[i].name,0,sizeof types[i].name));
+  CHECK(types[i].bytes>=types[i].objects);
+  if(!strcmp(types[i].name,"pipe")) pipe_index=i;
+ }
+ CHECK(pipe_index<type_bytes/sizeof types[0]);
+ struct os_malloc_type baseline=types[pipe_index];
+ int descriptors[2];
+ CHECK(!pipe(descriptors));
+ CHECK(!sysctlbyname("vm.malloc_types",types,&type_bytes,NULL,0));
+ CHECK(types[pipe_index].objects==baseline.objects+3 && types[pipe_index].bytes>baseline.bytes);
+ CHECK(!close(descriptors[0]) && !close(descriptors[1]));
+ CHECK(!sysctlbyname("vm.malloc_types",types,&type_bytes,NULL,0));
+ CHECK(types[pipe_index].objects==baseline.objects && types[pipe_index].bytes==baseline.bytes);
  uint64_t heap_pages, heap_objects;
  length=sizeof heap_pages;
  CHECK(!sysctlbyname("vm.heap_pages",&heap_pages,&length,NULL,0) && heap_pages && heap_pages<=memory/4096);
