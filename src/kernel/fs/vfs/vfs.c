@@ -669,11 +669,15 @@ vfs_remove_path_as(const char *path, bool directory, uint32_t uid,
 	if (strcmp(canonical, "/") == 0) return -EBUSY;
 	if (canonical[strlen(canonical) - 1] == '/') {
 		struct vnode *target = NULL;
-		error = vfs_lookup_as(canonical, uid, gid, &target);
+		(void)strip_final_slash(canonical);
+		error = vfs_walk_as(NULL, canonical, uid, gid, false, &target);
 		if (error != 0)
 			return error;
+		if (target->type != VNODE_DIRECTORY)
+			error = -ENOTDIR;
 		vnode_put(target);
-		(void)strip_final_slash(canonical);
+		if (error != 0)
+			return error;
 	}
 	for (mount = mounts; mount != NULL; mount = mount->next)
 		if (strcmp(mount->path, canonical) == 0) return -EBUSY;

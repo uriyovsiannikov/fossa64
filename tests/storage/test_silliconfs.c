@@ -633,6 +633,10 @@ test_links(void)
 	vnode_put(alias);
 	assert(vfs_open("/abs", OS_O_NOFOLLOW, 0, &fd) == -ELOOP);
 	assert(vfs_open("/abs", OS_O_CREAT | OS_O_EXCL, 0644, &fd) == -EEXIST);
+	assert(!vfs_link_as(root, "dlink", NULL, "/d", 0, 0));
+	assert(vfs_remove_path_as("/dlink/", false, 0, 0) == -ENOTDIR);
+	assert(vfs_remove_path_as("/dlink/", true, 0, 0) == -ENOTDIR);
+	assert(!vfs_remove_path_as("/dlink", false, 0, 0));
 	assert(!vfs_link_as(root, "loop", NULL, "loop", 0, 0));
 	assert(vfs_lookup("/loop", &alias) == -ELOOP);
 	assert(!vfs_link_as(root, "dangling", NULL, "d/new", 0, 0));
