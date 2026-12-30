@@ -388,10 +388,10 @@ timed_worker(void *arg)
 	for (unsigned i = 0; i <= THREAD_QUANTUM_TICKS; i++)
 		scheduler_tick();
 	thread_preempt_enable();
-	assert(stage == 4 && !thread_can_sleep());
+	assert(stage == 4 && !thread_can_sleep() && !scheduler_can_yield());
 	stage = 5;
 	thread_preempt_enable();
-	assert(stage == 6 && thread_can_sleep());
+	assert(stage == 6 && thread_can_sleep() && scheduler_can_yield());
 	stage = 7;
 }
 

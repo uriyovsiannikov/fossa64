@@ -350,9 +350,8 @@ scheduler_can_yield(void)
 {
 	uint64_t flags;
 	__asm__ volatile ("pushfq; popq %0" : "=r" (flags) : : "memory");
-	return (flags & SPINLOCK_IRQ_ENABLED) &&
-	    __atomic_load_n(&initialized, __ATOMIC_ACQUIRE) &&
-	    scheduler_cpu_current() != NULL;
+	struct thread *self = thread_current();
+	return (flags & SPINLOCK_IRQ_ENABLED) && self && !self->preempt_depth;
 }
 
 struct thread *
@@ -369,7 +368,8 @@ thread_preempt_disable(void)
 {
 	uint64_t flags = interrupt_state_disable();
 	struct thread *self = thread_current();
-	if (!self || !self->owner || self->preempt_depth == UINT32_MAX) {
+	if (!self || !self->owner || !(flags & SPINLOCK_IRQ_ENABLED) ||
+	    self->preempt_depth == UINT32_MAX) {
 		klog("panic: invalid kernel preemption guard\n");
 		kernel_halt();
 	}
@@ -401,7 +401,7 @@ thread_can_sleep(void)
 		return false;
 	struct scheduler_cpu *cpu = scheduler_cpu_current();
 	// The boot thread must always remain available for idle and dispatch.
-	return cpu->current != &boot_threads[cpu->logical_id] && !cpu->current->preempt_depth;
+	return cpu->current != &boot_threads[cpu->logical_id];
 }
 
 uint64_t
