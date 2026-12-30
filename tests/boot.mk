@@ -87,3 +87,13 @@ HEAP_SCHED_SRC := tests/mm/test_sync.c src/kernel/sched/sync.c src/kernel/sched/
 $(BUILD_DIR)/test_heap: tests/mm/test_heap.c src/kernel/sched/thread.h src/include/kernel/sync.h $(HEAP_SCHED_SRC) src/kernel/mm/heap.c src/kernel/mm/heap_pool.c src/kernel/mm/heap_pool.h src/include/kernel/heap.h src/include/kernel/malloc.h src/include/kernel/scheduler.h | $(BUILD_DIR)
 	$(HOST_CC) -std=c11 -O2 -Wall -Wextra -Werror -pthread -DKERNEL_SPINLOCK_HOST_TEST \
 		-Isrc/include -Isrc/limine tests/mm/test_heap.c src/kernel/mm/heap.c src/kernel/mm/heap_pool.c $(HEAP_SCHED_SRC) -o $@
+
+.PHONY: scheduler-check
+scheduler-check: check-ovmf musl $(BUILD_DIR)/kernel-sched.elf $(BUILD_DIR)/initramfs.cpio $(BUILD_DIR)/shell.elf $(BUILD_DIR)/populate_root $(BUILD_DIR)/fsck_silliconfs
+	python3 -B tests/storage/check_trim.py "$(QEMU)" "$(OVMF_CODE)" "$(BUILD_DIR)" "$@"
+
+$(BUILD_DIR)/preempt_guest.o: tests/mm/preempt_guest.c src/include/kernel/scheduler.h src/include/kernel/smp.h src/include/kernel/timer.h src/include/kernel/log.h | $(BUILD_DIR)
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/kernel-sched.elf: $(BUILD_DIR)/kernel.elf $(BUILD_DIR)/preempt_guest.o
+	$(LD) $(KERNEL_LDFLAGS) --wrap=vfs_writeback_start $(KERNEL_OBJECTS) $(USBX_KERNEL_OBJECTS) $(BUILD_DIR)/preempt_guest.o $(BUILD_DIR)/usbx/libusbx.a -o $@

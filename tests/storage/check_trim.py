@@ -8,7 +8,8 @@ import tempfile
 import time
 
 qemu, firmware, build = sys.argv[1:4]
-writeback = sys.argv[4:] == ["writeback-check"]
+scheduler = sys.argv[4:] == ["scheduler-check"]
+writeback = scheduler or sys.argv[4:] == ["writeback-check"]
 dma = sys.argv[4:] == ["storage-dma-check"]
 build = Path(build)
 
@@ -85,6 +86,8 @@ def check(work, device):
            f"if=none,id=test,file={image},format=raw,discard=unmap",
            "-device", drive, "-display", "none", "-nic", "none",
            "-serial", f"file:{log}", "-no-reboot"]
+    if scheduler:
+        cmd.extend(["-smp", "4"])
     if dma:
         trace = work / (device + ".trace")
         events = work / "events"
@@ -98,6 +101,8 @@ def check(work, device):
             deadline = time.monotonic() + (20 if writeback else 70)
             while vm.poll() is None and time.monotonic() < deadline:
                 text = log.read_text(errors="replace") if log.exists() else ""
+                if scheduler and "SCHED_FAIL" in text:
+                    raise RuntimeError(text[-1200:])
                 if writeback and persisted(image):
                     break
                 if "/sbin/init exited" in text:
@@ -105,6 +110,9 @@ def check(work, device):
                 time.sleep(.2)
             else:
                 raise RuntimeError(f"{device}: guest exited or timed out\n{text[-1200:]}")
+            if scheduler:
+                assert "SCHED_PASS BSP AP" in text, text[-1200:]
+                print(f"{device}: timer preemption passed on BSP and AP", flush=True)
             if writeback:
                 assert "/sbin/init exited" not in text and "running periodic writeback inline" not in text
                 assert persisted(image), text[-1200:]
@@ -141,7 +149,8 @@ with tempfile.TemporaryDirectory() as temp:
     shutil.copyfile("src/limine/BOOTX64.EFI", iso / "EFI/BOOT/BOOTX64.EFI")
     shutil.copyfile("src/limine/limine-uefi-cd.bin", iso / "boot/limine-uefi-cd.bin")
     for item in ["kernel.elf", "initramfs.cpio"]:
-        shutil.copyfile(build / item, iso / "boot" / item)
+        source = "kernel-sched.elf" if scheduler and item == "kernel.elf" else item
+        shutil.copyfile(build / source, iso / "boot" / item)
     (iso / "limine.conf").write_text(
         "timeout: 0\n/trim check\n protocol: limine\n path: boot():/boot/kernel.elf\n"
         " module_path: boot():/boot/initramfs.cpio\n module_string: initramfs\n"
