@@ -356,6 +356,32 @@ waiter(void *arg)
 	allocated = true;
 }
 
+static unsigned dispatch_order[12], dispatched;
+
+static void
+record_priority(void *arg)
+{
+	assert(dispatched < 12);
+	dispatch_order[dispatched++] = (uintptr_t)arg;
+}
+
+static void
+priorities(void)
+{
+	assert(!thread_create_prio(0, record_priority, NULL, THREAD_PRIO_COUNT));
+	assert(thread_create_prio(0, record_priority, (void *)11, THREAD_PRIO_LOW));
+	assert(thread_create_on_cpu(0, record_priority, (void *)10));
+	for (uintptr_t id = 0; id < 10; id++)
+		assert(thread_create_prio(0, record_priority, (void *)id, THREAD_PRIO_HIGH));
+	while (scheduler_has_work())
+		thread_yield();
+	assert(dispatched == 12);
+	for (unsigned i = 0; i < 8; i++)
+		assert(dispatch_order[i] == i);
+	assert(dispatch_order[8] == 11 && dispatch_order[9] == 10);
+	assert(dispatch_order[10] == 8 && dispatch_order[11] == 9);
+}
+
 void test_sync(void);
 void sync_peer(void *arg);
 void sync_verify(void);
@@ -386,6 +412,7 @@ scheduling(void)
 	ap.logical_id = 1;
 	assert(scheduler_init() && scheduler_start_secondary_cpus());
 	assert(!thread_can_sleep() && !thread_sleep(&event, 0));
+	priorities();
 	test_sync();
 	kheap_trim();
 	assert(!pages);

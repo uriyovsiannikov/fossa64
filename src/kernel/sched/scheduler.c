@@ -223,7 +223,7 @@ thread_enqueue(struct scheduler_cpu *cpu, struct thread *thread)
 }
 
 // The running thread is off the queues. Inspect only the three FIFO heads.
-// After eight dispatches, prefer the oldest overdue head across all classes.
+// After eight dispatches prefer oldest heads, breaking ties for lower classes.
 static struct thread *
 pick_next(struct scheduler_cpu *cpu)
 {
@@ -234,7 +234,7 @@ pick_next(struct scheduler_cpu *cpu)
 		if (!q->head)
 			continue;
 		uint64_t age = cpu->dispatches - q->head->queued_at;
-		if (!best || (age >= 8 && age > oldest)) {
+		if (!best || (age >= 8 && age >= oldest)) {
 			best = q;
 			oldest = age;
 		}
