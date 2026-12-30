@@ -127,7 +127,7 @@ against all locks held by this kernel thread. It remembers ordering
 across threads and CPUs. If the learned path is A to B to C, an attempt
 to take A while holding C returns false before queueing or donating
 priority. The kernel logs the rejected order and the learned path, with
-long paths abbreviated. `witness_reversals()` counts rejected attempts.
+long paths abbreviated. `witness_reversals()` counts sleepable lock rejections.
 Callers must check acquisition results and release their existing locks.
 A CV wait drops its mutex and the subsequent reacquisition is checked.
 
@@ -135,14 +135,52 @@ A successful try operation records ownership without imposing a blocking
 order on the target. Future blocking calls still see that held lock.
 FIFO readers can queue behind a writer, so both rwlock modes share one
 graph vertex. The check is conservative and may reject a safe order if
-another invariant prevents concurrency. Spinlocks, arbitrary sleep
-channels and user locks are outside this graph.
+another invariant prevents concurrency.
 
-The graph uses 24 KiB of static node storage and a 32-byte held set per
-thread. It never allocates while checking locks. After 256 distinct lock
-instances per boot a single warning announces that further instances are
-untracked. Existing checks continue. Normal mutex cycle detection and
-priority inheritance operate independently of this diagnostic option.
+### Spinlocks
+
+The spin graph tracks acquisition order separately on each CPU with
+local maskable IRQs disabled. It detects recursion and reversed spin
+dependencies before the atomic acquisition loop. The conventional
+`spinlock_lock_irqsave` API has no failure return. With WITNESS enabled,
+a diagnostic rejection logs the violation and halts the kernel. Use
+`spinlock_checked_irqsave(&lock, &flags, "device.queue")` when the caller
+can handle false and unwind. A rejection restores the incoming IRQ
+state. A valid request still spins until the lock is acquired.
+
+The diagnostic graph and console locks bypass instrumentation. Private
+sleep-channel guards created on waiter stacks are also excluded. No
+dependencies are inferred between spin and sleep graphs. Arbitrary
+sleep events and user locks are outside both graphs.
+
+Each graph has 256 unique instance slots per boot and 32 KiB of node
+storage. Held sets use 32 bytes per kernel thread or CPU. Checking lock
+order never allocates. Each graph warns once when a new instance no
+longer fits. Existing checks continue, new instances go untracked.
+Normal mutex cycle detection and priority inheritance remain independent.
+
+### Read-only diagnostics
+
+Include `<sys/sysctl.h>` and read the binary nodes with `sysctlbyname`.
+Both nodes have an `os_witness_info` header. When disabled they return
+only this header with `enabled == 0`.
+
+* `kern.witness` reports the ABI version, enabled state, capacity per
+  graph, record size, and each graph's registered count, exhaustion
+  flag and cumulative violation count.
+* `kern.witness_locks` appends `struct os_witness_lock` records in graph
+  order, sleepable locks first. Identify a row by graph and ID. Rows
+  retain historical counters after the instance goes out of use.
+  Names are truncated to 27 characters plus a numeric suffix. Spinlocks
+  default to the source expression at first acquisition.
+
+Allocate up to `sizeof(struct os_witness_info) + 2 * info.capacity *
+info.record_size` bytes using the summary and verify the returned header
+and length before interpreting rows. The number of locks may grow between
+queries. No kernel addresses are exported. Each row counts acquisitions,
+violations, holders and pending acquisitions. Pending includes the short
+interval before acquisition is confirmed as well as parked or spinning
+waiters. The snapshot itself can exercise allocator locks.
 
 ## Checks
 
@@ -152,4 +190,6 @@ with modeled CPU identity and interrupts. `make writeback-check` exercises
 the VFS producer and consumer in QEMU using disposable disks.
 `make scheduler-check` enables WITNESS in its guest and races two CPUs
 taking the same two mutexes in opposite order. The probe requires exactly
-one reversal and both workers to complete.
+one mutex reversal and both workers to complete. It also checks a
+rejected spin acquisition, saved IRQ flags and the user-visible lock
+statistics on NVMe and AHCI boots.
