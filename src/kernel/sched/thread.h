@@ -18,6 +18,7 @@ struct thread {
 	void *argument;
 	enum thread_priority priority;
 	unsigned preempt_depth;
+	unsigned remaining;
 	bool reschedule;
 	uint64_t queued_at;
 	struct thread *next;

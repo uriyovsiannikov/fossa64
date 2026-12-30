@@ -42,7 +42,10 @@ bool thread_create_prio(size_t logical_id, thread_entry entry, void *argument,
 	enum thread_priority priority);
 bool thread_create_on_cpu(size_t logical_id, thread_entry entry,
 	void *argument);
-// kernel threads are cooperative and yield explicitly or when they return.
+// Workers are time sliced. Voluntary yield gives another ready thread a turn.
+#define THREAD_QUANTUM_TICKS 2U
+// Kernel-mode local timer tail only, with IRQs masked and EOI complete.
+void scheduler_tick(void);
 // AP entries must not change VMM mappings outside the kernel heap range
 void thread_yield(void);
 // Nestable worker-only sections keep interrupts enabled. Do not sleep
@@ -51,7 +54,7 @@ void thread_preempt_disable(void);
 void thread_preempt_enable(void);
 // Kernel thread context with local interrupts enabled is required to wait.
 bool scheduler_can_yield(void);
-// called by the AP idle loop to run its next cooperative kernel thread
+// called by the AP idle loop to run its next runnable kernel thread
 void scheduler_idle(void);
 // CPU local idle loop check, including deferred thread cleanup
 bool scheduler_has_work(void);

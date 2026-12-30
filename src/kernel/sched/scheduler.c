@@ -247,6 +247,8 @@ pick_next(struct scheduler_cpu *cpu)
 		best->tail = NULL;
 	cpu->runnable--;
 	cpu->dispatches++;
+	next->remaining = THREAD_QUANTUM_TICKS;
+	next->reschedule = false;
 	return next;
 }
 
@@ -486,6 +488,39 @@ size_t
 thread_wakeup_one(struct sleep_channel *channel)
 {
 	return wake_channel(channel, true);
+}
+
+void
+scheduler_tick(void)
+{
+	if (!__atomic_load_n(&initialized, __ATOMIC_ACQUIRE))
+		return;
+	struct scheduler_cpu *cpu = scheduler_cpu_current();
+	// The boot stack may be inside a syscall, a driver or AP dispatch.
+	// It enters the worker scheduler only at its existing safe points.
+	if (!cpu || cpu->current == &boot_threads[cpu->logical_id])
+		return;
+	struct thread *self = cpu->current;
+	uint64_t flags = spinlock_lock_irqsave(&cpu->lock);
+	if (self->remaining)
+		self->remaining--;
+	bool due = self->remaining == 0;
+	for (unsigned p = self->priority + 1; p < THREAD_PRIO_COUNT; p++)
+		if (cpu->ready[p].head)
+			due = true;
+	if (!due || self->preempt_depth) {
+		self->reschedule |= due;
+		spinlock_unlock_irqrestore(&cpu->lock, flags);
+		return;
+	}
+	thread_enqueue(cpu, self);
+	struct thread *next = pick_next(cpu);
+	cpu->current = next;
+	spinlock_unlock_irqrestore(&cpu->lock, flags);
+	// The ISR saved all interrupted registers on this worker's stack.
+	// Its continuation returns through iretq when selected again.
+	if (next != self)
+		context_switch(&self->saved_stack, next->saved_stack);
 }
 
 void

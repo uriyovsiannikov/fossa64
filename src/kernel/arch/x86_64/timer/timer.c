@@ -5,6 +5,7 @@
 #include "kernel/i915.h"
 #include "arch/x86_64/lapic.h"
 #include "kernel/process.h"
+#include "kernel/scheduler.h"
 #include "kernel/smp.h"
 #include "kernel/timer.h"
 
@@ -30,6 +31,8 @@ timer_interrupt(struct interrupt_frame *frame)
 	hda_audio_tick();
 	i915_vblank_watchdog();
 	process_timer_wakeup(current);
+	if ((frame->cs & 3U) == 0)
+		scheduler_tick();
 	return process_timer_preempt(frame);
 }
 

@@ -362,7 +362,7 @@ smp_ap_online(struct smp_cpu *cpu)
 
 		// check queued work with interrupts disabled so an IPI cannot be
 		// consumed between the check and the atomic sti/hlt idle sequence.
-		// runnable cooperative threads must not wait for the next timer tick
+		// runnable kernel threads must not wait for the next timer tick
 		__asm__ volatile ("cli" : : : "memory");
 		request = __atomic_load_n(&cpu->work_request, __ATOMIC_ACQUIRE);
 		acknowledged = __atomic_load_n(&cpu->work_acknowledged,
@@ -426,6 +426,8 @@ smp_ap_timer_interrupt(struct interrupt_frame *frame)
 	lapic_eoi();
 	if ((frame->cs & 3U) == 3U && cpu->current_process != NULL)
 		process_ap_stop(frame, PROCESS_SLICE_TIMER);
+	if ((frame->cs & 3U) == 0)
+		scheduler_tick();
 	return frame;
 }
 

@@ -594,7 +594,7 @@ $(BUILD_DIR)/acpi.o: src/kernel/arch/x86_64/firmware/acpi.c \
 	$(CC) $(KERNEL_CFLAGS) -DFOSSA64_KERNEL \
 		-isystem src/kernel/arch/x86_64/firmware/acpica/source/include -c $< -o $@
 
-$(BUILD_DIR)/timer.o: src/kernel/arch/x86_64/timer/timer.c \
+$(BUILD_DIR)/timer.o: src/kernel/arch/x86_64/timer/timer.c src/include/kernel/scheduler.h \
 		src/include/arch/x86_64/lapic.h src/include/arch/x86_64/interrupts.h \
 		src/include/kernel/timer.h src/include/kernel/process.h src/include/kernel/smp.h \
 		src/include/kernel/hda_audio.h src/include/kernel/i915.h | $(BUILD_DIR)
