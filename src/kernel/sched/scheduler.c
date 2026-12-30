@@ -368,8 +368,9 @@ thread_sleep(struct sleep_channel *channel, uint64_t snapshot)
 		channel->head = self;
 	channel->tail = self;
 	spinlock_unlock_irqrestore(&cpu->lock, locked);
-	spinlock_unlock_irqrestore(&channel->lock, flags);
+	spinlock_unlock_irqrestore(&channel->lock, 0);
 	context_switch(&self->saved_stack, next->saved_stack);
+	interrupt_state_restore(flags);
 	return true;
 }
 
@@ -450,8 +451,9 @@ thread_yield(void)
 	}
 	cpu->current = next;
 	spinlock_unlock_irqrestore(&cpu->lock, lock_flags);
-	interrupt_state_restore(flags);
+	// Keep IRQs masked until the new stack matches cpu->current.
 	context_switch(&previous->saved_stack, next->saved_stack);
+	interrupt_state_restore(flags);
 }
 
 static void
@@ -460,13 +462,12 @@ thread_exit(void)
 	struct scheduler_cpu *cpu = scheduler_cpu_current();
 	struct thread *finished;
 	struct thread *next;
-	uint64_t flags;
 
 	if (cpu == NULL) {
 		for (;;)
 			__asm__ volatile ("cli; hlt" : : : "memory");
 	}
-	flags = interrupt_state_disable();
+	(void)interrupt_state_disable();
 	uint64_t lock_flags = spinlock_lock_irqsave(&cpu->lock);
 	finished = cpu->current;
 	next = finished->next;
@@ -483,7 +484,6 @@ thread_exit(void)
 	cpu->dead_threads = finished;
 	cpu->current = next;
 	spinlock_unlock_irqrestore(&cpu->lock, lock_flags);
-	interrupt_state_restore(flags);
 	context_switch(&finished->saved_stack, next->saved_stack);
 	for (;;)
 		__asm__ volatile ("cli; hlt");
@@ -503,6 +503,7 @@ thread_bootstrap(void)
 	entry = cpu->current->entry;
 	argument = cpu->current->argument;
 
+	interrupt_state_restore(SPINLOCK_IRQ_ENABLED);
 	entry(argument);
 	thread_exit();
 }
