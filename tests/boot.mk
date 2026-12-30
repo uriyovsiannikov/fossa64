@@ -78,3 +78,11 @@ discard-check: | $(BUILD_DIR)
 trim-check writeback-check storage-dma-check: check-ovmf musl $(BUILD_DIR)/kernel.elf $(BUILD_DIR)/initramfs.cpio \
 		$(BUILD_DIR)/shell.elf $(BUILD_DIR)/populate_root $(BUILD_DIR)/fsck_silliconfs
 	python3 -B tests/storage/check_trim.py "$(QEMU)" "$(OVMF_CODE)" "$(BUILD_DIR)" "$@"
+
+.PHONY: heap-check heap-bench
+heap-check heap-bench: $(BUILD_DIR)/test_heap
+	$< $(if $(filter heap-bench,$@),--bench)
+
+$(BUILD_DIR)/test_heap: tests/mm/test_heap.c src/kernel/mm/heap.c src/include/kernel/heap.h | $(BUILD_DIR)
+	$(HOST_CC) -std=c11 -O2 -Wall -Wextra -Werror -pthread -DKERNEL_SPINLOCK_HOST_TEST \
+		-Isrc/include -Isrc/limine tests/mm/test_heap.c src/kernel/mm/heap.c -o $@

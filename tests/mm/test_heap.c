@@ -1,0 +1,176 @@
+// Host PMM/VMM model. Guard unmapped pages so stale accesses fault.
+#define _GNU_SOURCE
+#include <assert.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <time.h>
+
+#include "kernel/heap.h"
+#include "kernel/pmm.h"
+#include "kernel/smp.h"
+#include "kernel/vmm.h"
+
+#define P PMM_PAGE_SIZE
+#define PAGES 8192
+static unsigned char *arena;
+static uint64_t mapping[PAGES];
+static bool busy[PAGES];
+static unsigned pages;
+static int fail_alloc = -1, fail_map = -1;
+static struct address_space kernel;
+static _Thread_local struct smp_cpu cpu;
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+
+struct smp_cpu *smp_current_cpu(void) { return &cpu; }
+struct address_space *vmm_kernel_address_space(void) { return &kernel; }
+uint64_t vmm_heap_start(void) { return (uintptr_t)arena; }
+uint64_t vmm_heap_end(void) { return (uintptr_t)arena + PAGES * P; }
+
+bool
+pmm_alloc_page(uint64_t *p)
+{
+	pthread_mutex_lock(&lock);
+	if (fail_alloc > 0)
+		fail_alloc--;
+	else if (!fail_alloc) {
+		pthread_mutex_unlock(&lock);
+		return false;
+	}
+	for (unsigned i = 0; i < PAGES; i++) {
+		if (!busy[i]) {
+			busy[i] = true;
+			pages++;
+			*p = (i + 1) * P;
+			pthread_mutex_unlock(&lock);
+			return true;
+		}
+	}
+	pthread_mutex_unlock(&lock);
+	return false;
+}
+
+bool
+pmm_free_page(uint64_t p)
+{
+	pthread_mutex_lock(&lock);
+	unsigned i = p / P - 1;
+	assert(i < PAGES && busy[i] && pages);
+	busy[i] = false;
+	pages--;
+	pthread_mutex_unlock(&lock);
+	return true;
+}
+
+static unsigned
+index_of(struct address_space *as, uint64_t va)
+{
+	assert(as == &kernel && va >= vmm_heap_start() && va < vmm_heap_end() && !(va % P));
+	return (va - vmm_heap_start()) / P;
+}
+
+bool
+vmm_map_page(struct address_space *as, uint64_t va, uint64_t pa, unsigned flags)
+{
+	unsigned i = index_of(as, va);
+	assert(flags == VMM_WRITE && !mapping[i]);
+	if (fail_map == 0)
+		return false;
+	if (fail_map > 0)
+		fail_map--;
+	assert(!mprotect((void *)va, P, PROT_READ | PROT_WRITE));
+	mapping[i] = pa;
+	return true;
+}
+
+bool
+vmm_unmap_page(struct address_space *as, uint64_t va, uint64_t *pa)
+{
+	unsigned i = index_of(as, va);
+	assert(mapping[i]);
+	*pa = mapping[i];
+	mapping[i] = 0;
+	assert(!mprotect((void *)va, P, PROT_NONE));
+	return true;
+}
+
+static uint64_t
+now(void)
+{
+	struct timespec t;
+	assert(!clock_gettime(CLOCK_MONOTONIC, &t));
+	return (uint64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+
+static void
+bench(void)
+{
+	static void *objects[10000];
+	unsigned live = 0;
+	for (unsigned n = 100; n <= 10000; n *= 10) {
+		while (live < n) {
+			objects[live] = kheap_alloc(64);
+			assert(objects[live]);
+			live++;
+		}
+		printf("%u", live);
+		for (unsigned pass = 0; pass < 7; pass++) {
+			uint64_t start = now();
+			for (unsigned i = 0; i < 1000; i++) {
+				void *p = kheap_alloc(64);
+				assert(p && kheap_free(p));
+			}
+			printf(",%llu", (unsigned long long)(now() - start));
+		}
+		puts("");
+	}
+	printf("pages,%u", pages);
+	while (live)
+		assert(kheap_free(objects[--live]));
+	printf(",%u\n", pages);
+}
+
+static void
+basic(void)
+{
+	assert(!kheap_alloc(0) && !kheap_alloc(SIZE_MAX) && !kheap_free(NULL));
+	fail_map = 2;
+	assert(!kheap_alloc(8 * P) && pages == 0);
+	fail_map = -1;
+	fail_alloc = 3;
+	assert(!kheap_alloc(8 * P) && pages == 0);
+	fail_alloc = -1;
+	static const size_t sizes[] = {1, 15, 16, 17, 48, 64, 127, 256, 511, 1024,
+	    1025, 2047, 4095, 4096, 4097, 65536, 1048576};
+	void *objects[sizeof(sizes) / sizeof(*sizes)];
+	for (unsigned i = 0; i < sizeof(sizes) / sizeof(*sizes); i++) {
+		objects[i] = kheap_alloc(sizes[i]);
+		assert(objects[i] && !((uintptr_t)objects[i] & 15));
+		memset(objects[i], i + 1, sizes[i]);
+	}
+	for (unsigned parity = 0; parity < 2; parity++) {
+		for (unsigned i = parity; i < sizeof(sizes) / sizeof(*sizes); i += 2) {
+			unsigned char *p = objects[i];
+			for (size_t j = 0; j < sizes[i]; j++)
+				assert(p[j] == i + 1);
+			assert(!kheap_free(p + 1));
+			assert(kheap_free(p) && !kheap_free(p));
+		}
+	}
+	puts("heap: basic checks passed");
+}
+
+int
+main(int argc, char **argv)
+{
+	arena = mmap(NULL, PAGES * P, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	assert(arena != MAP_FAILED && !kheap_alloc(1));
+	assert(kheap_init() && !kheap_init());
+	if (argc == 2 && !strcmp(argv[1], "--bench"))
+		bench();
+	else
+		basic();
+	return 0;
+}
