@@ -163,19 +163,22 @@ int sfs_create(struct vnode *directory_node, const char *name, size_t name_lengt
 	struct vnode **result);
 int sfs_readdir(struct vnode *vnode, uint64_t index, struct vfs_dirent *entry);
 
-// silliconfs.c
+// sfs_io.c
 int sfs_read_logical_block(struct silliconfs *filesystem,
     const struct sfs_inode *inode, uint32_t logical, uint8_t *block,
     uint32_t *physical);
 int sfs_map_block(struct silliconfs *filesystem, uint32_t inode_number,
 	struct sfs_inode *inode, uint32_t logical, bool create, uint32_t *physical);
-struct sfs_node *sfs_node_from_vnode(struct vnode *node);
-int sfs_make_node(struct silliconfs *filesystem, uint32_t number,
-	struct vnode **result);
 int sfs_read(struct vnode *vnode, uint64_t offset, void *buffer, size_t length,
 	size_t *read_length);
 int sfs_write(struct vnode *vnode, uint64_t offset, const void *buffer,
 	size_t length, size_t *write_length);
+
+// silliconfs.c
+struct sfs_node *sfs_node_from_vnode(struct vnode *node);
+void sfs_sync_vnode(struct sfs_node *node, const struct sfs_inode *inode);
+int sfs_make_node(struct silliconfs *filesystem, uint32_t number,
+	struct vnode **result);
 int sfs_truncate(struct vnode *vnode, uint64_t size);
 
 #endif
