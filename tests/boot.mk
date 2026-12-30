@@ -69,7 +69,7 @@ silliconfs-check: fsck-check discard-check
 
 .PHONY: discard-check
 discard-check: | $(BUILD_DIR)
-	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine \
+	$(HOST_CC) -DKERNEL_SPINLOCK_HOST_TEST -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine \
 		tests/storage/test_discard.c src/kernel/fs/block/block.c \
 		src/kernel/fs/block/block_silliconfs.c -o $(BUILD_DIR)/test_discard
 	$(BUILD_DIR)/test_discard

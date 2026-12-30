@@ -2,6 +2,8 @@
 #include "kernel/block_silliconfs.h"
 #include "kernel/errno.h"
 
+static uint64_t now;
+uint64_t timer_uptime_ns(void) { return now; }
 uint64_t timer_ticks(void) { return 0; }
 bool timer_realtime_epoch(uint64_t *sec) { (void)sec; return false; }
 

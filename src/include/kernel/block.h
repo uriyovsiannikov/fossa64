@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include "kernel/spinlock.h"
 
 #define BLOCK_DEVICE_NAME_MAX 31U
 #define BLOCK_DEVICE_MAX 128U
@@ -14,6 +15,13 @@ struct block_io_stats {
 	uint64_t reads, writes, read_bytes, written_bytes;
 };
 void block_io_snapshot(struct block_io_stats *out);
+
+struct block_meter {
+	struct spinlock lock;
+	struct block_io_stats io;
+	uint64_t read_ns, write_ns, errors;
+	uint64_t active, busy_start, busy_ns;
+};
 
 struct block_device_operations {
 	int (*read)(struct block_device *device, uint64_t first_sector,
@@ -43,6 +51,7 @@ struct block_device {
 	uint8_t partition_type[16];
 	uint32_t references;
 	void (*destroy)(struct block_device *);
+	struct block_meter meter; // Only parent disks account requests.
 };
 
 bool block_device_get(struct block_device *device);

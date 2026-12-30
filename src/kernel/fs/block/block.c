@@ -2,6 +2,7 @@
 
 #include "kernel/block.h"
 #include "kernel/errno.h"
+#include "kernel/timer.h"
 
 static struct block_device *devices[BLOCK_DEVICE_MAX];
 static size_t device_count;
@@ -17,12 +18,47 @@ block_io_snapshot(struct block_io_stats *out)
 }
 
 // Partitions forward requests through the parent. Count the parent only.
+static uint64_t
+io_begin(struct block_device *device)
+{
+	if (device->parent)
+		return 0;
+	struct block_meter *m = &device->meter;
+	uint64_t flags = spinlock_lock_irqsave(&m->lock);
+	uint64_t start = timer_uptime_ns();
+	if (!m->active++)
+		m->busy_start = start;
+	spinlock_unlock_irqrestore(&m->lock, flags);
+	return start;
+}
+
 static void
-account_io(const struct block_device *device, uint32_t sectors, bool write)
+io_end(struct block_device *device, uint32_t sectors, bool write,
+    uint64_t start, int error)
 {
 	if (device->parent)
 		return;
+	struct block_meter *m = &device->meter;
 	uint64_t bytes = (uint64_t)sectors * device->logical_sector_size;
+	uint64_t flags = spinlock_lock_irqsave(&m->lock);
+	uint64_t now = timer_uptime_ns();
+	uint64_t elapsed = now >= start ? now - start : 0;
+	if (!--m->active && now >= m->busy_start)
+		m->busy_ns += now - m->busy_start;
+	if (error) {
+		m->errors++;
+	} else if (write) {
+		m->io.writes++;
+		m->io.written_bytes += bytes;
+		m->write_ns += elapsed;
+	} else {
+		m->io.reads++;
+		m->io.read_bytes += bytes;
+		m->read_ns += elapsed;
+	}
+	spinlock_unlock_irqrestore(&m->lock, flags);
+	if (error)
+		return;
 	__atomic_fetch_add(write ? &totals.writes : &totals.reads, 1, __ATOMIC_RELAXED);
 	__atomic_fetch_add(write ? &totals.written_bytes : &totals.read_bytes,
 	    bytes, __ATOMIC_RELAXED);
@@ -52,6 +88,7 @@ block_device_register(struct block_device *device)
 	    (!device->parent->registered || device->parent->parent ||
 		!block_device_get(device->parent)))
 		return -EINVAL;
+	device->meter = (struct block_meter){0};
 	device->references = 1;
 	devices[device_count++] = device;
 	device->registered = true;
@@ -92,9 +129,9 @@ block_read(struct block_device *device, uint64_t first_sector,
 	int error = validate_io(device, first_sector, sector_count, buffer);
 	if (error != 0)
 		return error;
+	uint64_t start = io_begin(device);
 	error = device->operations->read(device, first_sector, sector_count, buffer);
-	if (!error)
-		account_io(device, sector_count, false);
+	io_end(device, sector_count, false, start, error);
 	return error <= 0 ? error : -EIO;
 }
 
@@ -105,9 +142,9 @@ block_write(struct block_device *device, uint64_t first_sector,
 	int error = validate_io(device, first_sector, sector_count, buffer);
 	if (error != 0)
 		return error;
+	uint64_t start = io_begin(device);
 	error = device->operations->write(device, first_sector, sector_count, buffer);
-	if (!error)
-		account_io(device, sector_count, true);
+	io_end(device, sector_count, true, start, error);
 	return error <= 0 ? error : -EIO;
 }
 
