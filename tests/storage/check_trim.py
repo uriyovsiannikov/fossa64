@@ -1,5 +1,6 @@
 """Boot disposable disks to check DSM deallocation or periodic writeback."""
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -8,6 +9,7 @@ import time
 
 qemu, firmware, build = sys.argv[1:4]
 writeback = sys.argv[4:] == ["writeback-check"]
+dma = sys.argv[4:] == ["storage-dma-check"]
 build = Path(build)
 
 
@@ -27,6 +29,35 @@ def persisted(image):
         return b"Z" * 4096 in f.read()
 
 
+def check_dma(image, trace, device):
+    data = image.read_bytes()
+    start = int.from_bytes(data[64:68], "little")
+    journal = start - int.from_bytes(data[68:72], "little")
+    assert data[journal * 4096:(journal + 1) * 4096] == bytes(4096)
+    pattern = b"".join(bytes([i % 251 + 1]) + bytes(4095) for i in range(320))
+    first = data.index(pattern, start * 4096)
+    assert first % 4096 == 0
+    commands = []
+    for line in trace.read_text().splitlines():
+        if device == "ahci":
+            match = re.search(r"sector_num=(\d+) n=(\d+) cmd=DMA (READ|WRITE)", line)
+            if match:
+                lba, sectors, op = match.groups()
+                commands.append((op.lower(), int(lba) * 512, int(sectors) * 512))
+        else:
+            match = re.search(r"pci_nvme_(read|write) .* count (\d+) lba (0x[0-9a-f]+)", line)
+            if match:
+                op, size, lba = match.groups()
+                commands.append((op, int(lba, 16) * int(device.split("-")[0]), int(size)))
+    reads = [n for op, pos, n in commands if op == "read" and first <= pos < first + len(pattern)]
+    writes = [n for op, pos, n in commands if op == "write" and
+              (journal + 1) * 4096 <= pos < start * 4096]
+    limit = 8192 if device.endswith("-mdts1") else 32768
+    assert reads and writes and max(reads) == max(writes) == limit, (device, reads, writes)
+    assert sum(reads) == len(pattern), (device, reads)
+    print(f"{device}: {len(reads)} reads for 320 pages, max read/write {limit} bytes", flush=True)
+
+
 def check(work, device):
     image = work / "disk.img"
     log = work / (device + ".log")
@@ -40,14 +71,22 @@ def check(work, device):
         f.seek(-8192, 2)
         f.write(b"!" * 4096)
         mirror = f.read(4096)
+    sector = device.split("-")[0]
     drive = "ide-hd,drive=test,bus=ide.1" if device == "ahci" else (
-        f"nvme,drive=test,serial=TRIMTEST,logical_block_size={device},physical_block_size={device}")
+        f"nvme,drive=test,serial=TRIMTEST,logical_block_size={sector},physical_block_size={sector}")
+    if device.endswith("-mdts1"):
+        drive += ",mdts=1"
     cmd = [qemu, "-machine", "q35", "-cpu", "max", "-m", "1024",
            "-drive", f"if=pflash,format=raw,readonly=on,file={firmware}",
            "-cdrom", work / "boot.iso", "-drive",
            f"if=none,id=test,file={image},format=raw,discard=unmap",
            "-device", drive, "-display", "none", "-nic", "none",
            "-serial", f"file:{log}", "-no-reboot"]
+    if dma:
+        trace = work / (device + ".trace")
+        events = work / "events"
+        events.write_text("ide_dma_cb\n" if device == "ahci" else "pci_nvme_read\npci_nvme_write\n")
+        cmd.extend(["-trace", f"events={events},file={trace}"])
     if writeback:
         assert not persisted(image)
     with subprocess.Popen(cmd, stdin=subprocess.DEVNULL) as vm:
@@ -67,10 +106,14 @@ def check(work, device):
                 assert "/sbin/init exited" not in text and "running periodic writeback inline" not in text
                 assert persisted(image), text[-1200:]
             else:
-                assert "TRIM_PASS" in text and "exited with status 0" in text, text[-1200:]
+                assert ("DMA_PASS" if dma else "TRIM_PASS") in text and "exited with status 0" in text, text[-1200:]
         finally:
             vm.terminate()
             vm.wait(timeout=5)
+    if dma:
+        check_dma(image, trace, device)
+        run(build / "fsck_silliconfs", "-n", image)
+        return
     if writeback:
         assert persisted(image)
         run(build / "fsck_silliconfs", "-n", image)
@@ -103,7 +146,11 @@ with tempfile.TemporaryDirectory() as temp:
     run("xorriso", "-as", "mkisofs", "-R", "-r", "-J", "--efi-boot",
         "boot/limine-uefi-cd.bin", "-efi-boot-part", "--efi-boot-image",
         "--protective-msdos-label", iso, "-o", work / "boot.iso")
-    if writeback:
+    if dma:
+        run(*compiler, "tests/storage/dma_probe.c")
+        for device in ["512", "4096", "512-mdts1", "ahci"]:
+            check(work, device)
+    elif writeback:
         run(*compiler, "tests/storage/writeback_probe.c")
         check(work, "512")
         run(*compiler, "-DBUSY", "tests/storage/writeback_probe.c")
