@@ -395,6 +395,95 @@ spin_checks(void)
 	puts("witness: spin reversal, recursion and snapshot accounting passed");
 }
 
+extern void advance_ns(uint64_t ns);
+static struct mtx prof_mtx = MTX_NAMED("profile.mtx");
+static struct rwlock prof_rw = RW_NAMED("profile.rw");
+
+static void
+profile_waiter(void *arg)
+{
+	(void)arg;
+	assert(mtx_lock(&prof_mtx));
+	advance_ns(7);
+	assert(mtx_unlock(&prof_mtx));
+}
+
+static void
+profile_reader(void *arg)
+{
+	(void)arg;
+	assert(rw_rlock(&prof_rw));
+	advance_ns(9);
+	thread_yield();
+	advance_ns(4);
+	assert(rw_runlock(&prof_rw));
+}
+
+static void
+profile_writer(void *arg)
+{
+	(void)arg;
+	assert(rw_wlock(&prof_rw));
+	advance_ns(6);
+	assert(rw_wunlock(&prof_rw));
+}
+
+static const struct os_lockprof_record *
+profile_row(unsigned id, unsigned kind)
+{
+	static struct os_lockprof_record rows[2 * WITNESS_CAPACITY];
+	struct os_lockprof_info info;
+	size_t bytes = lockprof_snapshot(&info, rows);
+	assert(info.enabled && !info.exhausted && !info.tick_fallback);
+	assert(bytes == sizeof(info) + info.count * sizeof(rows[0]));
+	for (unsigned i = 0; i < info.count; i++)
+		if (rows[i].id == id && rows[i].kind == kind)
+			return &rows[i];
+	assert(false);
+	return NULL;
+}
+
+static void
+profile_checks(void)
+{
+	struct os_lockprof_info info;
+	assert(lockprof_snapshot(&info, NULL) == sizeof(info) && !info.enabled);
+	lockprof_enable();
+	assert(!witness_enabled() && mtx_trylock(&prof_mtx));
+	advance_ns(5);
+	assert(thread_create_on_cpu(0, profile_waiter, NULL));
+	drain();
+	advance_ns(25);
+	assert(mtx_unlock(&prof_mtx));
+	drain();
+	const struct os_lockprof_record *p = profile_row(prof_mtx.witness.id, OS_WITNESS_MTX);
+	assert(p->acquisitions == 2 && p->contended == 1 && p->releases == 2);
+	assert(p->wait_ns == 25 && p->max_wait_ns == 25);
+	assert(p->hold_ns == 37 && p->max_hold_ns == 30);
+
+	assert(rw_try_rlock(&prof_rw));
+	advance_ns(3);
+	assert(thread_create_on_cpu(0, profile_reader, NULL));
+	assert(thread_create_on_cpu(0, profile_writer, NULL));
+	thread_yield();
+	advance_ns(2);
+	assert(rw_runlock(&prof_rw));
+	drain();
+	p = profile_row(prof_rw.witness.id, OS_WITNESS_RW);
+	assert(p->acquisitions == 3 && p->contended == 1 && p->releases == 3);
+	assert(p->wait_ns == 6 && p->max_wait_ns == 6);
+	assert(p->hold_ns == 14 + 15 + 6 && p->max_hold_ns == 15);
+
+	struct spinlock spin = SPINLOCK_INITIALIZER;
+	uint64_t flags = spinlock_lock_irqsave(&spin);
+	advance_ns(41);
+	spinlock_unlock_irqrestore(&spin, flags);
+	p = profile_row(spin.witness_id, OS_WITNESS_SPIN);
+	assert(p->acquisitions == 1 && p->releases == 1 && !p->contended);
+	assert(!p->wait_ns && p->hold_ns == 41 && p->max_hold_ns == 41);
+	puts("lockprof: mutex waits, overlapping readers and exclusive holds passed");
+}
+
 static void
 witness_checks(void)
 {
@@ -433,6 +522,7 @@ test_sync(void)
 	multiple();
 	transitive();
 	inversion();
+	profile_checks();
 	witness_checks();
 }
 
