@@ -182,7 +182,11 @@ int
 sfs_release_inode_storage(struct silliconfs *filesystem, uint32_t number)
 {
 	struct sfs_inode inode;
-	int error = sfs_read_inode(filesystem, number, &inode);
+	// The directory entry must be durably removed before recycling storage.
+	int error = sfs_barrier(filesystem);
+	if (error != 0)
+		return error;
+	error = sfs_read_inode(filesystem, number, &inode);
 
 	if (error != 0)
 		return error;

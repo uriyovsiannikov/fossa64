@@ -148,6 +148,14 @@ sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length
  return 0;
 }
 
+static int
+mark_orphan(struct silliconfs *fs, uint32_t number, struct sfs_inode *inode)
+{
+	inode->flags = SFS_ORPHAN;
+	int error = sfs_write_inode(fs, number, inode);
+	return error != 0 ? error : sfs_barrier(fs);
+}
+
 int
 sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
 	bool remove_directory)
@@ -225,6 +233,9 @@ sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
 	// a zero inode marks a reusable directory record while preserving layout
 	error = sfs_read_block(fs, entry_physical, block);
 	if (error != 0) return error;
+	error = mark_orphan(fs, child_number, &child);
+	if (error != 0)
+		return error;
 	// retain the actual parent, so '..' cannot resolve a recycled inode
 	struct sfs_node *held_child = remove_directory ?
 	    fs->inode_vnodes[child_number] : NULL;
@@ -244,7 +255,7 @@ sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
 	}
 	if (held_child != NULL)
 		held_child->unlinked_parent = directory_node;
-	fs->inode_unlinked[child_number] = 1;
+	fs->inode_unlinked[child_number] = SFS_RECLAIM;
 	if (fs->inode_vnodes[child_number] == NULL) {
 		fs->inode_unlinked[child_number] = 0;
 		return sfs_release_inode_storage(fs, child_number);
