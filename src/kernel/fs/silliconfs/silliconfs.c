@@ -128,6 +128,14 @@ sfs_make_node(struct silliconfs *filesystem, uint32_t number,
 }
 
 static void
+free_filesystem(struct silliconfs *filesystem)
+{
+	(void)kheap_free(filesystem->inode_vnodes);
+	(void)kheap_free(filesystem->inode_unlinked);
+	(void)kheap_free(filesystem);
+}
+
+static void
 sfs_destroy(struct vnode *vnode)
 {
 	struct sfs_node *node = sfs_node_from_vnode(vnode);
@@ -142,11 +150,7 @@ sfs_destroy(struct vnode *vnode)
 		filesystem->inode_unlinked[number] = 0;
 	}
 	if (--filesystem->references == 0)
-	{
-		(void)kheap_free(filesystem->inode_vnodes);
-		(void)kheap_free(filesystem->inode_unlinked);
-		(void)kheap_free(filesystem);
-	}
+		free_filesystem(filesystem);
 	vnode_put(parent);
 }
 
@@ -227,17 +231,10 @@ silliconfs_mount(const struct silliconfs_device *device, struct vnode **root)
 				error = recover_orphans(filesystem);
 		}
 	}
+	if (error == 0)
+		error = sfs_make_node(filesystem, SFS_ROOT_INODE, &root_node);
 	if (error != 0) {
-		(void)kheap_free(filesystem->inode_vnodes);
-		(void)kheap_free(filesystem->inode_unlinked);
-		(void)kheap_free(filesystem);
-		return error;
-	}
-	error = sfs_make_node(filesystem, SFS_ROOT_INODE, &root_node);
-	if (error != 0) {
-		(void)kheap_free(filesystem->inode_vnodes);
-		(void)kheap_free(filesystem->inode_unlinked);
-		(void)kheap_free(filesystem);
+		free_filesystem(filesystem);
 		return error;
 	}
 	*root = root_node;
