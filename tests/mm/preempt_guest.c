@@ -21,6 +21,72 @@ fail(void)
 	kernel_halt();
 }
 
+static unsigned origin, released, migrated, blocker_done;
+
+static void
+wait_flag(unsigned *flag)
+{
+	uint64_t start = timer_jiffies();
+	while (!__atomic_load_n(flag, __ATOMIC_ACQUIRE)) {
+		if (timer_jiffies() - start > 4 * TIMER_TICK_HZ)
+			fail();
+		__asm__ volatile ("pause");
+	}
+}
+
+static void
+block_source(void *arg)
+{
+	(void)arg;
+	thread_preempt_disable();
+	if (smp_current_cpu()->logical_id != __atomic_load_n(&origin, __ATOMIC_ACQUIRE))
+		fail();
+	wait_flag(&migrated);
+	thread_preempt_enable();
+	__atomic_store_n(&blocker_done, 1, __ATOMIC_RELEASE);
+}
+
+static void
+migrate_worker(void *arg)
+{
+	(void)arg;
+	thread_preempt_disable();
+	unsigned id = smp_current_cpu()->logical_id;
+	struct thread *self = thread_current();
+	volatile uint64_t cookie = 0x12345678;
+	if (!id)
+		fail();
+	__atomic_store_n(&origin, id, __ATOMIC_RELEASE);
+	wait_flag(&released);
+	thread_preempt_enable();
+	// A deferred tick may already have switched to the pinned blocker.
+	if (smp_current_cpu()->logical_id == id)
+		thread_yield();
+	if (smp_current_cpu()->logical_id == id || self != thread_current() ||
+	    cookie != 0x12345678)
+		fail();
+	__atomic_store_n(&migrated, 1, __ATOMIC_RELEASE);
+}
+
+static void
+check_migration(void)
+{
+	if (!thread_create_unbound(migrate_worker, NULL, THREAD_PRIO_NORMAL))
+		fail();
+	wait_flag(&origin);
+	if (!thread_create_prio(__atomic_load_n(&origin, __ATOMIC_ACQUIRE),
+	    block_source, NULL, THREAD_PRIO_HIGH))
+		fail();
+	__atomic_store_n(&released, 1, __ATOMIC_RELEASE);
+	uint64_t start = timer_ticks();
+	while (!__atomic_load_n(&blocker_done, __ATOMIC_ACQUIRE)) {
+		if (timer_ticks() - start > 5 * TIMER_TICK_HZ)
+			fail();
+		if (scheduler_has_work())
+			thread_yield();
+	}
+}
+
 // Each pair is pinned to one CPU. Neither participant calls a scheduler
 // function. Progress past the first exchange requires a timer switch.
 static void
@@ -142,6 +208,7 @@ __wrap_vfs_writeback_start(void)
 {
 	if (smp_online_count() < 2)
 		fail();
+	check_migration();
 	for (uintptr_t id = 0; id < 4; id++)
 		if (!thread_create_on_cpu(id / 2, worker, (void *)id))
 			fail();
