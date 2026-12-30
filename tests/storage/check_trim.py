@@ -164,6 +164,8 @@ with tempfile.TemporaryDirectory() as temp:
         for device in ["512", "4096", "512-mdts1", "ahci"]:
             check(work, device)
     elif writeback:
+        if scheduler:
+            compiler.append("-DTEST_WITNESS")
         run(*compiler, "tests/storage/writeback_probe.c")
         check(work, "512")
         run(*compiler, "-DBUSY", "tests/storage/writeback_probe.c")

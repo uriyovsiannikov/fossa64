@@ -150,6 +150,24 @@ __wrap_vfs_writeback_start(void)
 	}
 	check_inheritance();
 	check_witness();
+	static struct spinlock left, right;
+	uint64_t f, g;
+	if (!spinlock_checked_irqsave(&left, &f, "probe.spin.left") ||
+	    !spinlock_checked_irqsave(&right, &g, "probe.spin.right"))
+		fail();
+	spinlock_unlock_irqrestore(&right, g);
+	spinlock_unlock_irqrestore(&left, f);
+	g = spinlock_lock_irqsave(&right);
+	if (spinlock_checked_irqsave(&left, &f, "probe.spin.left"))
+		fail();
+	uint64_t flags;
+	__asm__ volatile ("pushfq; popq %0" : "=r" (flags));
+	if (flags & SPINLOCK_IRQ_ENABLED)
+		fail();
+	spinlock_unlock_irqrestore(&right, g);
+	__asm__ volatile ("pushfq; popq %0" : "=r" (flags));
+	if (!(flags & SPINLOCK_IRQ_ENABLED))
+		fail();
 	static const char message[] = "SCHED_PASS BSP AP\n";
 	serial_write(message, sizeof(message) - 1);
 	__real_vfs_writeback_start();
