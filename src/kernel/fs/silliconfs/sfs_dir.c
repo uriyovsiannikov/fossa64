@@ -87,9 +87,15 @@ sfs_restore_rename(struct silliconfs *fs, uint32_t first, const uint8_t *first_d
  }
 }
 static int
-mark_orphan(struct silliconfs *fs, uint32_t number, struct sfs_inode *inode)
+drop_link(struct silliconfs *fs, uint32_t number, struct sfs_inode *inode)
 {
-	inode->flags = SFS_ORPHAN;
+	if (inode->extra_links)
+		inode->extra_links--;
+	else
+		inode->flags = SFS_ORPHAN;
+	uint64_t now = sfs_now(fs);
+	if (now)
+		inode->ctime = now;
 	int error = sfs_write_inode(fs, number, inode);
 	return error != 0 || fs->journal ? error : sfs_barrier(fs);
 }
@@ -121,6 +127,15 @@ sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length
   return -EOPNOTSUPP;
  error=sfs_read_block(fs,source.physical,old_source);
  if(error) return error;
+ if(sfs_now(fs)) {
+  struct sfs_inode moved;
+  error=sfs_read_inode(fs,source.number,&moved);
+  if(error) return error;
+  moved.ctime=sfs_now(fs);
+  error=sfs_write_inode(fs,source.number,&moved);
+  if(error) return error;
+  if(fs->inode_vnodes[source.number]) sfs_sync_vnode(fs->inode_vnodes[source.number],&moved);
+ }
  node->dir_generation++;
  memcpy(new_source,old_source,sizeof(new_source));
  if(!replacing) {
@@ -133,7 +148,7 @@ sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length
  struct sfs_inode overwritten;
  error=sfs_read_inode(fs,target.number,&overwritten);
  if(error) return error;
- error=mark_orphan(fs,target.number,&overwritten);
+ error=drop_link(fs,target.number,&overwritten);
  if(error) return error;
  if(target.physical==source.physical) {
   put_le32(new_source+target.offset,source.number);
@@ -153,6 +168,9 @@ sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length
   if(error) sfs_restore_rename(fs,source.physical,old_source,target.physical,old_target);
  }
  if(error) return error;
+ if(fs->inode_vnodes[target.number])
+  sfs_sync_vnode(fs->inode_vnodes[target.number],&overwritten);
+ if(!overwritten.flags) return 0;
  // the VFS holds the overwritten vnode through commit. existing opens retain
  // its inode/storage until the last reference is closed
  fs->inode_unlinked[target.number]=SFS_RECLAIM;
@@ -240,7 +258,7 @@ sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
 	// a zero inode marks a reusable directory record while preserving layout
 	error = sfs_read_block(fs, entry_physical, block);
 	if (error != 0) return error;
-	error = mark_orphan(fs, child_number, &child);
+	error = drop_link(fs, child_number, &child);
 	if (error != 0)
 		return error;
 	// retain the actual parent, so '..' cannot resolve a recycled inode
@@ -261,6 +279,10 @@ sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
 			vnode_put(directory_node);
 		return error;
 	}
+	if (fs->inode_vnodes[child_number])
+		sfs_sync_vnode(fs->inode_vnodes[child_number], &child);
+	if (!child.flags)
+		return 0;
 	if (held_child != NULL)
 		held_child->unlinked_parent = directory_node;
 	fs->inode_unlinked[child_number] = SFS_RECLAIM;
