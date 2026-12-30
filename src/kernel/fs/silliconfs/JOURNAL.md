@@ -50,6 +50,11 @@ updates commit together. Mount checks metadata through the journal overlay.
 Offline fsck also verifies pages containing no live metadata. A mismatch
 stops repair because the correct contents cannot be inferred from CRC32.
 
+The runtime uses slicing-by-eight with the same reflected IEEE CRC32
+polynomial. Seven extra lookup tables occupy 7 KiB per loaded copy of
+the implementation. The first caller builds them once. Concurrent calls
+can use the byte loop until the tables are ready.
+
 ## Journal header
 
 The first journal block is the commit record. An all-zero block means
@@ -165,6 +170,17 @@ partial blocks they clear.
 2. Write the commit record and flush.
 3. Copy the images to their home blocks and flush.
 4. Zero the commit block and flush before reusing the slots.
+
+When fsync commits a pending group, step 4 also completes the requested
+device flush. With no pending group, fsync still calls the device directly.
+Failure at any commit barrier stops the mount from accepting further I/O.
+
+For paired timing runs from the repository root, use
+`python3 tests/storage/compare_sfs.py --sync 8b2d211c 844657d4 --ram 8 --direct 4`.
+The CRC workload covers 32 MiB in 4 KiB calls. The synchronous overwrite
+workload verifies file contents after remount and measures 512 writes of
+128 bytes with a sync after each. Direct mode uses an anonymous file in
+the current directory with O_DIRECT and fdatasync on the host.
 
 A commit failure stops further file operations until remount. A device
 with no flush callback must provide synchronous ordered writes. Durability
