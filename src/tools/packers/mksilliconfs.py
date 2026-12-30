@@ -44,7 +44,7 @@ def blocks_for_payload(paths: list[Path], inodes: int, reserve_mib: int, version
     while True:
         total = without_block_bitmap + ceil_div(blocks, BITS_PER_BLOCK)
         if checksums and version == 3:
-            total += ceil_div(blocks, CRC_ENTRIES)
+            total += 1 + ceil_div(blocks, CRC_ENTRIES)
         if total == blocks:
             return total
         blocks = total
@@ -72,7 +72,7 @@ def superblock(blocks: int, inodes: int, bb_start: int, bb_count: int,
                data_start: int, version: int, checksums: bool) -> bytes:
     result = bytearray(BLOCK_SIZE)
     result[:8] = MAGIC
-    struct.pack_into("<HHIII", result, 8, version, 80, BLOCK_SIZE, int(checksums), 0)
+    struct.pack_into("<HHIII", result, 8, version, 80, BLOCK_SIZE, int(checksums), int(checksums))
     struct.pack_into("<I", result, 24, 0)
     struct.pack_into("<9I", result, 28, blocks, inodes, 1, bb_start,
                      bb_count, ib_start, ib_count, it_start, it_count)
@@ -106,7 +106,7 @@ def format_image(path: Path, blocks: int, inodes: int, version: int = 3, checksu
     data_start = it_start + it_count + (JOURNAL_BLOCKS if version == 3 else 0)
     if checksums:
         data_start += ceil_div(blocks, CRC_ENTRIES)
-    if data_start + 1 > blocks:
+    if data_start + 1 + int(checksums) > blocks:
         raise ValueError("image is too small for metadata and the root directory")
     if data_start >= U32_MAX:
         raise ValueError("metadata region exceeds v1 block-number range")
@@ -115,16 +115,16 @@ def format_image(path: Path, blocks: int, inodes: int, version: int = 3, checksu
     with path.open("w+b") as image:
         image.truncate(blocks * BLOCK_SIZE)
         image.seek(0)
-        image.write(superblock(blocks, inodes, bb_start, bb_count, ib_start,
-                               ib_count, it_start, it_count, data_start, version, checksums))
+        header = superblock(blocks, inodes, bb_start, bb_count, ib_start,
+                            ib_count, it_start, it_count, data_start, version, checksums)
 
         for map_block in range(bb_count):
             base = map_block * BLOCK_SIZE * 8
             end = base + BLOCK_SIZE * 8
             bits = bytearray(BLOCK_SIZE)
             put_range(bits, 0, min(BLOCK_SIZE * 8, data_start - base))
-            if end > blocks:
-                put_range(bits, max(0, blocks - base), BLOCK_SIZE * 8)
+            if end > blocks - int(checksums):
+                put_range(bits, max(0, blocks - int(checksums) - base), BLOCK_SIZE * 8)
             if base <= data_start < end:
                 bit = data_start - base
                 bits[bit // 8] |= 1 << (bit % 8)
@@ -168,6 +168,10 @@ def format_image(path: Path, blocks: int, inodes: int, version: int = 3, checksu
                 struct.pack_into("<I", buf, BLOCK_SIZE - 4, zlib.crc32(buf[:-4]))
                 image.seek((start + page) * BLOCK_SIZE)
                 image.write(buf)
+            image.seek((blocks - 1) * BLOCK_SIZE)
+            image.write(header)
+        image.seek(0)
+        image.write(header)
 
 
 def main() -> None:

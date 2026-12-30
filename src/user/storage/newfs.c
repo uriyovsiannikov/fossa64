@@ -28,7 +28,7 @@ sfs_plan(const struct storage_io *io, uint32_t inodes, struct sfs_layout *p)
 	p->it_start = p->ib_start + p->ib_count;
 	uint64_t data = (uint64_t)p->it_start + p->it_count + JOURNAL_BLOCKS +
 	    ceiling(blocks, CRC_ENTRIES);
-	if (data >= blocks)
+	if (data + 1 >= blocks)
 		return -ENOSPC;
 	p->data_start = (uint32_t)data;
 	return 0;
@@ -51,14 +51,15 @@ sfs_format(const struct storage_io *io, uint32_t inodes)
 		return -EINVAL;
 	// publish the superblock only after all metadata is durable
 	memset(block, 0, sizeof(block));
-	if ((error = put_block(io, 0, block)) ||
+	if ((error = put_block(io, p.blocks - 1, block)) ||
+	    (error = put_block(io, 0, block)) ||
 	    (error = io->flush(io->context)))
 		return error;
 	for (uint32_t i = 0; i < p.bb_count; i++) {
 		memset(block, 0, sizeof(block));
 		for (uint32_t bit = 0; bit < 32768; bit++) {
 			uint64_t index = (uint64_t)i * 32768 + bit;
-			if (index <= p.data_start || index >= p.blocks)
+			if (index <= p.data_start || index >= p.blocks - 1)
 				block[bit / 8] |= (uint8_t)(1U << (bit % 8));
 		}
 		if ((error = put_block(io, p.bb_start + i, block)))
@@ -131,6 +132,7 @@ sfs_format(const struct storage_io *io, uint32_t inodes)
 	memcpy(block, "SILFS1\0\0", 8);
 	storage_le16(block + 8, 3);
 	storage_le32(block + 16, 1);
+	storage_le32(block + 20, 1);
 	storage_le32(block + 68, JOURNAL_BLOCKS);
 	storage_le16(block + 10, 80);
 	storage_le32(block + 12, SFS_BLOCK);
@@ -139,7 +141,9 @@ sfs_format(const struct storage_io *io, uint32_t inodes)
 	for (unsigned i = 0; i < 10; i++)
 		storage_le32(block + 28 + i * 4, words[i]);
 	storage_le32(block + 72, storage_crc32(block, sizeof(block)));
-	if ((error = put_block(io, 0, block)) ||
+	if ((error = put_block(io, p.blocks - 1, block)) ||
+	    (error = io->flush(io->context)) ||
+	    (error = put_block(io, 0, block)) ||
 	    (error = io->flush(io->context)))
 		return error;
 	uint8_t verify[SFS_BLOCK];
