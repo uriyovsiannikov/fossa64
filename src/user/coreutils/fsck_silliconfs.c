@@ -87,7 +87,8 @@ scan_bitmap(struct silliconfs *fs, const uint8_t *seen, uint32_t *leaks, bool re
 				changed = true;
 			}
 		}
-		if (repair && changed && sfs_write_block(fs, block, map))
+		if (repair && changed && (sfs_write_block(fs, block, map) ||
+		    sfs_log_commit(fs)))
 			return -EIO;
 	}
 	return 0;
@@ -109,6 +110,13 @@ check_image(struct silliconfs_device device, bool repair)
 		fprintf(stderr, "Insufficient memory for inode map\n");
 		return 8;
 	}
+	if (sfs_log_open(&fs)) {
+		fprintf(stderr, "Unreadable or corrupt journal, refusing replay\n");
+		goto out;
+	}
+	bool replay = sfs_log_pending(&fs);
+	if (replay)
+		puts("Committed journal transaction awaiting replay");
 	sfs_cache_init(&fs);
 	int error = sfs_validate_filesystem(&fs, &result);
 	if (error != 0) {
@@ -126,10 +134,11 @@ check_image(struct silliconfs_device device, bool repair)
 	}
 	printf("%u blocks, %u inodes, %u pending deletions, %u leaked blocks\n",
 	    fs.super.total_blocks, fs.super.inode_count, pending, leaks);
-	status = pending || leaks ? 4 : 0;
+	status = replay || pending || leaks ? 4 : 0;
 	if (status == 4 && repair) {
 		uint32_t cleared = 0;
-		if (scan_bitmap(&fs, result.seen_blocks, &cleared, true) ||
+		if (sfs_log_replay(&fs) ||
+		    scan_bitmap(&fs, result.seen_blocks, &cleared, true) ||
 		    sfs_recover_orphans(&fs) || sfs_barrier(&fs)) {
 			fprintf(stderr, "Repair interrupted. Check the volume again.\n");
 			status = 8;
@@ -141,6 +150,7 @@ out:
 	free(result.seen_blocks);
 	free(fs.inode_unlinked);
 	free(fs.cache);
+	free(fs.journal);
 	return status;
 }
 
