@@ -386,12 +386,20 @@ thread_preempt_enable(void)
 		klog("panic: unbalanced kernel preemption guard\n");
 		kernel_halt();
 	}
-	bool yield = !--self->preempt_depth && self->reschedule;
-	if (yield)
+	// Finish the pending tick before unmasking IRQs. A second tick must
+	// not switch away and leave a stale voluntary yield on this stack.
+	if (!--self->preempt_depth && self->reschedule) {
 		self->reschedule = false;
+		struct scheduler_cpu *cpu = self->owner;
+		uint64_t locked = spinlock_lock_irqsave(&cpu->lock);
+		thread_enqueue(cpu, self);
+		struct thread *next = pick_next(cpu);
+		cpu->current = next;
+		spinlock_unlock_irqrestore(&cpu->lock, locked);
+		if (next != self)
+			context_switch(&self->saved_stack, next->saved_stack);
+	}
 	interrupt_state_restore(flags);
-	if (yield)
-		thread_yield();
 }
 
 bool
