@@ -147,7 +147,14 @@ int sfs_free_inode(struct silliconfs *filesystem, uint32_t number);
 int sfs_validate_allocated_block(struct silliconfs *filesystem, uint32_t block);
 int sfs_release_inode_storage(struct silliconfs *filesystem, uint32_t number);
 
+// sfs_validate.c
+bool sfs_name_is(const uint8_t *name, uint8_t length, const char *literal);
+int sfs_validate_filesystem(struct silliconfs *filesystem);
+
 // silliconfs.c
+int sfs_read_logical_block(struct silliconfs *filesystem,
+    const struct sfs_inode *inode, uint32_t logical, uint8_t *block,
+    uint32_t *physical);
 int sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length,
  const char *new_name, size_t new_length);
 int sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
