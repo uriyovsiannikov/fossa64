@@ -49,8 +49,9 @@ madt-check: | $(BUILD_DIR)
 
 .PHONY: silliconfs-check
 silliconfs-check: | $(BUILD_DIR)
-	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -DKERNEL_SPINLOCK_HOST_TEST -Isrc/include tests/storage/test_silliconfs.c \
-		$(SFS_SOURCES) -o $(BUILD_DIR)/test_silliconfs
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -DKERNEL_SPINLOCK_HOST_TEST -Isrc/include -Isrc/limine tests/storage/test_silliconfs.c \
+		-ffunction-sections -fdata-sections -Wl,--gc-sections src/kernel/fs/vfs/vfs.c \
+		src/kernel/proc/fd.c $(SFS_SOURCES) -o $(BUILD_DIR)/test_silliconfs
 	python3 src/tools/packers/mksilliconfs.py $(BUILD_DIR)/test_silliconfs.img --version 2 --blocks 16 --inodes 8
 	$(BUILD_DIR)/test_silliconfs < $(BUILD_DIR)/test_silliconfs.img
 	python3 src/tools/packers/mksilliconfs.py $(BUILD_DIR)/test_directory.img --version 2 --blocks 16 --inodes 32

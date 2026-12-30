@@ -6,6 +6,7 @@
 
 #include "kernel/errno.h"
 #include "kernel/heap.h"
+#include "kernel/fd.h"
 #include "kernel/log.h"
 #include "kernel/silliconfs.h"
 
@@ -33,12 +34,8 @@ static int fail_block = -1;
 static size_t alloc_limit = SIZE_MAX;
 void *kheap_alloc(size_t n) { return n <= alloc_limit ? malloc(n) : NULL; }
 bool kheap_free(void *p) { free(p); return true; }
-bool vnode_get(struct vnode *v) { v->references++; return true; }
-void vnode_put(struct vnode *v)
-{
-	if (v && --v->references == 0)
-		v->operations->destroy(v);
-}
+void process_wake_channel(void *channel) { (void)channel; }
+bool terminal_input_available(void) { return false; }
 void klog(const char *s) { fputs(s, stderr); }
 _Noreturn void kernel_halt(void) { abort(); }
 
