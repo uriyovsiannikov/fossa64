@@ -231,7 +231,7 @@ SYSCALL_SOURCES := s_dispatch s_device s_file s_io s_memory s_net s_proc \
 	s_system s_time
 SYSCALL_OBJECTS := $(addprefix $(BUILD_DIR)/syscall/,$(addsuffix .o,$(SYSCALL_SOURCES)))
 
-$(BUILD_DIR)/syscall/s_system.o: src/include/kernel/heap.h src/include/abi/sysctl.h
+$(BUILD_DIR)/syscall/s_system.o: src/include/kernel/witness.h src/include/kernel/heap.h src/include/abi/sysctl.h
 
 $(BUILD_DIR)/syscall/%.o: src/kernel/core/syscall/%.c \
 		src/kernel/core/syscall/syscall_internal.h | $(BUILD_DIR)

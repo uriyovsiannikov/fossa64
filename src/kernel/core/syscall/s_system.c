@@ -6,6 +6,7 @@
 #include "kernel/text.h"
 #include "kernel/sysinfo.h"
 #include "kernel/heap.h"
+#include "kernel/witness.h"
 #include "kernel/timer.h"
 #include "kernel/driver_api.h"
 #include "kernel/fd.h"
@@ -28,6 +29,7 @@ struct sysctl_value {
 		uint64_t wide;
 		struct os_ipv4_config ipv4;
 		struct os_pcc_status pcc;
+		struct os_witness_info witness;
 		uint8_t dns[4];
 		struct os_malloc_type types[M_TYPE_COUNT];
 		struct os_process_info processes[OS_PROCESS_INFO_MAX];
@@ -56,6 +58,22 @@ static int sysctl_value(const int name[2], struct sysctl_value *value)
 	const char *text = NULL;
 	if (name[0] == CTL_KERN) {
 		switch (name[1]) {
+		case KERN_WITNESS:
+		case KERN_WITNESS_LOCKS: {
+			struct os_witness_info *info = &value->number.witness;
+			struct os_witness_lock *rows = NULL;
+			if (name[1] == KERN_WITNESS_LOCKS && witness_enabled()) {
+				size_t bytes = sizeof(*info) + 2 * WITNESS_CAPACITY * sizeof(*rows);
+				info = kheap_alloc(bytes);
+				if (!info)
+					return ENOMEM;
+				value->allocated = info;
+				rows = (struct os_witness_lock *)(info + 1);
+			}
+			value->size = witness_snapshot(info, rows);
+			value->data = info;
+			return 0;
+		}
 		case KERN_BOOTARGS:
 			text = kernel_info_bootargs();
 			break;
