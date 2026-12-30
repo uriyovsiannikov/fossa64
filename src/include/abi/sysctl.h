@@ -1,6 +1,15 @@
 #ifndef ABI_SYSCTL_H
 #define ABI_SYSCTL_H
 
+#include <stdint.h>
+
+// vm.malloc_types returns an array of these records.
+struct os_malloc_type {
+	char name[16];
+	uint64_t objects;
+	uint64_t bytes;
+};
+
 #define CTL_MAXNAME 2U
 #define OS_SYSCTL_REPORT_MAX 16384U
 #define CTL_KERN 1
@@ -51,6 +60,7 @@ enum os_sysctl_kind {
 	X(VM_HEAP_SPARES, CTL_VM, 7, "vm.heap_spares", OS_SYSCTL_UINT64) \
 	X(VM_HEAP_FREEBYTES, CTL_VM, 8, "vm.heap_freebytes", OS_SYSCTL_UINT64) \
 	X(VM_HEAP_LARGEST, CTL_VM, 9, "vm.heap_largest", OS_SYSCTL_UINT64) \
+	X(VM_MALLOC_TYPES, CTL_VM, 10, "vm.malloc_types", OS_SYSCTL_BYTES) \
 	X(HW_MACHINE, CTL_HW, 1, "hw.machine", OS_SYSCTL_STRING) \
 	X(HW_NCPU, CTL_HW, 3, "hw.ncpu", OS_SYSCTL_INT32) \
 	X(HW_BYTEORDER, CTL_HW, 4, "hw.byteorder", OS_SYSCTL_INT32) \

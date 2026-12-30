@@ -29,6 +29,7 @@ struct sysctl_value {
 		struct os_ipv4_config ipv4;
 		struct os_pcc_status pcc;
 		uint8_t dns[4];
+		struct os_malloc_type types[M_TYPE_COUNT];
 		struct os_process_info processes[OS_PROCESS_INFO_MAX];
 	} number;
 	void *allocated;
@@ -105,6 +106,26 @@ static int sysctl_value(const int name[2], struct sysctl_value *value)
 		}
 	} else if (name[0] == CTL_VM) {
 		switch (name[1]) {
+		case VM_MALLOC_TYPES: {
+			static const char names[][16] = {
+				[M_TEMP] = "temp", [M_PIPE] = "pipe",
+				[M_SOCKET] = "socket", [M_TTY] = "tty",
+				[M_RAMFS] = "ramfs", [M_THREAD] = "thread"
+			};
+			_Static_assert(sizeof(names) / sizeof(names[0]) == M_TYPE_COUNT,
+			    "missing malloc type name");
+			struct kheap_stats stats;
+			kheap_get_stats(&stats);
+			for (unsigned i = 0; i < M_TYPE_COUNT; i++) {
+				struct os_malloc_type *row = &value->number.types[i];
+				memcpy(row->name, names[i], sizeof(row->name));
+				row->objects = stats.usage[i].objects;
+				row->bytes = stats.usage[i].bytes;
+			}
+			value->data = value->number.types;
+			value->size = sizeof(value->number.types);
+			return 0;
+		}
 		case VM_HEAP_PAGES:
 		case VM_HEAP_OBJECTS:
 		case VM_HEAP_POOLPAGES:
