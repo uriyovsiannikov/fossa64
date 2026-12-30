@@ -188,6 +188,61 @@ basic(void)
 	puts("heap: basic checks passed");
 }
 
+// One thread per simulated CPU. Each thread also releases objects
+// allocated by another CPU while the rest continue to allocate.
+#define WORKERS 8
+#define OBJECTS 128
+static pthread_barrier_t phase;
+static void *shared[WORKERS][OBJECTS];
+
+static void *
+worker(void *arg)
+{
+	unsigned id = (uintptr_t)arg;
+	cpu.logical_id = id;
+	unsigned other = (id + 1) % WORKERS;
+	for (unsigned round = 0; round < 64; round++) {
+		for (unsigned i = 0; i < OBJECTS; i++) {
+			size_t n = 1 + (i * 73 + round * 7) % 1536;
+			unsigned char *p = kheap_alloc(n);
+			assert(p && !((uintptr_t)p & 15));
+			memset(p, id + 1, n);
+			shared[id][i] = p;
+		}
+		pthread_barrier_wait(&phase);
+		for (unsigned i = 0; i < OBJECTS; i++) {
+			unsigned char *p = shared[other][i];
+			size_t n = 1 + (i * 73 + round * 7) % 1536;
+			for (size_t j = 0; j < n; j++)
+				assert(p[j] == other + 1);
+			assert(kheap_free(p));
+			void *local = kheap_alloc(64);
+			assert(local && kheap_free(local));
+			if (!id && i == OBJECTS / 2)
+				kheap_trim();
+		}
+		pthread_barrier_wait(&phase);
+	}
+	return NULL;
+}
+
+static void
+parallel(void)
+{
+	pthread_t threads[WORKERS];
+	assert(!pthread_barrier_init(&phase, NULL, WORKERS));
+	for (uintptr_t i = 0; i < WORKERS; i++)
+		assert(!pthread_create(&threads[i], NULL, worker, (void *)i));
+	for (unsigned i = 0; i < WORKERS; i++)
+		assert(!pthread_join(threads[i], NULL));
+	assert(!pthread_barrier_destroy(&phase));
+	kheap_trim();
+	assert(!pages);
+	for (unsigned i = 0; i < PAGES; i++)
+		assert(!busy[i] && !mapping[i]);
+	puts("heap: cross-CPU frees, concurrent trimming and payloads passed");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -196,7 +251,9 @@ main(int argc, char **argv)
 	assert(kheap_init() && !kheap_init());
 	if (argc == 2 && !strcmp(argv[1], "--bench"))
 		bench();
-	else
+	else {
 		basic();
+		parallel();
+	}
 	return 0;
 }
