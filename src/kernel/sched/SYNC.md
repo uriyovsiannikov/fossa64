@@ -148,6 +148,37 @@ CPU samples survive exec and start at zero on fork. The display uses
 the BSP tick interval for process percentages. The two sysctls are
 sampled separately and may differ by a tick at the interval boundary.
 
+### Virtual memory and system activity
+
+Run `vmstat` for one report, `vmstat 2 5` for five reports two seconds
+apart, or `vmstat -w 2` to continue until interrupted. The first row
+uses elapsed time since kernel timer startup. Subsequent rows use the
+actual time between snapshots. Queue depths and free memory are current
+in every row. Use `vmstat -s` for cumulative event counts and page totals.
+
+| Column | Meaning |
+| --- | --- |
+| r | Running and ready user threads and kernel workers |
+| b | Blocked user threads, including sleepers |
+| freeK | Free physical memory in KiB |
+| alloc, free | Physical pages allocated and released per second |
+| flt | Page fault exceptions per second |
+| read, write | Successful block reads and writes in KiB per second |
+| in | Interrupts per second, including timer and interprocessor interrupts |
+| call | System call entries per second |
+| cs | Kernel stack switches and changes of user TID per CPU, summed per second |
+| us, sy, id | User, system and idle shares of all CPU timer samples in percent |
+
+The read-only `vm.stats` sysctl returns a versioned `struct os_vmstat`.
+Subsystems sample their own counters independently. A contiguous PMM
+allocation counts its pages, including pages used by the kernel. A page
+fault need not cause disk I/O. Disk totals cover parent block devices,
+including memory-backed devices and filesystem metadata. Partition
+forwarding, cache hits, failed transfers, flushes and discards add no
+extra bytes. A single block request may become multiple DMA commands.
+A renewed slice on the same thread adds no switch. NMI, spurious vectors
+and exceptions are excluded from the interrupt column.
+
 ## Mutexes and condition variables
 
 `mtx_lock` hands ownership to the highest effective priority waiter,
