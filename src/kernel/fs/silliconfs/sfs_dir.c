@@ -78,6 +78,7 @@ static void
 sfs_restore_rename(struct silliconfs *fs, uint32_t first, const uint8_t *first_data,
  uint32_t second, const uint8_t *second_data)
 {
+ if(fs->journal) return; // the caller discards the entire staged update
  int a=sfs_write_block(fs,first,first_data);
  int b=second==first ? 0 : sfs_write_block(fs,second,second_data);
  if(a || b) {
@@ -409,7 +410,7 @@ sfs_create(struct vnode *directory_node, const char *name, size_t name_length,
 	struct sfs_node *parent_node = sfs_node_from_vnode(directory_node);
 	struct silliconfs *filesystem = parent_node->filesystem;
 	struct sfs_inode parent;
-	struct sfs_inode child;
+	struct sfs_inode child = { 0 };
 	struct vnode *child_node = NULL;
 	uint32_t child_number;
 	uint8_t found_type;

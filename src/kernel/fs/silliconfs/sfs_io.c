@@ -333,7 +333,8 @@ write_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
 		if (error != 0)
 			break;
 		memcpy(block + within, (const uint8_t *)buffer + total, amount);
-		error = sfs_write_block(filesystem, physical, block);
+		// Regular file data is ordered before the metadata commit.
+		error = sfs_write_home(filesystem, physical, block);
 		if (error != 0)
 			break;
 		total += amount;

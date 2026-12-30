@@ -100,7 +100,8 @@ sfs_allocate_block(struct silliconfs *fs, uint32_t *result)
 	    fs->super.data_start, fs->super.total_blocks, &fs->next_block, &block);
 	if (error != 0)
 		return error;
-	error = sfs_write_block(fs, block, zero);
+	// A fresh block is unreachable until the allocation transaction commits.
+	error = sfs_write_home(fs, block, zero);
 	if (error != 0) {
 		(void)bitmap_set(fs, false, block, false);
 		return error;
