@@ -16,6 +16,10 @@
 // version 2 added the double indirect block; version 1 images still mount
 #define SFS_VERSION 2U
 #define SFS_ROOT_INODE 1U
+// Persist unlink intent until the last open vnode is released.
+#define SFS_ORPHAN 0x0001U
+#define SFS_RECLAIM 1U
+#define SFS_CANCEL_UNLINK 2U
 #define SFS_MODE_TYPE 0170000U
 #define SFS_MODE_REGULAR 0100000U
 #define SFS_MODE_DIRECTORY 0040000U

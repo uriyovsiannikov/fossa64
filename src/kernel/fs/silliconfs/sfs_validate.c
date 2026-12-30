@@ -394,10 +394,15 @@ sfs_validate_filesystem(struct silliconfs *filesystem)
 				error = -EIO;
 				goto done;
 			}
+		} else if (inode.flags == SFS_ORPHAN && references[number] == 0) {
+			filesystem->inode_unlinked[number] = SFS_RECLAIM;
+			continue;
 		} else if (references[number] != 1 || parents[number] == 0) {
 			error = -EIO;
 			goto done;
 		}
+		if (inode.flags == SFS_ORPHAN)
+			filesystem->inode_unlinked[number] = SFS_CANCEL_UNLINK;
 		if (number != SFS_ROOT_INODE &&
 		    (inode.mode & SFS_MODE_TYPE) == SFS_MODE_DIRECTORY &&
 		    (parents[number] == 0 || dotdot[number] != parents[number])) {
@@ -414,7 +419,7 @@ sfs_validate_filesystem(struct silliconfs *filesystem)
 		error = sfs_bitmap_get(filesystem, true, number - 1, &inode_allocated);
 		if (error != 0)
 			goto done;
-		if (!inode_allocated)
+		if (!inode_allocated || filesystem->inode_unlinked[number] == SFS_RECLAIM)
 			continue;
 		cursor = number;
 		while (cursor != SFS_ROOT_INODE && references[cursor] != 2) {

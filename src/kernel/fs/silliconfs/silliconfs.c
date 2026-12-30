@@ -150,6 +150,33 @@ sfs_destroy(struct vnode *vnode)
 	vnode_put(parent);
 }
 
+// Only mutate a fully validated image, with the read-only cache disabled.
+// A surviving directory entry means the unlink never committed.
+static int
+recover_orphans(struct silliconfs *fs)
+{
+	for (uint64_t i = 2; i <= fs->super.inode_count; i++) {
+		uint32_t number = (uint32_t)i;
+		int error;
+		if (fs->inode_unlinked[number] == 0)
+			continue;
+		if (fs->inode_unlinked[number] == SFS_RECLAIM) {
+			error = sfs_release_inode_storage(fs, number);
+		} else {
+			struct sfs_inode inode;
+			error = sfs_read_inode(fs, number, &inode);
+			if (error == 0) {
+				inode.flags = 0;
+				error = sfs_write_inode(fs, number, &inode);
+			}
+		}
+		if (error != 0)
+			return error;
+		fs->inode_unlinked[number] = 0;
+	}
+	return 0;
+}
+
 int
 silliconfs_mount(const struct silliconfs_device *device, struct vnode **root)
 {
@@ -193,6 +220,8 @@ silliconfs_mount(const struct silliconfs_device *device, struct vnode **root)
 			error = sfs_validate_filesystem(filesystem);
 			filesystem->validation_cache = NULL;
 			(void)kheap_free(cache);
+			if (error == 0)
+				error = recover_orphans(filesystem);
 		}
 	}
 	if (error != 0) {
