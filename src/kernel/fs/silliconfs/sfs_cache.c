@@ -86,8 +86,48 @@ checksum(struct silliconfs *fs, uint32_t block, const void *buf, bool update)
 	return sfs_log_stage(fs, index, page);
 }
 
+// Only v3 file reads under journal_lock use the shared aligned buffer.
+// Stop at a hot block and leave staged journal images authoritative.
+static bool
+fill_run(struct silliconfs *fs, uint32_t first, void *buffer, uint32_t count)
+{
+	if (!fs->read_ahead || fs->batch_writes || sfs_log_pending(fs))
+		return false;
+	const uintptr_t mask = SILLICONFS_BLOCK_SIZE - 1;
+	uint8_t *data = (uint8_t *)(((uintptr_t)fs->read_ahead + mask) & ~mask);
+	uint64_t generations[SFS_READAHEAD_BLOCKS];
+	uint32_t n = 1;
+	while (n < count && n < SFS_READAHEAD_BLOCKS && n < fs->super.data_end - first) {
+		uint32_t block = first + n;
+		struct sfs_cache_set *set = &fs->cache[block % fs->cache_sets];
+		uint64_t flags = spinlock_lock_irqsave(&set->lock);
+		struct cache_entry *entry = find_entry(set, block);
+		bool cached = entry->last_use && entry->block == block;
+		generations[n] = set->generation;
+		spinlock_unlock_irqrestore(&set->lock, flags);
+		if (cached)
+			break;
+		n++;
+	}
+	// A speculative failure must not turn a readable first block into EIO.
+	if (n < 2 || fs->device.read_blocks(fs->device.context, first, n, data))
+		return false;
+	memcpy(buffer, data, SILLICONFS_BLOCK_SIZE);
+	for (uint32_t i = 1; i < n; i++) {
+		uint32_t block = first + i;
+		struct sfs_cache_set *set = &fs->cache[block % fs->cache_sets];
+		uint64_t flags = spinlock_lock_irqsave(&set->lock);
+		if (generations[i] == set->generation)
+			store_entry(set, find_entry(set, block), block,
+			    data + i * SILLICONFS_BLOCK_SIZE);
+		spinlock_unlock_irqrestore(&set->lock, flags);
+	}
+	return true;
+}
+
 static int
-read_cached(struct silliconfs *fs, uint32_t block, void *buffer, bool metadata)
+read_cached(struct silliconfs *fs, uint32_t block, void *buffer, bool metadata,
+    uint32_t count)
 {
 	if (fs->journal && sfs_log_read(fs, block, buffer))
 		return metadata && fs->replay_pending ? checksum(fs, block, buffer, false) : 0;
@@ -111,7 +151,9 @@ read_cached(struct silliconfs *fs, uint32_t block, void *buffer, bool metadata)
 
 	// Never hold a spinlock over device I/O. A concurrent write makes
 	// this read unsuitable for insertion, even if it succeeded.
-	int error = fs->device.read_block(fs->device.context, block, buffer);
+	int error = 0;
+	if (count < 2 || !fill_run(fs, block, buffer, count))
+		error = fs->device.read_block(fs->device.context, block, buffer);
 	if (error != 0)
 		return error < 0 ? error : -EIO;
 	if (metadata && (error = checksum(fs, block, buffer, false)) != 0)
@@ -126,15 +168,21 @@ read_cached(struct silliconfs *fs, uint32_t block, void *buffer, bool metadata)
 }
 
 int
+sfs_read_run(struct silliconfs *fs, uint32_t block, void *buffer, uint32_t count)
+{
+	return read_cached(fs, block, buffer, false, count);
+}
+
+int
 sfs_read_raw(struct silliconfs *fs, uint32_t block, void *buffer)
 {
-	return read_cached(fs, block, buffer, false);
+	return read_cached(fs, block, buffer, false, 1);
 }
 
 int
 sfs_read_block(struct silliconfs *fs, uint32_t block, void *buffer)
 {
-	return read_cached(fs, block, buffer, true);
+	return read_cached(fs, block, buffer, true, 1);
 }
 
 int

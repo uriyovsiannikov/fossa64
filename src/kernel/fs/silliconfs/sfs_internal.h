@@ -84,6 +84,7 @@ sfs_in_extent(const struct sfs_inode *inode, uint32_t logical)
 	    logical - inode->extent_logical < inode->extent_count;
 }
 
+#define SFS_READAHEAD_BLOCKS 8U
 #define SFS_INDEX_SLOTS 8U
 struct silliconfs {
 	struct sfs_index *indexes[SFS_INDEX_SLOTS];
@@ -100,6 +101,7 @@ struct silliconfs {
 	uint32_t next_inode_bit;
 	struct sfs_cache_set *cache;
 	uint32_t cache_sets;
+	void *read_ahead;
 	uint32_t references;
 	struct sfs_node **inode_vnodes;
 	uint8_t *inode_unlinked;
@@ -206,6 +208,7 @@ int sfs_log_replay(struct silliconfs *fs);
 
 // sfs_cache.c
 void sfs_cache_init(struct silliconfs *fs);
+int sfs_read_run(struct silliconfs *, uint32_t, void *, uint32_t);
 int sfs_read_raw(struct silliconfs *, uint32_t, void *);
 int sfs_read_block(struct silliconfs *filesystem, uint32_t block, void *buffer);
 int sfs_write_data(struct silliconfs *fs, uint32_t block, const void *buf);
