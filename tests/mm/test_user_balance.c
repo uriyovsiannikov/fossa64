@@ -50,11 +50,15 @@ main(void)
 	c[1].state = SMP_USER_SLOT_RUNNABLE;
 	assert(user_donor(3, 0, 2) == &cpus[3]);
 	assert(user_donor(3, 3, 2) == &cpus[4]);
-	assert(reserve_user_frame(&cpus[3], 2) == &b[1]);
+	assert(reserve_user_frame(&cpus[3], NULL, 2) == &b[1]);
 	assert(b[0].state == SMP_USER_SLOT_ACTIVE);
 	// A second pull based on the same load sample must leave one job.
-	assert(reserve_user_frame(&cpus[4], 2) == &c[0]);
-	assert(!reserve_user_frame(&cpus[4], 2));
+	a[0].state = SMP_USER_SLOT_RUNNABLE;
+	assert(!reserve_user_frame(&cpus[4], &cpus[1], 2));
+	assert(c[0].state == SMP_USER_SLOT_RUNNABLE);
+	a[0].state = SMP_USER_SLOT_RESERVED;
+	assert(reserve_user_frame(&cpus[4], &cpus[1], 2) == &c[0]);
+	assert(!reserve_user_frame(&cpus[4], &cpus[1], 2));
 	assert(c[1].state == SMP_USER_SLOT_RUNNABLE);
 	for (size_t id = 1; id < count; id++)
 		for (size_t q = 0; q < SMP_USER_QUEUE_CAPACITY; q++)

@@ -78,7 +78,8 @@ user_donor(size_t cursor, size_t exclude, size_t minimum)
 }
 
 static inline struct smp_user_slot *
-reserve_user_frame(struct smp_cpu *cpu, size_t minimum)
+reserve_user_frame(struct smp_cpu *cpu, const struct smp_cpu *target,
+    size_t minimum)
 {
 	for (size_t q = 0; q < SMP_USER_QUEUE_CAPACITY; q++) {
 		struct smp_user_slot *slot = &cpu->user_queue[q];
@@ -87,7 +88,10 @@ reserve_user_frame(struct smp_cpu *cpu, size_t minimum)
 		    SMP_USER_SLOT_RESERVED, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
 			continue;
 		// Another idle CPU may have taken work since the sample.
+		// The BSP may also have filled the destination in parallel.
 		// RESERVED now excludes our candidate from the donor load.
+		if (target)
+			minimum = user_load_sample(target).total + 2;
 		if (minimum <= 1 || user_load_sample(cpu).total >= minimum - 1)
 			return slot;
 		__atomic_store_n(&slot->state, SMP_USER_SLOT_RUNNABLE, __ATOMIC_RELEASE);

@@ -656,7 +656,7 @@ steal_for_ap(struct smp_cpu *target)
 	if (!destination)
 		return false;
 	target->user_steal_cursor = source->logical_id;
-	struct smp_user_slot *slot = reserve_user_frame(source, minimum);
+	struct smp_user_slot *slot = reserve_user_frame(source, target, minimum);
 	if (!slot) {
 		__atomic_store_n(&destination->state, SMP_USER_SLOT_EMPTY, __ATOMIC_RELEASE);
 		return false;
@@ -825,7 +825,7 @@ steal_ap_process(bool need_work)
 	if (!cpu)
 		return NULL;
 	ap_steal_cpu_cursor = cpu->logical_id;
-	struct smp_user_slot *slot = reserve_user_frame(cpu, minimum);
+	struct smp_user_slot *slot = reserve_user_frame(cpu, NULL, minimum);
 	if (!slot)
 		return NULL;
 	struct process *process = __atomic_load_n(&slot->process, __ATOMIC_RELAXED);
