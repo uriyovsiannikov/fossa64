@@ -165,7 +165,7 @@ sfs_validate_allocated_block(struct silliconfs *filesystem, uint32_t block)
 // Depth 0 is a data block, 1 and 2 are indirect tables.
 static int
 release_tree(struct silliconfs *fs, uint32_t block, unsigned int depth,
-	bool replay)
+	bool replay, bool reaping)
 {
 	if (block == 0)
 		return 0;
@@ -179,7 +179,7 @@ release_tree(struct silliconfs *fs, uint32_t block, unsigned int depth,
 			uint32_t child = get_le32(table + i * 4);
 			if (child == 0)
 				continue;
-			error = release_tree(fs, child, depth - 1, replay);
+			error = release_tree(fs, child, depth - 1, replay, reaping);
 			if (error != 0)
 				return error;
 		}
@@ -190,13 +190,20 @@ release_tree(struct silliconfs *fs, uint32_t block, unsigned int depth,
 		if (error != 0 || !allocated)
 			return error;
 	}
+	// A fragmented orphan can span more bitmap pages than a transaction.
+	// Its persisted REAPING marker makes each prefix safe to repeat.
+	if (reaping && !sfs_log_room(fs, 3)) {
+		int error = sfs_log_finish(fs, 0);
+		if (error)
+			return error;
+	}
 	return sfs_free_block(fs, block);
 }
 
 int
 sfs_release_tree(struct silliconfs *fs, uint32_t block, unsigned int depth)
 {
-	return release_tree(fs, block, depth, false);
+	return release_tree(fs, block, depth, false, false);
 }
 
 int
@@ -207,25 +214,27 @@ sfs_release_inode_storage(struct silliconfs *fs, uint32_t number)
 	if (error != 0)
 		return error;
 	bool replay = inode.flags == SFS_REAPING;
-	if (!replay && !fs->journal) {
+	if (!replay) {
 		// Commit removal before allowing recovery to ignore cleared bits.
-		error = sfs_barrier(fs);
-		if (error != 0)
-			return error;
+		if (!fs->journal) {
+			error = sfs_barrier(fs);
+			if (error != 0)
+				return error;
+		}
 		inode.flags = SFS_REAPING;
 		error = sfs_write_inode(fs, number, &inode);
-		if (error == 0)
+		if (error == 0 && !fs->journal)
 			error = sfs_barrier(fs);
 		if (error != 0)
 			return error;
 	}
 
 	for (unsigned int i = 0; i < SFS_DIRECT && !error; i++)
-		error = release_tree(fs, inode.direct[i], 0, replay);
+		error = release_tree(fs, inode.direct[i], 0, replay, true);
 	if (!error)
-		error = release_tree(fs, inode.indirect, 1, replay);
+		error = release_tree(fs, inode.indirect, 1, replay, true);
 	if (!error)
-		error = release_tree(fs, inode.double_indirect, 2, replay);
+		error = release_tree(fs, inode.double_indirect, 2, replay, true);
 	if (!error && !fs->journal)
 		error = sfs_barrier(fs);
 	if (!error)
@@ -234,7 +243,7 @@ sfs_release_inode_storage(struct silliconfs *fs, uint32_t number)
 		error = sfs_barrier(fs);
 	if (!error)
 		error = sfs_write_inode(fs, number, &empty);
-	if (error != 0 && !fs->journal) {
+	if (error != 0) {
 		// Replaying needs the old table contents. Prevent reuse until remount.
 		fs->device.write_block = NULL;
 		klog("SilliconFS: reclamation interrupted, writes disabled until remount\n");
