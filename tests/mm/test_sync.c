@@ -183,6 +183,60 @@ inversion(void)
 	puts("sync: inherited owner ran before unrelated normal work");
 }
 
+static struct mtx second;
+static unsigned chain;
+
+static void
+chain_end(void *arg)
+{
+	(void)arg;
+	assert(mtx_lock(&first));
+	chain = 1;
+	thread_yield();
+	assert(chain == 3 && thread_priority_current() == THREAD_PRIO_HIGH);
+	// The middle thread holds second and already waits on first.
+	assert(!mtx_lock(&second) && mtx_owned(&first));
+	chain++;
+	assert(mtx_unlock(&first));
+	assert(thread_priority_current() == THREAD_PRIO_LOW);
+}
+
+static void
+chain_head(void *arg)
+{
+	(void)arg;
+	assert(chain == 2);
+	chain++;
+	assert(mtx_lock(&second) && chain == 5);
+	assert(mtx_unlock(&second));
+	chain++;
+}
+
+static void
+chain_middle(void *arg)
+{
+	(void)arg;
+	assert(chain == 1 && mtx_lock(&second));
+	chain++;
+	assert(thread_create_prio(0, chain_head, NULL, THREAD_PRIO_HIGH));
+	assert(mtx_lock(&first) && chain == 4);
+	assert(thread_priority_current() == THREAD_PRIO_HIGH);
+	assert(mtx_unlock(&first) && thread_priority_current() == THREAD_PRIO_HIGH);
+	chain++;
+	assert(mtx_unlock(&second) && thread_priority_current() == THREAD_PRIO_NORMAL);
+}
+
+static void
+transitive(void)
+{
+	assert(thread_create_prio(0, chain_end, NULL, THREAD_PRIO_LOW));
+	thread_yield();
+	assert(thread_create_on_cpu(0, chain_middle, NULL));
+	drain();
+	assert(chain == 6);
+	puts("sync: transitive donation, cycle rejection and restoration passed");
+}
+
 void
 test_sync(void)
 {
@@ -197,6 +251,7 @@ test_sync(void)
 	puts("sync: mutex ownership and FIFO handoff passed");
 	conditions();
 	reader_writer();
+	transitive();
 	inversion();
 }
 
