@@ -63,6 +63,7 @@ struct sfs_inode {
 	uint32_t uid;
 	uint32_t gid;
 	uint64_t size;
+	uint64_t atime, mtime, ctime, birthtime;
 	uint32_t direct[SFS_DIRECT];
 	uint32_t indirect;
 	uint32_t double_indirect;
@@ -130,6 +131,12 @@ put_le64(uint8_t *bytes, uint64_t value)
 {
 	put_le32(bytes, (uint32_t)value);
 	put_le32(bytes + 4, (uint32_t)(value >> 32));
+}
+
+static inline uint64_t
+sfs_now(struct silliconfs *fs)
+{
+	return fs->journal && fs->device.now_ns ? fs->device.now_ns() : 0;
 }
 
 // sfs_disk.c

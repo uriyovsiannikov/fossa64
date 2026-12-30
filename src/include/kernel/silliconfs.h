@@ -24,6 +24,7 @@ struct silliconfs_device {
 	int (*read_block)(void *context, uint32_t block_number, void *block);
 	int (*write_block)(void *context, uint32_t block_number,
 	    const void *block);
+	uint64_t (*now_ns)(void);
 };
 
 // returns zero and a referenced root vnode on success, negative errno on error

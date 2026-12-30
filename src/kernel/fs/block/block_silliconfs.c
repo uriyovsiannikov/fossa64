@@ -1,3 +1,4 @@
+#include "kernel/timer.h"
 #include "kernel/block_silliconfs.h"
 #include "kernel/errno.h"
 
@@ -39,6 +40,16 @@ flush_blocks(void *context)
 	return block_flush(adapter->block);
 }
 
+static uint64_t
+now_ns(void)
+{
+	uint64_t epoch, ticks = timer_ticks();
+	if (!timer_realtime_epoch(&epoch) ||
+	    epoch > (UINT64_MAX - ticks * TIMER_TICK_NS) / 1000000000ULL)
+		return 0;
+	return epoch * 1000000000ULL + ticks * TIMER_TICK_NS;
+}
+
 bool
 block_silliconfs_init(struct block_silliconfs_adapter *adapter,
 	struct block_device *device)
@@ -57,7 +68,7 @@ block_silliconfs_init(struct block_silliconfs_adapter *adapter,
 		return false;
 	adapter->block = device;
 	adapter->filesystem = (struct silliconfs_device){.context = adapter,
-	    .flush = flush_blocks,
+	    .flush = flush_blocks, .now_ns = now_ns,
 	    .block_count = (uint32_t)block_count,
 	    .read_block = read_block,
 	    .write_block = write_block};

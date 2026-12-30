@@ -134,11 +134,16 @@ sfs_read_inode(struct silliconfs *filesystem, uint32_t number,
 	inode->uid = get_le32(record + 4);
 	inode->gid = get_le32(record + 8);
 	inode->size = get_le64(record + 16);
+	inode->atime = get_le64(record + 80);
+	inode->mtime = get_le64(record + 88);
+	inode->ctime = get_le64(record + 96);
+	inode->birthtime = get_le64(record + 104);
 	for (unsigned int i = 0; i < SFS_DIRECT; i++)
 		inode->direct[i] = get_le32(record + 24 + i * 4);
 	inode->indirect = get_le32(record + 72);
 	inode->double_indirect = get_le32(record + 76);
-	if (get_le32(record + 12) != 0 || !sfs_zero_bytes(record + 80, 48) ||
+	if (get_le32(record + 12) != 0 || !sfs_zero_bytes(record + 112, 16) ||
+	    (!filesystem->journal && !sfs_zero_bytes(record + 80, 32)) ||
 	    (inode->flags != 0 && inode->flags != SFS_ORPHAN &&
 	    inode->flags != SFS_REAPING) ||
 	    (inode->flags != 0 && number == SFS_ROOT_INODE) ||
@@ -178,6 +183,12 @@ sfs_write_inode(struct silliconfs *filesystem, uint32_t number,
 	put_le32(record + 4, inode->uid);
 	put_le32(record + 8, inode->gid);
 	put_le64(record + 16, inode->size);
+	if (filesystem->journal) {
+		put_le64(record + 80, inode->atime);
+		put_le64(record + 88, inode->mtime);
+		put_le64(record + 96, inode->ctime);
+		put_le64(record + 104, inode->birthtime);
+	}
 	for (unsigned int i = 0; i < SFS_DIRECT; i++)
 		put_le32(record + 24 + i * 4, inode->direct[i]);
 	put_le32(record + 72, inode->indirect);
