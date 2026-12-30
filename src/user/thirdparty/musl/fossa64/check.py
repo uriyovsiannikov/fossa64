@@ -5,6 +5,7 @@ from pathlib import Path
 import os,shutil,subprocess,time,socket,threading
 accel = os.environ.get("QEMU_ACCEL", "kvm" if os.access("/dev/kvm", os.R_OK | os.W_OK) else "tcg")
 cpu = "host" if accel == "kvm" else "max"
+cpus = str(int(os.environ.get('MUSL_CHECK_CPUS', '2')))
 p=Path('src/build/musl-check'); iso=p/'iso'
 (iso/'EFI/BOOT').mkdir(parents=True,exist_ok=True);(iso/'boot').mkdir(exist_ok=True)
 def run(*args):subprocess.run(list(map(str,args)),check=True,stdout=subprocess.DEVNULL)
@@ -84,7 +85,7 @@ log=p/'serial.log';log.unlink(missing_ok=True)
 firmware=os.environ.get('OVMF_CODE')
 if not firmware or not os.path.isfile(firmware) or not os.access(firmware,os.R_OK):
  raise SystemExit('OVMF_CODE must name a readable UEFI firmware image')
-q=subprocess.Popen(['qemu-system-x86_64','-accel',accel,'-cpu',cpu,'-m','1024','-drive','if=pflash,format=raw,readonly=on,file='+firmware,'-cdrom',str(p/'check.iso'),'-netdev','user,id=musl-net,hostfwd=tcp:127.0.0.1:'+str(incoming_port)+'-:18769','-device','e1000,netdev=musl-net','-smp','2','-display','none','-serial','file:'+str(log),'-no-reboot'],stderr=subprocess.DEVNULL)
+q=subprocess.Popen(['qemu-system-x86_64','-accel',accel,'-cpu',cpu,'-m','1024','-drive','if=pflash,format=raw,readonly=on,file='+firmware,'-cdrom',str(p/'check.iso'),'-netdev','user,id=musl-net,hostfwd=tcp:127.0.0.1:'+str(incoming_port)+'-:18769','-device','e1000,netdev=musl-net','-smp',cpus,'-display','none','-serial','file:'+str(log),'-no-reboot'],stderr=subprocess.DEVNULL)
 try:
  deadline=time.monotonic()+180
  while time.monotonic()<deadline:
