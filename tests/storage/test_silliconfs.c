@@ -614,6 +614,53 @@ test_move_crash(void)
 }
 
 static void
+test_extent_tree(void)
+{
+	memcpy(disk, clean, sizeof(disk));
+	struct vnode *root = mount_image(), *file = create(root, "a");
+	const struct vnode_operations *ops = root->operations;
+	uint64_t where, far = SILLICONFS_MAX_FILE_SIZE - 1;
+	uint64_t pos = 2047ULL * BS;
+	write_byte(file, 0, 'A');
+	write_byte(file, pos, 'B');
+	write_byte(file, pos + BS + 2, 'C');
+	write_byte(file, pos + 2 * BS, 'D');
+	write_byte(file, 12 * BS, 'E');
+	write_byte(file, far, 'F');
+	unsigned top = disk[3][128 + 124];
+	assert(top && disk[top][0] && disk[top][4]);
+	assert(disk[disk[top][0]][0] == 2);
+	assert(disk[disk[top][4]][0] == 1 && disk[disk[top][4]][10] == 2);
+	vnode_put(file);
+	vnode_put(root);
+	root = mount_image();
+	assert(!ops->lookup(root, "a", 1, &file));
+	struct fd_metadata st;
+	assert(!vfs_stat_node(file, &st) && st.blocks == (6 + 1 + 3) * (BS / 512));
+	check_byte(file, 12 * BS, 'E');
+	check_byte(file, pos + BS + 2, 'C');
+	check_byte(file, far, 'F');
+	assert(!ops->seek_region(file, BS, true, &where) && where == 12 * BS);
+	assert(!ops->seek_region(file, pos + 1, false, &where) && where == pos + 3 * BS);
+	assert(!ops->seek_region(file, where, true, &where) && where == far + 1 - BS);
+	assert(!ops->seek_region(file, far, false, &where) && where == far + 1);
+	write_byte(file, pos + BS, 'X');
+	assert(!ops->truncate(file, pos + BS + 1));
+	assert(!ops->truncate(file, far + 1));
+	check_byte(file, pos + BS, 'X');
+	check_byte(file, pos + BS + 2, 0);
+	assert(ops->seek_region(file, pos + 2 * BS, true, &where) == -ENXIO);
+	assert(!ops->truncate(file, BS));
+	assert(!disk[3][128 + 124]);
+	write_byte(file, pos, 'Y');
+	assert(!ops->remove(root, "a", 1, false));
+	vnode_put(file);
+	vnode_put(root);
+	assert(!memcmp(disk[1], clean[1], 2 * BS));
+	vnode_put(mount_image());
+}
+
+static void
 test_extent(void)
 {
 	memcpy(disk, clean, sizeof(disk));
@@ -805,6 +852,7 @@ main(int argc, char **argv)
 		test_journal();
 		test_journal_errors();
 		test_extent();
+		test_extent_tree();
 		test_move_crash();
 		test_sparse();
 		test_links();
