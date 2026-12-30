@@ -1,6 +1,6 @@
 .PHONY: musl musl-check
 musl: $(LIBC_ARCHIVE) $(RTLD) $(SHARED_LIBC)
-musl-check: $(BUILD_DIR)/coreutils/ps.elf $(BUILD_DIR)/coreutils/nice.elf $(BUILD_DIR)/coreutils/renice.elf $(RUNTIME_FILES) $(NCURSES_ARCHIVE) $(BUILD_DIR)/modules/e1000.ko musl $(BUILD_DIR)/kernel.elf $(BUILD_DIR)/populate_root $(BUILD_DIR)/shell.elf $(BUILD_DIR)/initramfs.cpio
+musl-check: $(BUILD_DIR)/coreutils/top.elf $(BUILD_DIR)/coreutils/ps.elf $(BUILD_DIR)/coreutils/nice.elf $(BUILD_DIR)/coreutils/renice.elf $(RUNTIME_FILES) $(NCURSES_ARCHIVE) $(BUILD_DIR)/modules/e1000.ko musl $(BUILD_DIR)/kernel.elf $(BUILD_DIR)/populate_root $(BUILD_DIR)/shell.elf $(BUILD_DIR)/initramfs.cpio
 	printf '%s\n' '#if !defined(__Fossa64__) || !defined(FOSSA64)' \
 		'#error missing Fossa64 target definitions' '#endif' '#include <sys/fossa64.h>' | \
 		$(BUILD_DIR)/musl/sysroot/bin/musl-gcc -Werror -fsyntax-only -x c -

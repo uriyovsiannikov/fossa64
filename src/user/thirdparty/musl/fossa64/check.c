@@ -1550,6 +1550,38 @@ static int shell_pty_output(int fd, const char *first, const char *second)
  return 0;
 }
 
+static int top_check(void)
+{
+ int status,pair[2];
+ pid_t child=fork(); CHECK(child>=0);
+ if(!child) {
+  execl("/bin/top","top","-b","-d","2","-s","1","-n","3",(char *)0);
+  _exit(120);
+ }
+ CHECK(waitpid(child,&status,0)==child && status==0);
+ CHECK(!openpty(&pair[0],&pair[1],NULL,NULL,NULL));
+ struct termios original,actual;
+ CHECK(!tcgetattr(pair[1],&original));
+ child=fork(); CHECK(child>=0);
+ if(!child) {
+  close(pair[0]);
+  if(dup2(pair[1],0)<0 || dup2(pair[1],1)<0 || dup2(pair[1],2)<0) _exit(121);
+  close(pair[1]);
+  execl("/bin/top","top",(char *)0);
+  _exit(122);
+ }
+ CHECK(shell_pty_output(pair[0],"Sort: CPU","COMMAND"));
+ CHECK(write(pair[0],"m",1)==1 && shell_pty_output(pair[0],"Sort: memory","COMMAND"));
+ CHECK(write(pair[0],"p",1)==1 && shell_pty_output(pair[0],"Sort: PID","COMMAND"));
+ CHECK(write(pair[0],"q",1)==1);
+ CHECK(waitpid(child,&status,0)==child && status==0);
+ CHECK(!tcgetattr(pair[1],&actual) && actual.c_lflag==original.c_lflag &&
+     !memcmp(actual.c_cc,original.c_cc,NCCS));
+ CHECK(!close(pair[0]) && !close(pair[1]));
+ puts("TOP_PTY_OK");
+ return 0;
+}
+
 static int shell_pty_check(void)
 {
  int pair[2];
@@ -3102,6 +3134,7 @@ int main(int argc, char **argv)
  if(rights_result) return rights_result;
  int socket_capacity_result=unix_socket_capacity_check();
  if(socket_capacity_result) return socket_capacity_result;
+ CHECK(top_check()==0);
  int priority_result=priority_check();
  if(priority_result) return priority_result;
  int pthread_result=pthread_check();
