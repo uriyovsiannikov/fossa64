@@ -144,7 +144,9 @@ enter(struct lock_graph *g, uint64_t *held_set, unsigned *id,
 		g->exhausted = true;
 		spinlock_unlock_irqrestore(&graph, flags);
 		if (warn)
-			klog("WITNESS: graph full, new locks will be untracked\n");
+			klog(g == &spin_graph ?
+			    "WITNESS: spin graph full, new spinlocks untracked\n" :
+			    "WITNESS: sleep graph full, new mutexes and rwlocks untracked\n");
 		return true;
 	}
 	if (!*id)
@@ -237,7 +239,7 @@ local_spins(void)
 bool
 witness_spin_enter(unsigned *id, const char *name)
 {
-	return enter(&spin_graph, local_spins(), id, name, OS_WITNESS_SPIN, true);
+	return enter(&spin_graph, local_spins(), id, name ? name : "spin", OS_WITNESS_SPIN, true);
 }
 
 void

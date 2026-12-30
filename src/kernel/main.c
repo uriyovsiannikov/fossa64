@@ -831,7 +831,7 @@ virtio_rng_probe_done:
 	}
 	if (boot_has_option("witness")) {
 		witness_enable();
-		klog("WITNESS: checking kernel mutex and rwlock order\n");
+		klog("WITNESS: checking mutex, rwlock and spinlock order\n");
 	}
 	if (!scheduler_init()) {
 		klog_status("scheduler", false, "initialization failed");
