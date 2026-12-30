@@ -333,6 +333,15 @@ scheduler_can_yield(void)
 	    scheduler_cpu_current() != NULL;
 }
 
+struct thread *
+thread_current(void)
+{
+	if (!__atomic_load_n(&initialized, __ATOMIC_ACQUIRE))
+		return NULL;
+	struct scheduler_cpu *cpu = scheduler_cpu_current();
+	return cpu ? cpu->current : NULL;
+}
+
 bool
 thread_can_sleep(void)
 {

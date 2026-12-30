@@ -9,6 +9,9 @@
 // Zero-initialize and keep alive through the last wakeup. Sample the
 // generation before checking the condition and recheck it after sleeping.
 struct thread;
+// Identity of the running kernel thread, valid until it exits. Interrupt
+// handlers share the interrupted context and must not act as lock owners.
+struct thread *thread_current(void);
 struct sleep_channel {
 	struct spinlock lock;
 	struct thread *head, *tail;
