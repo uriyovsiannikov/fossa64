@@ -11,9 +11,16 @@ sfs_can_unmount(struct vnode *root)
 	struct sfs_node *node = root->private_data;
 	if (root->references != 1 || node->filesystem->references != 1)
 		return -EBUSY;
-	// Last writer release has drained the batch. A failed mount must
-	// still be detachable so a fresh mount can replay the disk journal.
-	return 0;
+	// Directory updates can outlive every child vnode. Surface a new
+	// drain error before detaching, but allow a failed mount to be
+	// detached on retry so the next mount can replay the journal.
+	struct silliconfs *fs = node->filesystem;
+	if (!fs->batch)
+		return 0;
+	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
+	int error = fs->device.write_block ? sfs_batch_drain(fs) : 0;
+	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+	return error;
 }
 static int
 sfs_sync(struct vnode *vnode)
