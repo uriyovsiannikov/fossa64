@@ -118,6 +118,26 @@ with tempfile.TemporaryDirectory() as tmp:
     check(8, "-y")
     assert image.read_bytes() == linked
 
+    # The extent occupies logical blocks 2 and 3. Neither the pointer
+    # tree nor another inode may claim those logical or physical blocks.
+    extent = linked.copy()
+    struct.pack_into("<H", extent, root + 28, BS - 24)
+    extent[root + 36:root + BS] = bytes(BS - 36)
+    struct.pack_into("<Q", extent, inode + 16, 4 * BS)
+    struct.pack_into("<III", extent, inode + 112, 2, 70, 2)
+    extent[BS + 8] |= 0xc0
+    image.write_bytes(extent)
+    check(0)
+    for offset, value in [(112, 3), (116, 69), (116, 95), (120, 0),
+                          (120, 0xffffffff), (24, 70), (32, 72)]:
+        invalid = extent.copy()
+        if offset == 32:
+            invalid[BS + 9] |= 1
+        struct.pack_into("<I", invalid, inode + offset, value)
+        image.write_bytes(invalid)
+        check(8, "-y")
+        assert image.read_bytes() == invalid
+
     # A symlink may dangle, but its target cannot contain a NUL byte.
     symlink = bytearray(original)
     symlink[2 * BS] |= 2
