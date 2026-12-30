@@ -4,7 +4,7 @@
 #include <string.h>
 
 #include "kernel/errno.h"
-#include "kernel/heap.h"
+#include "kernel/malloc.h"
 #include "kernel/process.h"
 #include "kernel/spinlock.h"
 #include "kernel/unix_socket.h"
@@ -94,7 +94,7 @@ rights_release(struct unix_rights *records)
     fd_object_put(object);
    }
   }
-  (void)kheap_free(records);
+  (void)free(records, M_SOCKET);
   records = next;
  }
 }
@@ -240,7 +240,7 @@ socket_send(struct unix_socket_state *state, const void *buffer, size_t length,
  *written = 0;
  if (length == 0) return 0;
  if (count > OS_UNIX_RIGHTS_MAX) return -EMSGSIZE;
- struct unix_rights *record = count ? kheap_alloc(sizeof(*record)) : NULL;
+ struct unix_rights *record = count ? malloc(sizeof(*record), M_SOCKET, M_NOWAIT) : NULL;
  if (count && record == NULL) return -ENOMEM;
  if (record != NULL) *record = (struct unix_rights){ .count = count };
  uint64_t guard = state_guard_enter();
@@ -254,7 +254,7 @@ socket_send(struct unix_socket_state *state, const void *buffer, size_t length,
  if (!error && (peer->count >= capacity || peer->rights_count >= UNIX_RIGHTS_QUEUE_LIMIT)) error = -EAGAIN;
  if (error != 0) {
   state_guard_leave(guard);
-  if (record) (void)kheap_free(record);
+  if (record) (void)free(record, M_SOCKET);
   return error;
  }
  size_t amount = capacity - peer->count;
