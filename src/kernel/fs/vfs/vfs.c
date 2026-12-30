@@ -9,6 +9,8 @@
 #define VFS_SEEK_SET 0
 #define VFS_SEEK_CUR 1
 #define VFS_SEEK_END 2
+#define VFS_SEEK_DATA 3
+#define VFS_SEEK_HOLE 4
 
 struct vfs_mount {
 	char path[VFS_PATH_MAX];
@@ -988,6 +990,18 @@ file_seek(void *context, uint64_t current, int64_t offset, int whence,
 	    !(file->node->type == VNODE_DEVICE && file->node->operations->seekable))
 		return -ESPIPE;
 	switch (whence) {
+	case VFS_SEEK_DATA:
+	case VFS_SEEK_HOLE:
+		if (offset < 0 || file->node->type != VNODE_REGULAR)
+			return -EINVAL;
+		if (file->node->operations->seek_region)
+			return file->node->operations->seek_region(file->node,
+			    (uint64_t)offset, whence == VFS_SEEK_DATA, result);
+		// A filesystem without a sparse map can treat all bytes as data.
+		if ((uint64_t)offset >= file->node->size)
+			return -ENXIO;
+		*result = whence == VFS_SEEK_DATA ? (uint64_t)offset : file->node->size;
+		return 0;
 	case VFS_SEEK_SET:
 		base = 0;
 		break;

@@ -747,7 +747,7 @@ syscall_io_bsp(struct interrupt_frame *frame)
 			uint64_t position;
 			int result;
 
-			if (frame->rdx > 2U) {
+			if (frame->rdx > 4U) {
 				syscall_error(frame, EINVAL);
 				break;
 			}
