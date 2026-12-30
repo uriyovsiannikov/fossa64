@@ -356,6 +356,66 @@ waiter(void *arg)
 	allocated = true;
 }
 
+static unsigned stage;
+
+static void
+urgent(void *arg)
+{
+	(void)arg;
+	assert(stage == 3);
+	stage++;
+}
+
+static void
+timed_worker(void *arg)
+{
+	(void)arg;
+	assert(stage == 0);
+	for (unsigned i = 1; i < THREAD_QUANTUM_TICKS; i++) {
+		scheduler_tick();
+		assert(stage == 0);
+	}
+	stage = 1;
+	scheduler_tick();
+	assert(stage == 2);
+	assert(thread_create_prio(0, urgent, NULL, THREAD_PRIO_HIGH));
+	stage = 3;
+	scheduler_tick();
+	assert(stage == 4);
+	thread_preempt_disable();
+	thread_preempt_disable();
+	assert(!thread_can_sleep());
+	for (unsigned i = 0; i <= THREAD_QUANTUM_TICKS; i++)
+		scheduler_tick();
+	thread_preempt_enable();
+	assert(stage == 4 && !thread_can_sleep());
+	stage = 5;
+	thread_preempt_enable();
+	assert(stage == 6 && thread_can_sleep());
+	stage = 7;
+}
+
+static void
+slices(void)
+{
+	assert(thread_create_on_cpu(0, timed_worker, NULL));
+	scheduler_tick();
+	assert(!stage);
+	thread_yield();
+	assert(stage == 1);
+	stage = 2;
+	thread_yield();
+	assert(stage == 4);
+	thread_yield();
+	assert(stage == 5);
+	stage = 6;
+	thread_yield();
+	assert(stage == 7);
+	thread_yield();
+	assert(!scheduler_has_work());
+	puts("scheduler: quantum, priority and deferred preemption passed");
+}
+
 static unsigned dispatch_order[12], dispatched;
 
 static void
@@ -413,6 +473,7 @@ scheduling(void)
 	assert(scheduler_init() && scheduler_start_secondary_cpus());
 	assert(!thread_can_sleep() && !thread_sleep(&event, 0));
 	priorities();
+	slices();
 	test_sync();
 	kheap_trim();
 	assert(!pages);
