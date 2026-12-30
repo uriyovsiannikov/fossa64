@@ -112,6 +112,12 @@ def check(work, device):
                 raise RuntimeError(f"{device}: guest exited or timed out\n{text[-1200:]}")
             if scheduler:
                 assert "SCHED_PASS BSP AP" in text, text[-1200:]
+                rows = re.findall(r"^(?:mtx|spin|rw) +[0-9]+ +[0-9]+ +([0-9]+) .*$",
+                                  text, re.MULTILINE)
+                waits = list(map(int, rows))
+                assert waits and waits == sorted(waits, reverse=True), text[-1600:]
+                sample = next(line for line in text.splitlines() if "probe.remote#" in line)
+                print(f"{device}: {sample}", flush=True)
                 print(f"{device}: timer preemption, inheritance and WITNESS passed on BSP and AP", flush=True)
             if writeback:
                 assert "/sbin/init exited" not in text and "running periodic writeback inline" not in text
