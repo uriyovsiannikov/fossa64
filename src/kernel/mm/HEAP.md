@@ -27,12 +27,19 @@ if (!free(p, M_PIPE))
 
 Choose exactly one mode. `M_NOWAIT` does not yield to another thread.
 It can still reclaim pages and synchronize mappings. `M_WAITOK` is for
-cooperative kernel threads with interrupts enabled and no locks held.
-It returns NULL for invalid requests, unavailable scheduling or requests
-exceeding the arena or usable physical memory. After allocation failure
-it yields without allocator locks and retries. This is cooperative polling,
-not a sleeping wait queue. It can retry indefinitely if no other thread
-can release memory. Use `M_NOWAIT` in interrupt and syscall paths.
+cooperative kernel workers with interrupts enabled and no locks held.
+The bootstrap thread stays runnable for dispatch and idle. An invalid
+context or request, including a request larger than the arena or usable
+physical memory, returns NULL.
+
+After failure the allocator registers interest and retries before parking
+the caller on a sleep channel. A successful free or a PMM frame release
+can wake multiple callers. They compete for available memory and recheck
+the allocation. The retry checks for newly freed objects and compares
+available frames with the count observed during growth so returning its
+own partial allocation does not by itself keep the caller running.
+There is no timeout. Another execution context must be able to release
+memory. Use `M_NOWAIT` in interrupt and syscall paths.
 Add `M_ZERO` to clear the requested bytes before returning.
 
 A mismatched type returns false from `free` without releasing the object.
@@ -86,10 +93,29 @@ and shared slab headers carry no charge.
 | ramfs | M_RAMFS | RAMFS nodes and file storage |
 | thread | M_THREAD | Cooperative thread descriptors and stacks |
 
+## Sleep channels
+
+A zero-initialized `struct sleep_channel` must outlive all waiters and
+wakers. In a kernel worker sample `thread_sleep_snapshot(&channel)`
+before checking a synchronized predicate. If the predicate is false,
+release its lock and call `thread_sleep(&channel, snapshot)`. A changed
+generation skips the context switch. Always recheck the predicate on
+return and handle false as an invalid sleeping context.
+
+Publish the updated predicate before calling `thread_wakeup_one` for the
+oldest queued waiter or `thread_wakeup` for all. Both advance the generation
+even on an empty queue. No allocation is needed to park or wake a worker.
+The scheduler locks the channel before the target run queue and sends
+remote CPU notifications after unlocking. APs dispatch from idle and the
+BSP dispatches at user return and blocked syscall safe points.
+
 ## Host checks and measurements
 
 Run `make heap-check` for correctness and `make heap-bench` for raw timings.
-The harness models page mappings and CPU identity. It does not measure
+The harness runs the kernel scheduler and x86-64 context switch with
+modeled page mappings, interrupt masking and CPU identity. It checks FIFO
+and broadcast wakeups, 10000 racing notifications, frame and object
+release, and mapping rollback under pressure. It does not measure
 real TLB invalidations, interrupt latency or application throughput.
 
 The table reports median nanoseconds for 1000 pairs of 64-byte allocations
