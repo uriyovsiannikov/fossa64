@@ -136,9 +136,18 @@ int sfs_read_inode(struct silliconfs *filesystem, uint32_t number,
 int sfs_write_inode(struct silliconfs *filesystem, uint32_t number,
 	const struct sfs_inode *inode);
 
-// silliconfs.c
+// sfs_alloc.c
 int sfs_bitmap_get(struct silliconfs *filesystem, bool inode_map, uint32_t bit,
 	bool *allocated);
+int sfs_block_allocated(struct silliconfs *filesystem, uint32_t block, bool *allocated);
+int sfs_allocate_block(struct silliconfs *filesystem, uint32_t *result);
+int sfs_free_block(struct silliconfs *filesystem, uint32_t block);
+int sfs_allocate_inode(struct silliconfs *filesystem, uint32_t *result);
+int sfs_free_inode(struct silliconfs *filesystem, uint32_t number);
+int sfs_validate_allocated_block(struct silliconfs *filesystem, uint32_t block);
+int sfs_release_inode_storage(struct silliconfs *filesystem, uint32_t number);
+
+// silliconfs.c
 int sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length,
  const char *new_name, size_t new_length);
 int sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
