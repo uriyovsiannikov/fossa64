@@ -71,6 +71,7 @@ sfs_allocation(struct vnode *vnode, uint64_t *blocks, uint32_t *blksize)
 }
 
 static const struct vnode_operations sfs_operations = {
+    .seek_region = sfs_seek_region,
     .allocation = sfs_allocation,
     .can_unmount = sfs_can_unmount,
     .sync = sfs_sync,
@@ -332,6 +333,7 @@ journal_sync(struct vnode *vnode)
 }
 
 static const struct vnode_operations journal_operations = {
+    .seek_region = sfs_seek_region,
     .allocation = sfs_allocation,
     .can_unmount = sfs_can_unmount,
     .sync = journal_sync,

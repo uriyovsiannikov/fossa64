@@ -162,6 +162,9 @@ sfs_touch(struct silliconfs *fs, struct sfs_inode *inode, bool created)
 		inode->atime = inode->birthtime = now;
 }
 
+// sfs_seek.c
+int sfs_seek_region(struct vnode *, uint64_t, bool, uint64_t *);
+
 // sfs_disk.c
 uint32_t sfs_crc32(const uint8_t *bytes, size_t length);
 int sfs_barrier(struct silliconfs *fs);
