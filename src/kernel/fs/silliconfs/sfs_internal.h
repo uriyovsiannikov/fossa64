@@ -199,6 +199,7 @@ int sfs_batch_finish(struct silliconfs *fs, int error);
 #define SFS_LOG_SLOTS 64U
 int sfs_log_open(struct silliconfs *fs);
 int sfs_log_stage(struct silliconfs *fs, uint32_t block, const void *buf);
+// Pass NULL to probe the overlay without copying the block.
 bool sfs_log_read(struct silliconfs *fs, uint32_t block, void *buf);
 bool sfs_log_room(struct silliconfs *fs, unsigned int slots);
 bool sfs_log_pending(struct silliconfs *fs);

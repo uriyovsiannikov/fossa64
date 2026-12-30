@@ -56,7 +56,8 @@ read_image(struct sfs_journal *log, uint32_t block, void *buf)
 {
 	for (uint32_t i = 0; i < log->count; i++) {
 		if (log->targets[i] == block) {
-			memcpy(buf, log->data[i], BS);
+			if (buf)
+				memcpy(buf, log->data[i], BS);
 			return true;
 		}
 	}
