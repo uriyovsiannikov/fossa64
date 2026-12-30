@@ -153,7 +153,7 @@ sleep-channel guards created on waiter stacks are also excluded. No
 dependencies are inferred between spin and sleep graphs. Arbitrary
 sleep events and user locks are outside both graphs.
 
-Each graph has 256 unique instance slots per boot and 32 KiB of node
+Each graph has 256 unique instance slots per boot and 44 KiB of node
 storage. Held sets use 32 bytes per kernel thread or CPU. Checking lock
 order never allocates. Each graph warns once when a new instance no
 longer fits. Existing checks continue, new instances go untracked.
@@ -181,6 +181,44 @@ queries. No kernel addresses are exported. Each row counts acquisitions,
 violations, holders and pending acquisitions. Pending includes the short
 interval before acquisition is confirmed as well as parked or spinning
 waiters. The snapshot itself can exercise allocator locks.
+
+## Lock profiling
+
+Add `lockprof` to the Limine kernel command line for a profiling boot.
+It shares the tracking registry with WITNESS. The order checks only run
+if `witness` is also present. The default boot enables neither feature.
+
+| Command | Output |
+| --- | --- |
+| `lockstat` | Ten locks with the highest cumulative wait |
+| `lockstat -H` | Ten locks with the highest cumulative hold time |
+| `lockstat -a` | All tracked instances ordered by wait |
+| `lockstat -aH` | All tracked instances ordered by hold time |
+
+Times are cumulative nanoseconds since profiling started. BLOCKED counts
+completed acquisitions that queued for a mutex or rwlock or failed the
+initial spin exchange. A failed try operation or diagnostic rejection
+does not contribute. The wait ends when the caller resumes and confirms
+ownership. It can include scheduling delay. A hold runs from acquisition
+to release accounting, including time preempted. CV sleep splits a mutex
+hold into two intervals. Shared reader intervals are independent and can
+overlap. Only completed intervals contribute to totals and maxima.
+
+The read-only `kern.lockprof` binary node returns an `os_lockprof_info`
+header followed by `count` records of type `struct os_lockprof_record`.
+An initial size query gives an upper bound so concurrent registration
+cannot outgrow the buffer. Disabled kernels return only the header.
+Use the record kind and ID together. For a mean wait divide wait_ns by
+contended, and for mean hold divide hold_ns by releases, skipping zero
+denominators. The kernel saturates time totals on overflow.
+
+The clock uses the calibrated TSC when available. Worker pinning and
+per-reader timestamps keep both endpoints on the same CPU. The fallback
+uses 100 Hz ticks, so short waits can read zero. Profiling adds overhead
+and querying the snapshot itself exercises the allocator. Totals describe
+this instrumented run. The same lock exclusions and instance limits as
+WITNESS apply. Check the warning about incomplete coverage before
+interpreting the ranking.
 
 ## Checks
 
