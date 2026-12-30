@@ -79,8 +79,8 @@ zero_edge(struct sfs_node *node, struct sfs_inode *inode, uint64_t start, uint64
 	return sfs_log_stage(fs, physical, buf);
 }
 
-static int
-punch(struct sfs_node *node, struct sfs_inode *inode, uint64_t start, uint64_t end)
+int
+sfs_punch(struct sfs_node *node, struct sfs_inode *inode, uint64_t start, uint64_t end)
 {
 	struct silliconfs *fs = node->filesystem;
 	uint32_t first = (start + BS - 1) / BS, limit = end / BS;
@@ -128,7 +128,7 @@ sfs_fallocate(struct vnode *vnode, uint32_t mode, uint64_t offset, uint64_t leng
 	int error = fs->device.write_block ?
 	    sfs_read_inode(fs, node->inode_number, &inode) : -EIO;
 	if (!error && (mode & OS_FALLOC_FL_PUNCH_HOLE))
-		error = punch(node, &inode, offset, offset + length);
+		error = sfs_punch(node, &inode, offset, offset + length);
 	else if (!error)
 		error = reserve(node, &inode, offset, offset + length, mode & OS_FALLOC_FL_KEEP_SIZE);
 	if (!error) {

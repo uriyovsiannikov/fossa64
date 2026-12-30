@@ -91,13 +91,21 @@ reserve_bit(struct silliconfs *fs, uint32_t map_start, uint32_t first,
 	return -ENOSPC;
 }
 
+// Reserve without writing to the home location. The caller must stage
+// a full metadata block or copy a complete data block before committing.
+int
+sfs_reserve_block(struct silliconfs *fs, uint32_t *result)
+{
+	return reserve_bit(fs, fs->super.block_bitmap_start, fs->super.data_start,
+	    fs->super.data_end, &fs->next_block, result);
+}
+
 int
 sfs_allocate_block(struct silliconfs *fs, uint32_t *result)
 {
 	static const uint8_t zero[SILLICONFS_BLOCK_SIZE];
 	uint32_t block;
-	int error = reserve_bit(fs, fs->super.block_bitmap_start,
-	    fs->super.data_start, fs->super.data_end, &fs->next_block, &block);
+	int error = sfs_reserve_block(fs, &block);
 	if (error != 0)
 		return error;
 	// A fresh block is unreachable until the allocation transaction commits.

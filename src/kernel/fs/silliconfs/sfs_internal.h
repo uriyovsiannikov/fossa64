@@ -274,6 +274,10 @@ int sfs_write(struct vnode *vnode, uint64_t offset, const void *buffer,
 	size_t length, size_t *write_length);
 
 // sfs_trim.c
+int sfs_reserve_block(struct silliconfs *, uint32_t *);
+int sfs_relocate_run(struct silliconfs *, struct sfs_inode *, uint32_t, uint32_t, uint32_t);
+int sfs_seek_inode(struct silliconfs *, const struct sfs_inode *, uint64_t, bool, uint64_t *);
+int sfs_punch(struct sfs_node *, struct sfs_inode *, uint64_t, uint64_t);
 int sfs_trim(struct vnode *);
 
 // sfs_range.c

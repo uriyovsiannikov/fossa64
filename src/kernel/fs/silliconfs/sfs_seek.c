@@ -47,8 +47,8 @@ pointer_run(struct silliconfs *fs, const struct sfs_inode *inode,
 	return 0;
 }
 
-static int
-seek_inode(struct silliconfs *fs, const struct sfs_inode *inode,
+int
+sfs_seek_inode(struct silliconfs *fs, const struct sfs_inode *inode,
     uint64_t offset, bool data, uint64_t *result)
 {
 	if (offset >= inode->size)
@@ -98,7 +98,7 @@ sfs_seek_region(struct vnode *vnode, uint64_t offset, bool data, uint64_t *resul
 	int error = fs->journal && !fs->device.write_block ? -EIO :
 	    sfs_read_inode(fs, node->inode_number, &inode);
 	if (!error)
-		error = seek_inode(fs, &inode, offset, data, result);
+		error = sfs_seek_inode(fs, &inode, offset, data, result);
 	if (fs->journal)
 		spinlock_unlock_irqrestore(&fs->journal_lock, flags);
 	return error;

@@ -355,8 +355,8 @@ sfs_tree_punch(struct silliconfs *fs, struct sfs_inode *inode, uint32_t first, u
 
 // Preserve part of a split inline extent without copying its data.
 // Allocate all required metadata before any detached blocks become free.
-static int
-relocate_run(struct silliconfs *fs, struct sfs_inode *inode, uint32_t logical,
+int
+sfs_relocate_run(struct silliconfs *fs, struct sfs_inode *inode, uint32_t logical,
     uint32_t block, uint32_t length)
 {
 	while (length && logical < SFS_DIRECT) {
@@ -368,7 +368,7 @@ relocate_run(struct silliconfs *fs, struct sfs_inode *inode, uint32_t logical,
 	uint8_t root[BS], leaf[BS];
 	int error;
 	if (!inode->extent_root) {
-		error = sfs_allocate_block(fs, &inode->extent_root);
+		error = sfs_reserve_block(fs, &inode->extent_root);
 		memset(root, 0, BS);
 	} else {
 		error = sfs_read_block(fs, inode->extent_root, root);
@@ -380,7 +380,7 @@ relocate_run(struct silliconfs *fs, struct sfs_inode *inode, uint32_t logical,
 		uint32_t n = length < SPAN - off ? length : SPAN - off;
 		uint32_t number = get_le32(root + slot * 4);
 		if (!number) {
-			error = sfs_allocate_block(fs, &number);
+			error = sfs_reserve_block(fs, &number);
 			if (error)
 				return error;
 			memset(leaf, 0, BS);
@@ -422,8 +422,8 @@ sfs_inline_punch(struct silliconfs *fs, struct sfs_inode *inode, uint32_t first,
 	uint32_t b = end < start + len ? end - start : len;
 	bool keep_right = a <= len - b;
 	if (a && b < len) {
-		int error = keep_right ? relocate_run(fs, inode, start, block, a) :
-		    relocate_run(fs, inode, start + b, block + b, len - b);
+		int error = keep_right ? sfs_relocate_run(fs, inode, start, block, a) :
+		    sfs_relocate_run(fs, inode, start + b, block + b, len - b);
 		if (error)
 			return error;
 	}
