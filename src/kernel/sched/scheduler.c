@@ -248,7 +248,7 @@ thread_create_on_cpu(size_t logical_id, thread_entry entry, void *argument)
 	if (scheduler == NULL)
 		return false;
 	process = &kernel_processes[logical_id];
-	thread = malloc(sizeof(*thread), M_THREAD, M_NOWAIT);
+	thread = malloc(sizeof(*thread), M_THREAD, M_NOWAIT | M_ZERO);
 	if (thread == NULL)
 		return false;
 	thread->stack = malloc(THREAD_STACK_SIZE, M_THREAD, M_NOWAIT);
@@ -472,6 +472,10 @@ thread_exit(void)
 	next = finished->next;
 	if (finished == &boot_threads[cpu->logical_id]) {
 		klog("panic: bootstrap thread exited\n");
+		kernel_halt();
+	}
+	if (finished->locks_held) {
+		klog("panic: kernel thread exited holding sleepable locks\n");
 		kernel_halt();
 	}
 	thread_remove(cpu, finished);

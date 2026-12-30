@@ -1,5 +1,6 @@
 #include "kernel/sync.h"
 #include "kernel/log.h"
+#include "thread.h"
 
 // Private channels allow an exact FIFO handoff even if a signal arrives
 // between dropping the queue guard and entering the scheduler. Waiters
@@ -53,6 +54,7 @@ acquire(struct mtx *m, bool wait)
 	uint64_t flags = spinlock_lock_irqsave(&q->guard);
 	if (m->owner == NULL) {
 		m->owner = self;
+		self->locks_held++;
 		spinlock_unlock_irqrestore(&q->guard, flags);
 		return true;
 	}
@@ -62,6 +64,7 @@ acquire(struct mtx *m, bool wait)
 	}
 	struct sync_waiter waiter = { .thread = self };
 	park(q, flags, &waiter);
+	self->locks_held++;
 	return true;
 }
 
@@ -99,6 +102,7 @@ mtx_unlock(struct mtx *m)
 	}
 	// Reserve the mutex before waking the oldest waiter. A newcomer
 	// cannot steal it while the selected thread is still runnable.
+	self->locks_held--;
 	m->owner = q->first ? q->first->thread : NULL;
 	if (q->first)
 		resume_first(q);

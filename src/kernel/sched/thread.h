@@ -16,6 +16,7 @@ struct thread {
 	struct thread *sleep_next;
 	struct scheduler_cpu *owner;
 	struct sched_process *process;
+	size_t locks_held;
 };
 
 #endif
