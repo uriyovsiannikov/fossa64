@@ -697,6 +697,74 @@ test_writeback(void)
 	printf("writeback group: %u crash prefixes passed\n", snapshot_count);
 }
 
+// A directory must reuse the deleted file's block on this full disk.
+// Before commit even the old contents must survive every crash prefix.
+static void
+test_directory_reuse(void)
+{
+	memcpy(disk, clean, sizeof(disk));
+	device.writeback = true;
+	device.write_blocks = write_blocks;
+	struct vnode *root = mount_image(), *old = create(root, "a");
+	const struct vnode_operations *ops = root->operations;
+	write_byte(old, 0, 'A');
+	write_byte(old, BS - 1, 'Z');
+	vnode_put(old);
+	struct vnode *fill = create(root, "f");
+	size_t done;
+	unsigned i;
+	for (i = 0; i < BLOCKS; i++) {
+		int error = ops->write(fill, i * BS, "x", 1, &done);
+		if (error == -ENOSPC)
+			break;
+		assert(!error && done == 1);
+	}
+	assert(i < BLOCKS && !done);
+	vnode_put(fill);
+	assert(!ops->sync(root));
+
+	snapshot_count = 0;
+	recording = true;
+	snapshot();
+	struct vnode *dir = NULL;
+	assert(!ops->remove(root, "a", 1, false));
+	assert(ops->remove(root, "a", 1, false) == -ENOENT);
+	assert(!ops->create(root, "d", 1, VNODE_DIRECTORY, 0755, 0, 0, &dir));
+	assert(ops->create(root, "d", 1, VNODE_DIRECTORY, 0755, 0, 0, &old) == -EEXIST);
+	vnode_put(dir);
+	assert(snapshot_count == 1);
+	assert(!ops->sync(root));
+	recording = false;
+	vnode_put(root);
+
+	bool before = false, after = false;
+	for (i = 0; i < snapshot_count; i++) {
+		memcpy(disk, snapshots[i], sizeof(disk));
+		root = mount_image();
+		int error = ops->lookup(root, "a", 1, &old);
+		if (!error) {
+			check_byte(old, 0, 'A');
+			check_byte(old, BS - 1, 'Z');
+			assert(ops->lookup(root, "d", 1, &dir) == -ENOENT);
+			vnode_put(old);
+			before = true;
+		} else {
+			assert(error == -ENOENT && !ops->lookup(root, "d", 1, &dir));
+			assert(dir->type == VNODE_DIRECTORY);
+			struct vnode *parent;
+			assert(!ops->lookup(dir, "..", 2, &parent) && parent == root);
+			vnode_put(parent);
+			vnode_put(dir);
+			after = true;
+		}
+		vnode_put(root);
+	}
+	assert(before && after);
+	printf("directory reuse: %u crash prefixes passed\n", snapshot_count);
+	device.write_blocks = NULL;
+	device.writeback = false;
+}
+
 static void
 test_writeback_limits(void)
 {
@@ -1391,6 +1459,7 @@ main(int argc, char **argv)
 		test_readahead();
 		test_readahead_boundaries();
 		test_writeback();
+		test_directory_reuse();
 		test_writeback_limits();
 		test_move_crash();
 		test_extent_tree();
@@ -1406,6 +1475,7 @@ main(int argc, char **argv)
 		test_readahead();
 		test_readahead_boundaries();
 		test_writeback();
+		test_directory_reuse();
 		test_writeback_limits();
 		test_journal_errors();
 		test_extent();
