@@ -15,7 +15,7 @@
 // double indirect blocks start after the direct and single indirect ranges
 #define SFS_DOUBLE_START (SFS_DIRECT + SFS_INDIRECT_COUNT)
 // version 2 added the double indirect block; version 1 images still mount
-#define SFS_VERSION 2U
+#define SFS_VERSION 3U
 #define SFS_ROOT_INODE 1U
 // Persist unlink intent until the last open vnode is released.
 #define SFS_ORPHAN 0x0001U

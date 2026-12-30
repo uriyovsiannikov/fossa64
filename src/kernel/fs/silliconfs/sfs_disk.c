@@ -58,7 +58,8 @@ sfs_load_superblock(struct silliconfs *filesystem)
 	    get_le16(bytes + 10) != 80 || get_le32(bytes + 12) !=
 	    SILLICONFS_BLOCK_SIZE || get_le32(bytes + 16) != 0 ||
 	    get_le32(bytes + 20) != 0 || get_le32(bytes + 24) != 0 ||
-	    get_le32(bytes + 36) != SFS_ROOT_INODE || get_le32(bytes + 68) != 0 ||
+	    get_le32(bytes + 36) != SFS_ROOT_INODE ||
+	    get_le32(bytes + 68) != (version == 3 ? SFS_LOG_SLOTS + 1 : 0) ||
 	    !sfs_zero_bytes(bytes + 76, SILLICONFS_BLOCK_SIZE - 76) ||
 	    checksum != sfs_crc32(bytes, sizeof(block)))
 		return -EIO;
@@ -92,6 +93,10 @@ sfs_load_superblock(struct silliconfs *filesystem)
 		return -EIO;
 	expected = (uint64_t)filesystem->super.inode_table_start +
 	    filesystem->super.inode_table_blocks;
+	if (version == 3) {
+		filesystem->super.journal_start = (uint32_t)expected;
+		expected += SFS_LOG_SLOTS + 1;
+	}
 	end = expected + 1;
 	if (expected > UINT32_MAX || end > block_count ||
 	    filesystem->super.data_start != expected)
