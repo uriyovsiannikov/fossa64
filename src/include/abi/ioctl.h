@@ -37,4 +37,8 @@ _Static_assert(sizeof(struct os_winsize) == 8, "terminal window ABI size");
 // graphics owner only. returns a wrapping uint32_t scanout frame count
 #define OS_TIOCGFRAME 0x4f530006U
 
+// No argument. Use a writable regular file or the mounted root directory.
+#define OS_SFS_DEFRAG 0x4f530007U
+#define OS_SFS_TRIM 0x4f530008U
+
 #endif

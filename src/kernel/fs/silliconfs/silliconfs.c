@@ -1,4 +1,5 @@
 #include "sfs_internal.h"
+#include "abi/ioctl.h"
 
 static void sfs_destroy(struct vnode *);
 static int sfs_chmod(struct vnode *, uint32_t);
@@ -343,7 +344,19 @@ journal_sync(struct vnode *vnode)
 	return error;
 }
 
+static int
+sfs_maintenance(struct vnode *vnode, uint64_t request, void *argument)
+{
+	(void)argument;
+	if (request == OS_SFS_DEFRAG)
+		return sfs_defrag(vnode);
+	if (request == OS_SFS_TRIM)
+		return sfs_trim(vnode);
+	return -ENOTTY;
+}
+
 static const struct vnode_operations journal_operations = {
+    .ioctl = sfs_maintenance,
     .fallocate = sfs_fallocate,
     .seek_region = sfs_seek_region,
     .allocation = sfs_allocation,

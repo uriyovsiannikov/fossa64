@@ -288,6 +288,20 @@ syscall_device_bsp(struct interrupt_frame *frame)
 				syscall_error(frame, 9);
 				goto ioctl_done;
 			}
+			if (frame->rsi == OS_SFS_TRIM || frame->rsi == OS_SFS_DEFRAG) {
+				struct os_credentials cred;
+				int error = -ENOTTY;
+				if (frame->rsi == OS_SFS_TRIM &&
+				    (!process_current_credentials(&cred) || cred.effective_uid))
+					error = -EPERM;
+				else if (object->operations->ioctl)
+					error = object->operations->ioctl(object->context, frame->rsi, NULL);
+				if (error)
+					syscall_error(frame, errno_from_kernel(error));
+				else
+					frame->rax = 0;
+				goto ioctl_done;
+			}
 			if (drm_card_is_object(object)) {
 				int error = drm_user_ioctl(object, frame->rsi, frame->rdx);
 				if (error)

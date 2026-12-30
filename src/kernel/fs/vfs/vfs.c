@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "kernel/errno.h"
+#include "abi/ioctl.h"
 #include "kernel/fd.h"
 #include "kernel/heap.h"
 #include "kernel/vfs.h"
@@ -1160,6 +1161,8 @@ static int
 file_ioctl(void *context, uint64_t request, void *argument)
 {
 	struct vfs_file_context *file = context;
+	if (request == OS_SFS_DEFRAG && (file->flags & OS_O_ACCMODE) == OS_O_RDONLY)
+		return -EBADF;
 	if (file->node->operations->ioctl == NULL)
 		return -ENOTTY;
 	return file->node->operations->ioctl(file->node, request, argument);
