@@ -8,7 +8,8 @@
 #include <sys/mman.h>
 #include <time.h>
 
-#include "kernel/heap.h"
+#include "kernel/malloc.h"
+#include "kernel/scheduler.h"
 #include "kernel/pmm.h"
 #include "kernel/smp.h"
 #include "kernel/vmm.h"
@@ -23,6 +24,22 @@ static int fail_alloc = -1, fail_map = -1;
 static struct address_space kernel;
 static _Thread_local struct smp_cpu cpu;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+
+static bool can_yield;
+static unsigned yields;
+static void *pinned;
+
+bool scheduler_can_yield(void) { return can_yield; }
+uint64_t pmm_usable_pages(void) { return PAGES; }
+
+void
+thread_yield(void)
+{
+	assert(can_yield && pinned && !yields);
+	yields++;
+	assert(free(pinned, M_PIPE));
+	pinned = NULL;
+}
 
 void klog(const char *s) { fputs(s, stderr); }
 _Noreturn void kernel_halt(void) { abort(); }
@@ -227,6 +244,38 @@ worker(void *arg)
 }
 
 static void
+typed(void)
+{
+	assert(!malloc(8, M_TEMP, M_WAITOK));
+	assert(!malloc(8, M_TEMP, M_NOWAIT | M_WAITOK));
+	assert(!malloc(8, M_TEMP, M_ZERO));
+	assert(!malloc(8, M_TYPE_COUNT, M_NOWAIT));
+	can_yield = true;
+	assert(!malloc(SIZE_MAX, M_TEMP, M_WAITOK));
+	assert(!malloc(0, M_TEMP, M_WAITOK));
+	for (size_t size = 64; size <= 2048; size *= 32) {
+		unsigned char *p = malloc(size, M_TTY, M_NOWAIT);
+		assert(p && !free(p, M_PIPE) && !kheap_free(p));
+		memset(p, 0xab, size);
+		assert(free(p, M_TTY));
+		p = malloc(size, M_PIPE, M_NOWAIT | M_ZERO);
+		assert(p);
+		for (size_t i = 0; i < size; i++)
+			assert(!p[i]);
+		assert(free(p, M_PIPE));
+	}
+	kheap_trim();
+	budget = 1;
+	pinned = malloc(3000, M_PIPE, M_NOWAIT);
+	assert(pinned && !malloc(3000, M_SOCKET, M_NOWAIT) && !yields);
+	void *p = malloc(3000, M_SOCKET, M_WAITOK | M_ZERO);
+	assert(p && yields == 1 && !pinned && free(p, M_SOCKET));
+	assert(kheap_trim() == 1 && !pages);
+	budget = PAGES;
+	can_yield = false;
+}
+
+static void
 guards(void)
 {
 	// These sizes end exactly at the slot guard and arena footer.
@@ -315,6 +364,7 @@ main(int argc, char **argv)
 		bench();
 	else {
 		basic();
+		typed();
 		guards();
 		pool_overflow();
 		statistics();

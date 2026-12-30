@@ -115,7 +115,7 @@ $(BUILD_DIR)/shm.o: src/kernel/mm/shm.c src/include/kernel/shm.h \
 $(BUILD_DIR)/heap_pool.o: src/kernel/mm/heap_pool.c src/kernel/mm/heap_pool.h src/include/kernel/heap.h src/include/kernel/smp.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/heap.o: src/kernel/mm/heap.c src/kernel/mm/heap_pool.h src/include/kernel/heap.h \
+$(BUILD_DIR)/heap.o: src/kernel/mm/heap.c src/kernel/mm/heap_pool.h src/include/kernel/heap.h src/include/kernel/scheduler.h \
 		src/include/kernel/vmm.h src/include/kernel/pmm.h \
 		src/include/kernel/spinlock.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@

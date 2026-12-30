@@ -6,6 +6,7 @@
 #include "heap_pool.h"
 #include "kernel/pmm.h"
 #include "kernel/log.h"
+#include "kernel/scheduler.h"
 #include "kernel/spinlock.h"
 #include "kernel/vmm.h"
 
@@ -392,9 +393,23 @@ kfree(void *allocation, enum malloc_type type)
 void *
 kmalloc(size_t size, enum malloc_type type, unsigned flags)
 {
-	if ((unsigned)type >= M_TYPE_COUNT || (flags & ~M_ZERO) != M_NOWAIT)
+	unsigned mode = flags & ~M_ZERO;
+	if ((unsigned)type >= M_TYPE_COUNT || (mode != M_NOWAIT && mode != M_WAITOK))
 		return NULL;
-	void *ptr = alloc_nowait(size, type);
+	if (mode == M_WAITOK) {
+		if (!initialized || !size || !scheduler_can_yield() ||
+		    size > arena_limit - heap_start ||
+		    size > UINT64_MAX - sizeof(struct heap_block) - sizeof(uint64_t) - 15)
+			return NULL;
+		size_t bytes = (size + sizeof(struct heap_block) + sizeof(uint64_t) + 15) & ~15ULL;
+		if (bytes > arena_limit - heap_start || bytes > pmm_usable_pages() * PAGE_SIZE)
+			return NULL;
+	}
+	void *ptr;
+	while (!(ptr = alloc_nowait(size, type)) && mode == M_WAITOK) {
+		// alloc_nowait has dropped all pool, arena and VM locks.
+		thread_yield();
+	}
 	if (ptr && (flags & M_ZERO))
 		memset(ptr, 0, size);
 	return ptr;
