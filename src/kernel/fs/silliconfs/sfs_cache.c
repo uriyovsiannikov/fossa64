@@ -61,11 +61,36 @@ store_entry(struct sfs_cache_set *set, struct cache_entry *entry,
 	entry->last_use = ++set->clock;
 }
 
-int
-sfs_read_raw(struct silliconfs *fs, uint32_t block, void *buffer)
+// Checksum pages precede the journal. The final word protects the
+// page itself. Read through the overlay to verify a pending replay.
+static int
+checksum(struct silliconfs *fs, uint32_t block, const void *buf, bool update)
+{
+	uint8_t page[SILLICONFS_BLOCK_SIZE];
+	uint32_t start = fs->super.checksum_start;
+	if (!start || !block)
+		return 0;
+	uint32_t index = start + block / SFS_CRC_ENTRIES;
+	int error = sfs_read_raw(fs, index, page);
+	if (error)
+		return error;
+	uint8_t *trailer = page + sizeof(page) - 4;
+	if (get_le32(trailer) != sfs_crc32(page, sizeof(page) - 4))
+		return -EIO;
+	uint8_t *slot = page + (block % SFS_CRC_ENTRIES) * 4;
+	uint32_t crc = sfs_crc32(buf, SILLICONFS_BLOCK_SIZE);
+	if (!update)
+		return get_le32(slot) == crc ? 0 : -EIO;
+	put_le32(slot, crc);
+	put_le32(trailer, sfs_crc32(page, sizeof(page) - 4));
+	return sfs_log_stage(fs, index, page);
+}
+
+static int
+read_cached(struct silliconfs *fs, uint32_t block, void *buffer, bool metadata)
 {
 	if (fs->journal && sfs_log_read(fs, block, buffer))
-		return 0;
+		return metadata && fs->replay_pending ? checksum(fs, block, buffer, false) : 0;
 	if (block >= fs->super.total_blocks)
 		return -EIO;
 	struct sfs_cache_set *set = fs->cache_sets ?
@@ -89,6 +114,8 @@ sfs_read_raw(struct silliconfs *fs, uint32_t block, void *buffer)
 	int error = fs->device.read_block(fs->device.context, block, buffer);
 	if (error != 0)
 		return error < 0 ? error : -EIO;
+	if (metadata && (error = checksum(fs, block, buffer, false)) != 0)
+		return error;
 	if (set) {
 		uint64_t flags = spinlock_lock_irqsave(&set->lock);
 		if (generation == set->generation)
@@ -99,9 +126,15 @@ sfs_read_raw(struct silliconfs *fs, uint32_t block, void *buffer)
 }
 
 int
+sfs_read_raw(struct silliconfs *fs, uint32_t block, void *buffer)
+{
+	return read_cached(fs, block, buffer, false);
+}
+
+int
 sfs_read_block(struct silliconfs *fs, uint32_t block, void *buffer)
 {
-	return sfs_read_raw(fs, block, buffer);
+	return read_cached(fs, block, buffer, true);
 }
 
 int
@@ -134,7 +167,9 @@ sfs_write_home(struct silliconfs *fs, uint32_t block, const void *buffer)
 int
 sfs_write_block(struct silliconfs *fs, uint32_t block, const void *buffer)
 {
-	if (fs->journal)
-		return sfs_log_stage(fs, block, buffer);
+	if (fs->journal) {
+		int error = checksum(fs, block, buffer, true);
+		return error ? error : sfs_log_stage(fs, block, buffer);
+	}
 	return sfs_write_home(fs, block, buffer);
 }

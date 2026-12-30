@@ -33,6 +33,9 @@ valid_target(struct silliconfs *fs, uint32_t block)
 bool
 sfs_log_room(struct silliconfs *fs, unsigned int slots)
 {
+	// Each metadata update can touch one additional checksum page.
+	if (fs->super.checksum_start)
+		slots *= 2;
 	return !fs->journal || slots <= SFS_LOG_SLOTS - fs->journal->count;
 }
 
@@ -122,6 +125,7 @@ sfs_log_open(struct silliconfs *fs)
 		if (get_le32(header + CRC_BASE + i * 2) != pair_crc(log, i, count))
 			return -EIO;
 	}
+	fs->replay_pending = true;
 	log->count = count;
 	return 0;
 }
@@ -157,8 +161,10 @@ sfs_log_replay(struct silliconfs *fs)
 		error = sfs_barrier(fs);
 	if (error)
 		fs->device.write_block = NULL;
-	else
+	else {
 		log->count = 0;
+		fs->replay_pending = false;
+	}
 	return error;
 }
 

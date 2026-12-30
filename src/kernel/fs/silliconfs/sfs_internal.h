@@ -47,7 +47,9 @@ sfs_vnode_type(uint16_t mode)
 	    (mode & SFS_MODE_TYPE) == SFS_MODE_SOCKET ? VNODE_SOCKET : VNODE_REGULAR;
 }
 
+#define SFS_CRC_ENTRIES 1023U
 struct sfs_superblock {
+	uint32_t checksum_start;
 	uint32_t journal_start;
 	uint32_t total_blocks;
 	uint32_t inode_count;
@@ -87,6 +89,7 @@ struct silliconfs {
 	struct silliconfs_device device;
 	struct sfs_superblock super;
 	struct sfs_journal *journal;
+	bool replay_pending;
 	struct spinlock journal_lock;
 	uint32_t next_block;
 	uint32_t next_inode_bit;
