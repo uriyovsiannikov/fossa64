@@ -16,6 +16,8 @@ bool thread_create_on_cpu(size_t logical_id, thread_entry entry,
 // kernel threads are cooperative and yield explicitly or when they return.
 // AP entries must not change VMM mappings outside the kernel heap range
 void thread_yield(void);
+// Kernel thread context with local interrupts enabled is required to wait.
+bool scheduler_can_yield(void);
 // called by the AP idle loop to run its next cooperative kernel thread
 void scheduler_idle(void);
 // CPU local idle loop check, including deferred thread cleanup

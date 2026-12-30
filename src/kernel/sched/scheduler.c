@@ -298,6 +298,16 @@ thread_remove(struct scheduler_cpu *cpu, struct thread *thread)
 	thread->process->thread_count--;
 }
 
+bool
+scheduler_can_yield(void)
+{
+	uint64_t flags;
+	__asm__ volatile ("pushfq; popq %0" : "=r" (flags) : : "memory");
+	return (flags & SPINLOCK_IRQ_ENABLED) &&
+	    __atomic_load_n(&initialized, __ATOMIC_ACQUIRE) &&
+	    scheduler_cpu_current() != NULL;
+}
+
 void
 thread_yield(void)
 {
