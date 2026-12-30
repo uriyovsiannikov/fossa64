@@ -113,17 +113,26 @@ opt in with `silliconfs_device.writeback`. Without the additional 64-slot
 buffer (about 260 KiB per mount), writes remain synchronous. The disk
 format is unchanged.
 
-Writes of up to 16 KiB can share a commit across files. Reads consult the
-current operation, then the pending group, then the normal block cache.
-Only a successful operation or its reported short prefix joins the group.
-An error before the merge discards only the current operation.
+Creates, mkdir, unlink, rmdir and writes of up to 16 KiB can share a
+commit across files and directories. Reads consult the current operation,
+then the pending group, then the normal block cache. Only successful
+operations or reported short prefixes join the group. A rejected name
+or duplicate entry leaves earlier changes intact. Newly allocated blocks
+are initialized in the overlay because an uncommitted removal may have
+freed storage that the last durable filesystem image still references.
 
-The mount commits after 16 nonempty writes, at 48 distinct images, or
-before adding an operation that might exceed the 64 slots. Larger writes,
-namespace changes, truncate, range operations, trim and defragmentation
-drain the group first. A read that updates atime also forces a commit.
-The final vnode release of a buffered writer drains the group. Unmount
-requires all writer references to be released.
+The mount commits after 16 operations that stage changes, at 48 distinct
+images, or before adding an operation that might exceed the 64 slots.
+Larger writes, rename, hard links, symlinks, truncate, range operations,
+trim and defragmentation drain the group first. A read that updates atime
+also forces a commit. Large orphan reaps retain their checkpoint protocol.
+
+The final vnode release of a buffered writer drains the group. Closing an
+empty newly created file can leave its directory entry pending. Sync the
+parent directory to persist a creation or removal before the next drain.
+Unmount waits for references to be released and drains pending updates.
+If that drain fails, the first unmount reports the failure and a subsequent
+attempt can detach the disabled mount for recovery.
 
 The kernel schedules a cooperative writeback thread on the boot processor
 once per second of scheduler ticks. It checks mounted filesystems on
