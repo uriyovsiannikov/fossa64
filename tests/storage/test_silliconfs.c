@@ -526,9 +526,9 @@ test_journal(void)
 		bool old = false, updated = false, committed = false;
 		for (unsigned int i = 0; i < snapshot_count; i++) {
 			memcpy(disk, snapshots[i], sizeof(disk));
-			committed |= disk[4][0] != 0;
+			committed |= disk[clean[0][64] - 65][0] != 0;
 			root = mount_image();
-			assert(!disk[4][0]);
+			assert(!disk[clean[0][64] - 65][0]);
 			a = b = NULL;
 			int found = ops->lookup(root, "a", 1, &a);
 			assert(found == 0 || found == -ENOENT);
@@ -603,7 +603,7 @@ test_move_crash(void)
 	bool committed = false;
 	for (unsigned i = 0; i < snapshot_count; i++) {
 		memcpy(disk, snapshots[i], sizeof(disk));
-		committed |= disk[4][0] != 0;
+		committed |= disk[clean[0][64] - 65][0] != 0;
 		root = mount_image();
 		struct vnode *marker = NULL, *up = NULL;
 		child = NULL;
@@ -895,6 +895,15 @@ test_links(void)
 int
 main(int argc, char **argv)
 {
+	if (argc == 2 && !strcmp(argv[1], "--checksums")) {
+		assert(fread(clean, BS, BLOCKS, stdin) == BLOCKS);
+		assert(clean[0][16] == 1);
+		test_journal();
+		test_move_crash();
+		test_extent_tree();
+		test_links();
+		return 0;
+	}
 	if (argc == 2 && !strcmp(argv[1], "--journal")) {
 		assert(fread(clean, BS, BLOCKS, stdin) == BLOCKS);
 		test_journal();
