@@ -43,7 +43,7 @@ register_lock(struct witness_lock *lock, const char *kind)
 {
 	if (count == LIMIT) {
 		if (!exhausted)
-			klog("WITNESS: graph full, new locks will be untracked\\n");
+			klog("WITNESS: graph full, new locks will be untracked\n");
 		exhausted = true;
 		return;
 	}
@@ -79,19 +79,29 @@ learn(unsigned from, unsigned to)
 	}
 }
 
-static void
-report(unsigned held, unsigned wanted)
+static char *
+append(char *out, const char *text)
 {
+	while (*text)
+		*out++ = *text++;
+	return out;
+}
+
+static void
+report(unsigned held, unsigned wanted, uint64_t flags)
+{
+	// At most eleven names of 31 bytes plus separators and the prefix.
+	char message[512];
 	__atomic_add_fetch(&reversals, 1, __ATOMIC_RELAXED);
-	klog("WITNESS: lock order reversal, rejected ");
-	klog(nodes[held].name);
-	klog(" -> ");
-	klog(nodes[wanted].name);
-	klog(", learned path ");
+	char *out = append(message, "WITNESS: lock order reversal, rejected ");
+	out = append(out, nodes[held].name);
+	out = append(out, " -> ");
+	out = append(out, nodes[wanted].name);
+	out = append(out, ", learned path ");
 	unsigned at = wanted;
 	for (unsigned depth = 0; at != held && depth < 8; depth++) {
-		klog(nodes[at].name);
-		klog(" -> ");
+		out = append(out, nodes[at].name);
+		out = append(out, " -> ");
 		for (unsigned i = 0; i < count; i++) {
 			if (contains(nodes[at].edges, i) &&
 			    (i == held || contains(nodes[i].reachable, held))) {
@@ -101,9 +111,12 @@ report(unsigned held, unsigned wanted)
 		}
 	}
 	if (at != held)
-		klog("... -> ");
-	klog(nodes[held].name);
-	klog("\\n");
+		out = append(out, "... -> ");
+	out = append(out, nodes[held].name);
+	*out++ = '\n';
+	*out = 0;
+	spinlock_unlock_irqrestore(&graph, flags);
+	klog(message);
 }
 
 bool
@@ -126,8 +139,7 @@ witness_enter(struct thread *self, struct witness_lock *lock,
 			uint64_t conflict = self->witness_held[w] & nodes[to].reachable[w];
 			if (conflict) {
 				unsigned held = w * 64 + __builtin_ctzll(conflict);
-				report(held, to);
-				spinlock_unlock_irqrestore(&graph, flags);
+				report(held, to, flags);
 				return false;
 			}
 		}
