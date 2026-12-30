@@ -184,7 +184,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert protected[16] == 1
     root = struct.unpack_from("<I", protected, 64)[0]
     for offset in [BS + 200, 2 * BS + 1, 3 * BS + 4, 4 * BS + 4095,
-                   root * BS + 100]:
+                   6 * BS + 4095, root * BS + 100]:
         damaged = bytearray(protected)
         damaged[offset] ^= 1
         image.write_bytes(damaged)

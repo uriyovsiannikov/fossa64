@@ -118,6 +118,18 @@ check_image(struct silliconfs_device device, bool repair)
 	if (replay)
 		puts("Committed journal transaction awaiting replay");
 	sfs_cache_init(&fs);
+	// Also scrub pages that currently describe only data or free space.
+	// Mount checks pages on demand as it visits live metadata.
+	if (fs.super.checksum_start) {
+		uint8_t page[BS];
+		for (uint32_t i = fs.super.checksum_start; i < fs.super.journal_start; i++) {
+			if (sfs_read_raw(&fs, i, page) ||
+			    get_le32(page + BS - 4) != sfs_crc32(page, BS - 4)) {
+				fprintf(stderr, "Invalid metadata checksum page %u\n", i);
+				goto out;
+			}
+		}
+	}
 	int error = sfs_validate_filesystem(&fs, &result);
 	if (error != 0) {
 		fprintf(stderr, "Validation failed at %s %u (error %d)\n",
