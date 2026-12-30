@@ -40,6 +40,7 @@ enum os_syscall_number {
 // FSTATAT and FACCESSAT both accept AT_SYMLINK_NOFOLLOW.
 #define OS_AT_FDCWD (-100)
 #define OS_AT_SYMLINK_NOFOLLOW 0x100U
+#define OS_AT_SYMLINK_FOLLOW 0x400U
 #define OS_AT_EACCESS 0x200U
 #define OS_WAIT_NOHANG 1U
 #define OS_SOCKET_KIND_UNIX 1U
