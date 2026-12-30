@@ -62,17 +62,25 @@ scheduler_cpu_current(void)
 static uint64_t
 interrupt_state_disable(void)
 {
+#ifdef KERNEL_SPINLOCK_HOST_TEST
+	return SPINLOCK_IRQ_ENABLED;
+#else
 	uint64_t flags;
 
 	__asm__ volatile ("pushfq; popq %0; cli" : "=r" (flags) : : "memory");
 	return flags;
+#endif
 }
 
 static void
 interrupt_state_restore(uint64_t flags)
 {
+#ifdef KERNEL_SPINLOCK_HOST_TEST
+	(void)flags;
+#else
 	if ((flags & (1ULL << 9)) != 0)
 		__asm__ volatile ("sti" : : : "memory");
+#endif
 }
 
 static void

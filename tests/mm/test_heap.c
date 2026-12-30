@@ -25,25 +25,30 @@ static struct address_space kernel;
 static _Thread_local struct smp_cpu cpu;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
-static bool can_yield;
-static unsigned yields;
-static void *pinned;
+static struct smp_cpu ap;
+static unsigned kicks;
 
-bool scheduler_can_yield(void) { return can_yield; }
 uint64_t pmm_usable_pages(void) { return PAGES; }
+size_t smp_online_count(void) { return 2; }
+size_t smp_discovered_count(void) { return 2; }
+struct smp_cpu *smp_cpu_at(size_t id) { return id ? &ap : &cpu; }
+bool smp_kick_cpu(size_t id) { assert(id == 1); kicks++; return true; }
+bool smp_kick_bsp(void) { assert(false); return false; }
+static _Thread_local bool secondary;
 
-void
-thread_yield(void)
+bool
+smp_run_on_all_cpus(smp_work_function fn, void *arg)
 {
-	assert(can_yield && pinned && !yields);
-	yields++;
-	assert(free(pinned, M_PIPE));
-	pinned = NULL;
+	fn(arg);
+	secondary = true;
+	fn(arg);
+	secondary = false;
+	return true;
 }
 
 void klog(const char *s) { fputs(s, stderr); }
 _Noreturn void kernel_halt(void) { abort(); }
-struct smp_cpu *smp_current_cpu(void) { return &cpu; }
+struct smp_cpu *smp_current_cpu(void) { return secondary ? &ap : &cpu; }
 struct address_space *vmm_kernel_address_space(void) { return &kernel; }
 uint64_t vmm_heap_start(void) { return (uintptr_t)arena; }
 uint64_t vmm_heap_end(void) { return (uintptr_t)arena + PAGES * P; }
@@ -250,7 +255,6 @@ typed(void)
 	assert(!malloc(8, M_TEMP, M_NOWAIT | M_WAITOK));
 	assert(!malloc(8, M_TEMP, M_ZERO));
 	assert(!malloc(8, M_TYPE_COUNT, M_NOWAIT));
-	can_yield = true;
 	assert(!malloc(SIZE_MAX, M_TEMP, M_WAITOK));
 	assert(!malloc(0, M_TEMP, M_WAITOK));
 	for (size_t size = 64; size <= 2048; size *= 32) {
@@ -273,14 +277,84 @@ typed(void)
 		assert(free(p, M_PIPE));
 	}
 	kheap_trim();
-	budget = 1;
-	pinned = malloc(3000, M_PIPE, M_NOWAIT);
-	assert(pinned && !malloc(3000, M_SOCKET, M_NOWAIT) && !yields);
-	void *p = malloc(3000, M_SOCKET, M_WAITOK | M_ZERO);
-	assert(p && yields == 1 && !pinned && free(p, M_SOCKET));
-	assert(kheap_trim() == 1 && !pages);
+}
+
+static struct sleep_channel event;
+static unsigned started, resumed;
+
+static void
+sleeper(void *arg)
+{
+	assert(thread_can_sleep());
+	uint64_t before = thread_sleep_snapshot(&event);
+	if (!started) {
+		assert(!thread_wakeup(&event));
+		assert(thread_sleep(&event, before));
+	}
+	started++;
+	assert(thread_sleep(&event, thread_sleep_snapshot(&event)));
+	assert(++resumed == (uintptr_t)arg);
+}
+
+static bool allocated;
+static void
+waiter(void *arg)
+{
+	(void)arg;
+	assert(!malloc(SIZE_MAX, M_TEMP, M_WAITOK));
+	assert(!malloc(0, M_TEMP, M_WAITOK));
+	assert(!malloc(2 * P, M_SOCKET, M_NOWAIT));
+	unsigned char *p = malloc(2 * P, M_SOCKET, M_WAITOK | M_ZERO);
+	assert(p);
+	for (unsigned i = 0; i < 2 * P; i++)
+		assert(!p[i]);
+	assert(free(p, M_SOCKET));
+	allocated = true;
+}
+
+static void
+scheduling(void)
+{
+	cpu.bsp = true;
+	cpu.state = ap.state = SMP_CPU_ONLINE;
+	ap.logical_id = 1;
+	assert(scheduler_init() && scheduler_start_secondary_cpus());
+	assert(!thread_can_sleep() && !thread_sleep(&event, 0));
+	for (uintptr_t i = 1; i <= 3; i++)
+		assert(thread_create_on_cpu(0, sleeper, (void *)i));
+	thread_yield();
+	assert(started == 3 && !resumed && !scheduler_has_work());
+	assert(thread_wakeup_one(&event) == 1);
+	thread_yield();
+	assert(resumed == 1 && thread_wakeup(&event) == 2);
+	thread_yield();
+	thread_yield();
+	assert(resumed == 3 && !scheduler_has_work());
+	assert(thread_create_on_cpu(1, sleeper, (void *)4) && kicks == 1);
+	secondary = true;
+	scheduler_idle();
+	assert(!scheduler_has_work() && started == 4);
+	secondary = false;
+	assert(thread_wakeup(&event) == 1 && kicks == 2);
+	secondary = true;
+	scheduler_idle();
+	scheduler_idle();
+	assert(resumed == 4 && !scheduler_has_work());
+	secondary = false;
+	kheap_trim();
+	assert(!pages && thread_create_on_cpu(0, waiter, NULL));
+	void *pin = malloc(2 * P, M_PIPE, M_NOWAIT);
+	assert(pin);
+	budget = pages;
+	thread_yield();
+	assert(!allocated && free(pin, M_PIPE));
+	thread_yield();
+	assert(allocated);
+	thread_yield();
 	budget = PAGES;
-	can_yield = false;
+	kheap_trim();
+	assert(!pages);
+	puts("scheduler: early wake, FIFO, broadcast, remote dispatch and M_WAITOK passed");
 }
 
 static void
@@ -379,6 +453,7 @@ main(int argc, char **argv)
 		pool_overflow();
 		statistics();
 		parallel();
+		scheduling();
 	}
 	return 0;
 }
