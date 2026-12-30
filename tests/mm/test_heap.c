@@ -161,7 +161,7 @@ basic(void)
 			assert(kheap_free(p) && !kheap_free(p));
 		}
 	}
-	assert(pages <= 4);
+	assert(pages <= 4 + 16); // Arena reserve and at most one spare per class.
 	unsigned held = pages;
 	assert(kheap_trim() == held && !pages);
 	assert(!kheap_trim());

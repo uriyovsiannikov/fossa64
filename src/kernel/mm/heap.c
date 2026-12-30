@@ -2,6 +2,7 @@
 #include <stddef.h>
 
 #include "kernel/heap.h"
+#include "heap_pool.h"
 #include "kernel/pmm.h"
 #include "kernel/log.h"
 #include "kernel/spinlock.h"
@@ -26,6 +27,7 @@ static struct heap_block *bins[64];
 static uint64_t nonempty;
 static uint64_t heap_start;
 static uint64_t heap_end;
+static uintptr_t arena_limit;
 static bool initialized;
 static struct spinlock heap_lock = SPINLOCK_INITIALIZER;
 
@@ -124,8 +126,8 @@ find_free(uint64_t needed)
 }
 
 // Do not return a frame until the VMM has invalidated all CPU mappings.
-static bool
-release_page(uintptr_t address)
+bool
+heap_release_page(uintptr_t address)
 {
 	uint64_t physical;
 	if (!vmm_unmap_page(vmm_kernel_address_space(), address, &physical))
@@ -153,7 +155,7 @@ trim_locked(size_t keep)
 	uint64_t remaining = tail->size;
 	remove_free(tail);
 	size_t count = 0;
-	while (bytes && release_page(heap_end - PAGE_SIZE)) {
+	while (bytes && heap_release_page(heap_end - PAGE_SIZE)) {
 		heap_end -= PAGE_SIZE;
 		remaining -= PAGE_SIZE;
 		bytes -= PAGE_SIZE;
@@ -172,7 +174,7 @@ kheap_trim(void)
 	uint64_t flags = spinlock_lock_irqsave(&heap_lock);
 	size_t count = trim_locked(0);
 	spinlock_unlock_irqrestore(&heap_lock, flags);
-	return count;
+	return count + heap_pool_trim();
 }
 
 static bool
@@ -188,8 +190,8 @@ grow_heap(uint64_t minimum)
 	// vmm_map_page serializes shared kernel page table updates and performs a
 	// synchronous shootdown on every other online CPU
 	if (minimum > UINT64_MAX - (PAGE_SIZE - 1) || growth < minimum ||
-	    heap_end > vmm_heap_end() ||
-	    growth > vmm_heap_end() - heap_end ||
+	    heap_end > arena_limit ||
+	    growth > arena_limit - heap_end ||
 	    (old_end != heap_start && previous == NULL))
 		return false;
 	while (mapped < growth) {
@@ -231,10 +233,12 @@ static bool
 kheap_init_locked(void)
 {
 	if (initialized || vmm_kernel_address_space() == NULL ||
-	    vmm_heap_start() >= vmm_heap_end())
+	    vmm_heap_start() >= vmm_heap_end() ||
+	    ((vmm_heap_start() | vmm_heap_end()) & (PAGE_SIZE - 1)))
 		return false;
 	heap_start = vmm_heap_start();
 	heap_end = heap_start;
+	arena_limit = heap_pool_init(heap_start, vmm_heap_end());
 	initialized = true;
 	return true;
 }
@@ -286,6 +290,13 @@ kheap_alloc_locked(size_t size)
 void *
 kheap_alloc(size_t size)
 {
+	if (!initialized || !size)
+		return NULL;
+	if (size <= HEAP_POOL_MAX) {
+		void *slot = heap_pool_alloc(size);
+		if (slot)
+			return slot;
+	}
 	uint64_t flags = spinlock_lock_irqsave(&heap_lock);
 	void *result = kheap_alloc_locked(size);
 
@@ -335,6 +346,11 @@ kheap_free_locked(void *allocation)
 bool
 kheap_free(void *allocation)
 {
+	uintptr_t ptr = (uintptr_t)allocation;
+	if (!initialized || !ptr || ptr >= vmm_heap_end() || (ptr & 15))
+		return false;
+	if (ptr >= arena_limit)
+		return heap_pool_free(ptr);
 	uint64_t flags = spinlock_lock_irqsave(&heap_lock);
 	bool result = kheap_free_locked(allocation);
 

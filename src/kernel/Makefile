@@ -112,7 +112,10 @@ $(BUILD_DIR)/shm.o: src/kernel/mm/shm.c src/include/kernel/shm.h \
 		src/include/kernel/log.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/heap.o: src/kernel/mm/heap.c src/include/kernel/heap.h \
+$(BUILD_DIR)/heap_pool.o: src/kernel/mm/heap_pool.c src/kernel/mm/heap_pool.h src/include/kernel/smp.h | $(BUILD_DIR)
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/heap.o: src/kernel/mm/heap.c src/kernel/mm/heap_pool.h src/include/kernel/heap.h \
 		src/include/kernel/vmm.h src/include/kernel/pmm.h \
 		src/include/kernel/spinlock.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
@@ -630,7 +633,7 @@ $(BUILD_DIR)/reset.o: src/kernel/arch/x86_64/cpu/reset.c \
 
 KERNEL_OBJECTS := $(BUILD_DIR)/main.o $(BUILD_DIR)/boot.o $(BUILD_DIR)/boot_entropy.o $(BUILD_DIR)/entropy.o $(BUILD_DIR)/random.o $(BUILD_DIR)/rdseed.o $(BUILD_DIR)/pmm.o \
 	$(BUILD_DIR)/virtio_rng.o \
-	$(BUILD_DIR)/vmm.o $(BUILD_DIR)/text_pages.o $(BUILD_DIR)/shm.o $(BUILD_DIR)/heap.o $(BUILD_DIR)/log.o \
+	$(BUILD_DIR)/vmm.o $(BUILD_DIR)/text_pages.o $(BUILD_DIR)/shm.o $(BUILD_DIR)/heap.o $(BUILD_DIR)/heap_pool.o $(BUILD_DIR)/log.o \
 	$(BUILD_DIR)/gdt.o $(BUILD_DIR)/smp.o $(BUILD_DIR)/smp_topology.o \
 	$(BUILD_DIR)/smp_asm.o \
 	$(BUILD_DIR)/fpu.o $(BUILD_DIR)/lapic.o $(BUILD_DIR)/acpi.o \
