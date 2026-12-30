@@ -96,6 +96,34 @@ journal_create(struct vnode *vnode, const char *name, size_t length,
 }
 
 static int
+journal_readlink(struct vnode *vnode, char *target)
+{
+	struct sfs_node *node = sfs_node_from_vnode(vnode);
+	struct silliconfs *fs = node->filesystem;
+	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
+	struct sfs_inode inode;
+	int error = fs->device.write_block ?
+	    sfs_read_inode(fs, node->inode_number, &inode) : -EIO;
+	if (!error)
+		error = sfs_read_target(fs, &inode, target);
+	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+	return error;
+}
+
+static int
+journal_symlink(struct vnode *dir, const char *name, size_t length,
+    const char *target, uint32_t uid, uint32_t gid)
+{
+	struct silliconfs *fs = sfs_node_from_vnode(dir)->filesystem;
+	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
+	int error = fs->device.write_block ?
+	    sfs_symlink(dir, name, length, target, uid, gid) : -EIO;
+	error = finish_directory(dir, error);
+	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+	return error;
+}
+
+static int
 journal_link(struct vnode *directory, const char *name, size_t length,
     struct vnode *source)
 {
@@ -240,6 +268,8 @@ static const struct vnode_operations journal_operations = {
     .lookup = journal_lookup,
     .create = journal_create,
     .link = journal_link,
+    .symlink = journal_symlink,
+    .readlink = journal_readlink,
     .remove = journal_remove,
     .rename_file = journal_rename_file,
     .read = journal_read,

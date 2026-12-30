@@ -117,12 +117,12 @@ sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length
  if(error) return error;
  error=sfs_record_find(fs,&inode,old_name,old_length,&source);
  if(error) return error;
- if(source.type!=VNODE_REGULAR) return -EOPNOTSUPP;
+ if(source.type!=VNODE_REGULAR && source.type!=VNODE_SYMLINK) return -EOPNOTSUPP;
  error=sfs_record_find(fs,&inode,new_name,new_length,&target);
  if(error!=-ENOENT && error) return error;
  bool replacing=error==0;
  if(replacing && target.number==source.number) return 0;
- if(replacing && target.type!=VNODE_REGULAR) return -EISDIR;
+ if(replacing && target.type!=VNODE_REGULAR && target.type!=VNODE_SYMLINK) return -EISDIR;
  if(!replacing && align4_u16(SFS_DIR_HEADER+new_length)>source.length)
   return -EOPNOTSUPP;
  error=sfs_read_block(fs,source.physical,old_source);
@@ -152,6 +152,7 @@ sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length
  if(error) return error;
  if(target.physical==source.physical) {
   put_le32(new_source+target.offset,source.number);
+  new_source[target.offset+7]=source.type;
   memset(new_source+source.offset,0,source.length);
   put_le16(new_source+source.offset+4,source.length);
   error=sfs_write_block(fs,source.physical,new_source);
@@ -161,6 +162,7 @@ sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length
   if(error) return error;
   memcpy(new_target,old_target,sizeof(new_target));
   put_le32(new_target+target.offset,source.number);
+  new_target[target.offset+7]=source.type;
   memset(new_source+source.offset,0,source.length);
   put_le16(new_source+source.offset+4,source.length);
   error=sfs_write_block(fs,target.physical,new_target);
@@ -425,10 +427,10 @@ initialize_directory(struct silliconfs *filesystem, uint32_t number,
 	return sfs_write_block(filesystem, physical, block);
 }
 
-int
-sfs_create(struct vnode *directory_node, const char *name, size_t name_length,
+static int
+create_entry(struct vnode *directory_node, const char *name, size_t name_length,
 	enum vnode_type type, uint32_t mode, uint32_t uid, uint32_t gid,
-	struct vnode **result)
+	struct vnode **result, const char *target)
 {
 	struct sfs_node *parent_node = sfs_node_from_vnode(directory_node);
 	struct silliconfs *filesystem = parent_node->filesystem;
@@ -446,7 +448,7 @@ sfs_create(struct vnode *directory_node, const char *name, size_t name_length,
 		return -ENOENT;
 	if (name == NULL || name_length == 0 || name_length > VFS_NAME_MAX ||
 	    result == NULL || (type != VNODE_REGULAR && type != VNODE_DIRECTORY &&
-	    type != VNODE_SOCKET) ||
+	    type != VNODE_SOCKET && !(type == VNODE_SYMLINK && target)) ||
 	    sfs_name_is((const uint8_t *)name, (uint8_t)name_length, ".") ||
 	    sfs_name_is((const uint8_t *)name, (uint8_t)name_length, ".."))
 		return -EINVAL;
@@ -476,6 +478,20 @@ sfs_create(struct vnode *directory_node, const char *name, size_t name_length,
 			.uid = uid,
 			.gid = gid
 		};
+		if (target) {
+			uint8_t block[SILLICONFS_BLOCK_SIZE] = { 0 };
+			child.size = strlen(target);
+			if (!child.size || child.size >= VFS_PATH_MAX) {
+				error = child.size ? -ENAMETOOLONG : -ENOENT;
+				goto rollback;
+			}
+			memcpy(block, target, child.size);
+			error = sfs_allocate_block(filesystem, &child.direct[0]);
+			if (!error)
+				error = sfs_write_block(filesystem, child.direct[0], block);
+			if (error)
+				goto rollback;
+		}
 		sfs_touch(filesystem, &child, true);
 		error = sfs_write_inode(filesystem, child_number, &child);
 	}
@@ -627,5 +643,23 @@ sfs_link(struct vnode *directory, const char *name, size_t length,
 		parent->dir_generation++;
 		sfs_sync_vnode(target, &inode);
 	}
+	return error;
+}
+
+int
+sfs_create(struct vnode *dir, const char *name, size_t length, enum vnode_type type,
+	uint32_t mode, uint32_t uid, uint32_t gid, struct vnode **result)
+{
+	return create_entry(dir, name, length, type, mode, uid, gid, result, NULL);
+}
+
+int
+sfs_symlink(struct vnode *dir, const char *name, size_t length,
+	const char *target, uint32_t uid, uint32_t gid)
+{
+	struct vnode *child = NULL;
+	int error = create_entry(dir, name, length, VNODE_SYMLINK, 0777, uid, gid,
+	    &child, target);
+	vnode_put(child);
 	return error;
 }
