@@ -12,6 +12,8 @@
 // NVM Express PCIe transport, one outstanding command per controller
 #define MAX_CONTROLLERS 4U
 #define PAGE 4096U
+#define DATA_PAGES 8U
+_Static_assert((DATA_PAGES - 1) * sizeof(uint64_t) <= PAGE, "one PRP list");
 #define DEPTH 16U
 #define NSID 1U
 #define CAP 0x00
@@ -53,6 +55,8 @@ struct controller {
 	struct spinlock lock;
 	struct block_device disk;
 	uint8_t *page;
+	uint64_t data_address;
+	uint32_t max_pages;
 	uint16_t cid;
 	bool failed, deallocate;
 };
@@ -142,6 +146,11 @@ identify(struct controller *c)
 	struct block_device *disk = &c->disk;
 	if (submit(c, 0, (struct command){ .op = 6, .cdw10 = 1 }, true))
 		return false;
+	// CAP.MPSMIN is zero on supported controllers. MDTS zero leaves
+	// the transfer size unrestricted. Bound the shift before using it.
+	uint8_t mdts = c->page[77];
+	if (mdts && mdts < 32 && (1U << mdts) < c->max_pages)
+		c->max_pages = 1U << mdts;
 	// Identify Controller, ONCS bit 2 advertises Dataset Management.
 	c->deallocate = (c->page[520] & 4U) != 0;
 	identify_text(disk->ident, c->page + 4, 20);
@@ -197,7 +206,7 @@ transfer(struct block_device *disk, uint64_t lba, uint32_t count,
     uint8_t *dst, const uint8_t *src)
 {
 	struct controller *c = disk->context;
-	uint32_t limit = PAGE / disk->logical_sector_size;
+	uint32_t limit = c->max_pages * PAGE / disk->logical_sector_size;
 	while (count) {
 		uint32_t n = count < limit ? count : limit;
 		size_t bytes = n * disk->logical_sector_size;
@@ -208,8 +217,13 @@ transfer(struct block_device *disk, uint64_t lba, uint32_t count,
 		}
 		if (src)
 			memcpy(c->page, src, bytes);
+		// PRP2 names the second page directly for two-page transfers.
+		// Longer transfers use the immutable list after the data area.
+		uint64_t prp2 = 0;
+		if (bytes > PAGE)
+			prp2 = c->data_address + (bytes <= 2 * PAGE ? PAGE : DATA_PAGES * PAGE);
 		int error = submit(c, 1, (struct command){
-		    .op = src ? 1U : 2U, .nsid = NSID, .cdw10 = (uint32_t)lba,
+		    .op = src ? 1U : 2U, .prp2 = prp2, .nsid = NSID, .cdw10 = (uint32_t)lba,
 		    .cdw11 = lba >> 32, .cdw12 = n - 1 }, true);
 		if (!error && dst)
 			memcpy(dst, c->page, bytes);
@@ -311,11 +325,22 @@ nvme_discover(const struct pci_device_info *pci)
 		goto unmap;
 	if (!dma_alloc(4 * PAGE, PAGE, 64, &c->rings) ||
 	    !dma_buffer_query(c->rings, &rings) ||
-	    !dma_alloc(PAGE, PAGE, 64, &c->data) ||
+	    (!dma_alloc((DATA_PAGES + 1) * PAGE, PAGE, 64, &c->data) &&
+	    !dma_alloc(PAGE, PAGE, 64, &c->data)) ||
 	    !dma_buffer_query(c->data, &data) || !dma_descriptor_ring_pin(c->rings))
 		goto unmap;
 	pinned = true;
 	c->page = data.cpu_virtual_address;
+	c->data_address = data.device_address;
+	c->max_pages = 1;
+	if (data.page_count == DATA_PAGES + 1) {
+		// The allocator provides one contiguous, page-aligned mapping.
+		// The PRP list shares ownership and timeout handling with the data.
+		uint64_t *list = (uint64_t *)(c->page + DATA_PAGES * PAGE);
+		for (unsigned i = 1; i < DATA_PAGES; i++)
+			list[i - 1] = data.device_address + i * PAGE;
+		c->max_pages = DATA_PAGES;
+	}
 	c->regs[CC / 4] = 0;
 	if (!ready(c, false, timeout) || !set_command(pci, pci->command | 6U))
 		goto unmap;
