@@ -207,7 +207,7 @@ sfs_release_inode_storage(struct silliconfs *fs, uint32_t number)
 	if (error != 0)
 		return error;
 	bool replay = inode.flags == SFS_REAPING;
-	if (!replay) {
+	if (!replay && !fs->journal) {
 		// Commit removal before allowing recovery to ignore cleared bits.
 		error = sfs_barrier(fs);
 		if (error != 0)
@@ -226,15 +226,15 @@ sfs_release_inode_storage(struct silliconfs *fs, uint32_t number)
 		error = release_tree(fs, inode.indirect, 1, replay);
 	if (!error)
 		error = release_tree(fs, inode.double_indirect, 2, replay);
-	if (!error)
+	if (!error && !fs->journal)
 		error = sfs_barrier(fs);
 	if (!error)
 		error = bitmap_set(fs, true, number - 1, false);
-	if (!error)
+	if (!error && !fs->journal)
 		error = sfs_barrier(fs);
 	if (!error)
 		error = sfs_write_inode(fs, number, &empty);
-	if (error != 0) {
+	if (error != 0 && !fs->journal) {
 		// Replaying needs the old table contents. Prevent reuse until remount.
 		fs->device.write_block = NULL;
 		klog("SilliconFS: reclamation interrupted, writes disabled until remount\n");

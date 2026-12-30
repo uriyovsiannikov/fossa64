@@ -70,6 +70,8 @@ commit_shrink(struct sfs_node *node, const struct sfs_inode *inode,
 	}
 	if (error == 0)
 		error = sfs_write_inode(fs, node->inode_number, inode);
+	if (fs->journal)
+		return error;
 	if (error != 0) {
 		while (written != 0) {
 			struct cut *cut = &cuts[--written];
@@ -129,6 +131,8 @@ shrink(struct sfs_node *node, struct sfs_inode inode, struct cut *cuts,
 		if (error != 0)
 			return error;
 	}
+	if (fs->journal)
+		sfs_sync_vnode(node, &inode);
 	return 0;
 }
 

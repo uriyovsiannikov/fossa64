@@ -91,7 +91,7 @@ mark_orphan(struct silliconfs *fs, uint32_t number, struct sfs_inode *inode)
 {
 	inode->flags = SFS_ORPHAN;
 	int error = sfs_write_inode(fs, number, inode);
-	return error != 0 ? error : sfs_barrier(fs);
+	return error != 0 || fs->journal ? error : sfs_barrier(fs);
 }
 
 int
