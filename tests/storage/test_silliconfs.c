@@ -766,6 +766,44 @@ test_directory_reuse(void)
 }
 
 static void
+test_directory_batch(void)
+{
+	memcpy(disk, clean, sizeof(disk));
+	device.writeback = true;
+	struct vnode *root = mount_image(), *child;
+	const struct vnode_operations *ops = root->operations;
+	char name[] = "a";
+	flushes_left = 4;
+	for (unsigned i = 0; i < 16; i++) {
+		name[0] = 'a' + i;
+		vnode_put(create(root, name));
+		assert(flushes_left == (i == 15 ? 0 : 4));
+	}
+	flushes_left = 4;
+	for (unsigned i = 0; i < 16; i++) {
+		name[0] = 'a' + i;
+		assert(!ops->remove(root, name, 1, false));
+		assert(flushes_left == (i == 15 ? 0 : 4));
+	}
+	flushes_left = 4;
+	vnode_put(create(root, "keep"));
+	assert(flushes_left == 4 && !ops->can_unmount(root) && !flushes_left);
+	flushes_left = -1;
+	assert(!ops->remove(root, "keep", 4, false));
+	fail_flush = true;
+	assert(ops->can_unmount(root) == -EIO);
+	fail_flush = false;
+	assert(ops->sync(root) == -EIO && !ops->can_unmount(root));
+	vnode_put(root);
+	root = mount_image();
+	assert(!ops->lookup(root, "keep", 4, &child));
+	vnode_put(child);
+	assert(ops->lookup(root, "a", 1, &child) == -ENOENT);
+	vnode_put(root);
+	device.writeback = false;
+}
+
+static void
 test_writeback_limits(void)
 {
 	static unsigned char large[5 * BS];
@@ -1460,6 +1498,7 @@ main(int argc, char **argv)
 		test_readahead_boundaries();
 		test_writeback();
 		test_directory_reuse();
+		test_directory_batch();
 		test_writeback_limits();
 		test_move_crash();
 		test_extent_tree();
@@ -1476,6 +1515,7 @@ main(int argc, char **argv)
 		test_readahead_boundaries();
 		test_writeback();
 		test_directory_reuse();
+		test_directory_batch();
 		test_writeback_limits();
 		test_journal_errors();
 		test_extent();
