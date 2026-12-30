@@ -27,7 +27,7 @@ struct thread {
 	unsigned remaining;
 	bool reschedule;
 	uint64_t queued_at;
-	bool queued;
+	bool queued, unbound;
 	uint8_t running; // Released by context_switch after leaving this stack.
 	struct thread *prev, *next;
 	struct thread *dead_next;

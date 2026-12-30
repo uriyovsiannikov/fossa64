@@ -44,6 +44,9 @@ bool thread_create_prio(size_t logical_id, thread_entry entry, void *argument,
 	enum thread_priority priority);
 bool thread_create_on_cpu(size_t logical_id, thread_entry entry,
 	void *argument);
+// Kernel-only worker. Guard CPU-local state with thread_preempt_disable().
+bool thread_create_unbound(thread_entry entry, void *argument,
+	enum thread_priority priority);
 // Workers are time sliced. Voluntary yield gives another ready thread a turn.
 #define THREAD_QUANTUM_TICKS 2U
 // Kernel-mode local timer tail only, with IRQs masked and EOI complete.

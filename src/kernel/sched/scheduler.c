@@ -228,7 +228,7 @@ thread_enqueue(struct scheduler_cpu *cpu, struct thread *thread)
 	else
 		q->head = thread;
 	q->tail = thread;
-	cpu->runnable++;
+	__atomic_store_n(&cpu->runnable, cpu->runnable + 1, __ATOMIC_RELAXED);
 }
 
 // All ready list mutations are serialized by the target CPU lock.
@@ -246,7 +246,7 @@ ready_remove(struct scheduler_cpu *cpu, struct thread *t)
 		q->tail = t->prev;
 	t->prev = t->next = NULL;
 	t->queued = false;
-	cpu->runnable--;
+	__atomic_store_n(&cpu->runnable, cpu->runnable - 1, __ATOMIC_RELAXED);
 }
 
 void
@@ -314,9 +314,20 @@ thread_create_on_cpu(size_t logical_id, thread_entry entry, void *argument)
 	return thread_create_prio(logical_id, entry, argument, THREAD_PRIO_NORMAL);
 }
 
-bool
-thread_create_prio(size_t logical_id, thread_entry entry, void *argument,
-    enum thread_priority priority)
+static struct scheduler_cpu *
+online_queue(size_t id)
+{
+	if (!smp_discovered_count())
+		return id == 0 ? fallback_cpu : NULL;
+	const struct smp_cpu *cpu = smp_cpu_at(id);
+	if (!cpu || __atomic_load_n(&cpu->state, __ATOMIC_ACQUIRE) != SMP_CPU_ONLINE)
+		return NULL;
+	return __atomic_load_n(&cpu->scheduler_context, __ATOMIC_ACQUIRE);
+}
+
+static bool
+create_worker(size_t logical_id, thread_entry entry, void *argument,
+    enum thread_priority priority, bool unbound)
 {
 	struct smp_cpu *current_cpu = smp_current_cpu();
 	struct scheduler_cpu *scheduler;
@@ -326,27 +337,13 @@ thread_create_prio(size_t logical_id, thread_entry entry, void *argument,
 	uint64_t *initial_stack;
 	uint64_t flags;
 	bool remote;
-	bool target_is_smp;
 
 	if (!__atomic_load_n(&initialized, __ATOMIC_ACQUIRE) || entry == NULL ||
 	    logical_id >= SMP_MAX_CPUS || (unsigned)priority >= THREAD_PRIO_COUNT)
 		return false;
-	if (logical_id == 0 && current_cpu != NULL && !current_cpu->bsp)
+	if (!unbound && logical_id == 0 && current_cpu != NULL && !current_cpu->bsp)
 		return false;
-	if (smp_discovered_count() == 0) {
-		if (logical_id != 0)
-			return false;
-		target_is_smp = false;
-		scheduler = fallback_cpu;
-	} else {
-		const struct smp_cpu *target = smp_cpu_at(logical_id);
-		if (target == NULL || __atomic_load_n(&target->state,
-		    __ATOMIC_ACQUIRE) != SMP_CPU_ONLINE)
-			return false;
-		target_is_smp = true;
-		scheduler = __atomic_load_n(&target->scheduler_context,
-		    __ATOMIC_ACQUIRE);
-	}
+	scheduler = online_queue(logical_id);
 	if (scheduler == NULL)
 		return false;
 	process = &kernel_processes[logical_id];
@@ -363,6 +360,7 @@ thread_create_prio(size_t logical_id, thread_entry entry, void *argument,
 	}
 	thread->base_priority = thread->priority = priority;
 	thread->owner = scheduler;
+	thread->unbound = unbound;
 	thread->entry = entry;
 	thread->argument = argument;
 	thread->dead_next = NULL;
@@ -381,14 +379,46 @@ thread_create_prio(size_t logical_id, thread_entry entry, void *argument,
 	flags = spinlock_lock_irqsave(&scheduler->lock);
 	thread_enqueue(scheduler, thread);
 	process->thread_count++;
+	remote = scheduler_cpu_current() != scheduler;
 	spinlock_unlock_irqrestore(&scheduler->lock, flags);
-	remote = current_cpu == NULL ? logical_id != 0 :
-	    current_cpu->logical_id != logical_id;
-	if (remote && target_is_smp && !smp_kick_cpu(logical_id)) {
+	if (remote && !(logical_id ? smp_kick_cpu(logical_id) : smp_kick_bsp())) {
 		klog("panic: failed to wake scheduled CPU\n");
 		kernel_halt();
 	}
 	return true;
+}
+
+bool
+thread_create_prio(size_t logical_id, thread_entry entry, void *argument,
+    enum thread_priority priority)
+{
+	return create_worker(logical_id, entry, argument, priority, false);
+}
+
+bool
+thread_create_unbound(thread_entry entry, void *argument,
+    enum thread_priority priority)
+{
+	if (!__atomic_load_n(&initialized, __ATOMIC_ACQUIRE))
+		return false;
+	// Count the running worker via the bootstrap thread queued in its
+	// place. Prefer an AP on ties to leave the BSP free for system work.
+	size_t count = smp_discovered_count();
+	size_t best = 0;
+	unsigned minimum = ~0U;
+	for (size_t n = count; n > 0; n--) {
+		struct scheduler_cpu *cpu = online_queue(n - 1);
+		if (!cpu)
+			continue;
+		unsigned load = __atomic_load_n(&cpu->runnable, __ATOMIC_RELAXED);
+		if (load < minimum) {
+			best = n - 1;
+			minimum = load;
+			if (!load)
+				break;
+		}
+	}
+	return create_worker(best, entry, argument, priority, true);
 }
 
 static void
