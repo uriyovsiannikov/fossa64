@@ -29,12 +29,12 @@ static _Thread_local uint64_t host_held[WITNESS_WORDS];
 static uint64_t cpu_held[SMP_MAX_CPUS][WITNESS_WORDS];
 #endif
 static struct spinlock graph = SPINLOCK_INITIALIZER;
-static bool enabled;
+bool witness_active;
 
 void
 witness_enable(void)
 {
-	__atomic_store_n(&enabled, true, __ATOMIC_RELEASE);
+	__atomic_store_n(&witness_active, true, __ATOMIC_RELEASE);
 }
 
 uint64_t
@@ -131,6 +131,10 @@ enter(struct lock_graph *g, uint64_t *held_set, unsigned *id,
     const char *kind, bool blocking)
 {
 	uint64_t flags = spinlock_lock_irqsave(&graph);
+	if (*id == UINT32_MAX && g == &spin_graph) {
+		spinlock_unlock_irqrestore(&graph, flags);
+		return true;
+	}
 	if (!*id && g->count == LIMIT) {
 		bool warn = !g->exhausted;
 		g->exhausted = true;
@@ -178,7 +182,7 @@ bool
 witness_enter(struct thread *self, struct witness_lock *lock,
     const char *kind, bool blocking)
 {
-	if (!__atomic_load_n(&enabled, __ATOMIC_ACQUIRE))
+	if (!witness_enabled())
 		return true;
 	return enter(&sleep_graph, self->witness_held, &lock->id,
 	    lock->name ? lock->name : kind, blocking);
@@ -187,7 +191,7 @@ witness_enter(struct thread *self, struct witness_lock *lock,
 void
 witness_leave(struct thread *self, const struct witness_lock *lock)
 {
-	if (__atomic_load_n(&enabled, __ATOMIC_ACQUIRE) && lock->id) {
+	if (witness_enabled() && lock->id) {
 		unsigned id = lock->id - 1;
 		self->witness_held[id / 64] &= ~BIT(id);
 	}

@@ -16,6 +16,9 @@ struct sync_waiter {
 static void
 park(struct sync_queue *q, uint64_t flags, struct sync_waiter *w)
 {
+	// A fresh private channel is built on each waiting stack. Its
+	// internal guard has no persistent instance identity.
+	w->ready.lock.witness_id = UINT32_MAX;
 	uint64_t seq = thread_sleep_snapshot(&w->ready);
 	if (q->last)
 		q->last->next = w;

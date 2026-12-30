@@ -4,6 +4,12 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#if defined(KERNEL_WITNESS_SPIN) && !defined(WITNESS_INTERNAL)
+#include "kernel/witness.h"
+#include "kernel/log.h"
+#define CHECK_SPIN_ORDER
+#endif
+
 struct spinlock {
 	uint32_t held;
 	unsigned witness_id;
@@ -47,17 +53,47 @@ spinlock_irq_restore(uint64_t flags)
 #endif
 }
 
-static inline uint64_t
-spinlock_lock_irqsave(struct spinlock *lock)
+// This still waits for a busy lock. False indicates a diagnostic
+// rejection, with IRQ state restored and no lock acquired.
+static inline bool
+spinlock_checked_irqsave(struct spinlock *lock, uint64_t *saved, const char *name)
 {
 	uint64_t flags = spinlock_irq_save();
+#ifdef CHECK_SPIN_ORDER
+	if (witness_enabled() && !witness_spin_enter(&lock->witness_id, name)) {
+		spinlock_irq_restore(flags);
+		return false;
+	}
+#else
+	(void)name;
+#endif
 	spinlock_raw_lock(lock);
+	*saved = flags;
+	return true;
+}
+
+static inline uint64_t
+spinlock_named_irqsave(struct spinlock *lock, const char *name)
+{
+	uint64_t flags;
+#ifdef CHECK_SPIN_ORDER
+	if (!spinlock_checked_irqsave(lock, &flags, name))
+		kernel_halt();
+#else
+	(void)spinlock_checked_irqsave(lock, &flags, name);
+#endif
 	return flags;
 }
+
+#define spinlock_lock_irqsave(lock) spinlock_named_irqsave((lock), #lock)
 
 static inline void
 spinlock_unlock_irqrestore(struct spinlock *lock, uint64_t flags)
 {
+#ifdef CHECK_SPIN_ORDER
+	if (witness_enabled())
+		witness_spin_leave(lock->witness_id);
+#endif
 	__atomic_store_n(&lock->held, 0, __ATOMIC_RELEASE);
 	spinlock_irq_restore(flags);
 }

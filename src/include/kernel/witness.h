@@ -15,6 +15,12 @@ struct witness_lock {
 struct thread;
 // Enable once at boot, before workers start.
 void witness_enable(void);
+extern bool witness_active;
+static inline bool
+witness_enabled(void)
+{
+	return __atomic_load_n(&witness_active, __ATOMIC_ACQUIRE);
+}
 uint64_t witness_reversals(void);
 // Internal hooks called only with local maskable interrupts disabled.
 bool witness_spin_enter(unsigned *id, const char *name);
