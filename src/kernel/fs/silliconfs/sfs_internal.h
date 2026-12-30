@@ -60,6 +60,7 @@ struct sfs_superblock {
 struct sfs_inode {
 	uint16_t mode;
 	uint16_t flags;
+	uint32_t extra_links; // zero denotes one name on existing v3 images
 	uint32_t uid;
 	uint32_t gid;
 	uint64_t size;

@@ -133,6 +133,7 @@ sfs_read_inode(struct silliconfs *filesystem, uint32_t number,
 	inode->flags = get_le16(record + 2);
 	inode->uid = get_le32(record + 4);
 	inode->gid = get_le32(record + 8);
+	inode->extra_links = get_le32(record + 12);
 	inode->size = get_le64(record + 16);
 	inode->atime = get_le64(record + 80);
 	inode->mtime = get_le64(record + 88);
@@ -142,7 +143,9 @@ sfs_read_inode(struct silliconfs *filesystem, uint32_t number,
 		inode->direct[i] = get_le32(record + 24 + i * 4);
 	inode->indirect = get_le32(record + 72);
 	inode->double_indirect = get_le32(record + 76);
-	if (get_le32(record + 12) != 0 || !sfs_zero_bytes(record + 112, 16) ||
+	if ((inode->extra_links && (!filesystem->journal || inode->flags ||
+	    (inode->mode & SFS_MODE_TYPE) != SFS_MODE_REGULAR ||
+	    inode->extra_links == UINT32_MAX)) || !sfs_zero_bytes(record + 112, 16) ||
 	    (!filesystem->journal && !sfs_zero_bytes(record + 80, 32)) ||
 	    (inode->flags != 0 && inode->flags != SFS_ORPHAN &&
 	    inode->flags != SFS_REAPING) ||
@@ -182,6 +185,7 @@ sfs_write_inode(struct silliconfs *filesystem, uint32_t number,
 	put_le16(record + 2, inode->flags);
 	put_le32(record + 4, inode->uid);
 	put_le32(record + 8, inode->gid);
+	put_le32(record + 12, inode->extra_links);
 	put_le64(record + 16, inode->size);
 	if (filesystem->journal) {
 		put_le64(record + 80, inode->atime);

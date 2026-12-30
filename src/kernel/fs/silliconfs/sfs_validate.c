@@ -121,7 +121,7 @@ sfs_name_is(const uint8_t *name, uint8_t length, const char *literal)
 
 static int
 validate_directory(struct silliconfs *filesystem, uint32_t number,
-	const struct sfs_inode *inode, uint8_t *references, uint32_t *parents,
+	const struct sfs_inode *inode, uint32_t *references, uint32_t *parents,
 	uint32_t *dotdot)
 {
 	uint8_t *contents;
@@ -225,11 +225,11 @@ validate_directory(struct silliconfs *filesystem, uint32_t number,
 			dotdot_found = true;
 			dotdot[number] = target;
 		} else {
-			if (references[target] != 0 || parents[target] != 0) {
+			if (references[target] > target_inode.extra_links) {
 				error = -EIO;
 				goto done;
 			}
-			references[target] = 1;
+			references[target]++;
 			parents[target] = number;
 		}
 		hash = name_hash(record + SFS_DIR_HEADER, name_length);
@@ -264,7 +264,7 @@ sfs_validate_filesystem(struct silliconfs *filesystem,
 	struct sfs_validation_result *result)
 {
 	uint32_t inode_count = filesystem->super.inode_count;
-	uint8_t *references;
+	uint32_t *references;
 	uint32_t *parents;
 	uint32_t *dotdot;
 	uint8_t *seen_blocks;
@@ -278,7 +278,7 @@ sfs_validate_filesystem(struct silliconfs *filesystem,
 	if (!result)
 		result = &local;
 	*result = (struct sfs_validation_result){ .phase = "allocation" };
-	references = kheap_alloc((size_t)inode_count + 1);
+	references = kheap_alloc(((size_t)inode_count + 1) * sizeof(*references));
 	parents = kheap_alloc(((size_t)inode_count + 1) * sizeof(*parents));
 	dotdot = kheap_alloc(((size_t)inode_count + 1) * sizeof(*dotdot));
 	seen_blocks = kheap_alloc(seen_blocks_size);
@@ -290,7 +290,7 @@ sfs_validate_filesystem(struct silliconfs *filesystem,
 		(void)kheap_free(seen_blocks);
 		return -ENOMEM;
 	}
-	memset(references, 0, (size_t)inode_count + 1);
+	memset(references, 0, ((size_t)inode_count + 1) * sizeof(*references));
 	memset(parents, 0, ((size_t)inode_count + 1) * sizeof(*parents));
 	memset(dotdot, 0, ((size_t)inode_count + 1) * sizeof(*dotdot));
 	memset(seen_blocks, 0, seen_blocks_size);
@@ -423,7 +423,7 @@ sfs_validate_filesystem(struct silliconfs *filesystem,
 		} else if (inode.flags != 0 && references[number] == 0) {
 			filesystem->inode_unlinked[number] = SFS_RECLAIM;
 			continue;
-		} else if (inode.flags == SFS_REAPING || references[number] != 1 ||
+		} else if (inode.flags == SFS_REAPING || references[number] != 1 + inode.extra_links ||
 		    parents[number] == 0) {
 			error = -EIO;
 			goto done;
@@ -437,6 +437,8 @@ sfs_validate_filesystem(struct silliconfs *filesystem,
 			goto done;
 		}
 	}
+	// Link counts are verified. Reuse the array for ancestry traversal.
+	memset(references, 0, ((size_t)inode_count + 1) * sizeof(*references));
 	references[SFS_ROOT_INODE] = 2;
 	for (uint64_t candidate = 2; candidate <= inode_count; candidate++) {
 		uint32_t number = (uint32_t)candidate;
