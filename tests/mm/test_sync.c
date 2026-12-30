@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include "kernel/sync.h"
+#include "abi/sysctl.h"
 
 static struct mtx mutex = MTX_INITIALIZER;
 static unsigned order;
@@ -342,11 +343,38 @@ witness_lifetime(void *arg)
 }
 
 static void
+spin_checks(void)
+{
+	static struct os_witness_lock rows[WITNESS_CAPACITY * 2];
+	struct os_witness_info info;
+	struct spinlock left = SPINLOCK_INITIALIZER, right = SPINLOCK_INITIALIZER;
+	uint64_t f = spinlock_lock_irqsave(&left);
+	uint64_t g = spinlock_lock_irqsave(&right);
+	spinlock_unlock_irqrestore(&right, g);
+	spinlock_unlock_irqrestore(&left, f);
+	g = spinlock_lock_irqsave(&right);
+	assert(!spinlock_checked_irqsave(&left, &f, "left"));
+	assert(!spinlock_checked_irqsave(&right, &f, "right"));
+	assert(!left.held && right.held);
+	size_t bytes = witness_snapshot(&info, rows);
+	assert(info.enabled && info.spin.violations == 2 && !info.sleep.violations);
+	assert(bytes == sizeof(info) + (info.spin.count + info.sleep.count) * sizeof(*rows));
+	struct os_witness_lock *r = &rows[info.sleep.count + right.witness_id - 1];
+	assert(r->kind == OS_WITNESS_SPIN && r->holders == 1 && !r->waiting);
+	assert(r->acquisitions == 2 && r->violations == 1);
+	spinlock_unlock_irqrestore(&right, g);
+	witness_snapshot(&info, rows);
+	assert(!r->holders && !r->waiting);
+	puts("witness: spin reversal, recursion and snapshot accounting passed");
+}
+
+static void
 witness_checks(void)
 {
 	// No held locks or active workers when enabling diagnostics.
 	assert(!witness_reversals());
 	witness_enable();
+	spin_checks();
 	assert(thread_create_on_cpu(0, learn_ab, NULL));
 	assert(thread_create_on_cpu(0, learn_bc, NULL));
 	drain();
