@@ -86,7 +86,7 @@ $(BUILD_DIR)/virtio_rng.o: src/kernel/drivers/entropy/virtio_rng.c \
 		src/include/arch/x86_64/pci.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -DFOSSA64_KERNEL -c $< -o $@
 
-$(BUILD_DIR)/pmm.o: src/kernel/mm/pmm.c src/include/kernel/pmm.h \
+$(BUILD_DIR)/pmm.o: src/kernel/mm/pmm.c src/include/kernel/pmm.h src/include/kernel/heap.h \
 		src/include/kernel/boot.h src/include/kernel/spinlock.h src/limine/limine.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 

@@ -28,6 +28,15 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static struct smp_cpu ap;
 static unsigned kicks;
 
+uint64_t
+pmm_free_pages(void)
+{
+	pthread_mutex_lock(&lock);
+	unsigned available = budget - pages;
+	pthread_mutex_unlock(&lock);
+	return available;
+}
+
 uint64_t pmm_usable_pages(void) { return PAGES; }
 size_t smp_online_count(void) { return 2; }
 size_t smp_discovered_count(void) { return 2; }
@@ -89,6 +98,7 @@ pmm_free_page(uint64_t p)
 	busy[i] = false;
 	pages--;
 	pthread_mutex_unlock(&lock);
+	kheap_pages_available();
 	return true;
 }
 
@@ -350,6 +360,20 @@ scheduling(void)
 	assert(!allocated && !scheduler_has_work());
 	assert(!free(pin, M_THREAD) && !scheduler_has_work());
 	assert(free(pin, M_PIPE) && scheduler_has_work());
+	thread_yield();
+	assert(allocated);
+	thread_yield();
+	budget = PAGES;
+	kheap_trim();
+	assert(!pages);
+	allocated = false;
+	assert(thread_create_on_cpu(0, waiter, NULL));
+	uint64_t frame;
+	assert(pmm_alloc_page(&frame));
+	budget = pages + 1;
+	thread_yield();
+	assert(!allocated && !scheduler_has_work());
+	assert(pmm_free_page(frame) && scheduler_has_work());
 	thread_yield();
 	assert(allocated);
 	thread_yield();

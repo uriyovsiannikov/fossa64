@@ -2,6 +2,7 @@
 #include <stdint.h>
 
 #include "kernel/pmm.h"
+#include "kernel/heap.h"
 #include "kernel/spinlock.h"
 
 struct pmm_metadata_range {
@@ -376,6 +377,8 @@ pmm_free_page(uint64_t physical_address)
 	bool result = pmm_free_page_locked(physical_address);
 
 	spinlock_unlock_irqrestore(&pmm_lock, flags);
+	if (result)
+		kheap_pages_available();
 	return result;
 }
 
@@ -504,6 +507,8 @@ pmm_free_contiguous(uint64_t physical_address, size_t page_count)
 	bool result = pmm_free_contiguous_locked(physical_address, page_count);
 
 	spinlock_unlock_irqrestore(&pmm_lock, flags);
+	if (result)
+		kheap_pages_available();
 	return result;
 }
 

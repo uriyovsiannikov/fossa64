@@ -2,6 +2,9 @@
 #include <stdio.h>
 #include "kernel/pmm.h"
 
+static unsigned notifications;
+void kheap_pages_available(void) { notifications++; }
+
 int
 main(void)
 {
@@ -31,7 +34,12 @@ main(void)
 	assert(!pmm_dma_pin_contiguous(start, 3));
 	assert(!pmm_dma_unpin_contiguous(start, 1));
 	assert(!pmm_free_page(code) && !pmm_free_contiguous(start, 3));
+	assert(!notifications);
 	assert(pmm_free_page(start) && pmm_free_page(code + PMM_PAGE_SIZE));
+	assert(notifications == 2);
+	uint64_t pair;
+	assert(pmm_alloc_contiguous(2, 1, UINT64_MAX, &pair));
+	assert(pmm_free_contiguous(pair, 2) && notifications == 3);
 	for (size_t i = 1; i < PMM_CODE_FRAME_MAX; i++) {
 		uint64_t frame;
 		assert(pmm_alloc_page(&frame) && frame != code && pmm_reserve_code(frame));

@@ -34,5 +34,7 @@ void *kheap_alloc(size_t size);
 bool kheap_free(void *allocation);
 // Release idle pages to the PMM. Returns the number of frames released.
 size_t kheap_trim(void);
+// PMM notification after successful frame release.
+void kheap_pages_available(void);
 
 #endif

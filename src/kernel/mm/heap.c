@@ -35,6 +35,15 @@ static uintptr_t arena_limit;
 static bool initialized;
 static struct sleep_channel memory_wait;
 static unsigned waiting;
+static uint64_t object_frees;
+
+// Called only after dropping the PMM lock, including on mapping rollback.
+void
+kheap_pages_available(void)
+{
+	if (__atomic_load_n(&waiting, __ATOMIC_SEQ_CST))
+		thread_wakeup(&memory_wait);
+}
 static struct spinlock heap_lock = SPINLOCK_INITIALIZER;
 
 static uint64_t *
@@ -222,6 +231,10 @@ grow_heap(uint64_t minimum)
 	    growth > arena_limit - heap_end ||
 	    (old_end != heap_start && previous == NULL))
 		return false;
+	// Avoid taking and returning the same partial set of frames across
+	// concurrent waiters when the data pages alone exceed the budget.
+	if (growth / PAGE_SIZE > pmm_free_pages())
+		return false;
 	while (mapped < growth) {
 		uint64_t physical;
 
@@ -397,8 +410,10 @@ kfree(void *allocation, enum malloc_type type)
 		result = kheap_free_locked(allocation, type);
 		spinlock_unlock_irqrestore(&heap_lock, flags);
 	}
-	if (result && __atomic_load_n(&waiting, __ATOMIC_SEQ_CST))
+	if (result && __atomic_load_n(&waiting, __ATOMIC_SEQ_CST)) {
+		__atomic_add_fetch(&object_frees, 1, __ATOMIC_RELEASE);
 		thread_wakeup(&memory_wait);
+	}
 	return result;
 }
 
@@ -423,9 +438,18 @@ kmalloc(size_t size, enum malloc_type type, unsigned flags)
 		// retry succeed or changes the generation before we can sleep.
 		__atomic_add_fetch(&waiting, 1, __ATOMIC_SEQ_CST);
 		for (;;) {
-			uint64_t seq = thread_sleep_snapshot(&memory_wait);
+			uint64_t frees = __atomic_load_n(&object_frees, __ATOMIC_ACQUIRE);
+			uint64_t frames = pmm_free_pages();
 			ptr = alloc_nowait(size, type);
-			if (ptr || !thread_sleep(&memory_wait, seq))
+			if (ptr)
+				break;
+			// A failed growth may return its own frames. Sample the
+			// channel after rollback, then check for actual progress.
+			uint64_t seq = thread_sleep_snapshot(&memory_wait);
+			if (__atomic_load_n(&object_frees, __ATOMIC_ACQUIRE) != frees ||
+			    pmm_free_pages() > frames)
+				continue;
+			if (!thread_sleep(&memory_wait, seq))
 				break;
 		}
 		__atomic_sub_fetch(&waiting, 1, __ATOMIC_SEQ_CST);
