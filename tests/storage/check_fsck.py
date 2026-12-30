@@ -176,4 +176,19 @@ with tempfile.TemporaryDirectory() as tmp:
     check(8, "-y")
     assert image.read_bytes() == symlink
 
+    # Change valid-looking fields that structural validation alone accepts.
+    subprocess.run([sys.executable, "src/tools/packers/mksilliconfs.py", image,
+                    "--blocks", "2050", "--inodes", "32"], check=True)
+    check(0)
+    protected = image.read_bytes()
+    assert protected[16] == 1
+    root = struct.unpack_from("<I", protected, 64)[0]
+    for offset in [BS + 200, 2 * BS + 1, 3 * BS + 4, 4 * BS + 4095,
+                   root * BS + 100]:
+        damaged = bytearray(protected)
+        damaged[offset] ^= 1
+        image.write_bytes(damaged)
+        check(8, "-y")
+        assert image.read_bytes() == damaged
+
 print("SilliconFS offline checks passed")
