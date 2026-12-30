@@ -728,6 +728,42 @@ test_trim(void)
 }
 
 static void
+test_defrag_failure(void)
+{
+	memcpy(disk, clean, sizeof(disk));
+	struct vnode *root = mount_image(), *a = create(root, "a"), *b = create(root, "b");
+	const struct vnode_operations *ops = root->operations;
+	write_byte(a, 0, 'A');
+	write_byte(b, 0, 'B');
+	write_byte(a, BS, 'C');
+	uint8_t metadata[3 * BS];
+	memcpy(metadata, disk[1], sizeof(metadata));
+	writes_left = 1;
+	assert(ops->ioctl(a, OS_SFS_DEFRAG, NULL) == -EIO);
+	writes_left = -1;
+	assert(!memcmp(metadata, disk[1], sizeof(metadata)));
+	while (true) {
+		size_t done;
+		int error = ops->write(b, b->size, "Q", 1, &done);
+		if (error == -ENOSPC)
+			break;
+		assert(!error && done == 1);
+		if (b->size % BS)
+			assert(!ops->truncate(b, (b->size + BS - 1) / BS * BS));
+	}
+	assert(ops->ioctl(a, OS_SFS_DEFRAG, NULL) == -ENOSPC);
+	vnode_put(a);
+	vnode_put(b);
+	vnode_put(root);
+	root = mount_image();
+	assert(!ops->lookup(root, "a", 1, &a));
+	check_byte(a, 0, 'A');
+	check_byte(a, BS, 'C');
+	vnode_put(a);
+	vnode_put(root);
+}
+
+static void
 test_ranges(void)
 {
 	memcpy(disk, clean, sizeof(disk));
@@ -1060,6 +1096,7 @@ main(int argc, char **argv)
 		test_extent_tree();
 		test_ranges();
 		test_trim();
+		test_defrag_failure();
 		test_links();
 		return 0;
 	}
@@ -1071,6 +1108,7 @@ main(int argc, char **argv)
 		test_extent_tree();
 		test_ranges();
 		test_trim();
+		test_defrag_failure();
 		test_tree_pressure();
 		test_move_crash();
 		test_sparse();
