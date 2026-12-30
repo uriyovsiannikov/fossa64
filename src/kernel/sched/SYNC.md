@@ -113,9 +113,43 @@ Allocation failure leaves ownership unchanged. Mutex and CV waiters
 need no heap storage. There are no timed waits. Priority inheritance applies
 to mutex contention only. CV and reader/writer queues retain FIFO order.
 
+## WITNESS lock order diagnostics
+
+Add the separate word `witness` to the kernel command line in Limine for
+a diagnostic boot. It is off by default. Give long-lived locks descriptive
+names with `MTX_NAMED("vfs.writeback")` or `RW_NAMED("cache.index")`.
+Use string literals. Unnamed locks receive a kind and a unique instance
+number. Reinitializing a quiescent lock gives it a new identity on first
+use, even at the same address.
+
+Before a blocking mutex or rwlock acquisition, WITNESS tests the target
+against all locks held by this kernel thread. It remembers ordering
+across threads and CPUs. If the learned path is A to B to C, an attempt
+to take A while holding C returns false before queueing or donating
+priority. The kernel logs the rejected order and the learned path, with
+long paths abbreviated. `witness_reversals()` counts rejected attempts.
+Callers must check acquisition results and release their existing locks.
+A CV wait drops its mutex and the subsequent reacquisition is checked.
+
+A successful try operation records ownership without imposing a blocking
+order on the target. Future blocking calls still see that held lock.
+FIFO readers can queue behind a writer, so both rwlock modes share one
+graph vertex. The check is conservative and may reject a safe order if
+another invariant prevents concurrency. Spinlocks, arbitrary sleep
+channels and user locks are outside this graph.
+
+The graph uses 24 KiB of static node storage and a 32-byte held set per
+thread. It never allocates while checking locks. After 256 distinct lock
+instances per boot a single warning announces that further instances are
+untracked. Existing checks continue. Normal mutex cycle detection and
+priority inheritance operate independently of this diagnostic option.
+
 ## Checks
 
 `make heap-check` includes the scheduler and synchronization tests.
 The harness uses real x86-64 kernel stack switches on two host threads
 with modeled CPU identity and interrupts. `make writeback-check` exercises
 the VFS producer and consumer in QEMU using disposable disks.
+`make scheduler-check` enables WITNESS in its guest and races two CPUs
+taking the same two mutexes in opposite order. The probe requires exactly
+one reversal and both workers to complete.
