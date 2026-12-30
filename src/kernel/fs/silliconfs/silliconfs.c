@@ -11,7 +11,9 @@ sfs_can_unmount(struct vnode *root)
 	struct sfs_node *node = root->private_data;
 	if (root->references != 1 || node->filesystem->references != 1)
 		return -EBUSY;
-	return node->filesystem->batch ? root->operations->sync(root) : 0;
+	// Last writer release has drained the batch. A failed mount must
+	// still be detachable so a fresh mount can replay the disk journal.
+	return 0;
 }
 static int
 sfs_sync(struct vnode *vnode)
