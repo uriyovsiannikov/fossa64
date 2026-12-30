@@ -35,7 +35,7 @@ KERNEL_LDFLAGS := -nostdlib -static -no-pie -z max-page-size=0x1000 \
 KERNEL_ASFLAGS := -m64 -mno-red-zone
 USER_C_LDFLAGS := -nostdlib -static -no-pie -T src/user/c_linker.ld
 
-COREUTILS := ls cat echo pwd true false clear uname head tail wc seq mkdir rm \
+COREUTILS := ls ln cat echo pwd true false clear uname head tail wc seq mkdir rm \
 	touch stat basename dirname kill sleep which ps ping poweroff \
 	reboot host ifconfig iw kldstat kldload kldunload pkg sysupgrade \
 	pciconf netconf usbconf cpuconf blkconf newfs_silliconfs fsck_silliconfs gpart \
