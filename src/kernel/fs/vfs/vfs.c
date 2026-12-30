@@ -721,56 +721,105 @@ vfs_remove_path_as(const char *path, bool directory, uint32_t uid,
 
 // namespace mutations and regular file syscalls are BSP owned. the backend
 // commits directory records together; open descriptions retain their inodes
+static bool
+contains_mount(const char *path)
+{
+	size_t len = strlen(path);
+	for (struct vfs_mount *m = mounts; m; m = m->next)
+		if (path_has_prefix(m->path, path, len) &&
+		    (!m->path[len] || m->path[len] == '/'))
+			return true;
+	return false;
+}
+
+static int
+rename_parent(char *path, uint32_t uid, uint32_t gid, struct vnode **parent)
+{
+	char *slash = strrchr(path, '/');
+	*slash = 0;
+	int error = vfs_lookup_as(slash == path ? "/" : path, uid, gid, parent);
+	*slash = '/';
+	if (!error && !vfs_access(*parent, uid, gid, VFS_ACCESS_WRITE | VFS_ACCESS_EXEC))
+		return -EACCES;
+	return error;
+}
+
+static bool
+sticky_denied(struct vnode *dir, struct vnode *entry, uint32_t uid)
+{
+	return entry && (dir->mode & 01000U) && uid && uid != dir->uid && uid != entry->uid;
+}
+
 int
 vfs_rename_file_as(const char *old_path, const char *new_path,
- uint32_t uid, uint32_t gid)
+    uint32_t uid, uint32_t gid)
 {
- char old_full[VFS_PATH_MAX], new_full[VFS_PATH_MAX];
- char old_parent[VFS_PATH_MAX], new_parent[VFS_PATH_MAX];
- struct vnode *source=NULL, *target=NULL, *parent=NULL;
- int error;
- if(!initialized || !old_path || !new_path) return -EINVAL;
- if(vfs_path_has_dot_basename(old_path) || vfs_path_has_dot_basename(new_path))
-  return -EINVAL;
- error=canonicalize_path(old_path,old_full,uid,gid);
- if(error) return error;
- error=canonicalize_path(new_path,new_full,uid,gid);
- if(error) return error;
- for(struct vfs_mount *m=mounts;m;m=m->next)
-  if(!strcmp(m->path,old_full) || !strcmp(m->path,new_full)) return -EBUSY;
- error=vfs_walk_as(NULL,old_full,uid,gid,false,&source);
- if(error) return error;
- if(source->type!=VNODE_REGULAR && source->type!=VNODE_SYMLINK) { error=-EOPNOTSUPP; goto out; }
- if(new_full[strlen(new_full)-1]=='/') { error=-ENOTDIR; goto out; }
- if(find_mount(old_full)!=find_mount(new_full)) { error=-EXDEV; goto out; }
- char *old_name=strrchr(old_full,'/')+1;
- char *new_name=strrchr(new_full,'/')+1;
- size_t old_prefix=(size_t)(old_name-old_full)-1;
- size_t new_prefix=(size_t)(new_name-new_full)-1;
- if(old_prefix==0) { old_parent[0]='/'; old_parent[1]=0; }
- else { memcpy(old_parent,old_full,old_prefix); old_parent[old_prefix]=0; }
- if(new_prefix==0) { new_parent[0]='/'; new_parent[1]=0; }
- else { memcpy(new_parent,new_full,new_prefix); new_parent[new_prefix]=0; }
- if(strcmp(old_parent,new_parent)) { error=-EOPNOTSUPP; goto out; }
- error=vfs_lookup_as(old_parent,uid,gid,&parent);
- if(error) goto out;
- if(!vfs_access(parent,uid,gid,VFS_ACCESS_WRITE|VFS_ACCESS_EXEC)) {
-  error=-EACCES; goto out;
- }
- error=vfs_walk_as(NULL,new_full,uid,gid,false,&target);
- if(error!=-ENOENT && error) goto out;
- error=0;
- if(target && target->type!=VNODE_REGULAR && target->type!=VNODE_SYMLINK) { error=-EISDIR; goto out; }
- if((parent->mode&01000U) && uid && uid!=parent->uid &&
-     (uid!=source->uid || (target && uid!=target->uid))) {
-  error=-EPERM; goto out;
- }
- if(!parent->operations->rename_file) { error=-EROFS; goto out; }
- error=parent->operations->rename_file(parent,old_name,strlen(old_name),
-     new_name,strlen(new_name));
+	char old[VFS_PATH_MAX], new[VFS_PATH_MAX];
+	struct vnode *source = NULL, *target = NULL, *from = NULL, *to = NULL;
+	if (!initialized || !old_path || !new_path ||
+	    vfs_path_has_dot_basename(old_path) || vfs_path_has_dot_basename(new_path))
+		return -EINVAL;
+	int error = canonicalize_path(old_path, old, uid, gid);
+	if (!error)
+		error = canonicalize_path(new_path, new, uid, gid);
+	if (error)
+		return error;
+	bool old_slash = strip_final_slash(old), new_slash = strip_final_slash(new);
+	if (contains_mount(old) || contains_mount(new))
+		return -EBUSY;
+	if (find_mount(old) != find_mount(new))
+		return -EXDEV;
+	error = vfs_walk_as(NULL, old, uid, gid, false, &source);
+	if (error)
+		return error;
+	bool directory = source->type == VNODE_DIRECTORY;
+	if (!directory && (old_slash || new_slash)) {
+		error = -ENOTDIR;
+		goto out;
+	}
+	if (!directory && source->type != VNODE_REGULAR && source->type != VNODE_SYMLINK) {
+		error = -EOPNOTSUPP;
+		goto out;
+	}
+	error = rename_parent(old, uid, gid, &from);
+	if (!error)
+		error = rename_parent(new, uid, gid, &to);
+	if (error)
+		goto out;
+	error = vfs_walk_as(NULL, new, uid, gid, false, &target);
+	if (error && error != -ENOENT)
+		goto out;
+	if (target && directory != (target->type == VNODE_DIRECTORY)) {
+		error = directory ? -ENOTDIR : -EISDIR;
+		goto out;
+	}
+	if (target && !directory && target->type != VNODE_REGULAR && target->type != VNODE_SYMLINK) {
+		error = -EOPNOTSUPP;
+		goto out;
+	}
+	if (sticky_denied(from, source, uid) || sticky_denied(to, target, uid)) {
+		error = -EPERM;
+		goto out;
+	}
+	if (directory && from != to && !vfs_access(source, uid, gid, VFS_ACCESS_WRITE)) {
+		error = -EACCES;
+		goto out;
+	}
+	const char *a = strrchr(old, '/') + 1, *b = strrchr(new, '/') + 1;
+	if (from->operations->move)
+		error = from->operations->move(from, a, to, b);
+	else if (!from->operations->rename_file)
+		error = -EROFS;
+	else if (from != to || directory)
+		error = -EOPNOTSUPP;
+	else
+		error = from->operations->rename_file(from, a, strlen(a), b, strlen(b));
 out:
- vnode_put(target); vnode_put(source); vnode_put(parent);
- return error;
+	vnode_put(target);
+	vnode_put(source);
+	vnode_put(from);
+	vnode_put(to);
+	return error;
 }
 
 bool
