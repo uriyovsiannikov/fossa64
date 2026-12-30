@@ -487,6 +487,56 @@ test_directory_blocks(void)
 	alloc_limit = SIZE_MAX;
 }
 
+static void
+test_writeback(void)
+{
+	memcpy(disk, clean, sizeof(disk));
+	device.writeback = true;
+	struct vnode *root = mount_image(), *a = create(root, "a"), *b = create(root, "b");
+	const struct vnode_operations *ops = root->operations;
+	size_t done = 1;
+	snapshot_count = 0;
+	recording = true;
+	write_byte(a, 0, 'X');
+	write_byte(b, 12 * BS, 'B');
+	write_byte(a, 0, 'A');
+	assert(ops->write(a, SILLICONFS_MAX_FILE_SIZE, "x", 1, &done) == -EOVERFLOW && !done);
+	check_byte(a, 0, 'A');
+	check_byte(b, 12 * BS, 'B');
+	assert(!snapshot_count);
+	snapshot();
+	flushes_left = 5; // One group commit and the explicit device flush.
+	assert(!ops->sync(b) && !flushes_left);
+	flushes_left = -1;
+	recording = false;
+	vnode_put(a);
+	vnode_put(b);
+	vnode_put(root);
+
+	bool before = false, after = false;
+	for (unsigned i = 0; i < snapshot_count; i++) {
+		memcpy(disk, snapshots[i], sizeof(disk));
+		root = mount_image();
+		assert(!ops->lookup(root, "a", 1, &a));
+		assert(!ops->lookup(root, "b", 1, &b));
+		if (a->size) {
+			assert(a->size == 1 && b->size == 12 * BS + 1);
+			check_byte(a, 0, 'A');
+			check_byte(b, 12 * BS, 'B');
+			after = true;
+		} else {
+			assert(!b->size);
+			before = true;
+		}
+		vnode_put(a);
+		vnode_put(b);
+		vnode_put(root);
+	}
+	assert(before && after);
+	device.writeback = false;
+	printf("writeback group: %u crash prefixes passed\n", snapshot_count);
+}
+
 // Save every write and barrier, then mount each possible crash prefix.
 static void
 test_journal(void)
@@ -1092,6 +1142,7 @@ main(int argc, char **argv)
 		struct vnode *invalid = NULL;
 		assert(silliconfs_mount(&device, &invalid) == -EIO && !invalid);
 		test_journal();
+		test_writeback();
 		test_move_crash();
 		test_extent_tree();
 		test_ranges();
@@ -1103,6 +1154,7 @@ main(int argc, char **argv)
 	if (argc == 2 && !strcmp(argv[1], "--journal")) {
 		assert(fread(clean, BS, BLOCKS, stdin) == BLOCKS);
 		test_journal();
+		test_writeback();
 		test_journal_errors();
 		test_extent();
 		test_extent_tree();
