@@ -10,6 +10,7 @@
 
 #include "kernel/malloc.h"
 #include "kernel/scheduler.h"
+#include "kernel/sync.h"
 #include "kernel/pmm.h"
 #include "kernel/smp.h"
 #include "kernel/vmm.h"
@@ -386,6 +387,20 @@ scheduling(void)
 	assert(scheduler_init() && scheduler_start_secondary_cpus());
 	assert(!thread_can_sleep() && !thread_sleep(&event, 0));
 	test_sync();
+	kheap_trim();
+	assert(!pages);
+	// The first four read owners fit in the thread. An overflow record
+	// can fail without changing the new lock or any earlier ownership.
+	struct rwlock nested[5] = {0};
+	budget = 0;
+	for (unsigned i = 0; i < 4; i++)
+		assert(rw_try_rlock(&nested[i]));
+	assert(!rw_try_rlock(&nested[4]) && !rw_rowned(&nested[4]));
+	assert(rw_try_wlock(&nested[4]) && rw_wunlock(&nested[4]));
+	budget = PAGES;
+	assert(rw_try_rlock(&nested[4]));
+	for (unsigned i = 0; i < 5; i++)
+		assert(rw_rowned(&nested[i]) && rw_runlock(&nested[i]));
 	for (uintptr_t i = 1; i <= 3; i++)
 		assert(thread_create_on_cpu(0, sleeper, (void *)i));
 	thread_yield();
