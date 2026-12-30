@@ -86,6 +86,23 @@ block_write(struct block_device *device, uint64_t first_sector,
 }
 
 int
+block_discard(struct block_device *device, uint64_t first, uint32_t count)
+{
+	if (!device || !device->registered || !count || first >= device->sector_count ||
+	    count > device->sector_count - first)
+		return -EINVAL;
+	if (device->parent) {
+		if (first > UINT64_MAX - device->first_sector)
+			return -EOVERFLOW;
+		return block_discard(device->parent, device->first_sector + first, count);
+	}
+	if (!device->operations->discard)
+		return -EOPNOTSUPP;
+	int error = device->operations->discard(device, first, count);
+	return error > 0 ? -EIO : error;
+}
+
+int
 block_flush(struct block_device *device)
 {
 	int error;

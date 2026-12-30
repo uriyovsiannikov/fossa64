@@ -16,6 +16,7 @@ struct block_device_operations {
 	int (*write)(struct block_device *device, uint64_t first_sector,
 	    uint32_t sector_count, const void *buffer);
 	int (*flush)(struct block_device *device);
+	int (*discard)(struct block_device *, uint64_t, uint32_t);
 };
 
 struct block_device {
@@ -54,6 +55,7 @@ int block_read(struct block_device *device, uint64_t first_sector,
 	uint32_t sector_count, void *buffer);
 int block_write(struct block_device *device, uint64_t first_sector,
 	uint32_t sector_count, const void *buffer);
+int block_discard(struct block_device *, uint64_t, uint32_t);
 int block_flush(struct block_device *device);
 // flush root devices once; partitions share their parent's cache
 int block_flush_all(void);

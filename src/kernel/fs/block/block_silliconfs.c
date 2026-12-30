@@ -34,6 +34,16 @@ write_block(void *context, uint32_t block_number, const void *buffer)
 }
 
 static int
+discard_blocks(void *context, uint32_t first, uint32_t count)
+{
+	struct block_silliconfs_adapter *adapter = context;
+	uint32_t scale = SILLICONFS_BLOCK_SIZE / adapter->block->logical_sector_size;
+	if (count > UINT32_MAX / scale)
+		return -EOVERFLOW;
+	return block_discard(adapter->block, (uint64_t)first * scale, count * scale);
+}
+
+static int
 flush_blocks(void *context)
 {
 	struct block_silliconfs_adapter *adapter = context;
@@ -68,7 +78,7 @@ block_silliconfs_init(struct block_silliconfs_adapter *adapter,
 		return false;
 	adapter->block = device;
 	adapter->filesystem = (struct silliconfs_device){.context = adapter,
-	    .flush = flush_blocks, .now_ns = now_ns,
+	    .flush = flush_blocks, .now_ns = now_ns, .discard = discard_blocks,
 	    .block_count = (uint32_t)block_count,
 	    .read_block = read_block,
 	    .write_block = write_block};
