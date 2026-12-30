@@ -215,7 +215,7 @@ kheap_trim(void)
 }
 
 static bool
-grow_heap(uint64_t minimum)
+grow_heap(uint64_t minimum, uint64_t *observed)
 {
 	uint64_t old_end = heap_end;
 	uint64_t mapped = 0;
@@ -233,13 +233,21 @@ grow_heap(uint64_t minimum)
 		return false;
 	// Avoid taking and returning the same partial set of frames across
 	// concurrent waiters when the data pages alone exceed the budget.
-	if (growth / PAGE_SIZE > pmm_free_pages())
+	uint64_t available = pmm_free_pages();
+	if (observed)
+		*observed = available;
+	if (growth / PAGE_SIZE > available)
 		return false;
 	while (mapped < growth) {
 		uint64_t physical;
 
-		if (!pmm_alloc_page(&physical))
+		if (!pmm_alloc_page(&physical)) {
+			// The PMM ran dry after preflight. Count only the data
+			// pages we are about to roll back as already available.
+			if (observed)
+				*observed = mapped / PAGE_SIZE;
 			break;
+		}
 		if (!vmm_map_page(vmm_kernel_address_space(), old_end + mapped,
 		    physical, VMM_WRITE)) {
 			(void)pmm_free_page(physical);
@@ -295,7 +303,7 @@ kheap_init(void)
 }
 
 static void *
-kheap_alloc_locked(size_t size, unsigned type)
+kheap_alloc_locked(size_t size, unsigned type, uint64_t *observed)
 {
 	uint64_t needed;
 	struct heap_block *block;
@@ -309,7 +317,7 @@ kheap_alloc_locked(size_t size, unsigned type)
 		needed = BLOCK_MIN_SIZE;
 	block = find_free(needed);
 	if (!block) {
-		if (!grow_heap(needed))
+		if (!grow_heap(needed, observed))
 			return NULL;
 		block = previous_block(heap_end);
 	}
@@ -332,7 +340,7 @@ kheap_alloc_locked(size_t size, unsigned type)
 }
 
 static void *
-alloc_nowait(size_t size, unsigned type)
+alloc_nowait(size_t size, unsigned type, uint64_t *observed)
 {
 	if (!initialized || !size || size > arena_limit - heap_start)
 		return NULL;
@@ -343,7 +351,7 @@ alloc_nowait(size_t size, unsigned type)
 				return slot;
 		}
 		uint64_t flags = spinlock_lock_irqsave(&heap_lock);
-		void *result = kheap_alloc_locked(size, type);
+		void *result = kheap_alloc_locked(size, type, observed);
 		spinlock_unlock_irqrestore(&heap_lock, flags);
 		if (result || attempt || !kheap_trim())
 			return result;
@@ -432,15 +440,17 @@ kmalloc(size_t size, enum malloc_type type, unsigned flags)
 		if (bytes > arena_limit - heap_start || bytes > pmm_usable_pages() * PAGE_SIZE)
 			return NULL;
 	}
-	void *ptr = alloc_nowait(size, type);
+	void *ptr = alloc_nowait(size, type, NULL);
 	if (!ptr && mode == M_WAITOK) {
 		// Publish interest before rechecking. A free either makes the
 		// retry succeed or changes the generation before we can sleep.
 		__atomic_add_fetch(&waiting, 1, __ATOMIC_SEQ_CST);
 		for (;;) {
 			uint64_t frees = __atomic_load_n(&object_frees, __ATOMIC_ACQUIRE);
-			uint64_t frames = pmm_free_pages();
-			ptr = alloc_nowait(size, type);
+			// Sample at the failed PMM check, not before entering
+			// the arena. Other CPUs can consume and return frames.
+			uint64_t frames = UINT64_MAX;
+			ptr = alloc_nowait(size, type, &frames);
 			if (ptr)
 				break;
 			// A failed growth may return its own frames. Sample the
