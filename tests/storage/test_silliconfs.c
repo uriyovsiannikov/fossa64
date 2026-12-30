@@ -16,7 +16,8 @@ static unsigned int device_reads;
 static int writes_left = -1;
 static int fail_block = -1;
 
-void *kheap_alloc(size_t n) { return malloc(n); }
+static size_t alloc_limit = SIZE_MAX;
+void *kheap_alloc(size_t n) { return n <= alloc_limit ? malloc(n) : NULL; }
 bool kheap_free(void *p) { free(p); return true; }
 bool vnode_get(struct vnode *v) { v->references++; return true; }
 void vnode_put(struct vnode *v)
@@ -347,6 +348,40 @@ test_cache(void)
 	vnode_put(root);
 }
 
+static void
+test_cache_pressure(void)
+{
+	memcpy(disk, clean, sizeof(disk));
+	// Only one four-way set fits. Three metadata blocks stay hot and
+	// alternating data blocks evict each other.
+	alloc_limit = 20 * 1024;
+	struct vnode *root = mount_image(), *file = create(root, "a");
+	write_byte(file, 0, 'A');
+	write_byte(file, BS, 'B');
+	check_byte(file, 0, 'A');
+	device_reads = 0;
+	check_byte(file, 0, 'A');
+	assert(device_reads == 0);
+	check_byte(file, BS, 'B');
+	check_byte(file, 0, 'A');
+	assert(device_reads == 2);
+	vnode_put(file);
+	vnode_put(root);
+
+	// No set fits, but mount validation and direct I/O still work.
+	alloc_limit = 8 * 1024;
+	root = mount_image();
+	assert(root->operations->lookup(root, "a", 1, &file) == 0);
+	write_byte(file, 0, 'C');
+	device_reads = 0;
+	check_byte(file, 0, 'C');
+	check_byte(file, 0, 'C');
+	assert(device_reads == 8);
+	vnode_put(file);
+	vnode_put(root);
+	alloc_limit = SIZE_MAX;
+}
+
 int
 main(void)
 {
@@ -360,6 +395,7 @@ main(void)
 	test_barrier();
 	test_next_fit();
 	test_cache();
+	test_cache_pressure();
 	puts("SilliconFS tests passed");
 	return 0;
 }
