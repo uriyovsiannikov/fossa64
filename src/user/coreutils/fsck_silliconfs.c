@@ -18,6 +18,35 @@ read_image(void *ctx, uint32_t block, void *buf)
 	    fread(buf, 1, BS, ctx) == BS ? 0 : -EIO;
 }
 
+// Inspect only data bits. The validator already checked metadata and
+// padding bits and rejected blocks owned by more than one inode.
+static int
+scan_bitmap(struct silliconfs *fs, const uint8_t *seen, uint32_t *leaks)
+{
+	uint8_t map[BS];
+	const uint32_t bits = BS * 8;
+	for (uint32_t page = 0; page < fs->super.block_bitmap_blocks; page++) {
+		uint32_t block = fs->super.block_bitmap_start + page;
+		int error = sfs_read_block(fs, block, map);
+		if (error)
+			return error;
+		for (uint32_t i = 0; i < bits; i++) {
+			uint32_t number = page * bits + i;
+			if (number >= fs->super.total_blocks)
+				break;
+			if (number < fs->super.data_start)
+				continue;
+			uint8_t mask = (uint8_t)(1U << (i % 8));
+			if ((map[i / 8] & mask) && !(seen[number / 8] & mask)) {
+				if (*leaks < 8)
+					printf("Unreferenced block %u\n", number);
+				(*leaks)++;
+			}
+		}
+	}
+	return 0;
+}
+
 static int
 check_image(struct silliconfs_device device)
 {
@@ -44,9 +73,14 @@ check_image(struct silliconfs_device device)
 	uint32_t pending = 0;
 	for (uint64_t i = 2; i <= fs.super.inode_count; i++)
 		pending += fs.inode_unlinked[i] != 0;
-	printf("%u blocks, %u inodes, %u pending deletions\n",
-	    fs.super.total_blocks, fs.super.inode_count, pending);
-	status = pending ? 4 : 0;
+	uint32_t leaks = 0;
+	if (scan_bitmap(&fs, result.seen_blocks, &leaks)) {
+		fprintf(stderr, "Cannot read block bitmap\n");
+		goto out;
+	}
+	printf("%u blocks, %u inodes, %u pending deletions, %u leaked blocks\n",
+	    fs.super.total_blocks, fs.super.inode_count, pending, leaks);
+	status = pending || leaks ? 4 : 0;
 out:
 	free(result.seen_blocks);
 	free(fs.inode_unlinked);
