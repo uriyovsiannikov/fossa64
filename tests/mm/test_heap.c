@@ -42,8 +42,8 @@ size_t smp_online_count(void) { return 2; }
 size_t smp_discovered_count(void) { return 2; }
 struct smp_cpu *smp_cpu_at(size_t id) { return id ? &ap : &cpu; }
 bool smp_kick_cpu(size_t id) { assert(id == 1); kicks++; return true; }
-bool smp_kick_bsp(void) { assert(false); return false; }
 static _Thread_local bool secondary;
+bool smp_kick_bsp(void) { return secondary; }
 
 bool
 smp_run_on_all_cpus(smp_work_function fn, void *arg)
@@ -356,6 +356,26 @@ waiter(void *arg)
 }
 
 void test_sync(void);
+void sync_peer(void *arg);
+void sync_verify(void);
+static bool finished[2];
+
+static void
+run_peer(void *arg)
+{
+	sync_peer(arg);
+	finished[(uintptr_t)arg] = true;
+}
+
+static void *
+drive_ap(void *arg)
+{
+	(void)arg;
+	secondary = true;
+	while (!finished[1] || scheduler_has_work())
+		scheduler_idle();
+	return NULL;
+}
 
 static void
 scheduling(void)
@@ -397,6 +417,13 @@ scheduling(void)
 	assert(!pthread_join(sender, NULL));
 	assert(!scheduler_has_work() && !thread_wakeup(&event));
 	secondary = false;
+	assert(thread_create_on_cpu(0, run_peer, NULL));
+	assert(thread_create_on_cpu(1, run_peer, (void *)1));
+	assert(!pthread_create(&sender, NULL, drive_ap, NULL));
+	while (!finished[0] || scheduler_has_work())
+		thread_yield();
+	assert(!pthread_join(sender, NULL));
+	sync_verify();
 	kheap_trim();
 	assert(!pages && thread_create_on_cpu(0, waiter, NULL));
 	void *pin = malloc(2 * P, M_PIPE, M_NOWAIT);

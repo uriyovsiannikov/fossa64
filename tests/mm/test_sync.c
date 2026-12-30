@@ -148,3 +148,38 @@ test_sync(void)
 	conditions();
 	reader_writer();
 }
+
+enum { EXCHANGES = 10000 };
+static unsigned turn, count, value, inverse = ~0U;
+
+// Two host threads drive independent CPU queues and real kernel stacks.
+void
+sync_peer(void *arg)
+{
+	unsigned id = (uintptr_t)arg;
+	for (unsigned n = 0; n < EXCHANGES; n++) {
+		assert(mtx_lock(&mutex));
+		while (turn != id)
+			assert(cv_wait(&available, &mutex));
+		assert(count++ == 2 * n + id);
+		turn ^= 1;
+		cv_signal(&available);
+		assert(mtx_unlock(&mutex));
+
+		assert(rw_wlock(&rw));
+		value++;
+		inverse = ~value;
+		assert(rw_wunlock(&rw));
+		assert(rw_rlock(&rw));
+		assert(inverse == ~value);
+		assert(rw_runlock(&rw));
+	}
+}
+
+void
+sync_verify(void)
+{
+	assert(count == 2 * EXCHANGES && value == count && !turn);
+	assert(!cv_broadcast(&available));
+	puts("sync: 20000 cross-CPU exchanges and protected read/write pairs passed");
+}
