@@ -1,4 +1,4 @@
-"""Boot disposable disks and check the effect of DSM deallocation on free space."""
+"""Boot disposable disks to check DSM deallocation or periodic writeback."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -52,7 +52,8 @@ def check(work, device):
         assert not persisted(image)
     with subprocess.Popen(cmd, stdin=subprocess.DEVNULL) as vm:
         try:
-            deadline = time.monotonic() + 70
+            text = ""
+            deadline = time.monotonic() + (20 if writeback else 70)
             while vm.poll() is None and time.monotonic() < deadline:
                 text = log.read_text(errors="replace") if log.exists() else ""
                 if writeback and persisted(image):
@@ -61,7 +62,7 @@ def check(work, device):
                     break
                 time.sleep(.2)
             else:
-                raise RuntimeError(log.read_text(errors="replace")[-1200:])
+                raise RuntimeError(f"{device}: guest exited or timed out\n{text[-1200:]}")
             if writeback:
                 assert "/sbin/init exited" not in text and "running periodic writeback inline" not in text
                 assert persisted(image), text[-1200:]

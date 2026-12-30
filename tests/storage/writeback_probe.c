@@ -15,7 +15,7 @@ main(void)
 	for (;;)
 		__asm__ volatile ("pause");
 #else
-	sleep(60);
-	return 2;
+	for (;;)
+		sleep(60);
 #endif
 }
