@@ -3,6 +3,7 @@
 #include "storage.h"
 #define SFS_BLOCK 4096U
 #define JOURNAL_BLOCKS 65U
+#define CRC_ENTRIES 1023U
 static uint32_t
 ceiling(uint64_t a, uint32_t b)
 {
@@ -25,7 +26,8 @@ sfs_plan(const struct storage_io *io, uint32_t inodes, struct sfs_layout *p)
 	    .it_count = ceiling(inodes, 32)};
 	p->ib_start = p->bb_start + p->bb_count;
 	p->it_start = p->ib_start + p->ib_count;
-	uint64_t data = (uint64_t)p->it_start + p->it_count + JOURNAL_BLOCKS;
+	uint64_t data = (uint64_t)p->it_start + p->it_count + JOURNAL_BLOCKS +
+	    ceiling(blocks, CRC_ENTRIES);
 	if (data >= blocks)
 		return -ENOSPC;
 	p->data_start = (uint32_t)data;
@@ -100,9 +102,35 @@ sfs_format(const struct storage_io *io, uint32_t inodes)
 	if ((error = put_block(io, p.data_start, block)) ||
 	    (error = io->flush(io->context)))
 		return error;
+	uint32_t start = p.it_start + p.it_count;
+	uint8_t metadata[SFS_BLOCK];
+	for (uint32_t page = 0; page < ceiling(p.blocks, CRC_ENTRIES); page++) {
+		uint64_t base = (uint64_t)page * CRC_ENTRIES;
+		memset(block, 0, sizeof(block));
+		for (uint32_t i = 0; i < CRC_ENTRIES && base + i < start; i++) {
+			if (!base && !i)
+				continue;
+			error = io->read(io->context, (base + i) * SFS_BLOCK, metadata, SFS_BLOCK);
+			if (error)
+				return error;
+			storage_le32(block + i * 4, storage_crc32(metadata, SFS_BLOCK));
+		}
+		if (base <= p.data_start && p.data_start < base + CRC_ENTRIES) {
+			error = io->read(io->context, (uint64_t)p.data_start * SFS_BLOCK, metadata, SFS_BLOCK);
+			if (error)
+				return error;
+			storage_le32(block + (p.data_start - base) * 4, storage_crc32(metadata, SFS_BLOCK));
+		}
+		storage_le32(block + SFS_BLOCK - 4, storage_crc32(block, SFS_BLOCK - 4));
+		if ((error = put_block(io, start + page, block)))
+			return error;
+	}
+	if ((error = io->flush(io->context)))
+		return error;
 	memset(block, 0, sizeof(block));
 	memcpy(block, "SILFS1\0\0", 8);
 	storage_le16(block + 8, 3);
+	storage_le32(block + 16, 1);
 	storage_le32(block + 68, JOURNAL_BLOCKS);
 	storage_le16(block + 10, 80);
 	storage_le32(block + 12, SFS_BLOCK);
