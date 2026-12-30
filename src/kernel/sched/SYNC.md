@@ -14,11 +14,26 @@ behalf of different processes sharing a bootstrap thread.
 
 ## Worker scheduling
 
-Workers stay pinned to their CPU. Use `thread_create_on_cpu` for normal
+For a worker pinned to one CPU, use `thread_create_on_cpu` for normal
 priority or `thread_create_prio` with `THREAD_PRIO_LOW`, `THREAD_PRIO_NORMAL`
 or `THREAD_PRIO_HIGH`. Each CPU maintains three FIFO queues. After eight
 dispatches a waiting head takes precedence over fresh work. The oldest
 overdue head wins, with ties going to the lower priority class.
+
+Use `thread_create_unbound(entry, argument, priority)` when the worker
+can run on any CPU. It samples online kernel queues, preferring an AP on
+ties. The queued bootstrap thread counts in place of a running worker.
+The snapshot excludes sleeping workers and user processes. Concurrent
+creators can select the same CPU.
+
+An idle CPU checking `scheduler_has_work()` can take one ready unbound
+worker from a CPU with at least two runnable workers. Both queues are
+locked in ascending CPU order. The worker keeps its priority and wait
+age. The previous CPU publishes the saved stack after switching away,
+including when a remote wakeup races with sleep. Mutex and rwlock
+ownership and handoff pin a worker. For other CPU-local state, disable
+preemption before looking up the CPU and release the guard after the
+last access. Keep workers with permanent CPU dependencies pinned.
 
 The local APIC timer checks worker priorities every tick (100 Hz). A higher
 priority ready thread can interrupt the slice at the next tick. After two
@@ -33,7 +48,9 @@ rescheduling. These sections allow device IRQs and do not exclude other
 CPUs. Never sleep, yield or exit inside one. A mutex does not disable
 preemption. Workers executing on APs must limit VMM changes to the heap.
 
-`make scheduler-check` boots a test kernel on four QEMU CPUs. Two pairs
+`make scheduler-check` boots a test kernel on four QEMU CPUs. A pinned
+worker occupies the source CPU until an unbound worker resumes on a
+different CPU with its original thread identity and stack data. Two pairs
 of pinned workers exchange turns without yielding on the BSP and one AP.
 A high-priority BSP worker then waits for a low-priority AP owner and
 the AP verifies both boost and restoration. The check also verifies
