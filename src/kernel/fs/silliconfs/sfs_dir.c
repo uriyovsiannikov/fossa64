@@ -85,6 +85,14 @@ sfs_restore_rename(struct silliconfs *fs, uint32_t first, const uint8_t *first_d
   kernel_halt();
  }
 }
+static int
+mark_orphan(struct silliconfs *fs, uint32_t number, struct sfs_inode *inode)
+{
+	inode->flags = SFS_ORPHAN;
+	int error = sfs_write_inode(fs, number, inode);
+	return error != 0 ? error : sfs_barrier(fs);
+}
+
 int
 sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length,
  const char *new_name, size_t new_length)
@@ -120,6 +128,11 @@ sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length
   if(error) sfs_restore_rename(fs,source.physical,old_source,source.physical,old_source);
   return error;
  }
+ struct sfs_inode overwritten;
+ error=sfs_read_inode(fs,target.number,&overwritten);
+ if(error) return error;
+ error=mark_orphan(fs,target.number,&overwritten);
+ if(error) return error;
  if(target.physical==source.physical) {
   put_le32(new_source+target.offset,source.number);
   memset(new_source+source.offset,0,source.length);
@@ -140,20 +153,12 @@ sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length
  if(error) return error;
  // the VFS holds the overwritten vnode through commit. existing opens retain
  // its inode/storage until the last reference is closed
- fs->inode_unlinked[target.number]=1;
+ fs->inode_unlinked[target.number]=SFS_RECLAIM;
  if(fs->inode_vnodes[target.number]==NULL) {
   fs->inode_unlinked[target.number]=0;
   return sfs_release_inode_storage(fs,target.number);
  }
  return 0;
-}
-
-static int
-mark_orphan(struct silliconfs *fs, uint32_t number, struct sfs_inode *inode)
-{
-	inode->flags = SFS_ORPHAN;
-	int error = sfs_write_inode(fs, number, inode);
-	return error != 0 ? error : sfs_barrier(fs);
 }
 
 int
