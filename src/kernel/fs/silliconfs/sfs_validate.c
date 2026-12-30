@@ -345,7 +345,7 @@ sfs_validate_filesystem(struct silliconfs *filesystem,
 			uint64_t number = (uint64_t)block * 32768 + bit;
 			bool set = (bitmap[bit / 8] & (1U << (bit % 8))) != 0;
 
-			if ((number >= filesystem->super.total_blocks ||
+			if ((number >= filesystem->super.data_end ||
 			    number < filesystem->super.data_start) && !set) {
 				error = -EIO;
 				goto done;

@@ -26,7 +26,7 @@ pair_crc(struct sfs_journal *log, uint32_t first, uint32_t count)
 static bool
 valid_target(struct silliconfs *fs, uint32_t block)
 {
-	return block > 0 && block < fs->super.total_blocks &&
+	return block > 0 && block < fs->super.data_end &&
 	    (block < fs->super.journal_start || block >= fs->super.data_start);
 }
 

@@ -74,7 +74,7 @@ scan_bitmap(struct silliconfs *fs, const uint8_t *seen, uint32_t *leaks, bool re
 			return error;
 		for (uint32_t i = 0; i < bits; i++) {
 			uint32_t number = page * bits + i;
-			if (number >= fs->super.total_blocks)
+			if (number >= fs->super.data_end)
 				break;
 			if (number < fs->super.data_start)
 				continue;

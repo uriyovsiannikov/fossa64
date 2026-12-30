@@ -22,7 +22,7 @@ check_read_block(struct silliconfs *filesystem, uint32_t block,
 		return error != 0 ? error : allocated ? 0 : -EIO;
 	}
 	if (block < filesystem->super.data_start ||
-	    block >= filesystem->super.total_blocks)
+	    block >= filesystem->super.data_end)
 		return -EIO;
 	uint32_t bitmap_block = filesystem->super.block_bitmap_start +
 	    block / 32768U;
@@ -369,7 +369,7 @@ write_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
 			if (error)
 				break;
 			uint32_t next = inode->extent_start + inode->extent_count;
-			bool busy = next >= filesystem->super.total_blocks;
+			bool busy = next >= filesystem->super.data_end;
 			if (!physical && inode->extent_count && !busy) {
 				error = sfs_block_allocated(filesystem, next, &busy);
 				if (error)

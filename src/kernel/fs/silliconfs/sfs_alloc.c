@@ -45,7 +45,7 @@ int
 sfs_block_allocated(struct silliconfs *filesystem, uint32_t block, bool *allocated)
 {
 	if (block < filesystem->super.data_start ||
-	    block >= filesystem->super.total_blocks)
+	    block >= filesystem->super.data_end)
 		return -EIO;
 	return sfs_bitmap_get(filesystem, false, block, allocated);
 }
@@ -97,7 +97,7 @@ sfs_allocate_block(struct silliconfs *fs, uint32_t *result)
 	static const uint8_t zero[SILLICONFS_BLOCK_SIZE];
 	uint32_t block;
 	int error = reserve_bit(fs, fs->super.block_bitmap_start,
-	    fs->super.data_start, fs->super.total_blocks, &fs->next_block, &block);
+	    fs->super.data_start, fs->super.data_end, &fs->next_block, &block);
 	if (error != 0)
 		return error;
 	// A fresh block is unreachable until the allocation transaction commits.

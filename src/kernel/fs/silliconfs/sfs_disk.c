@@ -94,21 +94,15 @@ sfs_zero_bytes(const uint8_t *bytes, size_t length)
 	return true;
 }
 
-int
-sfs_load_superblock(struct silliconfs *filesystem)
+static int
+decode_superblock(struct silliconfs *filesystem, uint8_t *block)
 {
-	uint8_t block[SILLICONFS_BLOCK_SIZE];
 	const uint8_t *bytes = block;
 	uint32_t block_count;
 	uint32_t inode_count;
 	uint32_t version;
 	uint64_t expected;
 	uint64_t end;
-	int error;
-
-	error = sfs_read_block(filesystem, 0, block);
-	if (error != 0)
-		return error;
 	uint32_t checksum = get_le32(bytes + 72);
 	put_le32(block + 72, 0);
 	version = get_le16(bytes + 8);
@@ -116,11 +110,11 @@ sfs_load_superblock(struct silliconfs *filesystem)
 	    version > SFS_VERSION ||
 	    get_le16(bytes + 10) != 80 || get_le32(bytes + 12) !=
 	    SILLICONFS_BLOCK_SIZE || get_le32(bytes + 16) > (version == 3 ? 1U : 0U) ||
-	    get_le32(bytes + 20) != 0 || get_le32(bytes + 24) != 0 ||
+	    get_le32(bytes + 20) > (version == 3 ? 1U : 0U) || get_le32(bytes + 24) != 0 ||
 	    get_le32(bytes + 36) != SFS_ROOT_INODE ||
 	    get_le32(bytes + 68) != (version == 3 ? SFS_LOG_SLOTS + 1 : 0) ||
 	    !sfs_zero_bytes(bytes + 76, SILLICONFS_BLOCK_SIZE - 76) ||
-	    checksum != sfs_crc32(bytes, sizeof(block)))
+	    checksum != sfs_crc32(bytes, SILLICONFS_BLOCK_SIZE))
 		return -EIO;
 	block_count = get_le32(bytes + 28);
 	inode_count = get_le32(bytes + 32);
@@ -129,6 +123,7 @@ sfs_load_superblock(struct silliconfs *filesystem)
 		return -EIO;
 	filesystem->super = (struct sfs_superblock){
 		.total_blocks = block_count,
+		.data_end = block_count - get_le32(bytes + 20),
 		.inode_count = inode_count,
 		.block_bitmap_start = get_le32(bytes + 40),
 		.block_bitmap_blocks = get_le32(bytes + 44),
@@ -161,8 +156,31 @@ sfs_load_superblock(struct silliconfs *filesystem)
 		expected += SFS_LOG_SLOTS + 1;
 	}
 	end = expected + 1;
-	if (expected > UINT32_MAX || end > block_count ||
+	if (expected > UINT32_MAX || end > filesystem->super.data_end ||
 	    filesystem->super.data_start != expected)
+		return -EIO;
+	return 0;
+}
+
+int
+sfs_load_superblock(struct silliconfs *fs)
+{
+	uint8_t primary[SILLICONFS_BLOCK_SIZE], backup[SILLICONFS_BLOCK_SIZE];
+	uint32_t count = fs->device.block_count;
+	if (!count)
+		return -EIO;
+	fs->primary_bad = fs->device.read_block(fs->device.context, 0, primary) ||
+	    decode_superblock(fs, primary);
+	if (!fs->primary_bad && fs->super.data_end == count)
+		return 0;
+	struct sfs_superblock saved = fs->super;
+	fs->backup_bad = fs->device.read_block(fs->device.context, count - 1, backup) ||
+	    decode_superblock(fs, backup) || fs->super.data_end != count - 1;
+	if (fs->primary_bad)
+		return fs->backup_bad ? -EIO : 0;
+	fs->super = saved;
+	// Never guess between two valid but inconsistent geometries.
+	if (!fs->backup_bad && memcmp(primary, backup, sizeof(primary)))
 		return -EIO;
 	return 0;
 }
@@ -213,7 +231,7 @@ sfs_read_inode(struct silliconfs *filesystem, uint32_t number,
 		uint64_t end = (uint64_t)inode->extent_logical + inode->extent_count;
 		if (!filesystem->journal || (inode->mode & SFS_MODE_TYPE) != SFS_MODE_REGULAR ||
 		    inode->extent_start < filesystem->super.data_start ||
-		    (uint64_t)inode->extent_start + inode->extent_count > filesystem->super.total_blocks ||
+		    (uint64_t)inode->extent_start + inode->extent_count > filesystem->super.data_end ||
 		    end > (inode->size + SILLICONFS_BLOCK_SIZE - 1) / SILLICONFS_BLOCK_SIZE)
 			return -EIO;
 	} else if (inode->extent_start || inode->extent_logical) {

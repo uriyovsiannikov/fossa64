@@ -104,7 +104,7 @@ sfs_tree_walk(struct silliconfs *fs, const struct sfs_inode *inode,
 			    first + len > (inode->size + BS - 1) / BS ||
 			    (inode->extent_count && first < inode->extent_logical + inode->extent_count &&
 			    first + len > inode->extent_logical) ||
-			    block < fs->super.data_start || (uint64_t)block + len > fs->super.total_blocks)
+			    block < fs->super.data_start || (uint64_t)block + len > fs->super.data_end)
 				return -EIO;
 			error = visit(fs, block, len, arg);
 			if (error)

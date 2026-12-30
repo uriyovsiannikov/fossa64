@@ -52,6 +52,7 @@ struct sfs_superblock {
 	uint32_t checksum_start;
 	uint32_t journal_start;
 	uint32_t total_blocks;
+	uint32_t data_end; // exclusive, excludes the optional backup superblock
 	uint32_t inode_count;
 	uint32_t block_bitmap_start;
 	uint32_t block_bitmap_blocks;
@@ -90,6 +91,7 @@ struct silliconfs {
 	struct sfs_superblock super;
 	struct sfs_journal *journal;
 	bool replay_pending;
+	bool primary_bad, backup_bad;
 	struct spinlock journal_lock;
 	uint32_t next_block;
 	uint32_t next_inode_bit;
