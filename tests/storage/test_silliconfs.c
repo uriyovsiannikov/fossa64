@@ -554,6 +554,41 @@ test_journal(void)
 }
 
 static void
+test_extent(void)
+{
+	memcpy(disk, clean, sizeof(disk));
+	struct vnode *root = mount_image(), *file = create(root, "a");
+	uint64_t pos = 1036ULL * BS;
+	assert(!file->operations->truncate(file, pos + 5 * BS));
+	for (int i = 0; i < 3; i++)
+		write_byte(file, pos + i * BS + 1, 'a' + i);
+	assert(disk[3][128 + 120] == 3);
+	assert(!memcmp(disk[3] + 128 + 24, clean[3] + 128 + 24, 56));
+	struct vnode *other = create(root, "b");
+	write_byte(other, 0, 'X');
+	write_byte(file, pos + 3 * BS, 'Z');
+	vnode_put(file);
+	vnode_put(other);
+	vnode_put(root);
+	root = mount_image();
+	assert(!root->operations->lookup(root, "a", 1, &file));
+	check_byte(file, pos - 1, 0);
+	check_byte(file, pos + BS + 1, 'b');
+	check_byte(file, pos + 3 * BS, 'Z');
+	assert(!file->operations->truncate(file, pos + BS + 1));
+	assert(!file->operations->truncate(file, pos + 4 * BS));
+	check_byte(file, pos + 1, 'a');
+	check_byte(file, pos + BS + 1, 0);
+	check_byte(file, pos + 3 * BS, 0);
+	vnode_put(file);
+	assert(!root->operations->remove(root, "a", 1, false));
+	assert(!root->operations->remove(root, "b", 1, false));
+	vnode_put(root);
+	assert(!memcmp(disk[1], clean[1], BS));
+	vnode_put(mount_image());
+}
+
+static void
 test_journal_errors(void)
 {
 	for (int barrier = 0; barrier < 4; barrier++) {
@@ -684,6 +719,7 @@ main(int argc, char **argv)
 		assert(fread(clean, BS, BLOCKS, stdin) == BLOCKS);
 		test_journal();
 		test_journal_errors();
+		test_extent();
 		test_sparse();
 		test_links();
 		return 0;
