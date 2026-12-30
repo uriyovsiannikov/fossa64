@@ -4,6 +4,20 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <time.h>
+
+static void
+print_time(const char *label, struct timespec value)
+{
+	char text[40];
+	struct tm utc;
+	if ((!value.tv_sec && !value.tv_nsec) || !gmtime_r(&value.tv_sec, &utc) ||
+	    !strftime(text, sizeof(text), "%Y-%m-%d %H:%M:%S", &utc)) {
+		printf("  %s: -\n", label);
+		return;
+	}
+	printf("  %s: %s.%09ld UTC\n", label, text, value.tv_nsec);
+}
 
 static const char *
 type_name(mode_t mode)
@@ -44,6 +58,12 @@ main(int argc, char **argv)
 		printf("  File: %s\n  Type: %s\n  Size: %" PRIdMAX
 		    " bytes\n  Mode: %o\n", argv[i], type_name(status.st_mode),
 		    (intmax_t)status.st_size, (unsigned)(status.st_mode & 07777));
+		printf("  Inode: %" PRIuMAX "  Links: %" PRIuMAX "\n",
+		    (uintmax_t)status.st_ino, (uintmax_t)status.st_nlink);
+		print_time("Access", status.st_atim);
+		print_time("Modify", status.st_mtim);
+		print_time("Change", status.st_ctim);
+		print_time("Birth", status.st_birthtim);
 	}
 	if (fflush(stdout) != 0 || ferror(stdout)) {
 		perror("stat: stdout");
