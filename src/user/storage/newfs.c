@@ -149,5 +149,11 @@ sfs_format(const struct storage_io *io, uint32_t inodes)
 	uint8_t verify[SFS_BLOCK];
 	if ((error = io->read(io->context, 0, verify, sizeof(verify))))
 		return error;
+	if (memcmp(block, verify, sizeof(block)))
+		return -EIO;
+	error = io->read(io->context, (uint64_t)(p.blocks - 1) * SFS_BLOCK,
+	    verify, sizeof(verify));
+	if (error)
+		return error;
 	return memcmp(block, verify, sizeof(block)) == 0 ? 0 : -EIO;
 }
