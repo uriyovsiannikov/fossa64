@@ -1,5 +1,6 @@
 // Host driver for two frozen revisions. Only the disk, heap and clock are simulated.
 #include <assert.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +24,8 @@ static uint64_t start;
 static int fail_block = -1;
 static bool trace;
 static unsigned events;
+static int backing = -1;
+static _Alignas(4096) unsigned char bounce[8 * B];
 static unsigned char images[96][SMALL * B];
 
 static void snapshot(void)
@@ -73,7 +76,13 @@ static int read_many(void *ctx, uint32_t first, uint32_t count, void *p)
 	assert(count && first < dev.block_count && count <= dev.block_count - first);
 	reads++;
 	blocks += count;
-	memcpy(p, disk + first * B, count * B);
+	if (backing >= 0) {
+		assert(count * B <= sizeof(bounce));
+		assert(pread(backing, bounce, count * B, first * B) == (ssize_t)(count * B));
+		memcpy(p, bounce, count * B);
+	} else {
+		memcpy(p, disk + first * B, count * B);
+	}
 	return 0;
 }
 
@@ -89,7 +98,12 @@ static int write_one(void *ctx, uint32_t b, const void *p)
 	if ((int)b == fail_block)
 		return -EIO;
 	writes++;
-	memcpy(disk + b * B, p, B);
+	if (backing >= 0) {
+		memcpy(bounce, p, B);
+		assert(pwrite(backing, bounce, B, b * B) == B);
+	} else {
+		memcpy(disk + b * B, p, B);
+	}
 	snapshot();
 	return 0;
 }
@@ -98,6 +112,8 @@ static int flush(void *ctx)
 {
 	(void)ctx;
 	barriers++;
+	if (backing >= 0)
+		assert(!fdatasync(backing));
 	snapshot();
 	return 0;
 }
@@ -105,7 +121,19 @@ static int flush(void *ctx)
 static void reset(void)
 {
 	assert(!live);
-	memcpy(disk, base, dev.block_count * B);
+	if (backing >= 0) {
+		// New sparse file for each workload. Only metadata and root are nonzero.
+		assert(!ftruncate(backing, 0) && !ftruncate(backing, dev.block_count * B));
+		uint32_t first;
+		memcpy(&first, base + 64, sizeof(first));
+		assert(first < dev.block_count);
+		for (unsigned i = 0; i <= first; i++)
+			assert(!write_one(NULL, i, base + i * B));
+		assert(!write_one(NULL, dev.block_count - 1, base + (dev.block_count - 1) * B));
+		assert(!fdatasync(backing));
+	} else {
+		memcpy(disk, base, dev.block_count * B);
+	}
 }
 
 static struct vnode *mount_disk(void)
@@ -502,6 +530,8 @@ static void faults(void)
 
 static unsigned used_blocks(void)
 {
+	if (backing >= 0)
+		assert(!read_one(NULL, 1, disk + B));
 	unsigned n = 0;
 	for (unsigned i = 0; i < dev.block_count; i++)
 		n += !!(disk[B + i / 8] & (1U << (i % 8)));
@@ -637,7 +667,12 @@ static void mixed(void)
 }
 int main(int argc, char **argv)
 {
-	assert(argc == 3);
+	assert(argc == 3 || argc == 4);
+	if (argc == 4) {
+		assert(!strcmp(argv[1], "perf"));
+		backing = atoi(argv[3]);
+		assert(backing > 2);
+	}
 	setbuf(stdout, NULL);
 	dev = (struct silliconfs_device){
 		.block_count = !strcmp(argv[1], "perf") ? LARGE : SMALL,
@@ -663,4 +698,3 @@ int main(int argc, char **argv)
 	assert(!live);
 	return 0;
 }
-
