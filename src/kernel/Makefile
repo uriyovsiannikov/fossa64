@@ -798,7 +798,7 @@ $(BUILD_DIR)/pty.o: src/kernel/tty/term/pty.c src/include/kernel/pty.h src/inclu
 $(BUILD_DIR)/driver_api.o: src/kernel/module/driver_api.c \
 		src/include/kernel/cyclone_net.h \
 		src/include/kernel/udp_socket.h src/include/kernel/tcp_socket.h \
-		src/include/kernel/network_service.h | $(BUILD_DIR)
+		src/include/kernel/network_service.h src/include/kernel/malloc.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 include tests/pcc/checks.mk

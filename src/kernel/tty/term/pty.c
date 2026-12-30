@@ -1,6 +1,6 @@
 #include "kernel/errno.h"
 #include "abi/termios.h"
-#include "kernel/heap.h"
+#include "kernel/malloc.h"
 #include "kernel/log.h"
 #include "kernel/pipe.h"
 #include "kernel/pty.h"
@@ -31,7 +31,7 @@ struct pty_endpoint {
 static void
 pty_free(void *pointer)
 {
-	if (!kheap_free(pointer)) {
+	if (!free(pointer, M_TTY)) {
 		klog("panic: cannot release pty allocation\n");
 		kernel_halt();
 	}
@@ -332,9 +332,9 @@ pty_flush_input(struct fd_object *object)
 int
 pty_create(struct fd_table *table, int *master, int *slave)
 {
-	struct pty_state *pty = kheap_alloc(sizeof(*pty));
-	struct pty_endpoint *first = kheap_alloc(sizeof(*first));
-	struct pty_endpoint *second = kheap_alloc(sizeof(*second));
+	struct pty_state *pty = malloc(sizeof(*pty), M_TTY, M_NOWAIT);
+	struct pty_endpoint *first = malloc(sizeof(*first), M_TTY, M_NOWAIT);
+	struct pty_endpoint *second = malloc(sizeof(*second), M_TTY, M_NOWAIT);
 	struct fd_object *master_object;
 	struct fd_object *slave_object;
 	int result;
