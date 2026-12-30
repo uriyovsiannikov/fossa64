@@ -97,6 +97,7 @@ struct interrupt_frame *process_block_on_channel(
 struct interrupt_frame *process_block_on_channel_until(
 	struct interrupt_frame *frame, void *channel, uint64_t wake_tick);
 void process_wake_channel(void *channel);
+void process_thread_counts(uint64_t *runnable, uint64_t *blocked);
 struct os_loadavg;
 void process_loadavg(struct os_loadavg *out);
 void process_timer_wakeup(uint64_t ticks);

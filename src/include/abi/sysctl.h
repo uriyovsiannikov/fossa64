@@ -3,6 +3,17 @@
 
 #include <stdint.h>
 
+// vm.stats is a read-only system snapshot. Event counters are cumulative.
+#define OS_VMSTAT_VERSION 1U
+struct os_vmstat {
+	uint32_t version, page_size;
+	uint64_t uptime_ns, runnable, blocked;
+	uint64_t usable_pages, free_pages, allocated_total, freed_total;
+	uint64_t faults, interrupts, syscalls, kernel_switches, user_switches;
+	uint64_t reads, writes, read_bytes, written_bytes;
+	uint64_t user_ticks, system_ticks, idle_ticks;
+};
+
 // vm.loadavg exposes the 1, 5 and 15 minute means in units of fscale.
 struct os_loadavg {
 	uint32_t ldavg[3], fscale;
@@ -111,6 +122,7 @@ enum os_sysctl_kind {
 	X(VM_HEAP_LARGEST, CTL_VM, 9, "vm.heap_largest", OS_SYSCTL_UINT64) \
 	X(VM_MALLOC_TYPES, CTL_VM, 10, "vm.malloc_types", OS_SYSCTL_BYTES) \
 	X(VM_LOADAVG, CTL_VM, 11, "vm.loadavg", OS_SYSCTL_BYTES) \
+	X(VM_STATS, CTL_VM, 12, "vm.stats", OS_SYSCTL_BYTES) \
 	X(HW_MACHINE, CTL_HW, 1, "hw.machine", OS_SYSCTL_STRING) \
 	X(HW_NCPU, CTL_HW, 3, "hw.ncpu", OS_SYSCTL_INT32) \
 	X(HW_BYTEORDER, CTL_HW, 4, "hw.byteorder", OS_SYSCTL_INT32) \

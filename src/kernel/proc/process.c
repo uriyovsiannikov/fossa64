@@ -3114,6 +3114,24 @@ process_wake_channel(void *channel)
 	} while (process != process_head);
 }
 
+// BSP snapshot. AP-assigned contexts stay in the process table.
+void
+process_thread_counts(uint64_t *runnable, uint64_t *blocked)
+{
+	*runnable = scheduler_worker_total();
+	*blocked = 0;
+	struct process *p = process_head;
+	if (!p)
+		return;
+	do {
+		if (p->state == PROCESS_READY || p->state == PROCESS_RUNNING)
+			(*runnable)++;
+		else if (p->state == PROCESS_BLOCKED)
+			(*blocked)++;
+		p = p->next;
+	} while (p != process_head);
+}
+
 static struct load_meter system_load;
 
 void

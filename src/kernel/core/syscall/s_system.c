@@ -11,6 +11,7 @@
 #include "kernel/driver_api.h"
 #include "kernel/fd.h"
 #include "kernel/smp.h"
+#include "kernel/scheduler.h"
 #include "kernel/version.h"
 
 #include "arch/x86_64/acpi.h"
@@ -34,6 +35,7 @@ struct sysctl_value {
 		uint8_t dns[4];
 		struct os_malloc_type types[M_TYPE_COUNT];
 		struct os_loadavg load;
+		struct os_vmstat vm;
 		struct os_cpu_time cpus[SMP_MAX_CPUS];
 		struct os_process_info processes[OS_PROCESS_INFO_MAX];
 	} number;
@@ -54,6 +56,36 @@ static int sysctl_report(enum kernel_info_kind kind, struct sysctl_value *value)
 	value->data = report->content;
 	value->size = report->content_length + 1;
 	return 0;
+}
+
+static void
+vm_snapshot(struct os_vmstat *out)
+{
+	struct pmm_page_stats pages;
+	struct block_io_stats io;
+	struct interrupt_stats irq;
+	pmm_page_snapshot(&pages);
+	block_io_snapshot(&io);
+	interrupt_snapshot(&irq);
+	*out = (struct os_vmstat){
+		.version = OS_VMSTAT_VERSION, .page_size = PMM_PAGE_SIZE,
+		.uptime_ns = timer_uptime_ns(),
+		.usable_pages = pages.usable, .free_pages = pages.free,
+		.allocated_total = pages.allocated_total, .freed_total = pages.freed_total,
+		.reads = io.reads, .writes = io.writes,
+		.read_bytes = io.read_bytes, .written_bytes = io.written_bytes,
+		.faults = irq.faults, .interrupts = irq.interrupts, .syscalls = irq.syscalls
+	};
+	process_thread_counts(&out->runnable, &out->blocked);
+	scheduler_switch_totals(&out->kernel_switches, &out->user_switches);
+	size_t count = smp_discovered_count();
+	for (size_t i = 0; i < (count ? count : 1); i++) {
+		struct os_cpu_time t;
+		timer_cpu_time(i, &t);
+		out->user_ticks += t.user;
+		out->system_ticks += t.system;
+		out->idle_ticks += t.idle;
+	}
 }
 
 static int sysctl_value(const int name[2], struct sysctl_value *value)
@@ -168,6 +200,11 @@ static int sysctl_value(const int name[2], struct sysctl_value *value)
 		}
 	} else if (name[0] == CTL_VM) {
 		switch (name[1]) {
+		case VM_STATS:
+			vm_snapshot(&value->number.vm);
+			value->data = &value->number.vm;
+			value->size = sizeof(value->number.vm);
+			return 0;
 		case VM_LOADAVG:
 			process_loadavg(&value->number.load);
 			value->data = &value->number.load;
