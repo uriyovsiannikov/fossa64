@@ -124,6 +124,9 @@ shrink(struct sfs_node *node, struct sfs_inode inode, struct cut *cuts,
 		    (uint64_t)SILLICONFS_BLOCK_SIZE * SFS_INDIRECT_COUNT;
 		remaining = remaining > span ? remaining - span : 0;
 	}
+	error = sfs_tree_trim(fs, &inode, size);
+	if (error)
+		return error;
 	inode.size = size;
 	error = commit_shrink(node, &inode, cuts, count);
 	if (error != 0)

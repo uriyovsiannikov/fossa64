@@ -116,3 +116,71 @@ sfs_tree_walk(struct silliconfs *fs, const struct sfs_inode *inode,
 	}
 	return any ? 0 : -EIO;
 }
+
+// Only the leaf containing EOF can need a partial rewrite. All later
+// leaves detach in the same journal transaction as the inode size.
+int
+sfs_tree_trim(struct silliconfs *fs, struct sfs_inode *inode, uint64_t size)
+{
+	if (!inode->extent_root)
+		return 0;
+	uint8_t root[BS], leaf[BS], tail[BS];
+	uint32_t keep = (size + BS - 1) / BS;
+	int error = sfs_read_block(fs, inode->extent_root, root);
+	if (error)
+		return error;
+	bool dirty = false;
+	for (unsigned i = (uint32_t)(size / BS) / SPAN; i < SFS_INDIRECT_COUNT; i++) {
+		uint32_t number = get_le32(root + i * 4);
+		if (!number)
+			continue;
+		error = read_leaf(fs, number, leaf);
+		if (error)
+			return error;
+		unsigned count = get_le32(leaf), saved = 0;
+		for (unsigned j = 0; j < count; j++) {
+			uint8_t *p = entry(leaf, j);
+			uint32_t first = i * SPAN + get_le16(p);
+			uint32_t len = get_le16(p + 2), block = get_le32(p + 4);
+			uint32_t n = keep <= first ? 0 : keep - first;
+			if (n > len)
+				n = len;
+			if (n && first + n == keep && size % BS) {
+				error = sfs_read_block(fs, block + n - 1, tail);
+				if (error)
+					return error;
+				memset(tail + size % BS, 0, BS - size % BS);
+				error = sfs_write_block(fs, block + n - 1, tail);
+				if (error)
+					return error;
+			}
+			for (uint32_t k = n; k < len; k++) {
+				error = sfs_free_block(fs, block + k);
+				if (error)
+					return error;
+			}
+			if (n) {
+				put_le16(p + 2, n);
+				saved++;
+			}
+		}
+		if (saved) {
+			put_le32(leaf, saved);
+			memset(entry(leaf, saved), 0, (count - saved) * 8);
+			error = sfs_write_block(fs, number, leaf);
+		} else {
+			error = sfs_free_block(fs, number);
+			put_le32(root + i * 4, 0);
+			dirty = true;
+		}
+		if (error)
+			return error;
+	}
+	if (!dirty)
+		return 0;
+	if (!sfs_zero_bytes(root, BS))
+		return sfs_write_block(fs, inode->extent_root, root);
+	error = sfs_free_block(fs, inode->extent_root);
+	inode->extent_root = 0;
+	return error;
+}

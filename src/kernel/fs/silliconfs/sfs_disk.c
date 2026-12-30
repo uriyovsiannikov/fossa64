@@ -142,7 +142,10 @@ sfs_read_inode(struct silliconfs *filesystem, uint32_t number,
 	inode->extent_logical = get_le32(record + 112);
 	inode->extent_start = get_le32(record + 116);
 	inode->extent_count = get_le32(record + 120);
-	inode->extent_root = 0;
+	inode->extent_root = get_le32(record + 124);
+	if (inode->extent_root && (!filesystem->journal ||
+	    (inode->mode & SFS_MODE_TYPE) != SFS_MODE_REGULAR))
+		return -EIO;
 	if (inode->extent_count) {
 		uint64_t end = (uint64_t)inode->extent_logical + inode->extent_count;
 		if (!filesystem->journal || (inode->mode & SFS_MODE_TYPE) != SFS_MODE_REGULAR ||
@@ -159,7 +162,7 @@ sfs_read_inode(struct silliconfs *filesystem, uint32_t number,
 	inode->double_indirect = get_le32(record + 76);
 	if ((inode->extra_links && (!filesystem->journal || inode->flags ||
 	    (inode->mode & SFS_MODE_TYPE) != SFS_MODE_REGULAR ||
-	    inode->extra_links == UINT32_MAX)) || !sfs_zero_bytes(record + 124, 4) ||
+	    inode->extra_links == UINT32_MAX)) ||
 	    (!filesystem->journal && !sfs_zero_bytes(record + 80, 32)) ||
 	    (inode->flags != 0 && inode->flags != SFS_ORPHAN &&
 	    inode->flags != SFS_REAPING) ||
@@ -213,6 +216,7 @@ sfs_write_inode(struct silliconfs *filesystem, uint32_t number,
 		put_le32(record + 112, inode->extent_logical);
 		put_le32(record + 116, inode->extent_start);
 		put_le32(record + 120, inode->extent_count);
+		put_le32(record + 124, inode->extent_root);
 	}
 	for (unsigned int i = 0; i < SFS_DIRECT; i++)
 		put_le32(record + 24 + i * 4, inode->direct[i]);
