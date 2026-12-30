@@ -654,6 +654,7 @@ fd_object_stat(struct fd_object *object, struct fd_metadata *metadata)
 		return -EINVAL;
 	if (object->operations->stat == NULL)
 		return -EOPNOTSUPP;
+	*metadata = (struct fd_metadata){0};
 	return object->operations->stat(object->context, metadata);
 }
 

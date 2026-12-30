@@ -38,7 +38,11 @@ struct vfs_dir_cursor {
 	uint64_t generation;
 };
 
+struct fd_metadata;
+int vfs_stat_node(struct vnode *, struct fd_metadata *);
+
 struct vnode_operations {
+	int (*allocation)(struct vnode *, uint64_t *blocks, uint32_t *blksize);
 	// optional per open device session; called after permission checks
 	int (*open_device)(struct vnode *, uint32_t flags, struct fd_object **);
 	int (*can_unmount)(struct vnode *root);

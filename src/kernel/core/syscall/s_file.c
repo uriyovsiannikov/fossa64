@@ -25,6 +25,8 @@ stat_to_user(const struct fd_metadata *metadata, uint64_t destination)
 	if (metadata->size > INT64_MAX)
 		return -EOVERFLOW;
 	value.st_ino = metadata->inode;
+	value.st_blocks = metadata->blocks;
+	value.st_blksize = metadata->blksize;
 	value.st_nlink = metadata->nlink;
 	value.st_atime_sec = metadata->atime / 1000000000ULL;
 	value.st_atime_nsec = metadata->atime % 1000000000ULL;
@@ -912,22 +914,10 @@ syscall_file_bsp(struct interrupt_frame *frame)
 				vnode_put(node);
 				break;
 			}
-			metadata = (struct fd_metadata){
-				.nlink = node->nlink,
-				.atime = node->atime,
-				.mtime = node->mtime,
-				.ctime = node->ctime,
-				.birthtime = node->birthtime,
-				.size = node->size,
-
-				.inode = node->inode,
-				.mode = node->mode,
-				.type = (uint32_t)node->type,
-				.uid = node->uid,
-				.gid = node->gid
-			};
+			result = vfs_stat_node(node, &metadata);
 			vnode_put(node);
-			result = stat_to_user(&metadata, frame->rdx);
+			if (!result)
+				result = stat_to_user(&metadata, frame->rdx);
 			if (result != 0)
 				syscall_error(frame, errno_from_kernel(result));
 			else

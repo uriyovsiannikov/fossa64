@@ -1025,6 +1025,12 @@ file_stat(void *context, struct fd_metadata *metadata)
 	if (node->type != VNODE_REGULAR && node->type != VNODE_DIRECTORY &&
 	    node->type != VNODE_DEVICE)
 		return -EINVAL;
+	return vfs_stat_node(node, metadata);
+}
+
+int
+vfs_stat_node(struct vnode *node, struct fd_metadata *metadata)
+{
 	*metadata = (struct fd_metadata){
 		.nlink = node->nlink,
 		.atime = node->atime,
@@ -1039,6 +1045,8 @@ file_stat(void *context, struct fd_metadata *metadata)
 		.uid = node->uid,
 		.gid = node->gid
 	};
+	if (node->operations->allocation)
+		return node->operations->allocation(node, &metadata->blocks, &metadata->blksize);
 	return 0;
 }
 

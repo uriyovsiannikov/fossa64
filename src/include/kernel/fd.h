@@ -26,6 +26,8 @@ struct fd_metadata {
 	uint32_t gid;
 	uint64_t atime, mtime, ctime, birthtime;
 	uint32_t nlink;
+	uint32_t blksize;
+	uint64_t blocks;
 };
 
 struct fd_operations {
