@@ -252,6 +252,13 @@ static int files_check(void)
  CHECK(realpath("./data",canonical)==canonical && !strcmp(canonical,"/musl-files/data"));
  CHECK(readlink("data",canonical,sizeof canonical)==-1 && errno==EINVAL);
  CHECK(st.st_nlink==1 && st.st_mtime>0 && st.st_ctime>0 && st.st_birthtim.tv_sec>0);
+ int sparse=open("sparse",O_CREAT|O_TRUNC|O_RDWR,0600);
+ CHECK(sparse>=0 && lseek(sparse,8*1024*1024,SEEK_SET)==8*1024*1024);
+ CHECK(write(sparse,"\0",1)==1 && fstat(sparse,&st)==0);
+ CHECK(st.st_size==8*1024*1024+1 && st.st_blocks==0 && st.st_blksize==4096);
+ CHECK(write(sparse,"X",1)==1 && stat("sparse",&st)==0 && st.st_blocks==8);
+ CHECK(pread(sparse,buf,2,8*1024*1024)==2 && !buf[0] && buf[1]=='X');
+ CHECK(close(sparse)==0 && unlink("sparse")==0);
  int links_dir=open(".",O_RDONLY|O_DIRECTORY);
  CHECK(links_dir>=0);
  CHECK(linkat(links_dir,"data",links_dir,"hard",0)==0);
