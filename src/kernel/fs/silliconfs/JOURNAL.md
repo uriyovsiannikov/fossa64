@@ -68,6 +68,27 @@ The checksum of an odd final image covers that image alone. Unused bytes
 in the commit block must be zero. The record fits within the first
 512-byte sector. Home blocks cannot point at block zero or into the log.
 
+## Sequential reads
+
+On v3 the kernel block adapter accepts aligned multi-block requests. A
+large file read batches up to eight 4 KiB blocks within its requested
+range. When the next read begins at the previous end, the same window
+can extend past the request. This hint belongs to the vnode, so interleaved
+readers can interrupt each other's sequential pattern.
+
+A cache miss can start a synchronous fill within one inline or tree extent.
+The window stops at EOF, a bitmap page boundary, a free block, a cached
+block or a journal image. Pointer mappings use ordinary single-block reads.
+If a multi-block request fails, only the requested block is retried and
+the speculative buffer is ignored. Mounts without the optional aligned
+scratch space (up to 36 KiB), sufficient cache or a multi-block callback
+continue with single-block reads.
+
+The host test reads 17 contiguous blocks one at a time from a cold data
+cache. It checks for one single-block request and two eight-block requests.
+These counts measure the filesystem interface. NVMe and AHCI currently
+split transfers into page-sized DMA commands.
+
 ## Bounded writeback
 
 The kernel block adapter enables writeback on v3. Other device providers
