@@ -487,6 +487,78 @@ test_directory_blocks(void)
 	alloc_limit = SIZE_MAX;
 }
 
+static unsigned run_reads, run_blocks;
+static bool fail_run;
+
+static int
+read_blocks(void *ctx, uint32_t first, uint32_t count, void *buffer)
+{
+	(void)ctx;
+	assert((uintptr_t)buffer % BS == 0);
+	assert(count >= 2 && count <= 8 && first <= BLOCKS - count);
+	run_reads++;
+	run_blocks += count;
+	if (fail_run) {
+		memset(buffer, 0xee, count * BS);
+		return -EIO;
+	}
+	memcpy(buffer, &disk[first], count * BS);
+	return 0;
+}
+
+static void
+test_readahead(void)
+{
+	static unsigned char data[17 * BS], out[17 * BS];
+	for (unsigned i = 0; i < sizeof(data); i++)
+		data[i] = (unsigned char)(i / BS + 1);
+	memcpy(disk, clean, sizeof(disk));
+	struct vnode *root = mount_image(), *file = create(root, "a");
+	const struct vnode_operations *ops = root->operations;
+	size_t done;
+	assert(!ops->write(file, 0, data, sizeof(data), &done) && done == sizeof(data));
+	vnode_put(file);
+	vnode_put(root);
+
+	for (unsigned mode = 0; mode < 5; mode++) {
+		device.read_blocks = mode ? read_blocks : NULL;
+		root = mount_image();
+		assert(!ops->lookup(root, "a", 1, &file));
+		run_reads = run_blocks = device_reads = 0;
+		if (mode < 2) {
+			for (unsigned i = 0; i < 17; i++) {
+				assert(!ops->read(file, i * BS, out + i * BS, BS, &done));
+				assert(done == BS);
+			}
+			assert(!memcmp(out, data, sizeof(data)));
+			assert(device_reads == (mode ? 1U : 17U));
+			assert(run_reads == (mode ? 2U : 0U));
+			assert(run_blocks == (mode ? 16U : 0U));
+		} else if (mode == 2) {
+			check_byte(file, 8 * BS, 9);
+			check_byte(file, 0, 1);
+			check_byte(file, 16 * BS, 17);
+			assert(!run_reads && device_reads == 3);
+		} else if (mode == 3) {
+			fail_run = true;
+			assert(!ops->read(file, 0, out, BS, &done) && done == BS);
+			check_byte(file, BS, 2);
+			assert(run_reads == 1 && device_reads == 2);
+			fail_run = false;
+			check_byte(file, 2 * BS, 3);
+		} else {
+			assert(!ops->read(file, 0, out, sizeof(out), &done));
+			assert(done == sizeof(out) && !memcmp(out, data, sizeof(out)));
+			assert(run_reads == 2 && run_blocks == 16 && device_reads == 1);
+			write_byte(file, 4 * BS, 'Z');
+			check_byte(file, 4 * BS, 'Z');
+		}
+		vnode_put(file);
+		vnode_put(root);
+	}
+	device.read_blocks = NULL;
+}
+
 static void
 test_writeback(void)
 {
@@ -1227,6 +1299,7 @@ main(int argc, char **argv)
 		struct vnode *invalid = NULL;
 		assert(silliconfs_mount(&device, &invalid) == -EIO && !invalid);
 		test_journal();
+		test_readahead();
 		test_writeback();
 		test_writeback_limits();
 		test_move_crash();
@@ -1240,6 +1313,7 @@ main(int argc, char **argv)
 	if (argc == 2 && !strcmp(argv[1], "--journal")) {
 		assert(fread(clean, BS, BLOCKS, stdin) == BLOCKS);
 		test_journal();
+		test_readahead();
 		test_writeback();
 		test_writeback_limits();
 		test_journal_errors();
