@@ -32,6 +32,7 @@ static const struct vnode_operations sfs_operations = {
     .write = sfs_write,
     .truncate = sfs_truncate,
     .readdir = sfs_readdir,
+    .readdir_cursor = sfs_readdir_cursor,
     .destroy = sfs_destroy,
     .chmod = sfs_chmod,
     .chown = sfs_chown};
@@ -116,6 +117,7 @@ sfs_make_node(struct silliconfs *filesystem, uint32_t number,
 	node->filesystem = filesystem;
 	node->inode_number = number;
 	node->unlinked_parent = NULL;
+	node->dir_generation = 0;
 	node->vnode = (struct vnode){
 		.operations = &sfs_operations,
 		.inode = number,

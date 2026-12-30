@@ -120,6 +120,7 @@ sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length
   return -EOPNOTSUPP;
  error=sfs_read_block(fs,source.physical,old_source);
  if(error) return error;
+ node->dir_generation++;
  memcpy(new_source,old_source,sizeof(new_source));
  if(!replacing) {
   write_dir_record(new_source+source.offset,source.number,source.length,new_name,
@@ -251,6 +252,7 @@ sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
 		uint16_t length = get_le16(record + 4);
 		memset(record, 0, length);
 		put_le16(record + 4, length);
+		parent_node->dir_generation++;
 		error = sfs_write_block(fs, entry_physical, block);
 	}
 	if (error != 0) {
@@ -457,6 +459,7 @@ sfs_create(struct vnode *directory_node, const char *name, size_t name_length,
 	error = sfs_make_node(filesystem, child_number, &child_node);
 	if (error != 0)
 		goto rollback;
+	parent_node->dir_generation++;
 	error = append_directory_entry(filesystem, parent_node->inode_number,
 	    &parent, name, name_length, child_number,
 	    type);
@@ -478,12 +481,13 @@ rollback:
 }
 
 int
-sfs_readdir(struct vnode *vnode, uint64_t index, struct vfs_dirent *entry)
+sfs_readdir_cursor(struct vnode *vnode, uint64_t index, struct vfs_dirent *entry,
+	struct vfs_dir_cursor *cursor)
 {
 	struct sfs_node *node = sfs_node_from_vnode(vnode);
 	struct sfs_inode directory;
 	uint8_t block[SILLICONFS_BLOCK_SIZE];
-	uint64_t current = 0;
+	uint64_t current = 0, start = 0;
 	int error;
 
 	if (vnode->type != VNODE_DIRECTORY)
@@ -493,14 +497,25 @@ sfs_readdir(struct vnode *vnode, uint64_t index, struct vfs_dirent *entry)
 	error = sfs_read_inode(node->filesystem, node->inode_number, &directory);
 	if (error != 0)
 		return error;
-	for (uint32_t logical = 0; logical < directory.size / SILLICONFS_BLOCK_SIZE;
-	    logical++) {
+	// Remember the last returned record itself. getdents can retry it
+	// when the record did not fit in the previous userspace buffer.
+	uint64_t generation = node->dir_generation;
+	if (cursor && cursor->generation == generation && cursor->index <= index) {
+		current = cursor->index;
+		start = cursor->offset;
+	}
+	for (uint64_t base = start - start % SILLICONFS_BLOCK_SIZE;
+	    base < directory.size; base += SILLICONFS_BLOCK_SIZE) {
+		uint32_t logical = (uint32_t)(base / SILLICONFS_BLOCK_SIZE);
 		uint32_t physical;
 		error = sfs_read_logical_block(node->filesystem, &directory, logical, block,
 		    &physical);
 		if (error != 0 || physical == 0)
 			return -EIO;
-		for (uint32_t offset = 0; offset < SILLICONFS_BLOCK_SIZE;) {
+		uint32_t offset = start > base ? (uint32_t)(start - base) : 0;
+		while (offset < SILLICONFS_BLOCK_SIZE) {
+			if (SILLICONFS_BLOCK_SIZE - offset < SFS_DIR_HEADER)
+				return -EIO;
 			const uint8_t *record = block + offset;
 			uint16_t length = get_le16(record + 4);
 			uint8_t name_length = record[6];
@@ -523,10 +538,20 @@ sfs_readdir(struct vnode *vnode, uint64_t index, struct vfs_dirent *entry)
 				entry->inode = number;
 				entry->type = sfs_vnode_type(target.mode);
 				memcpy(entry->name, record + SFS_DIR_HEADER, name_length);
+				if (cursor)
+					*cursor = (struct vfs_dir_cursor){
+					    .index = index, .offset = base + offset,
+					    .generation = generation };
 				return 1;
 			}
 			offset += length;
 		}
 	}
 	return 0;
+}
+
+int
+sfs_readdir(struct vnode *vnode, uint64_t index, struct vfs_dirent *entry)
+{
+	return sfs_readdir_cursor(vnode, index, entry, NULL);
 }

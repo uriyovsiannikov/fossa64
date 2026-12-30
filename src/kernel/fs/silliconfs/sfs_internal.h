@@ -83,6 +83,7 @@ struct sfs_node {
 	struct silliconfs *filesystem;
 	uint32_t inode_number;
 	struct vnode *unlinked_parent;
+	uint64_t dir_generation;
 };
 
 static inline uint16_t
@@ -170,6 +171,8 @@ int sfs_lookup(struct vnode *directory_node, const char *name, size_t name_lengt
 int sfs_create(struct vnode *directory_node, const char *name, size_t name_length,
 	enum vnode_type type, uint32_t mode, uint32_t uid, uint32_t gid,
 	struct vnode **result);
+int sfs_readdir_cursor(struct vnode *, uint64_t, struct vfs_dirent *,
+	struct vfs_dir_cursor *);
 int sfs_readdir(struct vnode *vnode, uint64_t index, struct vfs_dirent *entry);
 
 // sfs_io.c
