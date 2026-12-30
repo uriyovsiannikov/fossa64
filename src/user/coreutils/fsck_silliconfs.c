@@ -18,14 +18,28 @@ read_image(void *ctx, uint32_t block, void *buf)
 	    fread(buf, 1, BS, ctx) == BS ? 0 : -EIO;
 }
 
+static int
+write_image(void *ctx, uint32_t block, const void *buf)
+{
+	return fseeko(ctx, (off_t)block * BS, SEEK_SET) == 0 &&
+	    fwrite(buf, 1, BS, ctx) == BS ? 0 : -EIO;
+}
+
+static int
+flush_image(void *ctx)
+{
+	return fflush(ctx) == 0 && fsync(fileno(ctx)) == 0 ? 0 : -EIO;
+}
+
 // Inspect only data bits. The validator already checked metadata and
 // padding bits and rejected blocks owned by more than one inode.
 static int
-scan_bitmap(struct silliconfs *fs, const uint8_t *seen, uint32_t *leaks)
+scan_bitmap(struct silliconfs *fs, const uint8_t *seen, uint32_t *leaks, bool repair)
 {
 	uint8_t map[BS];
 	const uint32_t bits = BS * 8;
 	for (uint32_t page = 0; page < fs->super.block_bitmap_blocks; page++) {
+		bool changed = false;
 		uint32_t block = fs->super.block_bitmap_start + page;
 		int error = sfs_read_block(fs, block, map);
 		if (error)
@@ -38,17 +52,21 @@ scan_bitmap(struct silliconfs *fs, const uint8_t *seen, uint32_t *leaks)
 				continue;
 			uint8_t mask = (uint8_t)(1U << (i % 8));
 			if ((map[i / 8] & mask) && !(seen[number / 8] & mask)) {
-				if (*leaks < 8)
+				if (!repair && *leaks < 8)
 					printf("Unreferenced block %u\n", number);
 				(*leaks)++;
+				map[i / 8] &= (uint8_t)~mask;
+				changed = true;
 			}
 		}
+		if (repair && changed && sfs_write_block(fs, block, map))
+			return -EIO;
 	}
 	return 0;
 }
 
 static int
-check_image(struct silliconfs_device device)
+check_image(struct silliconfs_device device, bool repair)
 {
 	struct silliconfs fs = { .device = device };
 	struct sfs_validation_result result = { 0 };
@@ -74,13 +92,23 @@ check_image(struct silliconfs_device device)
 	for (uint64_t i = 2; i <= fs.super.inode_count; i++)
 		pending += fs.inode_unlinked[i] != 0;
 	uint32_t leaks = 0;
-	if (scan_bitmap(&fs, result.seen_blocks, &leaks)) {
+	if (scan_bitmap(&fs, result.seen_blocks, &leaks, false)) {
 		fprintf(stderr, "Cannot read block bitmap\n");
 		goto out;
 	}
 	printf("%u blocks, %u inodes, %u pending deletions, %u leaked blocks\n",
 	    fs.super.total_blocks, fs.super.inode_count, pending, leaks);
 	status = pending || leaks ? 4 : 0;
+	if (status == 4 && repair) {
+		uint32_t cleared = 0;
+		if (scan_bitmap(&fs, result.seen_blocks, &cleared, true) ||
+		    sfs_recover_orphans(&fs) || sfs_barrier(&fs)) {
+			fprintf(stderr, "Repair interrupted. Check the volume again.\n");
+			status = 8;
+		} else {
+			status = 1;
+		}
+	}
 out:
 	free(result.seen_blocks);
 	free(fs.inode_unlinked);
@@ -91,21 +119,34 @@ out:
 int
 main(int argc, char **argv)
 {
-	if (argc != 2 || argv[1][0] == '-') {
-		fprintf(stderr, "usage: fsck_silliconfs image\n");
+	bool repair = argc == 3 && !strcmp(argv[1], "-y");
+	if ((argc != 2 && !repair && !(argc == 3 && !strcmp(argv[1], "-n"))) ||
+	    argv[argc - 1][0] == '-') {
+		fprintf(stderr, "usage: fsck_silliconfs [-n | -y] image\n");
 		return 8;
 	}
-	FILE *file = fopen(argv[1], "rb");
+	const char *path = argv[argc - 1];
+	FILE *file = fopen(path, repair ? "r+b" : "rb");
 	struct stat st;
 	if (!file || fstat(fileno(file), &st) || !S_ISREG(st.st_mode) ||
 	    st.st_size <= 0 || st.st_size % BS || st.st_size / BS > UINT32_MAX) {
-		fprintf(stderr, "Cannot open a block-aligned image: %s\n", argv[1]);
+		fprintf(stderr, "Cannot open a block-aligned image: %s\n", path);
 		if (file)
 			fclose(file);
 		return 8;
 	}
 	struct silliconfs_device dev = { .context = file, .read_block = read_image,
 	    .block_count = (uint32_t)(st.st_size / BS) };
-	int status = check_image(dev);
+	if (repair) {
+		dev.write_block = write_image;
+		dev.flush = flush_image;
+	}
+	int status = check_image(dev, repair);
+	if (status == 1) {
+		puts("Repair completed. Rechecking from disk.");
+		dev.write_block = NULL;
+		if (check_image(dev, false) != 0)
+			status = 4;
+	}
 	return fclose(file) ? 8 : status;
 }
