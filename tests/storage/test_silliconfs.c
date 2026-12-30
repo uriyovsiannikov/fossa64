@@ -67,12 +67,17 @@ write_block(void *ctx, uint32_t b, const void *p)
 }
 
 static bool fail_flush;
+static int flushes_left = -1;
 
 static int
 flush(void *ctx)
 {
 	(void)ctx;
 	snapshot();
+	if (flushes_left == 0)
+		return -EIO;
+	if (flushes_left > 0)
+		flushes_left--;
 	return fail_flush ? -EIO : 0;
 }
 
@@ -542,12 +547,60 @@ test_journal(void)
 	}
 }
 
+static void
+test_journal_errors(void)
+{
+	for (int barrier = 0; barrier < 4; barrier++) {
+		memcpy(disk, clean, sizeof(disk));
+		struct vnode *root = mount_image(), *file = NULL;
+		const struct vnode_operations *ops = root->operations;
+		flushes_left = barrier;
+		assert(ops->create(root, "a", 1, VNODE_REGULAR, 0644, 0, 0,
+		    &file) == -EIO && !file);
+		flushes_left = -1;
+		// An uncertain commit cannot be overwritten by the next change.
+		assert(ops->create(root, "b", 1, VNODE_REGULAR, 0644, 0, 0,
+		    &file) == -EIO);
+		vnode_put(root);
+		root = mount_image();
+		assert(ops->lookup(root, "a", 1, &file) == (barrier ? 0 : -ENOENT));
+		if (barrier)
+			vnode_put(file);
+		assert(ops->lookup(root, "b", 1, &file) == -ENOENT);
+		vnode_put(root);
+	}
+
+	// Fail the first home write, leaving a committed create on disk.
+	memcpy(disk, clean, sizeof(disk));
+	struct vnode *root = mount_image(), *file = NULL;
+	fail_block = 2;
+	assert(root->operations->create(root, "a", 1, VNODE_REGULAR,
+	    0644, 0, 0, &file) == -EIO);
+	fail_block = -1;
+	vnode_put(root);
+	assert(disk[4][0] && disk[4][8] == 3);
+	memcpy(snapshots[0], disk, sizeof(disk));
+	for (int i = 0; i <= 3; i++) {
+		memcpy(disk, snapshots[0], sizeof(disk));
+		writes_left = i;
+		assert(silliconfs_mount(&device, &root) == -EIO && !root);
+		writes_left = -1;
+		assert(disk[4][0]);
+		root = mount_image();
+		assert(root->operations->lookup(root, "a", 1, &file) == 0);
+		assert(!disk[4][0]);
+		vnode_put(file);
+		vnode_put(root);
+	}
+}
+
 int
 main(int argc, char **argv)
 {
 	if (argc == 2 && !strcmp(argv[1], "--journal")) {
 		assert(fread(clean, BS, BLOCKS, stdin) == BLOCKS);
 		test_journal();
+		test_journal_errors();
 		return 0;
 	}
 	assert(fread(clean, BS, LEGACY_BLOCKS, stdin) == LEGACY_BLOCKS);
