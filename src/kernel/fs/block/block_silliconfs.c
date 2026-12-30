@@ -81,6 +81,6 @@ block_silliconfs_init(struct block_silliconfs_adapter *adapter,
 	    .flush = flush_blocks, .now_ns = now_ns, .discard = discard_blocks,
 	    .block_count = (uint32_t)block_count,
 	    .read_block = read_block,
-	    .write_block = write_block};
+	    .write_block = write_block, .writeback = true};
 	return true;
 }
