@@ -492,7 +492,7 @@ test_journal(void)
 {
 	assert(clean[0][8] == 3 && clean[0][68] == 65);
 	device.block_count = BLOCKS;
-	for (unsigned int op = 0; op < 5; op++) {
+	for (unsigned int op = 0; op < 7; op++) {
 		memcpy(disk, clean, sizeof(disk));
 		struct vnode *root = mount_image(), *a = NULL, *b = NULL;
 		const struct vnode_operations *ops = root->operations;
@@ -501,6 +501,8 @@ test_journal(void)
 			a = create(root, "a");
 		if (op >= 2)
 			write_byte(a, pos, 'A');
+		if (op == 6)
+			write_byte(a, pos + 2 * BS, 'Z');
 		if (op == 3) {
 			b = create(root, "b");
 			write_byte(b, 0, 'B');
@@ -514,6 +516,8 @@ test_journal(void)
 		case 2: assert(ops->truncate(a, 0) == 0); break;
 		case 3: assert(ops->rename_file(root, "a", 1, "b", 1) == 0); break;
 		case 4: assert(ops->remove(root, "a", 1, false) == 0); break;
+		case 5: write_byte(a, pos + 2 * BS, 'Z'); break;
+		case 6: assert(!ops->truncate(a, pos + 1)); break;
 		}
 		vnode_put(a);
 		vnode_put(b);
@@ -547,6 +551,14 @@ test_journal(void)
 				else
 					check_byte(b, pos, 'A');
 				changed = !a;
+				break;
+			case 5:
+			case 6:
+				assert(a && (a->size == pos + 1 || a->size == pos + 2 * BS + 1));
+				check_byte(a, pos, 'A');
+				if (a->size > pos + 1)
+					check_byte(a, pos + 2 * BS, 'Z');
+				changed = (a->size > pos + 1) == (op == 5);
 				break;
 			case 4:
 				if (a)
