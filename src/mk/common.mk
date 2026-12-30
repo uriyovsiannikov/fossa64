@@ -39,7 +39,7 @@ COREUTILS := ls ln mv readlink fallocate defrag fstrim cat echo pwd true false c
 	touch stat basename dirname kill sleep which ps ping poweroff \
 	reboot host ifconfig iw kldstat kldload kldunload pkg sysupgrade \
 	pciconf netconf usbconf cpuconf blkconf newfs_silliconfs fsck_silliconfs gpart \
-	installboot mount umount sync doas pccrun pcccat pcc-check
+	installboot mount umount sync doas pccrun pcccat pcc-check lockstat
 COREUTILS_ELFS := $(addprefix $(BUILD_DIR)/coreutils/,$(addsuffix .elf,$(COREUTILS)))
 # keep the host image builder's destination order identical to the ELF inputs
 ROOT_UTILITY_FLAGS := -DROOT_UTILITY_NAMES='$(foreach name,$(COREUTILS),"$(name)",)'
