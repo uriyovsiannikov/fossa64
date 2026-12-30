@@ -3,6 +3,7 @@
 
 #include "kernel/heap.h"
 #include "kernel/pmm.h"
+#include "kernel/log.h"
 #include "kernel/spinlock.h"
 #include "kernel/vmm.h"
 
@@ -120,6 +121,58 @@ find_free(uint64_t needed)
 		candidates &= candidates - 1;
 	}
 	return NULL;
+}
+
+// Do not return a frame until the VMM has invalidated all CPU mappings.
+static bool
+release_page(uintptr_t address)
+{
+	uint64_t physical;
+	if (!vmm_unmap_page(vmm_kernel_address_space(), address, &physical))
+		return false;
+	if (!pmm_free_page(physical)) {
+		klog("panic: invalid kernel heap frame\n");
+		kernel_halt();
+	}
+	return true;
+}
+
+// Only the free tail can shrink without leaving holes in the arena.
+// Leave room for both boundary tags and links if the tail is unaligned.
+static size_t
+trim_locked(size_t keep)
+{
+	struct heap_block *tail = previous_block(heap_end);
+	if (!tail || tail->state || tail->size <= keep)
+		return 0;
+	uint64_t bytes = (tail->size - keep) & ~(PAGE_SIZE - 1);
+	if (bytes && bytes != tail->size && tail->size - bytes < BLOCK_MIN_SIZE)
+		bytes -= PAGE_SIZE;
+	if (!bytes)
+		return 0;
+	uint64_t remaining = tail->size;
+	remove_free(tail);
+	size_t count = 0;
+	while (bytes && release_page(heap_end - PAGE_SIZE)) {
+		heap_end -= PAGE_SIZE;
+		remaining -= PAGE_SIZE;
+		bytes -= PAGE_SIZE;
+		count++;
+	}
+	if (remaining) {
+		set_block(tail, remaining, 0);
+		insert_free(tail);
+	}
+	return count;
+}
+
+size_t
+kheap_trim(void)
+{
+	uint64_t flags = spinlock_lock_irqsave(&heap_lock);
+	size_t count = trim_locked(0);
+	spinlock_unlock_irqrestore(&heap_lock, flags);
+	return count;
 }
 
 static bool
@@ -274,6 +327,8 @@ kheap_free_locked(void *allocation)
 	}
 	set_block(block, size, 0);
 	insert_free(block);
+	if ((uintptr_t)next_block(block) == heap_end && size >= 16 * PAGE_SIZE)
+		(void)trim_locked(4 * PAGE_SIZE);
 	return true;
 }
 

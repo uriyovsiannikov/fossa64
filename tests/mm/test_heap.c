@@ -24,6 +24,8 @@ static struct address_space kernel;
 static _Thread_local struct smp_cpu cpu;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
+void klog(const char *s) { fputs(s, stderr); }
+_Noreturn void kernel_halt(void) { abort(); }
 struct smp_cpu *smp_current_cpu(void) { return &cpu; }
 struct address_space *vmm_kernel_address_space(void) { return &kernel; }
 uint64_t vmm_heap_start(void) { return (uintptr_t)arena; }
@@ -159,6 +161,16 @@ basic(void)
 			assert(kheap_free(p) && !kheap_free(p));
 		}
 	}
+	assert(pages <= 4);
+	unsigned held = pages;
+	assert(kheap_trim() == held && !pages);
+	assert(!kheap_trim());
+	void *pin = kheap_alloc(2048);
+	void *large = kheap_alloc(64 * P);
+	assert(pin && large && kheap_free(large));
+	kheap_trim();
+	assert(pages == 1 && kheap_free(pin));
+	assert(kheap_trim() == 1 && !pages);
 	puts("heap: basic checks passed");
 }
 
