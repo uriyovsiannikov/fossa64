@@ -314,6 +314,34 @@ reverse_order(void *arg)
 }
 
 static void
+witness_lifetime(void *arg)
+{
+	(void)arg;
+	struct mtx inner = MTX_NAMED("old"), outer = MTX_NAMED("outer");
+	assert(mtx_lock(&inner) && mtx_trylock(&outer));
+	assert(mtx_unlock(&outer) && mtx_unlock(&inner));
+	// A nonblocking target imposes no order, but a successful trylock
+	// is still a predecessor for subsequent blocking acquisitions.
+	assert(mtx_trylock(&outer) && mtx_lock(&inner));
+	assert(mtx_unlock(&inner) && mtx_unlock(&outer));
+	assert(mtx_lock(&inner) && !mtx_lock(&outer) && mtx_unlock(&inner));
+	mtx_init(&inner);
+	assert(mtx_lock(&inner) && mtx_lock(&outer));
+	assert(mtx_unlock(&outer) && mtx_unlock(&inner));
+
+	// Cross every bitmap word and insert a bridge after its descendants.
+	static struct mtx padding[192];
+	for (unsigned n = 0; n < 192; n++)
+		assert(mtx_lock(&padding[n]) && mtx_unlock(&padding[n]));
+	assert(mtx_lock(&padding[75]) && mtx_lock(&padding[191]));
+	assert(mtx_unlock(&padding[191]) && mtx_unlock(&padding[75]));
+	assert(mtx_lock(&outer) && mtx_lock(&padding[75]));
+	assert(mtx_unlock(&padding[75]) && mtx_unlock(&outer));
+	assert(mtx_lock(&padding[191]) && !mtx_lock(&inner));
+	assert(mtx_unlock(&padding[191]));
+}
+
+static void
 witness_checks(void)
 {
 	// No held locks or active workers when enabling diagnostics.
@@ -326,6 +354,9 @@ witness_checks(void)
 	assert(thread_create_on_cpu(0, reverse_order, NULL));
 	drain();
 	assert(witness_reversals() == 3);
+	assert(thread_create_on_cpu(0, witness_lifetime, NULL));
+	drain();
+	assert(witness_reversals() == 5);
 	puts("witness: direct and transitive lock order reversals rejected");
 }
 
