@@ -466,6 +466,22 @@ test_directory_blocks(void)
 	}
 	assert(cursor.offset >= 2 * BS && sequential < rescanned);
 	assert(root->operations->readdir_cursor(root, 33, &e, &cursor) == 0);
+	struct vnode *hit;
+	alloc_limit = SIZE_MAX; // allow the index after mounting without the block cache
+	device_reads = 0;
+	assert(!root->operations->lookup(root, name, strlen(name), &hit));
+	vnode_put(hit);
+	unsigned cold = device_reads;
+	device_reads = 0;
+	assert(!root->operations->lookup(root, name, strlen(name), &hit));
+	vnode_put(hit);
+	assert(device_reads < cold);
+	assert(!root->operations->remove(root, name, strlen(name), false));
+	assert(root->operations->lookup(root, name, strlen(name), &hit) == -ENOENT);
+	vnode_put(create(root, name));
+	alloc_limit = 1024;
+	assert(!root->operations->lookup(root, name, strlen(name), &hit));
+	vnode_put(hit);
 	vnode_put(root);
 	alloc_limit = SIZE_MAX;
 }
