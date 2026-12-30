@@ -290,3 +290,13 @@ $(BUILD_DIR)/coreutils/iw.elf: src/user/coreutils/iw.c src/include/abi/wlan.h $(
 	mkdir -p $(@D)
 	$(CC) $(LIBC_CFLAGS) $(PKG_TLS_FLAGS) -c $< -o $(@:.elf=.o)
 	$(CC) $(DYNAMIC_FLAGS) $(DYNAMIC_CRT) $(@:.elf=.o) $(BUILD_DIR)/mbedtls/libmbedcrypto.a $(SHARED_LIBC) -lgcc -o $@
+
+# Build the offline checker from the same validation code as the kernel.
+SFS_DIR := src/kernel/fs/silliconfs
+FSCK_MODULES := sfs_disk sfs_alloc sfs_cache sfs_io sfs_validate sfs_recovery
+FSCK_SOURCES := $(addprefix $(SFS_DIR)/,$(addsuffix .c,$(FSCK_MODULES)))
+FSCK_FLAGS := -I$(SFS_DIR) -DKERNEL_SPINLOCK_HOST_TEST -ffunction-sections
+$(BUILD_DIR)/fsck_silliconfs: src/user/coreutils/fsck_silliconfs.c $(FSCK_SOURCES) \
+		$(SFS_DIR)/sfs_internal.h src/include/kernel/silliconfs.h src/user/Makefile | $(BUILD_DIR)
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200809L \
+		-Isrc/include $(FSCK_FLAGS) $< $(FSCK_SOURCES) -Wl,--gc-sections -o $@
