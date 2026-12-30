@@ -23,6 +23,7 @@
 #include "kernel/heap.h"
 #include "kernel/timer.h"
 #include "kernel/scheduler.h"
+#include "kernel/witness.h"
 #include "kernel/fd.h"
 #include "kernel/syscall.h"
 #include "kernel/elf.h"
@@ -827,6 +828,10 @@ virtio_rng_probe_done:
 	if (info.live_root == NULL && block_flush(disk_root_device) != 0) {
 		klog("root block flush failed\n");
 		kernel_halt();
+	}
+	if (boot_has_option("witness")) {
+		witness_enable();
+		klog("WITNESS: checking kernel mutex and rwlock order\n");
 	}
 	if (!scheduler_init()) {
 		klog_status("scheduler", false, "initialization failed");
