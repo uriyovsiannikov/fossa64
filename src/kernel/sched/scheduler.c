@@ -16,9 +16,15 @@ struct sched_process {
 	size_t thread_count;
 };
 
+struct ready_queue {
+	struct thread *head, *tail;
+};
+
 struct scheduler_cpu {
 	uint32_t logical_id;
-	struct thread *run_queue;
+	struct ready_queue ready[THREAD_PRIO_COUNT];
+	uint64_t dispatches;
+	unsigned runnable;
 	struct thread *current;
 	struct thread *dead_threads;
 	struct spinlock lock;
@@ -104,8 +110,7 @@ scheduler_cpu_init(struct smp_cpu *cpu)
 	scheduler = &scheduler_cpus[logical_id];
 	process = &kernel_processes[logical_id];
 	*boot = (struct thread){0};
-	boot->previous = boot;
-	boot->next = boot;
+	boot->priority = THREAD_PRIO_NORMAL;
 	boot->process = process;
 	*process = (struct sched_process){
 		.id = logical_id,
@@ -116,7 +121,6 @@ scheduler_cpu_init(struct smp_cpu *cpu)
 		return false;
 	*scheduler = (struct scheduler_cpu){
 		.logical_id = logical_id,
-		.run_queue = boot,
 		.current = boot,
 		.dead_threads = NULL,
 		.lock = SPINLOCK_INITIALIZER
@@ -197,7 +201,7 @@ scheduler_has_work(void)
 	if (cpu == NULL)
 		return false;
 	flags = spinlock_lock_irqsave(&cpu->lock);
-	pending = cpu->current->next != cpu->current || cpu->dead_threads != NULL;
+	pending = cpu->runnable != 0 || cpu->dead_threads != NULL;
 	spinlock_unlock_irqrestore(&cpu->lock, flags);
 	return pending;
 }
@@ -207,14 +211,54 @@ scheduler_has_work(void)
 static void
 thread_enqueue(struct scheduler_cpu *cpu, struct thread *thread)
 {
-	thread->previous = cpu->run_queue->previous;
-	thread->next = cpu->run_queue;
-	thread->previous->next = thread;
-	thread->next->previous = thread;
+	struct ready_queue *q = &cpu->ready[thread->priority];
+	thread->next = NULL;
+	thread->queued_at = cpu->dispatches;
+	if (q->tail)
+		q->tail->next = thread;
+	else
+		q->head = thread;
+	q->tail = thread;
+	cpu->runnable++;
+}
+
+// The running thread is off the queues. Inspect only the three FIFO heads.
+// After eight dispatches, prefer the oldest overdue head across all classes.
+static struct thread *
+pick_next(struct scheduler_cpu *cpu)
+{
+	struct ready_queue *best = NULL;
+	uint64_t oldest = 0;
+	for (int p = THREAD_PRIO_COUNT - 1; p >= 0; p--) {
+		struct ready_queue *q = &cpu->ready[p];
+		if (!q->head)
+			continue;
+		uint64_t age = cpu->dispatches - q->head->queued_at;
+		if (!best || (age >= 8 && age > oldest)) {
+			best = q;
+			oldest = age;
+		}
+	}
+	if (!best)
+		return NULL;
+	struct thread *next = best->head;
+	best->head = next->next;
+	if (!best->head)
+		best->tail = NULL;
+	cpu->runnable--;
+	cpu->dispatches++;
+	return next;
 }
 
 bool
 thread_create_on_cpu(size_t logical_id, thread_entry entry, void *argument)
+{
+	return thread_create_prio(logical_id, entry, argument, THREAD_PRIO_NORMAL);
+}
+
+bool
+thread_create_prio(size_t logical_id, thread_entry entry, void *argument,
+    enum thread_priority priority)
 {
 	struct smp_cpu *current_cpu = smp_current_cpu();
 	struct scheduler_cpu *scheduler;
@@ -227,7 +271,7 @@ thread_create_on_cpu(size_t logical_id, thread_entry entry, void *argument)
 	bool target_is_smp;
 
 	if (!__atomic_load_n(&initialized, __ATOMIC_ACQUIRE) || entry == NULL ||
-	    logical_id >= SMP_MAX_CPUS)
+	    logical_id >= SMP_MAX_CPUS || (unsigned)priority >= THREAD_PRIO_COUNT)
 		return false;
 	if (logical_id == 0 && current_cpu != NULL && !current_cpu->bsp)
 		return false;
@@ -259,6 +303,7 @@ thread_create_on_cpu(size_t logical_id, thread_entry entry, void *argument)
 		}
 		return false;
 	}
+	thread->priority = priority;
 	thread->owner = scheduler;
 	thread->entry = entry;
 	thread->argument = argument;
@@ -289,18 +334,8 @@ thread_create_on_cpu(size_t logical_id, thread_entry entry, void *argument)
 }
 
 static void
-thread_dequeue(struct scheduler_cpu *cpu, struct thread *thread)
+thread_remove(struct thread *thread)
 {
-	thread->previous->next = thread->next;
-	thread->next->previous = thread->previous;
-	if (cpu->run_queue == thread)
-		cpu->run_queue = thread->next;
-}
-
-static void
-thread_remove(struct scheduler_cpu *cpu, struct thread *thread)
-{
-	thread_dequeue(cpu, thread);
 	if (thread->process == NULL || thread->process->thread_count <= 1) {
 		klog("panic: invalid process thread count\n");
 		kernel_halt();
@@ -358,8 +393,7 @@ thread_sleep(struct sleep_channel *channel, uint64_t snapshot)
 	// this thread immediately, but only this CPU can resume its stack.
 	uint64_t locked = spinlock_lock_irqsave(&cpu->lock);
 	struct thread *self = cpu->current;
-	struct thread *next = self->next;
-	thread_dequeue(cpu, self);
+	struct thread *next = pick_next(cpu);
 	cpu->current = next;
 	self->sleep_next = NULL;
 	if (channel->tail)
@@ -443,12 +477,13 @@ thread_yield(void)
 	reap_dead_threads();
 	lock_flags = spinlock_lock_irqsave(&cpu->lock);
 	previous = cpu->current;
-	next = previous->next;
-	if (next == previous) {
+	next = pick_next(cpu);
+	if (!next) {
 		spinlock_unlock_irqrestore(&cpu->lock, lock_flags);
 		interrupt_state_restore(flags);
 		return;
 	}
+	thread_enqueue(cpu, previous);
 	cpu->current = next;
 	spinlock_unlock_irqrestore(&cpu->lock, lock_flags);
 	// Keep IRQs masked until the new stack matches cpu->current.
@@ -470,7 +505,7 @@ thread_exit(void)
 	(void)interrupt_state_disable();
 	uint64_t lock_flags = spinlock_lock_irqsave(&cpu->lock);
 	finished = cpu->current;
-	next = finished->next;
+	next = pick_next(cpu);
 	if (finished == &boot_threads[cpu->logical_id]) {
 		klog("panic: bootstrap thread exited\n");
 		kernel_halt();
@@ -479,7 +514,7 @@ thread_exit(void)
 		klog("panic: kernel thread exited holding sleepable locks\n");
 		kernel_halt();
 	}
-	thread_remove(cpu, finished);
+	thread_remove(finished);
 	finished->dead_next = cpu->dead_threads;
 	cpu->dead_threads = finished;
 	cpu->current = next;

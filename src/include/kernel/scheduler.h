@@ -31,7 +31,15 @@ bool scheduler_init(void);
 // attach an initialized CPU local kernel thread queue to every online AP
 bool scheduler_start_secondary_cpus(void);
 // creates a pinned kernel thread. remote queueing targets online APs; BSP
-// queueing is local and requires the caller to yield when appropriate
+// queueing is local. Larger priorities run first within a CPU.
+enum thread_priority {
+	THREAD_PRIO_LOW,
+	THREAD_PRIO_NORMAL,
+	THREAD_PRIO_HIGH,
+	THREAD_PRIO_COUNT
+};
+bool thread_create_prio(size_t logical_id, thread_entry entry, void *argument,
+	enum thread_priority priority);
 bool thread_create_on_cpu(size_t logical_id, thread_entry entry,
 	void *argument);
 // kernel threads are cooperative and yield explicitly or when they return.

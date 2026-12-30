@@ -16,7 +16,8 @@ struct thread {
 	void *stack;
 	thread_entry entry;
 	void *argument;
-	struct thread *previous;
+	enum thread_priority priority;
+	uint64_t queued_at;
 	struct thread *next;
 	struct thread *dead_next;
 	struct thread *sleep_next;
