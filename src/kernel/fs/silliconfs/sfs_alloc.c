@@ -50,45 +50,63 @@ sfs_block_allocated(struct silliconfs *filesystem, uint32_t block, bool *allocat
 	return sfs_bitmap_get(filesystem, false, block, allocated);
 }
 
-int
-sfs_allocate_block(struct silliconfs *filesystem, uint32_t *result)
+// Cursors are zero-based bitmap positions. Visit [cursor, end) and
+// [first, cursor) exactly once, including partial first and last pages.
+static int
+reserve_bit(struct silliconfs *fs, uint32_t map_start, uint32_t first,
+	uint32_t end, uint32_t *cursor, uint32_t *result)
 {
-	uint8_t map[SILLICONFS_BLOCK_SIZE], zero[SILLICONFS_BLOCK_SIZE];
-	uint32_t first = filesystem->super.data_start;
-	uint32_t total = filesystem->super.total_blocks;
+	const uint32_t bits = SILLICONFS_BLOCK_SIZE * 8U;
+	uint8_t map[SILLICONFS_BLOCK_SIZE];
+	uint32_t start = *cursor < first || *cursor >= end ? first : *cursor;
 
-	memset(zero, 0, sizeof(zero));
-	while (first < total) {
-		uint32_t map_number =
-		    filesystem->super.block_bitmap_start + first / 32768U;
-		uint32_t within = first % 32768U;
-		uint32_t count = 32768U - within;
-		if (count > total - first)
-			count = total - first;
-		int error = sfs_read_block(filesystem, map_number, map);
-		if (error != 0)
-			return error;
-		for (uint32_t i = 0; i < count; i++) {
-			uint32_t bit = within + i;
-			uint8_t mask = (uint8_t)(1U << (bit % 8));
-			if (map[bit / 8] & mask)
-				continue;
-			map[bit / 8] |= mask;
-			error = sfs_write_block(filesystem, map_number, map);
+	for (unsigned int pass = 0; pass < 2; pass++) {
+		uint32_t pos = pass == 0 ? start : first;
+		uint32_t limit = pass == 0 ? end : start;
+		while (pos < limit) {
+			uint32_t page = map_start + pos / bits;
+			uint32_t offset = pos % bits;
+			uint32_t count = bits - offset;
+			if (count > limit - pos)
+				count = limit - pos;
+			int error = sfs_read_block(fs, page, map);
 			if (error != 0)
 				return error;
-			error = sfs_write_block(filesystem, first + i, zero);
-			if (error != 0) {
-				map[bit / 8] &= (uint8_t)~mask;
-				(void)sfs_write_block(filesystem, map_number, map);
-				return error;
+			for (uint32_t i = 0; i < count; i++) {
+				uint32_t bit = offset + i;
+				uint8_t mask = (uint8_t)(1U << (bit % 8));
+				if (map[bit / 8] & mask)
+					continue;
+				map[bit / 8] |= mask;
+				error = sfs_write_block(fs, page, map);
+				if (error != 0)
+					return error;
+				*result = pos + i;
+				*cursor = *result + 1 == end ? first : *result + 1;
+				return 0;
 			}
-			*result = first + i;
-			return 0;
+			pos += count;
 		}
-		first += count;
 	}
 	return -ENOSPC;
+}
+
+int
+sfs_allocate_block(struct silliconfs *fs, uint32_t *result)
+{
+	static const uint8_t zero[SILLICONFS_BLOCK_SIZE];
+	uint32_t block;
+	int error = reserve_bit(fs, fs->super.block_bitmap_start,
+	    fs->super.data_start, fs->super.total_blocks, &fs->next_block, &block);
+	if (error != 0)
+		return error;
+	error = sfs_write_block(fs, block, zero);
+	if (error != 0) {
+		(void)bitmap_set(fs, false, block, false);
+		return error;
+	}
+	*result = block;
+	return 0;
 }
 
 int

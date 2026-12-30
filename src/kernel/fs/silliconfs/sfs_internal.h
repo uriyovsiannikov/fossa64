@@ -77,6 +77,7 @@ struct sfs_validation_cache {
 struct silliconfs {
 	struct silliconfs_device device;
 	struct sfs_superblock super;
+	uint32_t next_block;
 	struct sfs_validation_cache *validation_cache;
 	uint32_t references;
 	struct sfs_node **inode_vnodes;
