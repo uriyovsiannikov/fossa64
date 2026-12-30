@@ -3,7 +3,7 @@
 #define BS SILLICONFS_BLOCK_SIZE
 #define LOG_MAGIC "SFS3REDO"
 
-// One transaction at a time. The commit record fits in the first sector.
+// One transaction at a time. The first sector holds the commit marker.
 // Its CRC covers the entire block, including all target and payload CRC pairs.
 struct sfs_journal {
 	uint32_t count;
@@ -101,4 +101,73 @@ sfs_log_open(struct silliconfs *fs)
 	}
 	log->count = count;
 	return 0;
+}
+
+static int
+write_log(struct silliconfs *fs, uint32_t offset, const void *data)
+{
+	if (!fs->device.write_block)
+		return -EIO;
+	int error = fs->device.write_block(fs->device.context,
+	    fs->super.journal_start + offset, data);
+	return error > 0 ? -EIO : error;
+}
+
+// Replay is idempotent. Do not clear the commit record until every home
+// block is durable, and do not reuse payload slots until the clear is durable.
+int
+sfs_log_replay(struct silliconfs *fs)
+{
+	if (!sfs_log_pending(fs))
+		return 0;
+	struct sfs_journal *log = fs->journal;
+	int error = 0;
+	for (uint32_t i = 0; i < log->count && !error; i++)
+		error = sfs_write_home(fs, log->targets[i], log->data[i]);
+	if (!error)
+		error = sfs_barrier(fs);
+	if (!error) {
+		memset(log->header, 0, BS);
+		error = write_log(fs, 0, log->header);
+	}
+	if (!error)
+		error = sfs_barrier(fs);
+	if (error)
+		fs->device.write_block = NULL;
+	else
+		log->count = 0;
+	return error;
+}
+
+int
+sfs_log_commit(struct silliconfs *fs)
+{
+	if (!sfs_log_pending(fs))
+		return 0;
+	struct sfs_journal *log = fs->journal;
+	uint8_t *header = log->header;
+	memset(header, 0, BS);
+	memcpy(header, LOG_MAGIC, 8);
+	put_le32(header + 8, log->count);
+	for (uint32_t i = 0; i < log->count; i++) {
+		put_le32(header + 16 + i * 8, log->targets[i]);
+		put_le32(header + 20 + i * 8, sfs_crc32(log->data[i], BS));
+		int error = write_log(fs, i + 1, log->data[i]);
+		if (error)
+			return error;
+	}
+	put_le32(header + 12, sfs_crc32(header, BS));
+	// Order file data and log payloads before publishing the commit.
+	int error = sfs_barrier(fs);
+	if (error)
+		return error;
+	error = write_log(fs, 0, header);
+	if (!error)
+		error = sfs_barrier(fs);
+	if (error) {
+		// Commit outcome unknown. Only a fresh mount may reuse this log.
+		fs->device.write_block = NULL;
+		return error;
+	}
+	return sfs_log_replay(fs);
 }

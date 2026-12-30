@@ -64,6 +64,8 @@ store_entry(struct sfs_cache_set *set, struct cache_entry *entry,
 int
 sfs_read_block(struct silliconfs *fs, uint32_t block, void *buffer)
 {
+	if (fs->journal && sfs_log_read(fs, block, buffer))
+		return 0;
 	if (block >= fs->super.total_blocks)
 		return -EIO;
 	struct sfs_cache_set *set = fs->cache_sets ?
@@ -97,7 +99,7 @@ sfs_read_block(struct silliconfs *fs, uint32_t block, void *buffer)
 }
 
 int
-sfs_write_block(struct silliconfs *fs, uint32_t block, const void *buffer)
+sfs_write_home(struct silliconfs *fs, uint32_t block, const void *buffer)
 {
 	if (block >= fs->super.total_blocks || !fs->device.write_block)
 		return -EIO;
@@ -121,4 +123,12 @@ sfs_write_block(struct silliconfs *fs, uint32_t block, const void *buffer)
 		spinlock_unlock_irqrestore(&set->lock, flags);
 	}
 	return error > 0 ? -EIO : error;
+}
+
+int
+sfs_write_block(struct silliconfs *fs, uint32_t block, const void *buffer)
+{
+	if (fs->journal)
+		return sfs_log_stage(fs, block, buffer);
+	return sfs_write_home(fs, block, buffer);
 }

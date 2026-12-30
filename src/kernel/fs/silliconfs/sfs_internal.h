@@ -147,6 +147,7 @@ int sfs_log_replay(struct silliconfs *fs);
 // sfs_cache.c
 void sfs_cache_init(struct silliconfs *fs);
 int sfs_read_block(struct silliconfs *filesystem, uint32_t block, void *buffer);
+int sfs_write_home(struct silliconfs *fs, uint32_t block, const void *buf);
 int sfs_write_block(struct silliconfs *filesystem, uint32_t block,
 	const void *buffer);
 
