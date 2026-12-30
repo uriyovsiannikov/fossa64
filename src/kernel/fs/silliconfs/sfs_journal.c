@@ -3,14 +3,25 @@
 #define BS SILLICONFS_BLOCK_SIZE
 #define LOG_MAGIC "SFS3REDO"
 
-// One transaction at a time. The first sector holds the commit marker.
-// Its CRC covers the entire block, including all target and payload CRC pairs.
+// Keep the entire commit record in one 512-byte sector. Even on 512e
+// devices, the other sectors of the header remain zero across every write.
+// A checksum covers each consecutive pair of payloads (or the final single).
+#define CRC_BASE (16U + SFS_LOG_SLOTS * 4U)
+_Static_assert(CRC_BASE + ((SFS_LOG_SLOTS + 1U) / 2U) * 4U <= 512,
+    "journal commit must fit in one sector");
 struct sfs_journal {
 	uint32_t count;
 	uint32_t targets[SFS_LOG_SLOTS];
 	uint8_t header[BS];
 	uint8_t data[SFS_LOG_SLOTS][BS];
 };
+
+static uint32_t
+pair_crc(struct sfs_journal *log, uint32_t first, uint32_t count)
+{
+	const uint8_t *bytes = (const uint8_t *)&log->data;
+	return sfs_crc32(bytes + first * BS, first + 1 < count ? 2 * BS : BS);
+}
 
 static bool
 valid_target(struct silliconfs *fs, uint32_t block)
@@ -84,10 +95,12 @@ sfs_log_open(struct silliconfs *fs)
 	put_le32(header + 12, 0);
 	if (memcmp(header, LOG_MAGIC, 8) || !count || count > SFS_LOG_SLOTS ||
 	    crc != sfs_crc32(header, BS) ||
-	    !sfs_zero_bytes(header + 16 + count * 8, BS - 16 - count * 8))
+	    !sfs_zero_bytes(header + 16 + count * 4, (SFS_LOG_SLOTS - count) * 4) ||
+	    !sfs_zero_bytes(header + CRC_BASE + ((count + 1) / 2) * 4,
+	    BS - CRC_BASE - ((count + 1) / 2) * 4))
 		return -EIO;
 	for (uint32_t i = 0; i < count; i++) {
-		uint32_t target = get_le32(header + 16 + i * 8);
+		uint32_t target = get_le32(header + 16 + i * 4);
 		if (!valid_target(fs, target))
 			return -EIO;
 		for (uint32_t j = 0; j < i; j++)
@@ -96,7 +109,11 @@ sfs_log_open(struct silliconfs *fs)
 		log->targets[i] = target;
 		error = fs->device.read_block(fs->device.context, start + 1 + i,
 		    log->data[i]);
-		if (error || get_le32(header + 20 + i * 8) != sfs_crc32(log->data[i], BS))
+		if (error)
+			return -EIO;
+	}
+	for (uint32_t i = 0; i < count; i += 2) {
+		if (get_le32(header + CRC_BASE + i * 2) != pair_crc(log, i, count))
 			return -EIO;
 	}
 	log->count = count;
@@ -150,8 +167,9 @@ sfs_log_commit(struct silliconfs *fs)
 	memcpy(header, LOG_MAGIC, 8);
 	put_le32(header + 8, log->count);
 	for (uint32_t i = 0; i < log->count; i++) {
-		put_le32(header + 16 + i * 8, log->targets[i]);
-		put_le32(header + 20 + i * 8, sfs_crc32(log->data[i], BS));
+		put_le32(header + 16 + i * 4, log->targets[i]);
+		if (i % 2 == 0)
+			put_le32(header + CRC_BASE + i * 2, pair_crc(log, i, log->count));
 		int error = write_log(fs, i + 1, log->data[i]);
 		if (error)
 			return error;
