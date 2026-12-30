@@ -15,7 +15,7 @@ SOURCES = ("src/include", "src/kernel/fs/silliconfs", "src/kernel/fs/vfs/vfs.c",
            "src/limine/limine.h", "src/tools/packers/mksilliconfs.py")
 
 
-def build(work, rev, modern):
+def build(work, rev, modern, directories=False):
     tree = work / rev
     tree.mkdir()
     with tempfile.TemporaryFile() as archive:
@@ -25,6 +25,7 @@ def build(work, rev, modern):
     src = tree / "src"
     fs = src / "kernel/fs"
     sp.run(["cc", "-std=gnu11", "-O2", "-g", "-DKERNEL_SPINLOCK_HOST_TEST",
+            *(["-DCOMPARE_DIRECTORY_DMA"] if directories else []),
             *(["-DCURRENT"] if modern else []), "-ffunction-sections", "-fdata-sections",
             "-Wl,--gc-sections", "-I", src / "include", "-I", src / "limine",
             Path(__file__).with_suffix(".c"), fs / "vfs/vfs.c",
@@ -57,7 +58,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--direct", type=int, default=0, help="O_DIRECT rounds on temporary files in cwd")
     parser.add_argument("--ram", type=int, default=8)
+    parser.add_argument("--directories", nargs=2, metavar=("BEFORE", "AFTER"),
+                        help="compare two v3 revisions with multi-block journal writes")
     opts = parser.parse_args()
+    revisions = REVISIONS
+    if opts.directories:
+        revisions = tuple(sp.check_output(["git", "rev-parse", "--verify", "--end-of-options",
+                                           rev + "^{commit}"], text=True).strip()
+                          for rev in opts.directories)
     cpu = min(os.sched_getaffinity(0))
     os.sched_setaffinity(0, {cpu})
     print(f"CPU {cpu}", file=sys.stderr)
@@ -67,11 +75,13 @@ def main():
                      "writes_or_detail", "flushes_or_detail", "live_bytes", "peak_bytes"])
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        for i, rev in enumerate(REVISIONS):
-            build(work, rev, i == 1)
+        for i, rev in enumerate(revisions):
+            build(work, rev, i == 1 or bool(opts.directories), bool(opts.directories))
         for backend, rounds in [("fault", 1), ("ram", opts.ram), ("direct", opts.direct)]:
+            if opts.directories and backend == "fault":
+                continue
             for i in range(rounds):
-                for rev in REVISIONS[::(-1 if i % 2 else 1)]:
+                for rev in revisions[::(-1 if i % 2 else 1)]:
                     print(backend, i + 1, rev[:8], file=sys.stderr, flush=True)
                     rows = run(work / rev, backend, i + 1)
                     for row in csv.reader(rows.splitlines()):

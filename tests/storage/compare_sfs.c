@@ -109,6 +109,21 @@ static int write_one(void *ctx, uint32_t b, const void *p)
 	return 0;
 }
 
+#ifdef COMPARE_DIRECTORY_DMA
+static int write_many(void *ctx, uint32_t first, uint32_t count, const void *p)
+{
+	assert(count && count <= 8 && first <= dev.block_count - count);
+	assert((uintptr_t)p % B == 0 && !trace);
+	writes += count;
+	if (backing >= 0)
+		assert(pwrite(backing, p, count * B, first * B) == (ssize_t)(count * B));
+	else
+		memcpy(disk + first * B, p, count * B);
+	(void)ctx;
+	return 0;
+}
+#endif
+
 static int flush(void *ctx)
 {
 	(void)ctx;
@@ -682,11 +697,18 @@ int main(int argc, char **argv)
 		.flush = flush, .read_block = read_one, .write_block = write_one,
 #ifdef CURRENT
 		.read_blocks = read_many, .writeback = true, .now_ns = ns,
+#ifdef COMPARE_DIRECTORY_DMA
+		.write_blocks = write_many,
+#endif
 #endif
 	};
 	FILE *image = fopen(argv[2], "rb");
 	assert(image && fread(base, B, dev.block_count, image) == dev.block_count);
 	fclose(image);
+#ifdef COMPARE_DIRECTORY_DMA
+	assert(dev.block_count == LARGE);
+	directories();
+#else
 	if (dev.block_count == LARGE) {
 		io_bench();
 		directories();
@@ -698,6 +720,7 @@ int main(int argc, char **argv)
 		crashes();
 		faults();
 	}
+#endif
 	assert(!live);
 	return 0;
 }
