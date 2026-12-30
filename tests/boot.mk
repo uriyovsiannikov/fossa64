@@ -92,7 +92,7 @@ $(BUILD_DIR)/test_heap: tests/mm/test_heap.c src/kernel/sched/thread.h src/inclu
 scheduler-check: check-ovmf musl $(BUILD_DIR)/kernel-sched.elf $(BUILD_DIR)/initramfs.cpio $(BUILD_DIR)/shell.elf $(BUILD_DIR)/populate_root $(BUILD_DIR)/fsck_silliconfs
 	python3 -B tests/storage/check_trim.py "$(QEMU)" "$(OVMF_CODE)" "$(BUILD_DIR)" "$@"
 
-$(BUILD_DIR)/preempt_guest.o: tests/mm/preempt_guest.c src/include/kernel/scheduler.h src/include/kernel/smp.h src/include/kernel/timer.h src/include/kernel/log.h | $(BUILD_DIR)
+$(BUILD_DIR)/preempt_guest.o: tests/mm/preempt_guest.c src/include/kernel/sync.h src/include/kernel/scheduler.h src/include/kernel/smp.h src/include/kernel/timer.h src/include/kernel/log.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/kernel-sched.elf: $(BUILD_DIR)/kernel.elf $(BUILD_DIR)/preempt_guest.o

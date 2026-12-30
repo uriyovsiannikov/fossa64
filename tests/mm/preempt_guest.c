@@ -2,6 +2,7 @@
 #include "kernel/log.h"
 #include "kernel/scheduler.h"
 #include "kernel/smp.h"
+#include "kernel/sync.h"
 #include "kernel/timer.h"
 
 void __real_vfs_writeback_start(void);
@@ -42,6 +43,56 @@ worker(void *argument)
 	__atomic_add_fetch(&pair->finished, 1, __ATOMIC_RELEASE);
 }
 
+static struct mtx remote;
+static unsigned owned, completed;
+
+static void
+ap_owner(void *arg)
+{
+	(void)arg;
+	if (!mtx_lock(&remote) || thread_priority_current() != THREAD_PRIO_LOW)
+		fail();
+	__atomic_store_n(&owned, 1, __ATOMIC_RELEASE);
+	uint64_t start = timer_jiffies();
+	while (thread_priority_current() != THREAD_PRIO_HIGH) {
+		if (timer_jiffies() - start > 5 * TIMER_TICK_HZ)
+			fail();
+		__asm__ volatile ("pause");
+	}
+	if (!mtx_unlock(&remote) || thread_priority_current() != THREAD_PRIO_LOW)
+		fail();
+	__atomic_add_fetch(&completed, 1, __ATOMIC_RELEASE);
+}
+
+static void
+bsp_waiter(void *arg)
+{
+	(void)arg;
+	if (!mtx_lock(&remote) || !mtx_owned(&remote) || !mtx_unlock(&remote))
+		fail();
+	__atomic_add_fetch(&completed, 1, __ATOMIC_RELEASE);
+}
+
+static void
+check_inheritance(void)
+{
+	uint64_t start = timer_ticks();
+	if (!thread_create_prio(1, ap_owner, NULL, THREAD_PRIO_LOW))
+		fail();
+	while (!__atomic_load_n(&owned, __ATOMIC_ACQUIRE)) {
+		if (timer_ticks() - start > 5 * TIMER_TICK_HZ)
+			fail();
+		thread_yield();
+	}
+	if (!thread_create_prio(0, bsp_waiter, NULL, THREAD_PRIO_HIGH))
+		fail();
+	while (__atomic_load_n(&completed, __ATOMIC_ACQUIRE) != 2) {
+		if (timer_ticks() - start > 10 * TIMER_TICK_HZ)
+			fail();
+		thread_yield();
+	}
+}
+
 void
 __wrap_vfs_writeback_start(void)
 {
@@ -57,6 +108,7 @@ __wrap_vfs_writeback_start(void)
 			fail();
 		thread_yield();
 	}
+	check_inheritance();
 	static const char message[] = "SCHED_PASS BSP AP\n";
 	serial_write(message, sizeof(message) - 1);
 	__real_vfs_writeback_start();
