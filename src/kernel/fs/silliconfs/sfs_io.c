@@ -348,9 +348,45 @@ write_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
 				continue;
 			}
 		}
+		// Prefer a contiguous run, even for a sparse file starting far
+		// beyond the direct pointers. Never hide an existing tree entry.
+		if (filesystem->journal && (!inode->extent_count ||
+		    logical == inode->extent_logical + inode->extent_count)) {
+			error = sfs_map_block(filesystem, inode_number, inode, logical, false, &physical);
+			if (error)
+				break;
+			uint32_t next = inode->extent_start + inode->extent_count;
+			bool busy = next >= filesystem->super.total_blocks;
+			if (!physical && inode->extent_count && !busy) {
+				error = sfs_block_allocated(filesystem, next, &busy);
+				if (error)
+					break;
+			}
+			if (!physical && !busy) {
+				if (inode->extent_count)
+					filesystem->next_block = next;
+				error = sfs_allocate_block(filesystem, &physical);
+				if (error)
+					break;
+				memset(block, 0, sizeof(block));
+				memcpy(block + within, (const uint8_t *)buffer + total, amount);
+				error = sfs_write_home(filesystem, physical, block);
+				if (error) {
+					if (sfs_free_block(filesystem, physical))
+						return -EIO;
+					break;
+				}
+				if (!inode->extent_count) {
+					inode->extent_logical = logical;
+					inode->extent_start = physical;
+				}
+				inode->extent_count++;
+				total += amount;
+				continue;
+			}
+		}
 		error = sfs_map_block(filesystem, inode_number, inode, logical, true,
 		    &physical);
-
 		if (error != 0)
 			break;
 		error = sfs_read_block(filesystem, physical, block);
@@ -366,7 +402,7 @@ write_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
 	if (total == 0)
 		return error;
 	// Commit only the prefix that reached the device.
-	if (offset + total > inode->size || sfs_now(filesystem)) {
+	if (offset + total > inode->size || filesystem->journal) {
 		if (offset + total > inode->size)
 			inode->size = offset + total;
 		sfs_touch(filesystem, inode, false);
