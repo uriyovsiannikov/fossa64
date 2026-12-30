@@ -662,7 +662,7 @@ test_writeback(void)
 	check_byte(b, 12 * BS, 'B');
 	assert(!snapshot_count);
 	snapshot();
-	flushes_left = 5; // One group commit and the explicit device flush.
+	flushes_left = 4; // The last commit barrier also satisfies fsync.
 	assert(!ops->sync(b) && !flushes_left);
 	assert(payload_calls == 1);
 	device.write_blocks = NULL;
@@ -1385,7 +1385,7 @@ test_links(void)
 	clock_ns++;
 	write_byte(file, 0, 'Q');
 	assert(file->mtime == clock_ns && file->ctime == clock_ns);
-	flushes_left = 5;
+	flushes_left = 4;
 	assert(!vfs_sync_all() && !flushes_left);
 	flushes_left = 4;
 	vfs_writeback_all();

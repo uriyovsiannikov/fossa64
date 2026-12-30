@@ -386,8 +386,12 @@ journal_sync(struct vnode *vnode)
 {
 	struct silliconfs *fs = sfs_node_from_vnode(vnode)->filesystem;
 	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
+	// A successful commit already flushed the cleared journal header.
+	// Keep explicit device sync for an empty batch and preserve the
+	// unsupported result on devices without a flush callback.
+	bool committing = fs->batch_operations != 0;
 	int error = sfs_batch_drain(fs);
-	if (!error)
+	if (!error && (!committing || !fs->device.flush))
 		error = sfs_sync(vnode);
 	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
 	return error;
