@@ -198,12 +198,16 @@ scheduler_has_work(void)
 	uint64_t flags;
 	if (!__atomic_load_n(&initialized, __ATOMIC_ACQUIRE))
 		return false;
+	flags = interrupt_state_disable();
 	cpu = scheduler_cpu_current();
-	if (cpu == NULL)
+	if (cpu == NULL) {
+		interrupt_state_restore(flags);
 		return false;
-	flags = spinlock_lock_irqsave(&cpu->lock);
+	}
+	uint64_t locked = spinlock_lock_irqsave(&cpu->lock);
 	pending = cpu->runnable != 0 || cpu->dead_threads != NULL;
-	spinlock_unlock_irqrestore(&cpu->lock, flags);
+	spinlock_unlock_irqrestore(&cpu->lock, locked);
+	interrupt_state_restore(flags);
 	return pending;
 }
 
@@ -265,9 +269,12 @@ thread_priority_current(void)
 	struct thread *self = thread_current();
 	if (!self)
 		return THREAD_PRIO_COUNT;
-	uint64_t flags = spinlock_lock_irqsave(&self->owner->lock);
+	uint64_t flags = interrupt_state_disable();
+	struct scheduler_cpu *cpu = self->owner;
+	uint64_t locked = spinlock_lock_irqsave(&cpu->lock);
 	enum thread_priority priority = self->priority;
-	spinlock_unlock_irqrestore(&self->owner->lock, flags);
+	spinlock_unlock_irqrestore(&cpu->lock, locked);
+	interrupt_state_restore(flags);
 	return priority;
 }
 
@@ -405,8 +412,11 @@ thread_current(void)
 {
 	if (!__atomic_load_n(&initialized, __ATOMIC_ACQUIRE))
 		return NULL;
+	uint64_t flags = interrupt_state_disable();
 	struct scheduler_cpu *cpu = scheduler_cpu_current();
-	return cpu ? cpu->current : NULL;
+	struct thread *self = cpu ? cpu->current : NULL;
+	interrupt_state_restore(flags);
+	return self;
 }
 
 void
@@ -462,9 +472,9 @@ thread_can_sleep(void)
 {
 	if (!scheduler_can_yield())
 		return false;
-	struct scheduler_cpu *cpu = scheduler_cpu_current();
-	// The boot thread must always remain available for idle and dispatch.
-	return cpu->current != &boot_threads[cpu->logical_id];
+	struct thread *self = thread_current();
+	// Boot threads never migrate and must remain available for dispatch.
+	return self != &boot_threads[self->owner->logical_id];
 }
 
 uint64_t
@@ -478,8 +488,8 @@ thread_sleep(struct sleep_channel *channel, uint64_t snapshot)
 {
 	if (!thread_can_sleep())
 		return false;
-	struct scheduler_cpu *cpu = scheduler_cpu_current();
 	uint64_t flags = spinlock_lock_irqsave(&channel->lock);
+	struct scheduler_cpu *cpu = scheduler_cpu_current();
 	if (snapshot != thread_sleep_snapshot(channel)) {
 		spinlock_unlock_irqrestore(&channel->lock, flags);
 		return true;
@@ -584,15 +594,18 @@ scheduler_tick(void)
 void
 thread_yield(void)
 {
-	struct scheduler_cpu *cpu = scheduler_cpu_current();
+	struct scheduler_cpu *cpu;
 	struct thread *previous;
 	struct thread *next;
 	uint64_t flags;
 	uint64_t lock_flags;
 
-	if (!initialized || cpu == NULL)
-		return;
 	flags = interrupt_state_disable();
+	cpu = scheduler_cpu_current();
+	if (!initialized || cpu == NULL) {
+		interrupt_state_restore(flags);
+		return;
+	}
 	if (!(flags & SPINLOCK_IRQ_ENABLED) || cpu->current->preempt_depth) {
 		klog("panic: thread_yield with scheduling disabled\n");
 		kernel_halt();
@@ -617,6 +630,7 @@ thread_yield(void)
 static void
 thread_exit(void)
 {
+	(void)interrupt_state_disable();
 	struct scheduler_cpu *cpu = scheduler_cpu_current();
 	struct thread *finished;
 	struct thread *next;
@@ -625,7 +639,6 @@ thread_exit(void)
 		for (;;)
 			__asm__ volatile ("cli; hlt" : : : "memory");
 	}
-	(void)interrupt_state_disable();
 	uint64_t lock_flags = spinlock_lock_irqsave(&cpu->lock);
 	finished = cpu->current;
 	next = pick_next(cpu);
