@@ -46,3 +46,10 @@ madt-check: | $(BUILD_DIR)
 	$(CC) -std=c11 -Wall -Wextra -Werror -Isrc/include -Wl,--gc-sections \
 		tests/test_madt.c $(BUILD_DIR)/test_acpi.o -o $(BUILD_DIR)/test_madt
 	$(BUILD_DIR)/test_madt
+
+.PHONY: silliconfs-check
+silliconfs-check: | $(BUILD_DIR)
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -Isrc/include tests/storage/test_silliconfs.c \
+		$(SFS_SOURCES) -o $(BUILD_DIR)/test_silliconfs
+	python3 src/tools/packers/mksilliconfs.py $(BUILD_DIR)/test_silliconfs.img --blocks 16 --inodes 8
+	$(BUILD_DIR)/test_silliconfs < $(BUILD_DIR)/test_silliconfs.img
