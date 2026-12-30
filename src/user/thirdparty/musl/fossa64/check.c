@@ -2998,7 +2998,15 @@ static int priority_check(void)
   _exit(106);
  }
  CHECK(waitpid(child,&status,0)==child && status==0);
- CHECK(getpriority(PRIO_PROCESS,0)==5 && !setpriority(PRIO_PROCESS,0,0));
+ CHECK(getpriority(PRIO_PROCESS,0)==5);
+ child=fork();
+ CHECK(child>=0);
+ if(!child) {
+  execl("/bin/ps","ps",(char *)0);
+  _exit(110);
+ }
+ CHECK(waitpid(child,&status,0)==child && status==0);
+ CHECK(!setpriority(PRIO_PROCESS,0,0));
  CHECK(priority_contention()==0);
  puts("PRIORITY_OK");
  return 0;
