@@ -679,6 +679,54 @@ test_move_crash(void)
 	printf("directory replacement: %u crash prefixes passed\n", snapshot_count);
 }
 
+static bool discarded[BLOCKS];
+static unsigned discard_calls;
+
+static int
+trim_free(void *ctx, uint32_t first, uint32_t count)
+{
+	(void)ctx;
+	assert(count && first >= clean[0][64] && first + count <= (uint32_t)BLOCKS - clean[0][20]);
+	assert(!disk[clean[0][64] - 65][0]);
+	for (uint32_t i = first; i < first + count; i++) {
+		assert(!(disk[1][i / 8] & (1U << (i % 8))) && !discarded[i]);
+		discarded[i] = true;
+		memset(disk[i], 0, BS);
+	}
+	discard_calls++;
+	return 0;
+}
+
+static void
+test_trim(void)
+{
+	memcpy(disk, clean, sizeof(disk));
+	memset(discarded, 0, sizeof(discarded));
+	discard_calls = 0;
+	device.discard = trim_free;
+	struct vnode *root = mount_image(), *a = create(root, "a"), *b = create(root, "b");
+	const struct vnode_operations *ops = root->operations;
+	write_byte(a, 0, 'A');
+	write_byte(b, 0, 'B');
+	assert(!ops->fallocate(a, OS_FALLOC_FL_KEEP_SIZE, 12 * BS, BS));
+	assert(!ops->remove(root, "b", 1, false));
+	vnode_put(b);
+	assert(ops->ioctl(a, OS_SFS_TRIM, NULL) == -EINVAL);
+	fail_flush = true;
+	assert(ops->ioctl(root, OS_SFS_TRIM, NULL) == -EIO && !discard_calls);
+	fail_flush = false;
+	assert(!ops->ioctl(root, OS_SFS_TRIM, NULL) && discard_calls == 2);
+	for (unsigned i = 0; i < BLOCKS; i++)
+		assert(discarded[i] == !(disk[1][i / 8] & (1U << (i % 8))));
+	check_byte(a, 0, 'A');
+	vnode_put(a);
+	vnode_put(root);
+	device.discard = NULL;
+	root = mount_image();
+	assert(ops->ioctl(root, OS_SFS_TRIM, NULL) == -EOPNOTSUPP);
+	vnode_put(root);
+}
+
 static void
 test_ranges(void)
 {
@@ -1011,6 +1059,7 @@ main(int argc, char **argv)
 		test_move_crash();
 		test_extent_tree();
 		test_ranges();
+		test_trim();
 		test_links();
 		return 0;
 	}
@@ -1021,6 +1070,7 @@ main(int argc, char **argv)
 		test_extent();
 		test_extent_tree();
 		test_ranges();
+		test_trim();
 		test_tree_pressure();
 		test_move_crash();
 		test_sparse();
