@@ -27,7 +27,7 @@ if (!free(p, M_PIPE))
 
 Choose exactly one mode. `M_NOWAIT` does not yield to another thread.
 It can still reclaim pages and synchronize mappings. `M_WAITOK` is for
-cooperative kernel workers with interrupts enabled and no locks held.
+kernel workers with preemption and interrupts enabled and no locks held.
 The bootstrap thread stays runnable for dispatch and idle. An invalid
 context or request, including a request larger than the arena or usable
 physical memory, returns NULL.

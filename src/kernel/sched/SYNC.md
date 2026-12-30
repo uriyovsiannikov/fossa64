@@ -5,12 +5,37 @@ the init functions are equivalent. Keep objects alive until every user
 has returned, including signaled waiters still reacquiring a mutex.
 Reinitialize only after all users have stopped.
 
-Blocking calls require a cooperative kernel worker, enabled interrupts
-and no held spinlocks. Bootstrap code after scheduler initialization
+Blocking calls require a kernel worker with interrupts and preemption
+enabled and no held spinlocks. Bootstrap code after scheduler initialization
 may use try operations and release its own locks. Interrupt handlers
 share the interrupted thread identity and must never act as lock owners.
 These locks do not identify user processes or serialize syscalls on
 behalf of different processes sharing a bootstrap thread.
+
+## Worker scheduling
+
+Workers stay pinned to their CPU. Use `thread_create_on_cpu` for normal
+priority or `thread_create_prio` with `THREAD_PRIO_LOW`, `THREAD_PRIO_NORMAL`
+or `THREAD_PRIO_HIGH`. Each CPU maintains three FIFO queues. After eight
+dispatches a waiting head takes precedence over fresh work. The oldest
+overdue head wins, with ties going to the lower priority class.
+
+The local APIC timer checks worker priorities every tick (100 Hz). A higher
+priority ready thread can interrupt the slice at the next tick. After two
+ticks the worker rejoins its queue and can win another slice. Voluntary
+`thread_yield()` gives a different ready thread a turn if one exists.
+Bootstrap contexts enter the worker scheduler at explicit safe points.
+User process scheduling remains separate.
+
+Use paired `thread_preempt_disable()` and `thread_preempt_enable()` only
+in workers with interrupts enabled. The outermost enable handles deferred
+rescheduling. These sections allow device IRQs and do not exclude other
+CPUs. Never sleep, yield or exit inside one. A mutex does not disable
+preemption. Workers executing on APs must limit VMM changes to the heap.
+
+`make scheduler-check` boots a test kernel on four QEMU CPUs. Two pairs
+of pinned workers exchange turns without yielding on the BSP and one AP.
+The check also verifies writeback on disposable NVMe and AHCI disks.
 
 ## Mutexes and condition variables
 

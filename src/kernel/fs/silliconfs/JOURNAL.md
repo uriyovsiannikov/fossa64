@@ -139,8 +139,9 @@ Unmount waits for references to be released and drains pending updates.
 If that drain fails, the first unmount reports the failure and a subsequent
 attempt can detach the disabled mount for recovery.
 
-The kernel schedules a cooperative writeback thread on the boot processor
-once per second of scheduler ticks. It checks mounted filesystems on
+The kernel wakes a writeback thread on the boot processor once per
+second of scheduler ticks. The worker defers preemption across the mount
+walk to protect the shared list while allowing device interrupts. It checks mounted filesystems on
 return to userspace or while waiting for blocked processes. The timer
 interrupt handler performs no disk I/O. Clean mounts need no device flush.
 If thread allocation fails, the same periodic check runs inline at these
