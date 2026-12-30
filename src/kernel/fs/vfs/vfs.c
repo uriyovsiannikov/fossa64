@@ -1113,54 +1113,18 @@ static const struct fd_operations vfs_file_operations = {.sync = file_sync,
     .lookup_at = file_lookup_at,
     .close = file_close};
 
-// resolve creation from the held directory node, without rechecking ancestors
-// or substituting another directory that later occupies a cached pathname
-static int
-create_from_as(struct vnode *directory, const char *path, uint32_t mode,
- uint32_t uid, uint32_t gid, struct vnode **result)
-{
- char parent_path[VFS_PATH_MAX];
- size_t length = strlen(path);
- if (!length) return -ENOENT;
- if (length >= sizeof(parent_path)) return -ENAMETOOLONG;
- if (path[length-1] == '/') return -ENOTDIR;
- memcpy(parent_path,path,length+1);
- char *name = strrchr(parent_path,'/');
- struct vnode *parent;
- int error;
- if (name != NULL) {
-  *name++ = 0;
-  error = vfs_lookup_from_as(directory,parent_path,uid,gid,&parent);
- } else {
-  name = parent_path;
-  error = vfs_lookup_from_as(directory,".",uid,gid,&parent);
- }
- if (error) return error;
- if (!strcmp(name,".") || !strcmp(name,"..")) error = -EEXIST;
- else if (parent->type != VNODE_DIRECTORY) error = -ENOTDIR;
- else if (!parent->operations->create) error = -EROFS;
- else if (!vfs_access(parent,uid,gid,VFS_ACCESS_WRITE|VFS_ACCESS_EXEC)) error = -EACCES;
- else {
-  uint32_t owner_gid = parent->mode & 02000U ? parent->gid : gid;
-  if (uid && owner_gid != gid) mode &= ~02000U;
-  error = parent->operations->create(parent,name,strlen(name),VNODE_REGULAR,mode,
-      uid,owner_gid,result);
- }
- vnode_put(parent);
- return error;
-}
-
 static int
 open_from_as(struct vnode *directory, const char *path, uint32_t flags,
  uint32_t mode, uint32_t uid, uint32_t gid, struct fd_object **result)
 
 {
 	const uint32_t allowed = OS_O_ACCMODE | OS_O_CREAT | OS_O_EXCL | OS_O_TRUNC |
-	    OS_O_DIRECTORY | OS_O_NONBLOCK | OS_O_APPEND | OS_O_CLOEXEC;
+	    OS_O_DIRECTORY | OS_O_NOFOLLOW | OS_O_NONBLOCK | OS_O_APPEND | OS_O_CLOEXEC;
 	struct vfs_file_context *context;
 	struct vnode *node = NULL;
 	struct fd_object *file;
-	char canonical[VFS_PATH_MAX];
+	char missing[VFS_PATH_MAX];
+	struct vnode *parent = NULL;
 	bool created = false;
 	int error;
 
@@ -1172,13 +1136,6 @@ open_from_as(struct vnode *directory, const char *path, uint32_t flags,
 	    (flags & OS_O_ACCMODE) == OS_O_RDONLY))
 		return -EINVAL;
 	*result = NULL;
-	if (directory == NULL) error = canonicalize_path(path, canonical, uid, gid);
-	else {
-		error = !path || !*path ? -ENOENT :
-		    strlen(path) >= VFS_PATH_MAX ? -ENAMETOOLONG : 0;
-	}
-	if (error != 0)
-		return error;
 	// allocate the open file resources before any create/truncate side
 	// effect. once attached, the context owns the lookup's vnode reference
 	context = kheap_alloc(sizeof(*context));
@@ -1195,21 +1152,29 @@ open_from_as(struct vnode *directory, const char *path, uint32_t flags,
 		return -ENOMEM;
 	}
 	file->status_flags = flags & (OS_O_ACCMODE | OS_O_NONBLOCK | OS_O_APPEND);
-	error = directory ? vfs_lookup_from_as(directory,path,uid,gid,&node) :
-	    vfs_lookup_as(canonical, uid, gid, &node);
-	context->node = node;
-	if (error == 0 && (flags & (OS_O_CREAT | OS_O_EXCL)) ==
-	    (OS_O_CREAT | OS_O_EXCL)) {
+	bool exclusive = (flags & (OS_O_CREAT | OS_O_EXCL)) == (OS_O_CREAT | OS_O_EXCL);
+	error = walk(directory, path, uid, gid, !exclusive && !(flags & OS_O_NOFOLLOW),
+	    &node, NULL, false, flags & OS_O_CREAT ? &parent : NULL, missing);
+	if (!error && exclusive)
 		error = -EEXIST;
-		goto fail;
+	else if (!error && node->type == VNODE_SYMLINK)
+		error = -ELOOP;
+	if (parent) {
+		uint32_t owner_gid = parent->mode & 02000U ? parent->gid : gid;
+		if (uid && owner_gid != gid)
+			mode &= ~02000U;
+		if (!parent->operations->create)
+			error = -EROFS;
+		else if (!vfs_access(parent, uid, gid, VFS_ACCESS_WRITE | VFS_ACCESS_EXEC))
+			error = -EACCES;
+		else
+			error = parent->operations->create(parent, missing, strlen(missing),
+			    VNODE_REGULAR, mode, uid, owner_gid, &node);
+		vnode_put(parent);
+		created = !error;
 	}
-	if (error == -ENOENT && (flags & OS_O_CREAT) != 0) {
-		error = directory ? create_from_as(directory,path,mode,uid,gid,&node) :
-		    vfs_create_path_as(path, VNODE_REGULAR, mode, uid, gid, &node);
-		context->node = node;
-		created = error == 0;
-	}
-	if (error != 0)
+	context->node = node;
+	if (error)
 		goto fail;
 	if (node->type == VNODE_SOCKET) {
 		error = -ENXIO;

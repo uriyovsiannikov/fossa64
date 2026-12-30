@@ -1414,6 +1414,10 @@ process_chdir(const char *path)
 	    credentials.effective_gid);
 	if (error != 0)
 		return error;
+	error = vfs_realpath_as(canonical, credentials.effective_uid,
+	    credentials.effective_gid, canonical);
+	if (error)
+		return error;
 	error = vfs_lookup_as(canonical, credentials.effective_uid,
 	    credentials.effective_gid, &directory);
 	if (error != 0)
