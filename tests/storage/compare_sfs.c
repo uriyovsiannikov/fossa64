@@ -1,6 +1,7 @@
 // Host driver for two frozen revisions. Only the disk, heap and clock are simulated.
 #include <assert.h>
 #include <unistd.h>
+#include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -671,7 +672,9 @@ int main(int argc, char **argv)
 	if (argc == 4) {
 		assert(!strcmp(argv[1], "perf"));
 		backing = atoi(argv[3]);
-		assert(backing > 2);
+		struct stat st;
+		assert(backing > 2 && !fstat(backing, &st));
+		assert(S_ISREG(st.st_mode) && !st.st_nlink && !st.st_size);
 	}
 	setbuf(stdout, NULL);
 	dev = (struct silliconfs_device){
