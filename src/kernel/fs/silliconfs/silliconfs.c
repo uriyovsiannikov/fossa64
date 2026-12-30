@@ -21,7 +21,57 @@ sfs_sync(struct vnode *vnode)
 	    : -EOPNOTSUPP;
 }
 
+// Include indirect tables in st_blocks. Skip holes without reading data.
+static int
+count_table(struct silliconfs *fs, uint32_t number, unsigned depth, uint64_t *count)
+{
+	if (!number)
+		return 0;
+	uint8_t table[SILLICONFS_BLOCK_SIZE];
+	int error = sfs_read_block(fs, number, table);
+	if (error)
+		return error;
+	(*count)++;
+	for (unsigned i = 0; i < SFS_INDIRECT_COUNT; i++) {
+		uint32_t child = get_le32(table + i * 4);
+		if (!child)
+			continue;
+		if (depth == 1)
+			(*count)++;
+		else if ((error = count_table(fs, child, depth - 1, count)) != 0)
+			return error;
+	}
+	return 0;
+}
+
+static int
+sfs_allocation(struct vnode *vnode, uint64_t *blocks, uint32_t *blksize)
+{
+	struct sfs_node *node = sfs_node_from_vnode(vnode);
+	struct silliconfs *fs = node->filesystem;
+	struct sfs_inode inode;
+	uint64_t flags = 0;
+	if (fs->journal)
+		flags = spinlock_lock_irqsave(&fs->journal_lock);
+	int error = fs->journal && !fs->device.write_block ? -EIO :
+	    sfs_read_inode(fs, node->inode_number, &inode);
+	if (!error) {
+		uint64_t count = inode.extent_count;
+		for (unsigned i = 0; i < SFS_DIRECT; i++)
+			count += inode.direct[i] != 0;
+		error = count_table(fs, inode.indirect, 1, &count);
+		if (!error)
+			error = count_table(fs, inode.double_indirect, 2, &count);
+		*blocks = count * (SILLICONFS_BLOCK_SIZE / 512);
+		*blksize = SILLICONFS_BLOCK_SIZE;
+	}
+	if (fs->journal)
+		spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+	return error;
+}
+
 static const struct vnode_operations sfs_operations = {
+    .allocation = sfs_allocation,
     .can_unmount = sfs_can_unmount,
     .sync = sfs_sync,
     .lookup = sfs_lookup,
@@ -282,6 +332,7 @@ journal_sync(struct vnode *vnode)
 }
 
 static const struct vnode_operations journal_operations = {
+    .allocation = sfs_allocation,
     .can_unmount = sfs_can_unmount,
     .sync = journal_sync,
     .lookup = journal_lookup,
