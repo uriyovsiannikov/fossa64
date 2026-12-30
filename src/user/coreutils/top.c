@@ -1,6 +1,9 @@
 #include <errno.h>
 #include <inttypes.h>
 #include <poll.h>
+#include <signal.h>
+#include <sys/ioctl.h>
+#include <termios.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,6 +27,46 @@ static struct snapshot samples[2];
 static struct row rows[OS_PROCESS_INFO_MAX];
 static int pagesize;
 static uint64_t memory;
+static struct termios saved;
+static volatile sig_atomic_t stopped;
+
+static void
+stop(int signo)
+{
+	(void)signo;
+	stopped = 1;
+}
+
+static void
+restore(void)
+{
+	tcsetattr(STDIN_FILENO, TCSANOW, &saved);
+	fputs("\033[?25h\033[?1049l", stdout);
+}
+
+static int
+interactive(void)
+{
+	if (tcgetattr(STDIN_FILENO, &saved))
+		return -1;
+	struct termios t = saved;
+	t.c_lflag &= ~(ICANON | ECHO);
+	t.c_cc[VMIN] = 1;
+	t.c_cc[VTIME] = 0;
+	struct sigaction action = { .sa_handler = stop };
+	sigemptyset(&action.sa_mask);
+	if (sigaction(SIGINT, &action, NULL) || sigaction(SIGTERM, &action, NULL) ||
+	    tcsetattr(STDIN_FILENO, TCSANOW, &t))
+		return -1;
+	if (atexit(restore)) {
+		tcsetattr(STDIN_FILENO, TCSANOW, &saved);
+		return -1;
+	}
+	fputs("\033[?1049h\033[?25l", stdout);
+	fflush(stdout);
+	return 0;
+}
+
 static char order = 'c';
 
 static int
@@ -81,7 +124,7 @@ percent(uint64_t ticks, uint64_t total)
 }
 
 static void
-display(const struct snapshot *old, const struct snapshot *now, size_t limit)
+display(const struct snapshot *old, const struct snapshot *now, size_t limit, size_t width)
 {
 	static const char *states[] = {"ready", "run", "sleep", "zombie"};
 	uint64_t free_bytes = now->free_pages * pagesize;
@@ -130,7 +173,7 @@ display(const struct snapshot *old, const struct snapshot *now, size_t limit)
 		    seconds / 60, seconds % 60);
 		percent(rows[i].ticks, elapsed);
 		putchar(' ');
-		for (size_t j = 0; j < sizeof info->name && info->name[j]; j++) {
+		for (size_t j = 0; j < width && j < sizeof info->name && info->name[j]; j++) {
 			unsigned char c = info->name[j];
 			putchar(c >= 32 && c < 127 ? c : '?');
 		}
@@ -150,10 +193,11 @@ positive(const char *text, int max)
 int
 main(int argc, char **argv)
 {
-	int opt, delay = 2, displays = 1, limit = OS_PROCESS_INFO_MAX;
+	int opt, delay = 2, displays = -1, limit = OS_PROCESS_INFO_MAX;
+	int live = isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
 	while ((opt = getopt(argc, argv, "bd:s:n:o:")) != -1) {
 		switch (opt) {
-		case 'b': break;
+		case 'b': live = 0; break;
 		case 'd': displays = positive(optarg, 1000000); break;
 		case 's': delay = positive(optarg, 86400); break;
 		case 'n': limit = positive(optarg, OS_PROCESS_INFO_MAX); break;
@@ -172,18 +216,58 @@ main(int argc, char **argv)
 	    read_node("hw.physmem", &memory, sizeof memory, NULL, sizeof memory) ||
 	    sample(&samples[0]))
 		return 1;
-	for (int i = 0; i < displays; i++) {
-		if (poll(NULL, 0, i ? delay * 1000 : 250) < 0) {
+	if (live && interactive()) {
+		perror("top: terminal");
+		return 1;
+	}
+	if (!live && displays < 0)
+		displays = 1;
+	unsigned prev = 0;
+	int wait = 250, first = 1;
+	while (!stopped && displays) {
+		struct pollfd input = { .fd = STDIN_FILENO, .events = POLLIN };
+		int ready = poll(live ? &input : NULL, live ? 1 : 0, wait);
+		if (stopped)
+			break;
+		if (ready < 0) {
+			if (errno == EINTR)
+				continue;
 			perror("top: poll");
 			return 1;
 		}
-		if (sample(&samples[!(i & 1)]))
+		if (ready) {
+			char key;
+			if (!(input.revents & POLLIN) || read(input.fd, &key, 1) != 1 ||
+			    key == 'q' || key == 'Q' || key == 3)
+				break;
+			if (key == 'm' || key == 'c' || key == 'p')
+				order = key;
+		}
+		struct snapshot *now = &samples[!prev];
+		if (sample(now))
 			return 1;
-		if (i)
+		size_t visible = limit, width = OS_PROCESS_NAME_SIZE;
+		if (live) {
+			struct winsize win = {0};
+			if (!ioctl(STDOUT_FILENO, TIOCGWINSZ, &win)) {
+				size_t overhead = now->ncpu + 4;
+				if (win.ws_row && win.ws_row < visible + overhead)
+					visible = win.ws_row > overhead ? win.ws_row - overhead : 1;
+				if (win.ws_col)
+					width = win.ws_col > 57 ? win.ws_col - 57 : 1;
+			}
+			printf("\033[H\033[2JSort: %s    c CPU    m memory    p PID    q quit\n",
+			    order == 'c' ? "CPU" : order == 'm' ? "memory" : "PID");
+		} else if (!first)
 			putchar('\n');
-		display(&samples[i & 1], &samples[!(i & 1)], limit);
+		display(&samples[prev], now, visible, width);
 		if (fflush(stdout) || ferror(stdout))
 			return 1;
+		first = 0;
+		prev = !prev;
+		wait = delay * 1000;
+		if (displays > 0)
+			displays--;
 	}
 	return 0;
 usage:
