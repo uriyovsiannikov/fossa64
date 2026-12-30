@@ -181,7 +181,28 @@ with tempfile.TemporaryDirectory() as tmp:
                     "--blocks", "2050", "--inodes", "32"], check=True)
     check(0)
     protected = image.read_bytes()
-    assert protected[16] == 1
+    assert protected[16] == protected[20] == 1
+    assert protected[:BS] == protected[-BS:]
+    for offset in [0, -BS]:
+        damaged = bytearray(protected)
+        damaged[offset] ^= 1
+        image.write_bytes(damaged)
+        check(4, "-n")
+        assert image.read_bytes() == damaged
+        check(1, "-y")
+        assert image.read_bytes() == protected
+    damaged[0] ^= 1
+    image.write_bytes(damaged)
+    check(8, "-y")
+    assert image.read_bytes() == damaged
+    # Another valid geometry with the same inode table length.
+    conflict = bytearray(protected)
+    struct.pack_into("<I", conflict, len(conflict) - BS + 32, 31)
+    struct.pack_into("<I", conflict, len(conflict) - BS + 72, 0)
+    struct.pack_into("<I", conflict, len(conflict) - BS + 72, zlib.crc32(conflict[-BS:]))
+    image.write_bytes(conflict)
+    check(8, "-y")
+    assert image.read_bytes() == conflict
     root = struct.unpack_from("<I", protected, 64)[0]
     for offset in [BS + 200, 2 * BS + 1, 3 * BS + 4, 4 * BS + 4095,
                    6 * BS + 4095, root * BS + 100]:

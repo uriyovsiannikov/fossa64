@@ -972,7 +972,15 @@ main(int argc, char **argv)
 {
 	if (argc == 2 && !strcmp(argv[1], "--checksums")) {
 		assert(fread(clean, BS, BLOCKS, stdin) == BLOCKS);
-		assert(clean[0][16] == 1);
+		assert(clean[0][16] == 1 && clean[0][20] == 1);
+		device.block_count = BLOCKS;
+		memcpy(disk, clean, sizeof(disk));
+		disk[0][0] ^= 1;
+		vnode_put(mount_image());
+		assert(disk[0][0] != clean[0][0]);
+		disk[BLOCKS - 1][0] ^= 1;
+		struct vnode *invalid = NULL;
+		assert(silliconfs_mount(&device, &invalid) == -EIO && !invalid);
 		test_journal();
 		test_move_crash();
 		test_extent_tree();
