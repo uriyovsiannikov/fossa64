@@ -81,6 +81,8 @@ struct vnode {
 	uint32_t references;
 	uint32_t advisory_locks;
 	void *private_data;
+	uint64_t atime, mtime, ctime, birthtime;
+	uint32_t nlink;
 };
 
 bool vfs_init(void);

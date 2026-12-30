@@ -24,6 +24,16 @@ stat_to_user(const struct fd_metadata *metadata, uint64_t destination)
 	if (metadata->size > INT64_MAX)
 		return -EOVERFLOW;
 	value.st_ino = metadata->inode;
+	value.st_nlink = metadata->nlink;
+	value.st_atime_sec = metadata->atime / 1000000000ULL;
+	value.st_atime_nsec = metadata->atime % 1000000000ULL;
+	value.st_mtime_sec = metadata->mtime / 1000000000ULL;
+	value.st_mtime_nsec = metadata->mtime % 1000000000ULL;
+	value.st_ctime_sec = metadata->ctime / 1000000000ULL;
+	value.st_ctime_nsec = metadata->ctime % 1000000000ULL;
+	value.st_birthtime_sec = metadata->birthtime / 1000000000ULL;
+	value.st_birthtime_nsec = metadata->birthtime % 1000000000ULL;
+
 	value.st_size = (int64_t)metadata->size;
 	value.st_mode = metadata->mode & 07777U;
 	value.st_uid = metadata->uid;
@@ -824,7 +834,13 @@ syscall_file_bsp(struct interrupt_frame *frame)
 				break;
 			}
 			metadata = (struct fd_metadata){
+				.nlink = node->nlink,
+				.atime = node->atime,
+				.mtime = node->mtime,
+				.ctime = node->ctime,
+				.birthtime = node->birthtime,
 				.size = node->size,
+
 				.inode = node->inode,
 				.mode = node->mode,
 				.type = (uint32_t)node->type,

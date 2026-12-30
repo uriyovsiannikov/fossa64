@@ -1002,7 +1002,13 @@ file_stat(void *context, struct fd_metadata *metadata)
 	    node->type != VNODE_DEVICE)
 		return -EINVAL;
 	*metadata = (struct fd_metadata){
+		.nlink = node->nlink,
+		.atime = node->atime,
+		.mtime = node->mtime,
+		.ctime = node->ctime,
+		.birthtime = node->birthtime,
 		.size = node->size,
+
 		.inode = node->inode,
 		.mode = node->mode,
 		.type = (uint32_t)node->type,

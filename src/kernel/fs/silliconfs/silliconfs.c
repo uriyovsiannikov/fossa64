@@ -269,6 +269,11 @@ sfs_sync_vnode(struct sfs_node *node, const struct sfs_inode *inode)
 	node->vnode.uid = inode->uid;
 	node->vnode.gid = inode->gid;
 	node->vnode.size = inode->size;
+	node->vnode.atime = inode->atime;
+	node->vnode.mtime = inode->mtime;
+	node->vnode.ctime = inode->ctime;
+	node->vnode.birthtime = inode->birthtime;
+	node->vnode.nlink = inode->flags ? 0 : 1;
 }
 
 int
