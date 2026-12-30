@@ -1550,15 +1550,61 @@ static int shell_pty_output(int fd, const char *first, const char *second)
  return 0;
 }
 
+static int self_stats(struct os_process_stats *out)
+{
+ struct os_process_stats stats[OS_PROCESS_INFO_MAX];
+ size_t size=sizeof stats;
+ CHECK(!sysctlbyname("kern.proc.stats",stats,&size,NULL,0));
+ CHECK(size && size%sizeof stats[0]==0);
+ uint64_t pid=getpid();
+ for(size_t i=0;i<size/sizeof stats[0];i++) {
+  if(stats[i].info.pid!=pid) continue;
+  *out=stats[i];
+  return 0;
+ }
+ return -1;
+}
+
 static int top_check(void)
 {
  int status,pair[2];
+ struct os_process_stats before,during,after;
+ CHECK(!self_stats(&before) && before.threads==1 && before.resident_pages);
+ void *mem=mmap(NULL,8192,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+ CHECK(mem!=MAP_FAILED && !self_stats(&during));
+ CHECK(during.resident_pages==before.resident_pages+2);
+ CHECK(!munmap(mem,8192) && !self_stats(&after));
+ CHECK(after.resident_pages==before.resident_pages);
+ struct os_cpu_time a[64],b[64];
+ size_t bytes=sizeof a;
+ CHECK(!sysctlbyname("kern.cp_times",a,&bytes,NULL,0));
+ int cpus=0;
+ size_t len=sizeof cpus;
+ CHECK(!sysctlbyname("hw.ncpu",&cpus,&len,NULL,0));
+ CHECK(bytes==(size_t)cpus*sizeof a[0]);
  pid_t child=fork(); CHECK(child>=0);
  if(!child) {
   execl("/bin/top","top","-b","-d","2","-s","1","-n","3",(char *)0);
   _exit(120);
  }
- CHECK(waitpid(child,&status,0)==child && status==0);
+ // Keep one CPU busy while the child samples both intervals.
+ volatile unsigned work=1;
+ pid_t result;
+ do {
+  for(int j=0;j<100000;j++) work=work*1664525u+1013904223u;
+  result=waitpid(child,&status,WNOHANG);
+ } while(!result);
+ CHECK(result==child && status==0);
+ CHECK(!self_stats(&after) && after.user_ticks>before.user_ticks);
+ CHECK(!sysctlbyname("kern.cp_times",b,&bytes,NULL,0));
+ uint64_t user=0;
+ for(int i=0;i<cpus;i++) {
+  CHECK(a[i].id==b[i].id && b[i].hz && b[i].system>=a[i].system &&
+      b[i].idle>=a[i].idle && b[i].user>=a[i].user);
+  user+=b[i].user-a[i].user;
+ }
+ CHECK(user>0);
+ puts("TOP_ACCOUNTING_OK");
  CHECK(!openpty(&pair[0],&pair[1],NULL,NULL,NULL));
  struct termios original,actual;
  CHECK(!tcgetattr(pair[1],&original));
