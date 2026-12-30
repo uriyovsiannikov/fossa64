@@ -322,7 +322,7 @@ write_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
 {
 	uint8_t block[SILLICONFS_BLOCK_SIZE];
 	size_t total = 0;
-	uint64_t end;
+	int error = 0;
 
 	if ((inode->mode & SFS_MODE_TYPE) != SFS_MODE_REGULAR)
 		return -EISDIR;
@@ -335,31 +335,33 @@ write_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
 	if (offset > SILLICONFS_MAX_FILE_SIZE ||
 	    length > SILLICONFS_MAX_FILE_SIZE - offset)
 		return -EOVERFLOW;
-	end = offset + length;
 	while (total < length) {
 		uint64_t position = offset + total;
 		uint32_t logical = (uint32_t)(position / SILLICONFS_BLOCK_SIZE);
 		uint32_t physical;
 		size_t within = (size_t)(position % SILLICONFS_BLOCK_SIZE);
 		size_t amount = SILLICONFS_BLOCK_SIZE - within;
-		int error = sfs_map_block(filesystem, inode_number, inode, logical, true,
+		error = sfs_map_block(filesystem, inode_number, inode, logical, true,
 		    &physical);
 
 		if (error != 0)
-			return error;
+			break;
 		if (amount > length - total)
 			amount = length - total;
 		error = sfs_read_block(filesystem, physical, block);
 		if (error != 0)
-			return error;
+			break;
 		memcpy(block + within, (const uint8_t *)buffer + total, amount);
 		error = sfs_write_block(filesystem, physical, block);
 		if (error != 0)
-			return error;
+			break;
 		total += amount;
 	}
-	if (end > inode->size) {
-		inode->size = end;
+	if (total == 0)
+		return error;
+	// Commit only the prefix that reached the device.
+	if (offset + total > inode->size) {
+		inode->size = offset + total;
 		if (sfs_write_inode(filesystem, inode_number, inode) != 0)
 			return -EIO;
 	}
@@ -390,7 +392,12 @@ sfs_write(struct vnode *vnode, uint64_t offset, const void *buffer,
 {
 	struct sfs_node *node = sfs_node_from_vnode(vnode);
 	struct sfs_inode inode;
-	int error = sfs_read_inode(node->filesystem, node->inode_number, &inode);
+	int error;
+
+	if (write_length == NULL)
+		return -EINVAL;
+	*write_length = 0;
+	error = sfs_read_inode(node->filesystem, node->inode_number, &inode);
 
 	if (error != 0)
 		return error;
