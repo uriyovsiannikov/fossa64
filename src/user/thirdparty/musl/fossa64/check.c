@@ -2561,7 +2561,12 @@ static int rename_check(void)
  CHECK(rename(to,"/tmp/rename-directory")==-1 && errno==EISDIR);
  CHECK(rename(to,"/tmp/rename-directory/target")==0);
  CHECK(stat("/tmp/rename-directory/target",&after)==0 && after.st_ino==before.st_ino);
+ char saved_cwd[256], moved_cwd[256];
+ CHECK(getcwd(saved_cwd,sizeof saved_cwd) && chdir("/tmp/rename-directory")==0);
  CHECK(rename("/tmp/rename-directory","/tmp/rename-other-directory")==0);
+ CHECK(getcwd(moved_cwd,sizeof moved_cwd) && !strcmp(moved_cwd,"/tmp/rename-other-directory"));
+ CHECK(stat("target",&after)==0 && after.st_ino==before.st_ino);
+ CHECK(chdir(saved_cwd)==0);
  CHECK(rename("/tmp/rename-other-directory","/tmp/rename-other-directory/child")==-1 && errno==EINVAL);
  CHECK(rename("/tmp/rename-other-directory/target",to)==0);
  CHECK(rmdir("/tmp/rename-other-directory")==0);
