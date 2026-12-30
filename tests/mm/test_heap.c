@@ -396,6 +396,19 @@ timed_worker(void *arg)
 }
 
 static void
+deferred_high(void *arg)
+{
+	(void)arg;
+	thread_preempt_disable();
+	for (unsigned i = 0; i < THREAD_QUANTUM_TICKS; i++)
+		scheduler_tick();
+	thread_preempt_enable();
+	// A timer decision can renew this worker. A voluntary yield would
+	// unconditionally return to the lower priority bootstrap thread.
+	stage = 8;
+}
+
+static void
 slices(void)
 {
 	assert(thread_create_on_cpu(0, timed_worker, NULL));
@@ -411,6 +424,9 @@ slices(void)
 	stage = 6;
 	thread_yield();
 	assert(stage == 7);
+	assert(thread_create_prio(0, deferred_high, NULL, THREAD_PRIO_HIGH));
+	thread_yield();
+	assert(stage == 8);
 	thread_yield();
 	assert(!scheduler_has_work());
 	puts("scheduler: quantum, priority and deferred preemption passed");
