@@ -499,6 +499,142 @@ static void faults(void)
 	}
 	printf("check,data_flip,%d,%d\n", detected, rc);
 }
+
+static unsigned used_blocks(void)
+{
+	unsigned n = 0;
+	for (unsigned i = 0; i < dev.block_count; i++)
+		n += !!(disk[B + i / 8] & (1U << (i % 8)));
+	return n;
+}
+
+static void sparse(void)
+{
+	reset();
+	struct vnode *r = mount_disk(), *f = create(r, "f");
+	memset(expected, 0, FILE_BYTES);
+	unsigned used = used_blocks();
+	printf("space,initial,%u,%u\n", used, dev.block_count - used);
+	begin();
+	for (unsigned i = 0; i < FILE_BYTES; i += B)
+		put(f, i, expected, B);
+	sync_file(f);
+	end("zero_4k");
+	printf("space,zeros,%u\n", used_blocks() - used);
+	vnode_put(f);
+	vnode_put(r);
+	r = mount_disk();
+	f = lookup(r, "f");
+	get(f, 0, got, FILE_BYTES);
+	assert(!memcmp(got, expected, FILE_BYTES));
+	assert(!f->operations->truncate(f, 0));
+	assert(used_blocks() == used);
+	begin();
+	for (unsigned i = 0; i < 128; i++) {
+		unsigned pos = i * 16 * B + 51;
+		expected[pos] = 'x';
+		put(f, pos, "x", 1);
+	}
+	sync_file(f);
+	end("sparse");
+	printf("space,sparse,%u\n", used_blocks() - used);
+	vnode_put(f);
+	vnode_put(r);
+	r = mount_disk();
+	f = lookup(r, "f");
+	assert(f->size == 127 * 16 * B + 52);
+	get(f, 0, got, f->size);
+	assert(!memcmp(got, expected, f->size));
+	vnode_put(f);
+	vnode_put(r);
+}
+
+static void append_small(void)
+{
+	reset();
+	pattern();
+	struct vnode *r = mount_disk(), *f = create(r, "f");
+	begin();
+	for (unsigned i = 0; i < 4096; i++)
+		put(f, i * 256, expected + i * 256, 256);
+	sync_file(f);
+	end("append_256");
+	vnode_put(f);
+	vnode_put(r);
+	r = mount_disk();
+	f = lookup(r, "f");
+	assert(f->size == 4096 * 256);
+	get(f, 0, got, f->size);
+	assert(!memcmp(got, expected, f->size));
+	vnode_put(f);
+	vnode_put(r);
+}
+
+// A deterministic byte model independent of disk format and file mapping.
+static void mixed(void)
+{
+	enum { COUNT = 8, LIMIT = 64 * B };
+	struct vnode *files[COUNT];
+	unsigned size[COUNT] = {0};
+	char name[] = "a";
+	reset();
+	seed = 0x5167;
+	memset(expected, 0, FILE_BYTES);
+	struct vnode *r = mount_disk();
+	for (unsigned i = 0; i < COUNT; i++) {
+		name[0] = 'a' + i;
+		files[i] = create(r, name);
+		assert(!files[i]->operations->chmod(files[i], 0600 + i));
+		assert(!files[i]->operations->chown(files[i], 100 + i, 200 + i));
+	}
+	for (unsigned step = 1; step <= 4000; step++) {
+		unsigned i = (rnd() >> 16) % COUNT;
+		struct vnode *f = files[i];
+		unsigned pos = (rnd() >> 4) % LIMIT;
+		unsigned n = 1 + (rnd() >> 10) % (2 * B);
+		if (n > LIMIT - pos)
+			n = LIMIT - pos;
+		unsigned char *model = expected + i * LIMIT;
+		unsigned op = (rnd() >> 16) % 10;
+		if (op < 5) {
+			memset(model + pos, step, n);
+			put(f, pos, model + pos, n);
+			if (pos + n > size[i])
+				size[i] = pos + n;
+		} else if (op < 7) {
+			assert(!f->operations->truncate(f, pos));
+			memset(model + pos, 0, LIMIT - pos);
+			size[i] = pos;
+		} else if (op < 9) {
+			size_t done;
+			assert(!f->operations->read(f, pos, got, n, &done));
+			unsigned count = pos >= size[i] ? 0 : size[i] - pos;
+			assert(done == (count < n ? count : n) && !memcmp(got, model + pos, done));
+		} else {
+			sync_file(f);
+		}
+		assert(f->size == size[i]);
+		if (step % 100)
+			continue;
+		for (unsigned j = 0; j < COUNT; j++)
+			vnode_put(files[j]);
+		vnode_put(r);
+		assert(!live);
+		r = mount_disk();
+		for (unsigned j = 0; j < COUNT; j++) {
+			name[0] = 'a' + j;
+			f = files[j] = lookup(r, name);
+			assert(f->size == size[j] && f->uid == 100 + j && f->gid == 200 + j);
+			assert((f->mode & 0777) == 0600 + j);
+			get(f, 0, got, size[j]);
+			assert(!memcmp(got, expected + j * LIMIT, size[j]));
+		}
+	}
+	for (unsigned j = 0; j < COUNT; j++)
+		vnode_put(files[j]);
+	vnode_put(r);
+	printf("check,mixed,1,4000,40,320\n");
+}
 int main(int argc, char **argv)
 {
 	assert(argc == 3);
@@ -516,6 +652,10 @@ int main(int argc, char **argv)
 	if (dev.block_count == LARGE) {
 		io_bench();
 		directories();
+		sparse();
+		append_small();
+		if (argc == 3 && !getenv("SFS_TIMING_ONLY"))
+			mixed();
 	} else {
 		crashes();
 		faults();
