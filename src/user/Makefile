@@ -49,7 +49,7 @@ $(BUILD_DIR)/user_shell.o: src/user/shell/shell.c src/include/abi/exec.h $(LIBC_
 	$(CC) $(LIBC_CFLAGS) -Isrc/user -c $< -o $@
 
 # utilities using the public POSIX runtime need libc startup and headers
-POSIX_COREUTILS := ls ln mv readlink fallocate defrag fstrim rm uname sleep tail cat head wc stat which pwd mkdir kill nice renice basename dirname echo clear seq touch true false host ifconfig ping ps top uptime lockstat kldload kldunload poweroff reboot pccrun
+POSIX_COREUTILS := ls ln mv readlink fallocate defrag fstrim rm uname sleep tail cat head wc stat which pwd mkdir kill nice renice basename dirname echo clear seq touch true false host ifconfig ping ps top uptime vmstat lockstat kldload kldunload poweroff reboot pccrun
 $(BUILD_DIR)/coreutils/lockstat.o: src/include/abi/sysctl.h
 $(BUILD_DIR)/coreutils/uptime.o $(BUILD_DIR)/coreutils/top.o: src/user/coreutils/uptime.h
 
