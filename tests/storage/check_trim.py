@@ -6,12 +6,25 @@ import sys
 import tempfile
 import time
 
-qemu, firmware, build = sys.argv[1:]
+qemu, firmware, build = sys.argv[1:4]
+writeback = sys.argv[4:] == ["writeback-check"]
 build = Path(build)
 
 
 def run(*args):
     subprocess.run(args, check=True, stdout=subprocess.DEVNULL)
+
+
+def persisted(image):
+    with image.open("rb") as f:
+        f.seek(64)
+        start = int.from_bytes(f.read(4), "little")
+        slots = int.from_bytes(f.read(4), "little")
+        f.seek((start - slots) * 4096)
+        if f.read(4096) != bytes(4096):
+            return False
+        f.seek(start * 4096)
+        return b"Z" * 4096 in f.read()
 
 
 def check(work, device):
@@ -35,20 +48,33 @@ def check(work, device):
            f"if=none,id=test,file={image},format=raw,discard=unmap",
            "-device", drive, "-display", "none", "-nic", "none",
            "-serial", f"file:{log}", "-no-reboot"]
+    if writeback:
+        assert not persisted(image)
     with subprocess.Popen(cmd, stdin=subprocess.DEVNULL) as vm:
         try:
             deadline = time.monotonic() + 70
             while vm.poll() is None and time.monotonic() < deadline:
                 text = log.read_text(errors="replace") if log.exists() else ""
+                if writeback and persisted(image):
+                    break
                 if "/sbin/init exited" in text:
                     break
                 time.sleep(.2)
             else:
                 raise RuntimeError(log.read_text(errors="replace")[-1200:])
-            assert "TRIM_PASS" in text and "exited with status 0" in text, text[-1200:]
+            if writeback:
+                assert "/sbin/init exited" not in text and "running periodic writeback inline" not in text
+                assert persisted(image), text[-1200:]
+            else:
+                assert "TRIM_PASS" in text and "exited with status 0" in text, text[-1200:]
         finally:
             vm.terminate()
             vm.wait(timeout=5)
+    if writeback:
+        assert persisted(image)
+        run(build / "fsck_silliconfs", "-n", image)
+        print(f"{device}: open writer persisted, journal clear, fsck clean", flush=True)
+        return
     with image.open("rb") as f:
         f.seek(-8192, 2)
         assert f.read(4096) == bytes(4096), device
@@ -59,9 +85,9 @@ def check(work, device):
 
 with tempfile.TemporaryDirectory() as temp:
     work = Path(temp)
-    run(build / "musl/sysroot/bin/musl-gcc", "-static", "-no-pie", "-Isrc/include",
-        "-Wl,-T,src/user/thirdparty/musl/fossa64/linker.ld", "-Wl,--build-id=none",
-        "tests/storage/trim_probe.c", "-o", work / "probe")
+    compiler = [build / "musl/sysroot/bin/musl-gcc", "-static", "-no-pie", "-Isrc/include",
+                "-Wl,-T,src/user/thirdparty/musl/fossa64/linker.ld", "-Wl,--build-id=none",
+                "-o", work / "probe"]
     iso = work / "iso"
     (iso / "EFI/BOOT").mkdir(parents=True)
     (iso / "boot").mkdir()
@@ -76,5 +102,12 @@ with tempfile.TemporaryDirectory() as temp:
     run("xorriso", "-as", "mkisofs", "-R", "-r", "-J", "--efi-boot",
         "boot/limine-uefi-cd.bin", "-efi-boot-part", "--efi-boot-image",
         "--protective-msdos-label", iso, "-o", work / "boot.iso")
-    for device in ["512", "4096", "ahci"]:
-        check(work, device)
+    if writeback:
+        run(*compiler, "tests/storage/writeback_probe.c")
+        check(work, "512")
+        run(*compiler, "-DBUSY", "tests/storage/writeback_probe.c")
+        check(work, "ahci")
+    else:
+        run(*compiler, "tests/storage/trim_probe.c")
+        for device in ["512", "4096", "ahci"]:
+            check(work, device)

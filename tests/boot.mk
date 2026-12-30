@@ -74,7 +74,7 @@ discard-check: | $(BUILD_DIR)
 		src/kernel/fs/block/block_silliconfs.c -o $(BUILD_DIR)/test_discard
 	$(BUILD_DIR)/test_discard
 
-.PHONY: trim-check
-trim-check: check-ovmf musl $(BUILD_DIR)/kernel.elf $(BUILD_DIR)/initramfs.cpio \
+.PHONY: trim-check writeback-check
+trim-check writeback-check: check-ovmf musl $(BUILD_DIR)/kernel.elf $(BUILD_DIR)/initramfs.cpio \
 		$(BUILD_DIR)/shell.elf $(BUILD_DIR)/populate_root $(BUILD_DIR)/fsck_silliconfs
-	python3 -B tests/storage/check_trim.py "$(QEMU)" "$(OVMF_CODE)" "$(BUILD_DIR)"
+	python3 -B tests/storage/check_trim.py "$(QEMU)" "$(OVMF_CODE)" "$(BUILD_DIR)" "$@"
