@@ -243,6 +243,15 @@ vfs_mount(const char *path, struct vnode *root)
 	return 0;
 }
 
+void
+vfs_writeback_all(void)
+{
+	for (struct vfs_mount *m = mounts; m; m = m->next) {
+		if (m->root->operations->writeback)
+			m->root->operations->writeback(m->root);
+	}
+}
+
 int
 vfs_sync_all(void)
 {

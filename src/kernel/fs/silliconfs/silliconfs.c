@@ -355,6 +355,18 @@ journal_chown(struct vnode *vnode, uint32_t uid, uint32_t gid)
 	return error;
 }
 
+static void
+journal_writeback(struct vnode *root)
+{
+	struct silliconfs *fs = sfs_node_from_vnode(root)->filesystem;
+	if (!fs->batch)
+		return;
+	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
+	// Commit failures are logged and latched for the next fsync.
+	(void)sfs_batch_drain(fs);
+	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+}
+
 static int
 journal_sync(struct vnode *vnode)
 {
@@ -385,6 +397,7 @@ static const struct vnode_operations journal_operations = {
     .allocation = sfs_allocation,
     .can_unmount = sfs_can_unmount,
     .sync = journal_sync,
+    .writeback = journal_writeback,
     .lookup = journal_lookup,
     .create = journal_create,
     .link = journal_link,

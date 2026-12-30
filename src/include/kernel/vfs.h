@@ -49,6 +49,8 @@ struct vnode_operations {
 	int (*open_device)(struct vnode *, uint32_t flags, struct fd_object **);
 	int (*can_unmount)(struct vnode *root);
 	int (*sync)(struct vnode *node);
+	// Periodic writeback skips clean mounts and redundant device flushes.
+	void (*writeback)(struct vnode *root);
 	// device nodes opt into byte offset seeking explicitly
 	bool seekable;
 	int (*ioctl)(struct vnode *node, uint64_t request, void *argument);
@@ -104,6 +106,7 @@ void vnode_put(struct vnode *node);
 uint64_t vfs_allocate_inode(void);
 int vfs_mount(const char *path, struct vnode *root);
 int vfs_sync_all(void);
+void vfs_writeback_all(void);
 int vfs_unmount_check(const char *path);
 int vfs_unmount(const char *path);
 int vfs_replace_root(struct vnode *root);
