@@ -299,6 +299,18 @@ static int files_check(void)
  alloc=open("reserved",O_RDONLY);
  CHECK(alloc>=0 && fallocate(alloc,0,0,1)==-1 && errno==EBADF);
  CHECK(close(alloc)==0 && unlink("reserved")==0);
+ int compact=open("compact",O_CREAT|O_TRUNC|O_RDWR,0600);
+ int spacer=open("spacer",O_CREAT|O_TRUNC|O_RDWR,0600);
+ CHECK(compact>=0 && spacer>=0 && write(compact,"A",1)==1 && write(spacer,"B",1)==1);
+ CHECK(lseek(compact,4096,SEEK_SET)==4096 && write(compact,"C",1)==1);
+ CHECK(ioctl(compact,OS_SFS_DEFRAG,NULL)==0 && lseek(compact,0,SEEK_CUR)==4097);
+ CHECK(pread(compact,buf,1,0)==1 && buf[0]=='A');
+ CHECK(pread(compact,buf,1,4096)==1 && buf[0]=='C');
+ CHECK(pread(spacer,buf,1,0)==1 && buf[0]=='B');
+ CHECK(close(compact)==0 && close(spacer)==0);
+ compact=open("compact",O_RDONLY);
+ CHECK(compact>=0 && ioctl(compact,OS_SFS_DEFRAG,NULL)==-1 && errno==EBADF);
+ CHECK(close(compact)==0 && unlink("compact")==0 && unlink("spacer")==0);
  int links_dir=open(".",O_RDONLY|O_DIRECTORY);
  CHECK(links_dir>=0);
  CHECK(linkat(links_dir,"data",links_dir,"hard",0)==0);
