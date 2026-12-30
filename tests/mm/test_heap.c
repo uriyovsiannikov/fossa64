@@ -227,6 +227,26 @@ worker(void *arg)
 }
 
 static void
+statistics(void)
+{
+	struct kheap_stats s;
+	void *a = kheap_alloc(2000), *b = kheap_alloc(2000), *c = kheap_alloc(2000);
+	void *d = kheap_alloc(32);
+	assert(a && b && c && d && kheap_free(b));
+	kheap_get_stats(&s);
+	assert(s.live_objects == 3 && s.arena_pages + s.pool_pages == pages);
+	assert(s.pool_pages == 1 && !s.spare_pages && s.largest_free_block > 0);
+	assert(s.largest_free_block < s.arena_free_bytes);
+	assert(kheap_free(a) && kheap_free(c) && kheap_free(d));
+	kheap_get_stats(&s);
+	assert(!s.live_objects && s.spare_pages == 1);
+	assert(s.largest_free_block == s.arena_free_bytes && s.arena_free_bytes == s.arena_pages * P);
+	kheap_trim();
+	kheap_get_stats(&s);
+	assert(!s.arena_pages && !s.pool_pages && !s.arena_free_bytes);
+}
+
+static void
 parallel(void)
 {
 	pthread_t threads[WORKERS];
@@ -253,6 +273,7 @@ main(int argc, char **argv)
 		bench();
 	else {
 		basic();
+		statistics();
 		parallel();
 	}
 	return 0;

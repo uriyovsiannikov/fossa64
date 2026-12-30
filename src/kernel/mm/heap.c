@@ -25,6 +25,7 @@ struct free_links {
 
 static struct heap_block *bins[64];
 static uint64_t nonempty;
+static size_t free_bytes, arena_objects;
 static uint64_t heap_start;
 static uint64_t heap_end;
 static uintptr_t arena_limit;
@@ -88,6 +89,7 @@ static void
 insert_free(struct heap_block *block)
 {
 	unsigned bin = size_bin(block->size);
+	free_bytes += block->size;
 	links(block)->prev = NULL;
 	links(block)->next = bins[bin];
 	if (bins[bin])
@@ -101,6 +103,7 @@ remove_free(struct heap_block *block)
 {
 	unsigned bin = size_bin(block->size);
 	struct free_links list = *links(block);
+	free_bytes -= block->size;
 	if (list.prev)
 		links(list.prev)->next = list.next;
 	else
@@ -166,6 +169,25 @@ trim_locked(size_t keep)
 		insert_free(tail);
 	}
 	return count;
+}
+
+void
+kheap_get_stats(struct kheap_stats *stats)
+{
+	uint64_t flags = spinlock_lock_irqsave(&heap_lock);
+	*stats = (struct kheap_stats){
+		.arena_pages = (heap_end - heap_start) / PAGE_SIZE,
+		.arena_free_bytes = free_bytes,
+		.live_objects = arena_objects
+	};
+	if (nonempty) {
+		unsigned bin = 63U - __builtin_clzll(nonempty);
+		for (struct heap_block *b = bins[bin]; b; b = links(b)->next)
+			if (b->size > stats->largest_free_block)
+				stats->largest_free_block = b->size;
+	}
+	spinlock_unlock_irqrestore(&heap_lock, flags);
+	heap_pool_stats(stats);
 }
 
 size_t
@@ -283,6 +305,7 @@ kheap_alloc_locked(size_t size)
 	} else {
 		needed = block->size;
 	}
+	arena_objects++;
 	set_block(block, needed, HEAP_MAGIC | BLOCK_ALLOCATED);
 	return block + 1;
 }
@@ -340,6 +363,7 @@ kheap_free_locked(void *allocation)
 		block->state = 0;
 		block = prev;
 	}
+	arena_objects--;
 	set_block(block, size, 0);
 	insert_free(block);
 	if ((uintptr_t)next_block(block) == heap_end && size >= 16 * PAGE_SIZE)

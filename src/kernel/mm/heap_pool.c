@@ -1,6 +1,7 @@
 // Fixed-size object pools. Each CPU owns a virtual range, so a remote
 // free can find the owner's lock before touching possibly unmapped memory.
 #include "heap_pool.h"
+#include "kernel/heap.h"
 #include "kernel/pmm.h"
 #include "kernel/smp.h"
 #include "kernel/spinlock.h"
@@ -33,6 +34,7 @@ struct cpu_pools {
 	_Alignas(64) struct spinlock lock;
 	uint64_t vacant[MAP_WORDS];
 	uint64_t nonfull;
+	size_t pages, objects;
 	struct pool zones[CLASSES];
 };
 
@@ -78,6 +80,7 @@ new_slab(struct cpu_pools *owner, unsigned zone)
 		(void)pmm_free_page(physical);
 		return NULL;
 	}
+	owner->pages++;
 	owner->vacant[word] &= ~(UINT64_C(1) << bit);
 	if (!owner->vacant[word])
 		owner->nonfull &= ~(UINT64_C(1) << word);
@@ -101,6 +104,7 @@ release_slab(struct cpu_pools *owner, struct slab *s)
 	unsigned page = page_index((uintptr_t)s);
 	if (!heap_release_page((uintptr_t)s))
 		return false;
+	owner->pages--;
 	owner->vacant[page / 64] |= UINT64_C(1) << (page % 64);
 	owner->nonfull |= UINT64_C(1) << (page / 64);
 	return true;
@@ -162,6 +166,7 @@ heap_pool_alloc(size_t size)
 	unsigned word = !s->available[0];
 	unsigned bit = __builtin_ctzll(s->available[word]);
 	s->available[word] &= ~(UINT64_C(1) << bit);
+	owner->objects++;
 	s->used++;
 	if (!(s->available[0] | s->available[1]))
 		unlink_partial(pool, s);
@@ -196,6 +201,7 @@ heap_pool_free(uintptr_t ptr)
 	if (!(s->available[0] | s->available[1]))
 		link_partial(pool, s);
 	s->available[slot / 64] |= mask;
+	owner->objects--;
 	if (!--s->used) {
 		unlink_partial(pool, s);
 		if (!pool->spare)
@@ -207,6 +213,20 @@ heap_pool_free(uintptr_t ptr)
 out:
 	spinlock_unlock_irqrestore(&owner->lock, flags);
 	return ok;
+}
+
+void
+heap_pool_stats(struct kheap_stats *stats)
+{
+	for (unsigned i = 0; i < SMP_MAX_CPUS; i++) {
+		struct cpu_pools *owner = &owners[i];
+		uint64_t flags = spinlock_lock_irqsave(&owner->lock);
+		stats->pool_pages += owner->pages;
+		stats->live_objects += owner->objects;
+		for (unsigned z = 0; z < CLASSES; z++)
+			stats->spare_pages += owner->zones[z].spare != NULL;
+		spinlock_unlock_irqrestore(&owner->lock, flags);
+	}
 }
 
 size_t
