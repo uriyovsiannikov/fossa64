@@ -1565,9 +1565,38 @@ static int self_stats(struct os_process_stats *out)
  return -1;
 }
 
+static int uptime_check(uint64_t start)
+{
+ uint64_t now;
+ size_t size=sizeof now;
+ CHECK(!sysctlbyname("kern.uptime_ns",&now,&size,NULL,0));
+ CHECK(now>start && size==sizeof now);
+ struct os_loadavg raw;
+ size=sizeof raw;
+ CHECK(!sysctlbyname("vm.loadavg",&raw,&size,NULL,0));
+ CHECK(size==sizeof raw && raw.fscale && raw.ldavg[0]>0);
+ double values[4]={-1,-1,-1,-1};
+ CHECK(getloadavg(values,0)==0 && values[0]==-1);
+ CHECK(getloadavg(values,1)==1 && values[0]>0 && values[1]==-1);
+ CHECK(getloadavg(values,4)==3 && values[3]==-1);
+ for(int i=0;i<3;i++) CHECK(values[i]>0 && values[i]<65536);
+ int status;
+ pid_t child=fork(); CHECK(child>=0);
+ if(!child) {
+  execl("/bin/uptime","uptime",(char *)0);
+  _exit(123);
+ }
+ CHECK(waitpid(child,&status,0)==child && status==0);
+ puts("LOADAVG_OK");
+ return 0;
+}
+
 static int top_check(void)
 {
  int status,pair[2];
+ uint64_t start;
+ size_t size=sizeof start;
+ CHECK(!sysctlbyname("kern.uptime_ns",&start,&size,NULL,0));
  struct os_process_stats before,during,after;
  CHECK(!self_stats(&before) && before.threads==1 && before.resident_pages);
  void *mem=mmap(NULL,8192,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
@@ -1605,6 +1634,7 @@ static int top_check(void)
  }
  CHECK(user>0);
  puts("TOP_ACCOUNTING_OK");
+ CHECK(!uptime_check(start));
  CHECK(!openpty(&pair[0],&pair[1],NULL,NULL,NULL));
  struct termios original,actual;
  CHECK(!tcgetattr(pair[1],&original));
@@ -1616,7 +1646,7 @@ static int top_check(void)
   execl("/bin/top","top",(char *)0);
   _exit(122);
  }
- CHECK(shell_pty_output(pair[0],"Sort: CPU","COMMAND"));
+ CHECK(shell_pty_output(pair[0],"load averages:","COMMAND"));
  CHECK(write(pair[0],"m",1)==1 && shell_pty_output(pair[0],"Sort: memory","COMMAND"));
  CHECK(write(pair[0],"p",1)==1 && shell_pty_output(pair[0],"Sort: PID","COMMAND"));
  CHECK(write(pair[0],"q",1)==1);
