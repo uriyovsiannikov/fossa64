@@ -125,8 +125,9 @@ sfs_fallocate(struct vnode *vnode, uint32_t mode, uint64_t offset, uint64_t leng
 		return -EOPNOTSUPP;
 
 	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
-	int error = fs->device.write_block ?
-	    sfs_read_inode(fs, node->inode_number, &inode) : -EIO;
+	int error = sfs_batch_drain(fs);
+	if (!error)
+		error = sfs_read_inode(fs, node->inode_number, &inode);
 	if (!error && (mode & OS_FALLOC_FL_PUNCH_HOLE))
 		error = sfs_punch(node, &inode, offset, offset + length);
 	else if (!error)

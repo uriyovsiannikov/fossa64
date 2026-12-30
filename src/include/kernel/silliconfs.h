@@ -26,6 +26,7 @@ struct silliconfs_device {
 	    const void *block);
 	uint64_t (*now_ns)(void);
 	int (*discard)(void *context, uint32_t first_block, uint32_t count);
+	bool writeback; // Opt in to bounded v3 group commit.
 };
 
 // returns zero and a referenced root vnode on success, negative errno on error

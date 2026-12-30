@@ -93,8 +93,9 @@ sfs_defrag(struct vnode *vnode)
 		uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
 		struct sfs_inode inode;
 		uint64_t start, end = 0;
-		int error = fs->device.write_block ?
-		    sfs_read_inode(fs, node->inode_number, &inode) : -EIO;
+		int error = sfs_batch_drain(fs);
+		if (!error)
+			error = sfs_read_inode(fs, node->inode_number, &inode);
 		if (!error) {
 			error = sfs_seek_inode(fs, &inode, offset, true, &start);
 			if (error == -ENXIO) {

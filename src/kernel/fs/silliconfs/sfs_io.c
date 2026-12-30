@@ -342,9 +342,9 @@ write_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
 		size_t within = (size_t)(position % SILLICONFS_BLOCK_SIZE);
 		size_t amount = SILLICONFS_BLOCK_SIZE - within;
 		// In the worst case the next block needs three bitmap pages,
-		// two indirect tables and the inode. Return a short write before
+		// two indirect tables, the inode and possibly one data image. Return a short write before
 		// starting a path that might not fit in the transaction.
-		if (!sfs_log_room(filesystem, 6)) {
+		if (!sfs_log_room(filesystem, filesystem->buffering ? 7 : 6)) {
 			error = -ENOSPC;
 			break;
 		}
@@ -383,7 +383,7 @@ write_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
 					break;
 				memset(block, 0, sizeof(block));
 				memcpy(block + within, (const uint8_t *)buffer + total, amount);
-				error = sfs_write_home(filesystem, physical, block);
+				error = sfs_write_data(filesystem, physical, block);
 				if (error) {
 					if (sfs_free_block(filesystem, physical))
 						return -EIO;
@@ -414,7 +414,7 @@ write_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
 				}
 				if (error != -ENOSPC)
 					break;
-				if (!sfs_log_room(filesystem, 6))
+				if (!sfs_log_room(filesystem, filesystem->buffering ? 7 : 6))
 					break;
 			}
 		}
@@ -426,15 +426,15 @@ write_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
 		if (error != 0)
 			break;
 		memcpy(block + within, (const uint8_t *)buffer + total, amount);
-		// Regular file data is ordered before the metadata commit.
-		error = sfs_write_home(filesystem, physical, block);
+		// Buffered data shares the metadata transaction.
+		error = sfs_write_data(filesystem, physical, block);
 		if (error != 0)
 			break;
 		total += amount;
 	}
 	if (total == 0)
 		return error;
-	// Commit only the prefix that reached the device.
+	// Commit only the successfully written or staged prefix.
 	if (offset + total > inode->size || filesystem->journal) {
 		if (offset + total > inode->size)
 			inode->size = offset + total;

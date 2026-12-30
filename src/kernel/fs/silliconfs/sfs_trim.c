@@ -20,7 +20,9 @@ sfs_trim(struct vnode *vnode)
 		uint32_t left = MAP_BITS - pos % MAP_BITS;
 		uint32_t end = fs->super.data_end - pos < left ? fs->super.data_end : pos + left;
 		uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
-		int error = !fs->device.write_block || sfs_log_pending(fs) ? -EIO : sfs_barrier(fs);
+		int error = sfs_log_pending(fs) ? -EIO : sfs_batch_drain(fs);
+		if (!error)
+			error = sfs_barrier(fs);
 		if (!error)
 			error = sfs_read_block(fs, fs->super.block_bitmap_start + page, map);
 		while (!error && pos < end) {

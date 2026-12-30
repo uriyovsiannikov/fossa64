@@ -138,6 +138,13 @@ sfs_read_block(struct silliconfs *fs, uint32_t block, void *buffer)
 }
 
 int
+sfs_write_data(struct silliconfs *fs, uint32_t block, const void *buffer)
+{
+	return fs->buffering ? sfs_log_stage(fs, block, buffer) :
+	    sfs_write_home(fs, block, buffer);
+}
+
+int
 sfs_write_home(struct silliconfs *fs, uint32_t block, const void *buffer)
 {
 	if (block >= fs->super.total_blocks || !fs->device.write_block)

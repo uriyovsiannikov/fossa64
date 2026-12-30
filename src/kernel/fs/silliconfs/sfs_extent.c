@@ -228,7 +228,7 @@ sfs_tree_write(struct silliconfs *fs, struct sfs_inode *inode, uint32_t logical,
 	error = sfs_reserve_block(fs, &block);
 	if (error)
 		goto undo;
-	error = sfs_write_home(fs, block, data);
+	error = sfs_write_data(fs, block, data);
 	if (error) {
 		if (sfs_free_block(fs, block))
 			error = -EIO;

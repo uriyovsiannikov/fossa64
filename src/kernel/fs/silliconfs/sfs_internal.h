@@ -92,6 +92,7 @@ struct silliconfs {
 	struct sfs_journal *journal;
 	struct sfs_journal *batch;
 	unsigned batch_writes;
+	bool buffering;
 	bool replay_pending;
 	bool primary_bad, backup_bad;
 	struct spinlock journal_lock;
@@ -110,6 +111,7 @@ struct sfs_node {
 	uint32_t inode_number;
 	struct vnode *unlinked_parent;
 	uint64_t dir_generation;
+	bool buffered_writer;
 };
 
 static inline uint16_t
@@ -206,6 +208,7 @@ int sfs_log_replay(struct silliconfs *fs);
 void sfs_cache_init(struct silliconfs *fs);
 int sfs_read_raw(struct silliconfs *, uint32_t, void *);
 int sfs_read_block(struct silliconfs *filesystem, uint32_t block, void *buffer);
+int sfs_write_data(struct silliconfs *fs, uint32_t block, const void *buf);
 int sfs_write_home(struct silliconfs *fs, uint32_t block, const void *buf);
 int sfs_write_block(struct silliconfs *filesystem, uint32_t block,
 	const void *buffer);
