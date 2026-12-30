@@ -29,6 +29,7 @@ struct address_space {
 	uint64_t private_map_cursor;
 	struct private_mapping *private_mappings;
 	struct address_space *next;
+	uint64_t resident_pages; // Present user leaves, including shared mappings.
 };
 
 #define PRIVATE_MAP_ARENA_START 0x0000600000000000ULL

@@ -548,6 +548,8 @@ map_page_internal(struct address_space *space, uint64_t virtual_address,
 	}
 	if (kernel_mapping)
 		sync_kernel_mapping(virtual_address);
+	else
+		__atomic_add_fetch(&space->resident_pages, 1, __ATOMIC_RELAXED);
 	__asm__ volatile ("invlpg (%0)" : : "r" ((void *)(uintptr_t)virtual_address)
 	    : "memory");
 	shootdown_tlbs(kernel_mapping ? NULL : space);
@@ -642,6 +644,7 @@ unmap_shared_page(void *context, uint64_t virtual_address,
 		return false;
 	*physical_address = entry & PTE_ADDRESS;
 	leaf_table[leaf_index] = 0;
+	__atomic_sub_fetch(&space->resident_pages, 1, __ATOMIC_RELAXED);
 	__asm__ volatile ("invlpg (%0)" : : "r" ((void *)(uintptr_t)virtual_address)
 	    : "memory");
 	shootdown_tlbs(space);
@@ -802,6 +805,8 @@ unmap_user_page(struct address_space *space, uint64_t virtual_address,
 		if (was_text)
 			*was_text = (entry & PTE_TEXT) != 0;
 		table[index] = 0;
+		if (virtual_address < KERNEL_BASE)
+			__atomic_sub_fetch(&space->resident_pages, 1, __ATOMIC_RELAXED);
 	}
 	__asm__ volatile ("invlpg (%0)" : : "r" ((void *)(uintptr_t)virtual_address)
 	    : "memory");
@@ -1413,6 +1418,7 @@ address_space_create_locked(struct address_space *space)
 		root[i] = kernel_root[i];
 	space->user_lock = (struct spinlock)SPINLOCK_INITIALIZER;
 	space->root_physical = physical;
+	space->resident_pages = 0;
 	space->shm_next_address = SHM_ARENA_START + PAGE_SIZE;
 	shm_mapping_set_init(&space->shared_mappings);
 	space->private_map_cursor = PRIVATE_MAP_USABLE_START;
