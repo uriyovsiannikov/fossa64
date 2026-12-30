@@ -21,6 +21,8 @@ struct mtx {
 #define MTX_INITIALIZER { 0 }
 
 void mtx_init(struct mtx *m);
+// Waiters lend priority transitively. A mutex dependency cycle returns
+// false without joining the queue. Equal-priority waiters retain FIFO.
 bool mtx_lock(struct mtx *m);
 bool mtx_trylock(struct mtx *m);
 bool mtx_owned(struct mtx *m);
@@ -35,7 +37,9 @@ struct cv {
 
 void cv_init(struct cv *cv);
 // Always check the predicate in a loop under the same mutex. A successful
-// wait has reacquired it. A rejected call leaves ownership unchanged.
+// wait has reacquired it. Invalid entry leaves ownership unchanged.
+// Avoid holding unrelated locks across waits. A cycle during reacquisition
+// returns false without ownership.
 bool cv_wait(struct cv *cv, struct mtx *m);
 bool cv_signal(struct cv *cv);
 size_t cv_broadcast(struct cv *cv);
