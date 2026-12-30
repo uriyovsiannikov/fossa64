@@ -48,7 +48,17 @@ write_block(void *ctx, uint32_t b, const void *p)
 	return 0;
 }
 
+static bool fail_flush;
+
+static int
+flush(void *ctx)
+{
+	(void)ctx;
+	return fail_flush ? -EIO : 0;
+}
+
 static const struct silliconfs_device device = {
+	.flush = flush,
 	.block_count = BLOCKS, .read_block = read_block, .write_block = write_block
 };
 
@@ -248,6 +258,32 @@ test_rename(void)
 	vnode_put(mount_image());
 }
 
+static void
+test_barrier(void)
+{
+	memcpy(disk, clean, sizeof(disk));
+	struct vnode *root = mount_image(), *file = create(root, "a");
+	write_byte(file, 0, 'A');
+	fail_flush = true;
+	assert(root->operations->remove(root, "a", 1, false) == -EIO);
+	fail_flush = false;
+	vnode_put(file);
+	vnode_put(root);
+
+	root = mount_image();
+	assert(root->operations->lookup(root, "a", 1, &file) == 0);
+	check_byte(file, 0, 'A');
+	unsigned char bitmap[BS];
+	memcpy(bitmap, disk[1], BS);
+	fail_flush = true;
+	assert(file->operations->truncate(file, 0) == -EIO);
+	fail_flush = false;
+	assert(memcmp(bitmap, disk[1], BS) == 0);
+	vnode_put(file);
+	vnode_put(root);
+	vnode_put(mount_image());
+}
+
 int
 main(void)
 {
@@ -258,6 +294,7 @@ main(void)
 	test_orphan();
 	test_recovery_restart();
 	test_rename();
+	test_barrier();
 	puts("SilliconFS tests passed");
 	return 0;
 }
