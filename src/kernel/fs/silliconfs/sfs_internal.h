@@ -44,6 +44,7 @@ sfs_vnode_type(uint16_t mode)
 }
 
 struct sfs_superblock {
+	uint32_t journal_start;
 	uint32_t total_blocks;
 	uint32_t inode_count;
 	uint32_t block_bitmap_start;
@@ -69,6 +70,7 @@ struct sfs_inode {
 struct silliconfs {
 	struct silliconfs_device device;
 	struct sfs_superblock super;
+	struct sfs_journal *journal;
 	uint32_t next_block;
 	uint32_t next_inode_bit;
 	struct sfs_cache_set *cache;
@@ -131,6 +133,16 @@ put_le64(uint8_t *bytes, uint64_t value)
 // sfs_disk.c
 uint32_t sfs_crc32(const uint8_t *bytes, size_t length);
 int sfs_barrier(struct silliconfs *fs);
+
+// sfs_journal.c
+#define SFS_LOG_SLOTS 64U
+int sfs_log_open(struct silliconfs *fs);
+int sfs_log_stage(struct silliconfs *fs, uint32_t block, const void *buf);
+bool sfs_log_read(struct silliconfs *fs, uint32_t block, void *buf);
+bool sfs_log_pending(struct silliconfs *fs);
+void sfs_log_discard(struct silliconfs *fs);
+int sfs_log_commit(struct silliconfs *fs);
+int sfs_log_replay(struct silliconfs *fs);
 
 // sfs_cache.c
 void sfs_cache_init(struct silliconfs *fs);
