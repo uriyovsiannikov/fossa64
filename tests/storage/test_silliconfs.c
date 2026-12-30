@@ -626,6 +626,53 @@ test_move_crash(void)
 }
 
 static void
+test_ranges(void)
+{
+	memcpy(disk, clean, sizeof(disk));
+	struct vnode *root = mount_image(), *file = create(root, "a");
+	const struct vnode_operations *ops = root->operations;
+	const unsigned punch = OS_FALLOC_FL_KEEP_SIZE | OS_FALLOC_FL_PUNCH_HOLE;
+	uint64_t where;
+	uint8_t map[BS];
+	for (unsigned i = 0; i < 5; i++)
+		write_byte(file, (20 + i) * BS, 'A' + i);
+	for (unsigned i = 0; i < 5; i++)
+		write_byte(file, (40 + i) * BS, 'a' + i);
+	uint64_t size = file->size;
+	memcpy(map, disk[1], BS);
+	assert(ops->fallocate(file, 0, 0, 40 * BS) == -ENOSPC);
+	assert(file->size == size && !memcmp(map, disk[1], BS));
+	assert(!ops->fallocate(file, punch, 22 * BS, BS));
+	assert(!ops->fallocate(file, punch, 42 * BS, BS));
+	assert(!ops->fallocate(file, OS_FALLOC_FL_KEEP_SIZE, 1036 * BS, 2 * BS));
+	assert(file->size == size);
+	vnode_put(file);
+	vnode_put(root);
+	root = mount_image();
+	assert(!ops->lookup(root, "a", 1, &file) && file->size == size);
+	for (unsigned i = 0; i < 5; i++) {
+		check_byte(file, (20 + i) * BS, i == 2 ? 0 : 'A' + i);
+		check_byte(file, (40 + i) * BS, i == 2 ? 0 : 'a' + i);
+	}
+	assert(!ops->seek_region(file, 20 * BS, false, &where) && where == 22 * BS);
+	assert(!ops->seek_region(file, 42 * BS, true, &where) && where == 43 * BS);
+	assert(!ops->fallocate(file, 0, 1036 * BS, BS));
+	check_byte(file, 1036 * BS, 0);
+	write_byte(file, 1036 * BS + 1, 'X');
+	write_byte(file, 1036 * BS + 2, 'Y');
+	assert(!ops->fallocate(file, punch, 1036 * BS + 1, 1));
+	check_byte(file, 1036 * BS + 1, 0);
+	check_byte(file, 1036 * BS + 2, 'Y');
+	assert(!ops->fallocate(file, punch, 0, 1038 * BS));
+	assert(file->size == 1037 * BS);
+	assert(!memcmp(clean[1], disk[1], BS));
+	assert(ops->seek_region(file, 0, true, &where) == -ENXIO);
+	vnode_put(file);
+	vnode_put(root);
+	vnode_put(mount_image());
+}
+
+static void
 test_tree_pressure(void)
 {
 	memcpy(disk, clean, sizeof(disk));
@@ -901,6 +948,7 @@ main(int argc, char **argv)
 		test_journal();
 		test_move_crash();
 		test_extent_tree();
+		test_ranges();
 		test_links();
 		return 0;
 	}
@@ -910,6 +958,7 @@ main(int argc, char **argv)
 		test_journal_errors();
 		test_extent();
 		test_extent_tree();
+		test_ranges();
 		test_tree_pressure();
 		test_move_crash();
 		test_sparse();
