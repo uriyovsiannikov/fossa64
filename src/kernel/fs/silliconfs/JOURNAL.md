@@ -86,8 +86,25 @@ continue with single-block reads.
 
 The host test reads 17 contiguous blocks one at a time from a cold data
 cache. It checks for one single-block request and two eight-block requests.
-These counts measure the filesystem interface. NVMe and AHCI currently
-split transfers into page-sized DMA commands.
+These counts measure the filesystem interface.
+
+## Multi-page DMA
+
+NVMe and AHCI transfer up to eight pages (32 KiB) per command. NVMe
+uses PRP2 directly for a second page and a PRP list for longer requests.
+It observes the controller's MDTS and falls back to one page if the
+larger DMA allocation fails. AHCI uses one PRDT entry per available
+page and can operate with fewer than eight pages.
+
+Sequential reads and contiguous journal payload writes share the aligned
+scratch buffer under the mount lock. The commit record and all barriers
+remain separate. Home-block writes still use individual requests.
+An interrupted payload cannot publish a new commit record.
+
+Run `make storage-dma-check` with OVMF configured to trace QEMU commands,
+check 320 pages of data in the guest and on disk, and run offline fsck.
+The test covers NVMe with 512-byte and 4096-byte sectors, NVMe with an
+8 KiB transfer limit and AHCI.
 
 ## Bounded writeback
 
