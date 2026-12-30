@@ -60,7 +60,7 @@ spinlock_checked_irqsave(struct spinlock *lock, uint64_t *saved, const char *nam
 {
 	uint64_t flags = spinlock_irq_save();
 #ifdef CHECK_SPIN_ORDER
-	if (witness_enabled() && !witness_spin_enter(&lock->witness_id, name)) {
+	if (lock_tracking_enabled() && !witness_spin_enter(&lock->witness_id, name)) {
 		spinlock_irq_restore(flags);
 		return false;
 	}
@@ -69,7 +69,7 @@ spinlock_checked_irqsave(struct spinlock *lock, uint64_t *saved, const char *nam
 #endif
 	spinlock_raw_lock(lock);
 #ifdef CHECK_SPIN_ORDER
-	if (witness_enabled())
+	if (lock_tracking_enabled())
 		witness_acquired(lock->witness_id, true);
 #endif
 	*saved = flags;
@@ -95,7 +95,7 @@ static inline void
 spinlock_unlock_irqrestore(struct spinlock *lock, uint64_t flags)
 {
 #ifdef CHECK_SPIN_ORDER
-	if (witness_enabled())
+	if (lock_tracking_enabled())
 		witness_spin_leave(lock->witness_id);
 #endif
 	__atomic_store_n(&lock->held, 0, __ATOMIC_RELEASE);

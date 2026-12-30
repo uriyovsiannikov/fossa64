@@ -16,11 +16,24 @@ struct witness_lock {
 struct thread;
 // Enable once at boot, before workers start.
 void witness_enable(void);
-extern bool witness_active;
+void lockprof_enable(void);
+#define LOCK_TRACK_ORDER 1U
+#define LOCK_TRACK_TIME  2U
+extern unsigned lock_tracking;
+static inline bool
+lock_tracking_enabled(void)
+{
+	return __atomic_load_n(&lock_tracking, __ATOMIC_ACQUIRE) != 0;
+}
+static inline bool
+lockprof_enabled(void)
+{
+	return (__atomic_load_n(&lock_tracking, __ATOMIC_ACQUIRE) & LOCK_TRACK_TIME) != 0;
+}
 static inline bool
 witness_enabled(void)
 {
-	return __atomic_load_n(&witness_active, __ATOMIC_ACQUIRE);
+	return (__atomic_load_n(&lock_tracking, __ATOMIC_ACQUIRE) & LOCK_TRACK_ORDER) != 0;
 }
 uint64_t witness_reversals(void);
 // Internal hooks called only with local maskable interrupts disabled.

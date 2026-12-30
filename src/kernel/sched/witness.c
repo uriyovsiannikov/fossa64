@@ -30,12 +30,18 @@ static _Thread_local uint64_t host_held[WITNESS_WORDS];
 static uint64_t cpu_held[SMP_MAX_CPUS][WITNESS_WORDS];
 #endif
 static struct spinlock graph = SPINLOCK_INITIALIZER;
-bool witness_active;
+unsigned lock_tracking;
 
 void
 witness_enable(void)
 {
-	__atomic_store_n(&witness_active, true, __ATOMIC_RELEASE);
+	__atomic_fetch_or(&lock_tracking, LOCK_TRACK_ORDER, __ATOMIC_RELEASE);
+}
+
+void
+lockprof_enable(void)
+{
+	__atomic_fetch_or(&lock_tracking, LOCK_TRACK_TIME, __ATOMIC_RELEASE);
 }
 
 uint64_t
@@ -157,11 +163,11 @@ enter(struct lock_graph *g, uint64_t *held_set, unsigned *id,
 		klog("WITNESS: uninitialized lock ID\n");
 		return false;
 	}
-	if (contains(held_set, to)) {
+	if (witness_enabled() && contains(held_set, to)) {
 		report(g, to, to, flags);
 		return false;
 	}
-	if (blocking) {
+	if (blocking && witness_enabled()) {
 		// Check the entire held set before publishing any edge.
 		for (unsigned w = 0; w < WITNESS_WORDS; w++) {
 			uint64_t conflict = held_set[w] & g->nodes[to].reachable[w];
@@ -189,7 +195,7 @@ bool
 witness_enter(struct thread *self, struct witness_lock *lock,
     bool rw, bool blocking)
 {
-	if (!witness_enabled())
+	if (!lock_tracking_enabled())
 		return true;
 	return enter(&sleep_graph, self->witness_held, &lock->id,
 	    lock->name ? lock->name : (rw ? "rw" : "mtx"),
@@ -199,7 +205,7 @@ witness_enter(struct thread *self, struct witness_lock *lock,
 static void
 remove_hold(struct thread *self, const struct witness_lock *lock, bool cancel)
 {
-	if (witness_enabled() && lock->id) {
+	if (lock_tracking_enabled() && lock->id) {
 		unsigned id = lock->id - 1;
 		uint64_t flags = spinlock_lock_irqsave(&graph);
 		if (cancel)
@@ -285,10 +291,13 @@ witness_snapshot(struct os_witness_info *info, struct os_witness_lock *rows)
 	*info = (struct os_witness_info){
 		.version = OS_WITNESS_VERSION, .enabled = witness_enabled(),
 		.capacity = LIMIT, .record_size = sizeof(*rows),
-		.sleep = summary(&sleep_graph), .spin = summary(&spin_graph)
 	};
+	if (info->enabled) {
+		info->sleep = summary(&sleep_graph);
+		info->spin = summary(&spin_graph);
+	}
 	size_t n = 0;
-	if (rows) {
+	if (rows && info->enabled) {
 		for (unsigned i = 0; i < sleep_graph.count; i++)
 			rows[n++] = sleep_graph.nodes[i].stats;
 		for (unsigned i = 0; i < spin_graph.count; i++)
