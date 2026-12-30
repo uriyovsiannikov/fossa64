@@ -185,24 +185,40 @@ enter(struct lock_graph *g, uint64_t *held_set, unsigned *id,
 
 bool
 witness_enter(struct thread *self, struct witness_lock *lock,
-    const char *kind, bool blocking)
+    bool rw, bool blocking)
 {
 	if (!witness_enabled())
 		return true;
 	return enter(&sleep_graph, self->witness_held, &lock->id,
-	    lock->name ? lock->name : kind, kind[0] == 'm' ? OS_WITNESS_MTX : OS_WITNESS_RW, blocking);
+	    lock->name ? lock->name : (rw ? "rw" : "mtx"),
+	    rw ? OS_WITNESS_RW : OS_WITNESS_MTX, blocking);
+}
+
+static void
+remove_hold(struct thread *self, const struct witness_lock *lock, bool cancel)
+{
+	if (witness_enabled() && lock->id) {
+		unsigned id = lock->id - 1;
+		uint64_t flags = spinlock_lock_irqsave(&graph);
+		if (cancel)
+			sleep_graph.nodes[id].stats.waiting--;
+		else
+			sleep_graph.nodes[id].stats.holders--;
+		self->witness_held[id / 64] &= ~BIT(id);
+		spinlock_unlock_irqrestore(&graph, flags);
+	}
+}
+
+void
+witness_cancel(struct thread *self, const struct witness_lock *lock)
+{
+	remove_hold(self, lock, true);
 }
 
 void
 witness_leave(struct thread *self, const struct witness_lock *lock)
 {
-	if (witness_enabled() && lock->id) {
-		unsigned id = lock->id - 1;
-		uint64_t flags = spinlock_lock_irqsave(&graph);
-		sleep_graph.nodes[id].stats.holders--;
-		self->witness_held[id / 64] &= ~BIT(id);
-		spinlock_unlock_irqrestore(&graph, flags);
-	}
+	remove_hold(self, lock, false);
 }
 
 // IRQs are masked across the entire spin interval. Scheduler switches may

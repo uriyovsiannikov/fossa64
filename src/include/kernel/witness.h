@@ -32,7 +32,8 @@ struct os_witness_lock;
 size_t witness_snapshot(struct os_witness_info *info, struct os_witness_lock *rows);
 #define WITNESS_CAPACITY (64U * WITNESS_WORDS)
 bool witness_enter(struct thread *self, struct witness_lock *lock,
-    const char *kind, bool blocking);
+    bool rw, bool blocking);
+void witness_cancel(struct thread *self, const struct witness_lock *lock);
 void witness_leave(struct thread *self, const struct witness_lock *lock);
 
 #endif

@@ -138,7 +138,7 @@ acquire(struct mtx *m, bool wait)
 	struct sync_queue *q = &m->queue;
 	uint64_t flags = spinlock_lock_irqsave(&q->guard);
 	if (m->owner == self || (!wait && m->owner) ||
-	    !witness_enter(self, &m->witness, "mtx", wait)) {
+	    !witness_enter(self, &m->witness, false, wait)) {
 		spinlock_unlock_irqrestore(&q->guard, flags);
 		return false;
 	}
@@ -155,8 +155,7 @@ acquire(struct mtx *m, bool wait)
 	bool allowed = lend_priority(m, self);
 	spinlock_unlock_irqrestore(&turnstile, locked);
 	if (!allowed) {
-		witness_acquired(m->witness.id, false);
-		witness_leave(self, &m->witness);
+		witness_cancel(self, &m->witness);
 		spinlock_unlock_irqrestore(&q->guard, flags);
 		return false;
 	}
@@ -355,7 +354,7 @@ rw_acquire(struct rwlock *rw, bool writer, bool wait)
 	// A FIFO reader can block behind a queued writer. Both modes
 	// therefore participate in the same lock order graph.
 	if ((!wait && !available) || rw->writer == self ||
-	    !witness_enter(self, &rw->witness, "rw", wait)) {
+	    !witness_enter(self, &rw->witness, true, wait)) {
 		spinlock_unlock_irqrestore(&q->guard, flags);
 		if (!writer)
 			drop_read(self, rw);
