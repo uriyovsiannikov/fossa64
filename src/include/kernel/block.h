@@ -54,6 +54,8 @@ struct block_device {
 	struct block_meter meter; // Only parent disks account requests.
 };
 
+struct os_diskstats;
+bool block_disk_snapshot(struct block_device *device, struct os_diskstats *out);
 bool block_device_get(struct block_device *device);
 void block_device_put(struct block_device *device);
 int block_replace_partitions(

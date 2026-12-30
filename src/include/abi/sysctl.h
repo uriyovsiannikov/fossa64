@@ -3,6 +3,16 @@
 
 #include <stdint.h>
 
+// hw.diskstats returns one cumulative record per whole block device.
+#define OS_DISKSTATS_VERSION 1U
+struct os_diskstats {
+	uint32_t version, sector_size;
+	char name[32];
+	uint64_t uptime_ns, busy_ns, active, errors;
+	uint64_t reads, writes, read_bytes, written_bytes;
+	uint64_t read_ns, write_ns;
+};
+
 // vm.stats is a read-only system snapshot. Event counters are cumulative.
 #define OS_VMSTAT_VERSION 1U
 struct os_vmstat {
@@ -103,6 +113,7 @@ enum os_sysctl_kind {
 	X(HW_PCI, CTL_HW, 21, "hw.pci", OS_SYSCTL_STRING) \
 	X(HW_USB, CTL_HW, 22, "hw.usb", OS_SYSCTL_STRING) \
 	X(HW_DISKS, CTL_HW, 23, "hw.disks", OS_SYSCTL_STRING) \
+	X(HW_DISKSTATS, CTL_HW, 27, "hw.diskstats", OS_SYSCTL_BYTES) \
 	X(HW_NETPCI, CTL_HW, 24, "hw.netpci", OS_SYSCTL_STRING) \
 	X(HW_AUDIOPCI, CTL_HW, 25, "hw.audiopci", OS_SYSCTL_STRING) \
 	X(HW_I915, CTL_HW, 26, "hw.i915", OS_SYSCTL_STRING) \

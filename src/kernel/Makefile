@@ -566,7 +566,7 @@ $(BUILD_DIR)/e1000_reset.o: src/kernel/drivers/net/e1000/e1000_reset.c src/inclu
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/nvme.o $(BUILD_DIR)/gpt.o: src/include/kernel/block.h
-$(BUILD_DIR)/block.o: src/include/kernel/timer.h src/include/kernel/spinlock.h
+$(BUILD_DIR)/block.o: src/include/abi/sysctl.h src/include/kernel/timer.h src/include/kernel/spinlock.h
 $(BUILD_DIR)/nvme.o: src/kernel/drivers/storage/nvme.c src/include/arch/x86_64/nvme.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 

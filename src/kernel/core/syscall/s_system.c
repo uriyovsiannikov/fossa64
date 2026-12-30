@@ -296,6 +296,22 @@ static int sysctl_value(const int name[2], struct sysctl_value *value)
 			return sysctl_report(KERNEL_INFO_PCI, value);
 		case HW_USB:
 			return sysctl_report(KERNEL_INFO_USB, value);
+		case HW_DISKSTATS: {
+			// Device registration and partition replacement are BSP-owned.
+			size_t count = block_device_count(), used = 0;
+			if (!count)
+				return 0;
+			struct os_diskstats *rows = kheap_alloc(count * sizeof(*rows));
+			if (!rows)
+				return ENOMEM;
+			value->allocated = rows;
+			for (size_t i = 0; i < count; i++)
+				if (block_disk_snapshot(block_device_at(i), &rows[used]))
+					used++;
+			value->data = rows;
+			value->size = used * sizeof(*rows);
+			return 0;
+		}
 		case HW_DISKS:
 			return sysctl_report(KERNEL_INFO_DISKS, value);
 		case HW_NETPCI:

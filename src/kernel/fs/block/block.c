@@ -1,6 +1,7 @@
 #include <string.h>
 
 #include "kernel/block.h"
+#include "abi/sysctl.h"
 #include "kernel/errno.h"
 #include "kernel/timer.h"
 
@@ -62,6 +63,34 @@ io_end(struct block_device *device, uint32_t sectors, bool write,
 	__atomic_fetch_add(write ? &totals.writes : &totals.reads, 1, __ATOMIC_RELAXED);
 	__atomic_fetch_add(write ? &totals.written_bytes : &totals.read_bytes,
 	    bytes, __ATOMIC_RELAXED);
+}
+
+_Static_assert(BLOCK_DEVICE_NAME_MAX < sizeof(((struct os_diskstats *)0)->name),
+    "disk statistics name too small");
+
+bool
+block_disk_snapshot(struct block_device *device, struct os_diskstats *out)
+{
+	if (!device || !device->registered || device->parent)
+		return false;
+	struct block_meter *m = &device->meter;
+	uint64_t flags = spinlock_lock_irqsave(&m->lock);
+	uint64_t now = timer_uptime_ns();
+	uint64_t busy = m->busy_ns;
+	// Include the part of an unfinished busy period visible at this sample.
+	if (m->active && now >= m->busy_start)
+		busy += now - m->busy_start;
+	*out = (struct os_diskstats){
+		.version = OS_DISKSTATS_VERSION,
+		.sector_size = device->logical_sector_size,
+		.uptime_ns = now, .busy_ns = busy, .active = m->active,
+		.errors = m->errors, .reads = m->io.reads, .writes = m->io.writes,
+		.read_bytes = m->io.read_bytes, .written_bytes = m->io.written_bytes,
+		.read_ns = m->read_ns, .write_ns = m->write_ns
+	};
+	spinlock_unlock_irqrestore(&m->lock, flags);
+	memcpy(out->name, device->name, strlen(device->name));
+	return true;
 }
 
 int
