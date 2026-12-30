@@ -1,4 +1,6 @@
+#include <errno.h>
 #include <inttypes.h>
+#include <sys/resource.h>
 #include <stdio.h>
 #include <sys/sysctl.h>
 #include "abi/process_info.h"
@@ -50,13 +52,21 @@ main(int argc, char **argv)
 		width = number_width(processes[i].uid);
 		if (width > uid_width) uid_width = width;
 	}
-	printf("%*s %*s %*s %-7s %s\n", pid_width, "PID", ppid_width,
-	    "PPID", uid_width, "UID", "STATE", "COMMAND");
+	printf("%*s %*s %*s %3s %-7s %s\n", pid_width, "PID", ppid_width,
+	    "PPID", uid_width, "UID", "NI", "STATE", "COMMAND");
 	for (size_t i = 0; i < count; i++) {
 		const struct os_process_info *process = &processes[i];
-		printf("%*" PRIu64 " %*" PRIu64 " %*" PRIu32 " %-7s %.*s\n",
+		// The process may exit after kern.proc.all was sampled.
+		char ni[16] = "-";
+		if (process->pid && process->pid <= UINT32_MAX) {
+			errno = 0;
+			int value = getpriority(PRIO_PROCESS, (id_t)process->pid);
+			if (value != -1 || !errno)
+				snprintf(ni, sizeof ni, "%d", value);
+		}
+		printf("%*" PRIu64 " %*" PRIu64 " %*" PRIu32 " %3s %-7s %.*s\n",
 		    pid_width, process->pid, ppid_width, process->parent_pid,
-		    uid_width, process->uid,
+		    uid_width, process->uid, ni,
 		    state_name(process->state), (int)sizeof(process->name), process->name);
 	}
 	return fflush(stdout) == EOF || ferror(stdout) ? 1 : 0;
