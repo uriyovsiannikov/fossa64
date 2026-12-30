@@ -60,8 +60,9 @@ main(int argc, char **argv)
 		    "%s: %llu bytes, %u blocks, %u inodes, %u-byte sectors\n",
 		    path, (unsigned long long)device.io.bytes, plan.blocks,
 		    plan.inodes, device.io.sector);
-		printf("SilliconFS v3 (journaled, metadata CRC32), metadata blocks: %u; first data block: %u\n",
-		    plan.data_start, plan.data_start);
+		printf("SilliconFS v3 (journaled, metadata CRC32), metadata blocks: %u; "
+		    "first data block: %u; backup superblock: %u\n",
+		    plan.data_start + 1U, plan.data_start, plan.blocks - 1U);
 		if (format)
 			error = sfs_format(&device.io, inodes);
 		else

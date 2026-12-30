@@ -518,7 +518,7 @@ select_disk:
 		target.bytes = plan.root_sectors * d.io.sector;
 		error = sfs_plan(&target, inodes, &fsplan);
 		if (!error &&
-		    tree.required_blocks > fsplan.blocks - fsplan.data_start)
+		    tree.required_blocks > fsplan.blocks - fsplan.data_start - 1U)
 			error = -ENOSPC;
 	}
 	if (error)
