@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "abi/ioctl.h"
 #include "kernel/errno.h"
 #include "kernel/heap.h"
 #include "kernel/fd.h"
@@ -492,7 +493,7 @@ test_journal(void)
 {
 	assert(clean[0][8] == 3 && clean[0][68] == 65);
 	device.block_count = BLOCKS;
-	for (unsigned int op = 0; op < 9; op++) {
+	for (unsigned int op = 0; op < 10; op++) {
 		memcpy(disk, clean, sizeof(disk));
 		struct vnode *root = mount_image(), *a = NULL, *b = NULL;
 		const struct vnode_operations *ops = root->operations;
@@ -501,6 +502,13 @@ test_journal(void)
 			a = create(root, "a");
 		if (op >= 2)
 			write_byte(a, pos, 'A');
+		if (op == 9) {
+			b = create(root, "b");
+			write_byte(b, 0, 'B');
+			write_byte(a, pos + BS + 1, 'C');
+			assert(!ops->link(root, "alias", 5, a));
+			assert(!ops->fallocate(a, OS_FALLOC_FL_KEEP_SIZE, pos + 4 * BS, BS));
+		}
 		if (op == 8) {
 			write_byte(a, pos + BS - 1, 'X');
 			write_byte(a, pos + BS, 'Y');
@@ -524,6 +532,7 @@ test_journal(void)
 		case 4: assert(ops->remove(root, "a", 1, false) == 0); break;
 		case 5: write_byte(a, pos + 2 * BS, 'Z'); break;
 		case 6: assert(!ops->truncate(a, pos + 1)); break;
+		case 9: assert(!ops->ioctl(a, OS_SFS_DEFRAG, NULL)); break;
 		case 7: assert(!ops->fallocate(a, 0, pos + BS, 2 * BS)); break;
 		case 8: assert(!ops->fallocate(a, OS_FALLOC_FL_KEEP_SIZE |
 		    OS_FALLOC_FL_PUNCH_HOLE, pos + BS - 1, BS + 2)); break;
@@ -561,6 +570,23 @@ test_journal(void)
 					check_byte(b, pos, 'A');
 				changed = !a;
 				break;
+			case 9: {
+				struct vnode *alias;
+				uint64_t where;
+				assert(a && a->size == pos + BS + 2 && a->nlink == 2);
+				assert(!ops->lookup(root, "alias", 5, &alias) && alias == a);
+				assert(!ops->lookup(root, "b", 1, &b));
+				assert(!ops->seek_region(a, 0, true, &where) && where == pos);
+				check_byte(a, pos, 'A');
+				check_byte(alias, pos + BS + 1, 'C');
+				check_byte(b, 0, 'B');
+				changed = disk[3][128 + 120] == 2;
+				assert(!ops->truncate(a, pos + 5 * BS));
+				assert(!ops->seek_region(a, pos + 3 * BS, true, &where));
+				assert(where == pos + 4 * BS);
+				vnode_put(alias);
+				break;
+			}
 			case 7:
 				assert(a && (a->size == pos + 1 || a->size == pos + 3 * BS));
 				changed = a->size == pos + 3 * BS;
