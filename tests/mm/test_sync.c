@@ -133,6 +133,56 @@ reader_writer(void)
 	puts("sync: shared reader batches, ordered writers and nested ownership passed");
 }
 
+static struct mtx first;
+static unsigned step;
+
+static void
+low_owner(void *arg)
+{
+	(void)arg;
+	assert(thread_priority_current() == THREAD_PRIO_LOW);
+	assert(mtx_lock(&first));
+	step = 1;
+	thread_yield();
+	assert(step == 2 && thread_priority_current() == THREAD_PRIO_HIGH);
+	step++;
+	assert(mtx_unlock(&first));
+	assert(thread_priority_current() == THREAD_PRIO_LOW);
+}
+
+static void
+high_waiter(void *arg)
+{
+	(void)arg;
+	assert(step == 1 && !mtx_trylock(&first));
+	step++;
+	assert(mtx_lock(&first));
+	assert(step == 3 && thread_priority_current() == THREAD_PRIO_HIGH);
+	assert(mtx_unlock(&first));
+	step++;
+}
+
+static void
+medium_work(void *arg)
+{
+	(void)arg;
+	assert(step == 4 && thread_priority_current() == THREAD_PRIO_NORMAL);
+	step++;
+}
+
+static void
+inversion(void)
+{
+	assert(thread_create_prio(0, low_owner, NULL, THREAD_PRIO_LOW));
+	thread_yield();
+	assert(step == 1);
+	assert(thread_create_on_cpu(0, medium_work, NULL));
+	assert(thread_create_prio(0, high_waiter, NULL, THREAD_PRIO_HIGH));
+	drain();
+	assert(step == 5);
+	puts("sync: inherited owner ran before unrelated normal work");
+}
+
 void
 test_sync(void)
 {
@@ -147,6 +197,7 @@ test_sync(void)
 	puts("sync: mutex ownership and FIFO handoff passed");
 	conditions();
 	reader_writer();
+	inversion();
 }
 
 enum { EXCHANGES = 10000 };
