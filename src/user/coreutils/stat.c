@@ -60,6 +60,9 @@ main(int argc, char **argv)
 		    (intmax_t)status.st_size, (unsigned)(status.st_mode & 07777));
 		printf("  Inode: %" PRIuMAX "  Links: %" PRIuMAX "\n",
 		    (uintmax_t)status.st_ino, (uintmax_t)status.st_nlink);
+		if (status.st_blksize)
+			printf("  Blocks: %" PRIdMAX " (512 bytes each)  IO Block: %" PRIdMAX "\n",
+			    (intmax_t)status.st_blocks, (intmax_t)status.st_blksize);
 		print_time("Access", status.st_atim);
 		print_time("Modify", status.st_mtim);
 		print_time("Change", status.st_ctim);
