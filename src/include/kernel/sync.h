@@ -39,4 +39,22 @@ bool cv_wait(struct cv *cv, struct mtx *m);
 bool cv_signal(struct cv *cv);
 size_t cv_broadcast(struct cv *cv);
 
+struct rwlock {
+	struct sync_queue queue;
+	struct thread *writer;
+	size_t readers;
+};
+
+#define RW_INITIALIZER { 0 }
+
+void rw_init(struct rwlock *rw);
+bool rw_rlock(struct rwlock *rw);
+bool rw_try_rlock(struct rwlock *rw);
+bool rw_runlock(struct rwlock *rw);
+bool rw_wlock(struct rwlock *rw);
+bool rw_try_wlock(struct rwlock *rw);
+bool rw_wunlock(struct rwlock *rw);
+bool rw_rowned(struct rwlock *rw);
+bool rw_wowned(struct rwlock *rw);
+
 #endif

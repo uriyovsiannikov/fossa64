@@ -5,6 +5,12 @@
 
 struct sched_process;
 
+// Touched only by the owning thread. Deeper read nesting adds blocks.
+struct read_holds {
+	struct rwlock *locks[4];
+	struct read_holds *next;
+};
+
 struct thread {
 	uint64_t *saved_stack;
 	void *stack;
@@ -17,6 +23,7 @@ struct thread {
 	struct scheduler_cpu *owner;
 	struct sched_process *process;
 	size_t locks_held;
+	struct read_holds reads;
 };
 
 #endif

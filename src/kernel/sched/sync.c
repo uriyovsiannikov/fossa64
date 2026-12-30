@@ -1,5 +1,6 @@
 #include "kernel/sync.h"
 #include "kernel/log.h"
+#include "kernel/heap.h"
 #include "thread.h"
 
 // Private channels allow an exact FIFO handoff even if a signal arrives
@@ -9,6 +10,7 @@ struct sync_waiter {
 	struct sync_waiter *next;
 	struct thread *thread;
 	struct sleep_channel ready;
+	bool writer;
 };
 
 static void
@@ -163,3 +165,149 @@ cv_broadcast(struct cv *cv)
 {
 	return cv_wake(cv, true);
 }
+
+void
+rw_init(struct rwlock *rw)
+{
+	*rw = (struct rwlock)RW_INITIALIZER;
+}
+
+#define READ_SLOTS (sizeof(((struct read_holds *)0)->locks) / sizeof(struct rwlock *))
+
+bool
+rw_rowned(struct rwlock *rw)
+{
+	struct thread *self = thread_current();
+	if (!self)
+		return false;
+	for (struct read_holds *b = &self->reads; b; b = b->next)
+		for (size_t n = 0; n < READ_SLOTS; n++)
+			if (b->locks[n] == rw)
+				return true;
+	return false;
+}
+
+bool
+rw_wowned(struct rwlock *rw)
+{
+	struct thread *self = thread_current();
+	uint64_t flags = spinlock_lock_irqsave(&rw->queue.guard);
+	bool owned = self && rw->writer == self;
+	spinlock_unlock_irqrestore(&rw->queue.guard, flags);
+	return owned;
+}
+
+// Reserve before taking the queue guard so handoff never needs memory.
+static bool
+reserve_read(struct thread *self, struct rwlock *rw)
+{
+	for (struct read_holds *b = &self->reads; b; b = b->next) {
+		for (size_t n = 0; n < READ_SLOTS; n++) {
+			if (!b->locks[n]) {
+				b->locks[n] = rw;
+				return true;
+			}
+		}
+	}
+	struct read_holds *b = kmalloc(sizeof(*b), M_THREAD, M_NOWAIT | M_ZERO);
+	if (!b)
+		return false;
+	b->locks[0] = rw;
+	b->next = self->reads.next;
+	self->reads.next = b;
+	return true;
+}
+
+static bool
+drop_read(struct thread *self, struct rwlock *rw)
+{
+	struct read_holds *prev = NULL;
+	for (struct read_holds *b = &self->reads; b; prev = b, b = b->next) {
+		for (size_t n = 0; n < READ_SLOTS; n++) {
+			if (b->locks[n] != rw)
+				continue;
+			b->locks[n] = NULL;
+			if (prev) {
+				for (size_t j = 0; j < READ_SLOTS; j++)
+					if (b->locks[j])
+						return true;
+				prev->next = b->next;
+				if (!kfree(b, M_THREAD))
+					kernel_halt();
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool
+rw_acquire(struct rwlock *rw, bool writer, bool wait)
+{
+	struct thread *self = thread_current();
+	if (!self || (wait && !thread_can_sleep()) || rw_rowned(rw))
+		return false;
+	if (!writer && !reserve_read(self, rw))
+		return false;
+	struct sync_queue *q = &rw->queue;
+	uint64_t flags = spinlock_lock_irqsave(&q->guard);
+	if (!q->first && !rw->writer && (!writer || !rw->readers)) {
+		if (writer)
+			rw->writer = self;
+		else
+			rw->readers++;
+		spinlock_unlock_irqrestore(&q->guard, flags);
+	} else if (!wait || rw->writer == self) {
+		spinlock_unlock_irqrestore(&q->guard, flags);
+		if (!writer)
+			drop_read(self, rw);
+		return false;
+	} else {
+		struct sync_waiter waiter = { .thread = self, .writer = writer };
+		park(q, flags, &waiter);
+	}
+	self->locks_held++;
+	return true;
+}
+
+bool rw_rlock(struct rwlock *rw) { return rw_acquire(rw, false, true); }
+bool rw_try_rlock(struct rwlock *rw) { return rw_acquire(rw, false, false); }
+bool rw_wlock(struct rwlock *rw) { return rw_acquire(rw, true, true); }
+bool rw_try_wlock(struct rwlock *rw) { return rw_acquire(rw, true, false); }
+
+static bool
+rw_release(struct rwlock *rw, bool writer)
+{
+	struct thread *self = thread_current();
+	if (!self || (!writer && !drop_read(self, rw)))
+		return false;
+	struct sync_queue *q = &rw->queue;
+	uint64_t flags = spinlock_lock_irqsave(&q->guard);
+	if (writer) {
+		if (rw->writer != self) {
+			spinlock_unlock_irqrestore(&q->guard, flags);
+			return false;
+		}
+		rw->writer = NULL;
+	} else {
+		rw->readers--;
+	}
+	self->locks_held--;
+	// Give the lock to one writer or the entire leading group of readers.
+	if (!rw->readers && q->first) {
+		if (q->first->writer) {
+			rw->writer = q->first->thread;
+			resume_first(q);
+		} else {
+			do {
+				rw->readers++;
+				resume_first(q);
+			} while (q->first && !q->first->writer);
+		}
+	}
+	spinlock_unlock_irqrestore(&q->guard, flags);
+	return true;
+}
+
+bool rw_runlock(struct rwlock *rw) { return rw_release(rw, false); }
+bool rw_wunlock(struct rwlock *rw) { return rw_release(rw, true); }
