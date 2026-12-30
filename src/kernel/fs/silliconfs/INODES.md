@@ -13,7 +13,7 @@ All offsets are in bytes and all integers are little-endian.
 | 112 | u32 | First logical block of the inline extent |
 | 116 | u32 | First physical block of the inline extent |
 | 120 | u32 | Number of contiguous blocks |
-| 124 | 4 bytes | Reserved, must be zero |
+| 124 | u32 | Physical block of the extent tree root, or zero |
 
 Times count nanoseconds since the Unix epoch. Zero means unknown, including
 files populated without a clock. Successful nonempty regular file reads
@@ -35,14 +35,46 @@ links during a walk.
 
 A regular file can have one inline extent. All three fields are zero when
 absent. Sequential writes grow the extent while the next block is free.
-The original direct and indirect maps handle other runs and fragmented
-writes. Their entries must be zero throughout the extent's logical range.
-Validation checks logical overlap, EOF, physical bounds and unique ownership.
+The first 12 logical blocks can also use direct slots. Additional runs
+starting at block 12 or later can use a two-level radix tree. The original
+indirect maps remain readable and provide a fallback if a leaf is full or
+a new tree would require too much free space. These maps may coexist in one
+file. Each logical block and each physical block has at most one owner.
+
+The root is a 4096-byte array of 1024 little-endian u32 block numbers.
+Slot i covers logical blocks [2048*i, 2048*(i+1)). Zero means no leaf.
+Each leaf starts with a u32 record count (1 to 511) and a reserved zero
+u32. Sorted records occupy eight bytes each.
+
+| Record offset | Type | Meaning |
+| --- | --- | --- |
+| 0 | u16 | Logical block relative to the leaf base |
+| 2 | u16 | Length in blocks, greater than zero |
+| 4 | u32 | First physical data block |
+
+Unused leaf bytes are zero. Runs cannot overlap, cross a leaf boundary or
+extend beyond the last block containing file data. The tree preserves the
+existing maximum file size. The journal commits the tree, bitmap and inode
+changes together after data writes.
 
 An unmapped block reads as zero. Extending a file or writing zeros into a
 hole allocates no data blocks. Truncation clears any retained partial tail
 before freeing blocks. The allocation reported by `st_blocks` is measured
-in 512-byte sectors and includes indirect tables.
+in 512-byte sectors and includes indirect tables, tree roots and leaves.
+
+`SEEK_DATA` and `SEEK_HOLE` use block allocation, so a mapped block full
+of zeros is data. Both return ENXIO for a starting offset at or beyond
+EOF. From inside the file, EOF is the implicit final hole. Seeking past
+the last data run with `SEEK_DATA` returns ENXIO.
+
+## Directory lookup
+
+Each mount caches up to eight in-memory name indexes for multi-block
+directories. A hash hit is checked against the exact name in the directory
+block. A namespace change invalidates affected indexes, including a moved
+directory whose parent changes. Each index holds up to 6144 names. Larger
+directories and allocation failures use a linear scan. The index is built
+on demand and does not change the directory format on disk.
 
 ## Moves
 
@@ -56,7 +88,7 @@ mounts. It does not copy and delete files.
 ## Compatibility
 
 The superblock version remains 3. Older v3 images with zeroed reserved
-fields are valid. Once an extent, timestamp or link is written, older kernels and
+fields are valid. Kernels predating tree support reject nonzero root pointers. Older kernels and
 offline tools may reject the image. Upgrade the kernel and filesystem tools
 together and keep a backup before using the new driver. Versions 1 and 2
 retain their original layouts and lack these features.
