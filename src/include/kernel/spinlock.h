@@ -67,11 +67,20 @@ spinlock_checked_irqsave(struct spinlock *lock, uint64_t *saved, const char *nam
 #else
 	(void)name;
 #endif
-	spinlock_raw_lock(lock);
 #ifdef CHECK_SPIN_ORDER
-	if (lock_tracking_enabled())
-		witness_acquired(lock->witness_id, true, LOCK_NO_WAIT);
+	if (lock_tracking_enabled()) {
+		uint64_t start = LOCK_NO_WAIT;
+		if (__atomic_exchange_n(&lock->held, 1, __ATOMIC_ACQUIRE)) {
+			// Only the failed atomic acquisition establishes contention.
+			start = lockprof_wait_start();
+			while (__atomic_load_n(&lock->held, __ATOMIC_RELAXED))
+				__asm__ volatile ("pause");
+			spinlock_raw_lock(lock);
+		}
+		witness_acquired(lock->witness_id, true, start);
+	} else
 #endif
+		spinlock_raw_lock(lock);
 	*saved = flags;
 	return true;
 }

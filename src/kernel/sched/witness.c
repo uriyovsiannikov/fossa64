@@ -283,8 +283,12 @@ void
 witness_spin_leave(unsigned id)
 {
 	if (id && id <= LIMIT) {
+		uint64_t end = lockprof_wait_start();
 		uint64_t flags = spinlock_lock_irqsave(&graph);
-		spin_graph.nodes[id - 1].stats.holders--;
+		struct node *node = &spin_graph.nodes[id - 1];
+		node->stats.holders--;
+		if (end != LOCK_NO_WAIT)
+			record_release(node, node->exclusive_start, end);
 		local_spins()[(id - 1) / 64] &= ~BIT(id - 1);
 		spinlock_unlock_irqrestore(&graph, flags);
 	}
