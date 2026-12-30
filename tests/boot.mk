@@ -65,7 +65,14 @@ silliconfs-check: | $(BUILD_DIR)
 fsck-check: $(BUILD_DIR)/fsck_silliconfs
 	python3 -B tests/storage/check_fsck.py $<
 
-silliconfs-check: fsck-check
+silliconfs-check: fsck-check discard-check
+
+.PHONY: discard-check
+discard-check: | $(BUILD_DIR)
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -Isrc/include -Isrc/limine \
+		tests/storage/test_discard.c src/kernel/fs/block/block.c \
+		src/kernel/fs/block/block_silliconfs.c -o $(BUILD_DIR)/test_discard
+	$(BUILD_DIR)/test_discard
 
 .PHONY: trim-check
 trim-check: check-ovmf musl $(BUILD_DIR)/kernel.elf $(BUILD_DIR)/initramfs.cpio \
