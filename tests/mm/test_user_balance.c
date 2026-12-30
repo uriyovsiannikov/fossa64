@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include "../../src/kernel/proc/user_balance.h"
+#include "../../src/kernel/proc/user_priority.h"
 
 static struct smp_cpu cpus[5];
 static unsigned workers[5];
@@ -13,9 +14,42 @@ unsigned scheduler_worker_load(const struct smp_cpu *cpu)
 	return workers[cpu->logical_id];
 }
 
+static void
+priority(void)
+{
+	struct smp_cpu cpu = {0};
+	struct user_usage usage[3] = {0};
+	const int nice[] = {-20, 0, 19};
+	unsigned runs[3] = {0};
+	for (size_t i = 0; i < 3; i++) {
+		cpu.user_queue[i].state = SMP_USER_SLOT_RUNNABLE;
+		cpu.user_queue[i].rank = user_rank(&usage[i], nice[i]);
+	}
+	cpu.user_queue[3].state = SMP_USER_SLOT_COMPLETE;
+	for (unsigned tick = 1; tick <= 10000; tick++) {
+		struct smp_user_slot *slot = user_pick(&cpu);
+		assert(slot && slot->state == SMP_USER_SLOT_ACTIVE);
+		size_t i = slot - cpu.user_queue;
+		assert(i < 3 && tick - usage[i].last_run <= 30);
+		runs[i]++;
+		usage[i].last_run = tick;
+		user_charge(&usage[i], tick);
+		slot->rank = user_rank(&usage[i], nice[i]);
+		slot->state = SMP_USER_SLOT_RUNNABLE;
+	}
+	assert(runs[0] > runs[1] && runs[1] > runs[2] && runs[2]);
+	struct user_usage sleeper = user_usage_start(10000);
+	assert(user_rank(&sleeper, 0) < user_rank(&usage[0], 0));
+	user_charge(&usage[0], 11000);
+	assert(usage[0].recent == 1);
+	printf("user priority: -20/0/19 received %u/%u/%u simulated ticks\n",
+	    runs[0], runs[1], runs[2]);
+}
+
 int
 main(void)
 {
+	priority();
 	size_t slot = SIZE_MAX;
 	for (count = 0; count <= 1; count++) {
 		assert(!user_target(0, 0, &slot));

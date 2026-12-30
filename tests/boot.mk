@@ -92,7 +92,7 @@ $(BUILD_DIR)/test_heap: tests/mm/test_heap.c src/include/kernel/timer.h src/incl
 user-balance-check: $(BUILD_DIR)/test_user_balance
 	$<
 
-$(BUILD_DIR)/test_user_balance: tests/mm/test_user_balance.c src/kernel/proc/user_balance.h src/include/kernel/scheduler.h src/include/kernel/smp.h | $(BUILD_DIR)
+$(BUILD_DIR)/test_user_balance: tests/mm/test_user_balance.c src/kernel/proc/user_balance.h src/kernel/proc/user_priority.h src/include/kernel/timer.h src/include/kernel/scheduler.h src/include/kernel/smp.h | $(BUILD_DIR)
 	$(HOST_CC) -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include -Isrc/limine $< -o $@
 
 .PHONY: scheduler-check
