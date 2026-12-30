@@ -67,6 +67,30 @@ of zeros is data. Both return ENXIO for a starting offset at or beyond
 EOF. From inside the file, EOF is the implicit final hole. Seeking past
 the last data run with `SEEK_DATA` returns ENXIO.
 
+## Range operations
+
+ABI 41 adds `fallocate` on writable regular files on journaled volumes.
+Mode zero reserves all intersecting blocks, preserves existing bytes and
+extends EOF if necessary. `posix_fallocate` uses that mode. KEEP_SIZE
+reserves zeroed blocks even beyond EOF without extending the file.
+Reservations use direct and indirect pointers. They count toward
+`st_blocks` and become visible to sparse seeks only within EOF.
+
+PUNCH_HOLE requires KEEP_SIZE. Complete blocks are released and partial
+edges are zeroed. The file size and descriptor position stay unchanged.
+A split can require new tree blocks or another leaf entry. Each range
+operation must fit in one 64-slot journal transaction, including checksum
+pages. Insufficient space or journal capacity returns ENOSPC and discards
+the staged changes. Smaller ranges can be submitted separately.
+
+The base system command accepts binary K, M and G suffixes.
+
+```sh
+fallocate -l 4M example.bin
+fallocate -k -o 4M -l 1M example.bin
+fallocate -p -o 1M -l 2M example.bin
+```
+
 ## Directory lookup
 
 Each mount caches up to eight in-memory name indexes for multi-block

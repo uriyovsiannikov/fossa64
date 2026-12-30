@@ -8,9 +8,33 @@ v3 by default. The Python packer accepts `--version 2` for older kernels.
 
 All integers are little endian. Blocks are 4096 bytes. The superblock at
 block zero stores version 3 at byte 8 and the journal length (65 blocks,
-u32) at byte 68. The journal starts immediately after the inode table.
-The first data block follows the journal. Both bitmaps and the inode table
-retain their v2 layout. Journal blocks are reserved in the block bitmap.
+u32) at byte 68. The journal follows the inode table and any metadata
+checksum pages. The first data block follows the journal. Both bitmaps
+and the inode table retain their v2 layout. The block bitmap reserves
+the checksum pages and journal.
+
+## Metadata CRC32
+
+New v3 volumes set the u32 at superblock offset 16 to 1. Zero retains
+the original v3 layout. Earlier kernels reject the new flag. Mounting an
+existing volume leaves its format unchanged. The Python packer accepts
+`--no-checksums` to produce the original v3 layout.
+
+The checksum area contains ceil(total_blocks / 1023) pages. Physical block
+b uses entry b % 1023 in page b / 1023. Each entry is a little-endian
+CRC32 of the entire metadata block. The last u32 in each page is the CRC32
+of its preceding 4092 bytes. CRC32 uses the same polynomial and initial
+and final values as the superblock checksum.
+
+Checks cover the bitmaps, inode table, directory records, symlink targets,
+indirect tables and extent nodes. Regular file data and free blocks have
+no checksum requirement. Their entries may be stale. The superblock,
+checksum pages and journal use their own checks. Metadata and checksum
+updates commit together. Mount checks metadata through the journal overlay.
+Offline fsck also verifies pages containing no live metadata. A mismatch
+stops repair because the correct contents cannot be inferred from CRC32.
+
+## Journal header
 
 The first journal block is the commit record. An all-zero block means
 there is no pending transaction. The next 64 blocks hold full block images.
@@ -33,7 +57,7 @@ in the commit block must be zero. The record fits within the first
 One operation at a time accesses the overlay on a v3 mount. Repeated
 metadata writes to one block replace its staged image. Regular file data
 and zero initialization of newly allocated blocks go directly to their
-home locations. A partial EOF block cleared by truncate is staged too.
+home locations. Partial blocks cleared by truncate or hole punching are staged too.
 
 1. Write the payload slots and flush them together with ordered data.
 2. Write the commit record and flush.
