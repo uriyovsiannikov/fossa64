@@ -560,6 +560,44 @@ test_readahead(void)
 }
 
 static void
+test_readahead_boundaries(void)
+{
+	static unsigned char data[4 * BS], out[17 * BS];
+	memset(data, 'R', sizeof(data));
+	memcpy(disk, clean, sizeof(disk));
+	struct vnode *root = mount_image(), *file = create(root, "a");
+	const struct vnode_operations *ops = root->operations;
+	size_t done;
+	assert(!ops->write(file, 0, data, sizeof(data), &done) && done == sizeof(data));
+	assert(!ops->write(file, 12 * BS, data, sizeof(data) - 7, &done));
+	assert(done == sizeof(data) - 7);
+	vnode_put(file);
+	vnode_put(root);
+
+	device.read_blocks = read_blocks;
+	device.writeback = true;
+	root = mount_image();
+	assert(!ops->lookup(root, "a", 1, &file));
+	write_byte(file, 2 * BS, 'W');
+	run_reads = run_blocks = 0;
+	memset(out, 0xff, sizeof(out));
+	assert(!ops->read(file, 0, out, sizeof(out), &done));
+	assert(done == 16 * BS - 7 && out[done] == 0xff);
+	assert(out[2 * BS] == 'W');
+	out[2 * BS] = 'R';
+	assert(!memcmp(out, data, sizeof(data)));
+	for (unsigned i = 4 * BS; i < 12 * BS; i++)
+		assert(!out[i]);
+	assert(!memcmp(out + 12 * BS, data, sizeof(data) - 7));
+	// Two clean inline blocks before the dirty image, then four in the tree.
+	assert(run_reads == 2 && run_blocks == 6);
+	vnode_put(file);
+	vnode_put(root);
+	device.read_blocks = NULL;
+	device.writeback = false;
+}
+
+static void
 test_writeback(void)
 {
 	memcpy(disk, clean, sizeof(disk));
@@ -1300,6 +1338,7 @@ main(int argc, char **argv)
 		assert(silliconfs_mount(&device, &invalid) == -EIO && !invalid);
 		test_journal();
 		test_readahead();
+		test_readahead_boundaries();
 		test_writeback();
 		test_writeback_limits();
 		test_move_crash();
@@ -1314,6 +1353,7 @@ main(int argc, char **argv)
 		assert(fread(clean, BS, BLOCKS, stdin) == BLOCKS);
 		test_journal();
 		test_readahead();
+		test_readahead_boundaries();
 		test_writeback();
 		test_writeback_limits();
 		test_journal_errors();
