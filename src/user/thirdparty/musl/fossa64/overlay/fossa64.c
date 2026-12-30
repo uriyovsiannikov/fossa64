@@ -89,6 +89,7 @@ _Static_assert(sizeof(struct os_termios)==56, "termios ABI size");
 _Static_assert(sizeof(struct stat)==sizeof(struct os_stat), "stat ABI size");
 _Static_assert(offsetof(struct stat, st_mode)==offsetof(struct os_stat, st_mode), "stat mode ABI");
 _Static_assert(offsetof(struct stat, st_size)==offsetof(struct os_stat, st_size), "stat size ABI");
+_Static_assert(offsetof(struct stat, st_birthtim)==offsetof(struct os_stat, st_birthtime_sec), "birth time ABI");
 _Static_assert(offsetof(struct stat, st_atim)==offsetof(struct os_stat, st_atime_sec), "stat timestamps ABI");
 #define CHECK_DIRENT_FIELD(public, native) \
  _Static_assert(offsetof(struct dirent, public)==offsetof(struct os_dirent_record, native), "dirent " #public " offset ABI"); \

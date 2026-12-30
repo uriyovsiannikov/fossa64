@@ -9,6 +9,8 @@ exec 9>"$build/.build.lock"
 flock 9
 # preserve timestamps so repeated builds remain incremental
 tar -C "$source" --exclude=./fossa64 -cf - . | tar -C "$build/source" -xf -
+# Use two reserved stat words for the BSD creation timestamp.
+sed -i 's/long __unused\[3\];/struct timespec st_birthtim; long __unused[1];/' "$build/source/arch/x86_64/bits/stat.h"
 # in shared libc _DYNAMIC belongs to libc, not the main TLS image
 sed -i 's/if (phdr->p_type == PT_DYNAMIC/if (!aux[AT_BASE] \&\& phdr->p_type == PT_DYNAMIC/' "$build/source/src/env/__init_tls.c"
 cp -p "$port/include/sys/icmp.h" "$build/source/include/sys/icmp.h"

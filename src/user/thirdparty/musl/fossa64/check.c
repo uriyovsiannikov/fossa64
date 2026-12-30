@@ -251,7 +251,7 @@ static int files_check(void)
  char canonical[256];
  CHECK(realpath("./data",canonical)==canonical && !strcmp(canonical,"/musl-files/data"));
  CHECK(readlink("data",canonical,sizeof canonical)==-1 && errno==EINVAL);
- CHECK(st.st_nlink==1 && st.st_mtime>0 && st.st_ctime>0);
+ CHECK(st.st_nlink==1 && st.st_mtime>0 && st.st_ctime>0 && st.st_birthtim.tv_sec>0);
  int links_dir=open(".",O_RDONLY|O_DIRECTORY);
  CHECK(links_dir>=0);
  CHECK(linkat(links_dir,"data",links_dir,"hard",0)==0);
