@@ -1108,6 +1108,14 @@ test_links(void)
 	assert(file->mtime == clock_ns && file->ctime == clock_ns);
 	flushes_left = 5;
 	assert(!vfs_sync_all() && !flushes_left);
+	flushes_left = 4;
+	vfs_writeback_all();
+	assert(flushes_left == 4);
+	write_byte(file, 0, 'Q');
+	assert(flushes_left == 4);
+	vfs_writeback_all();
+	assert(!flushes_left);
+	vfs_writeback_all();
 	flushes_left = -1;
 	device.writeback = false;
 	clock_ns++;
