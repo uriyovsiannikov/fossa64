@@ -10,6 +10,7 @@
 #include "kernel/vmm.h"
 
 #define PAGE_SIZE 4096ULL
+#define AHCI_DATA_PAGES 8U
 #define AHCI_TIMEOUT 10000000U
 #define AHCI_CONTROLLER_MAX 8U
 // keep one block registry slot available for the Live RAM disk
@@ -60,16 +61,19 @@ struct ahci_command_table {
 	uint8_t command_fis[64];
 	uint8_t atapi_command[16];
 	uint8_t reserved[48];
-	struct ahci_prdt prdt[1];
+	struct ahci_prdt prdt[AHCI_DATA_PAGES];
 } __attribute__((packed, aligned(128)));
+
+_Static_assert(sizeof(struct ahci_command_table) <= PAGE_SIZE, "AHCI command table");
 
 struct ahci_state {
 	volatile uint32_t *registers;
 	volatile uint32_t *port;
 	struct ahci_command_header *headers;
 	struct ahci_command_table *table;
-	uint8_t *dma_buffer;
-	uint64_t buffer_physical;
+	void *dma_buffer[AHCI_DATA_PAGES];
+	uint64_t buffer_physical[AHCI_DATA_PAGES];
+	uint32_t dma_pages;
 	uint32_t sector_size;
 	uint64_t sector_count;
 	bool lba48;
@@ -147,30 +151,54 @@ issue_command(struct ahci_state *state, uint8_t command, uint64_t lba, uint16_t 
 		fis[13] = (uint8_t)(sectors >> 8);
 	}
 	state->headers[0].flags = (uint16_t)(5U | (write ? (1U << 6) : 0));
-	state->headers[0].prdt_length = data_bytes ? 1 : 0;
+	if (data_bytes > state->dma_pages * PAGE_SIZE)
+		return -EINVAL;
+	state->headers[0].prdt_length = (data_bytes + PAGE_SIZE - 1) / PAGE_SIZE;
 	state->headers[0].transferred = 0;
-	state->table->prdt[0].data_low = (uint32_t)state->buffer_physical;
-	state->table->prdt[0].data_high = (uint32_t)(state->buffer_physical >> 32);
-	state->table->prdt[0].reserved = 0;
-	state->table->prdt[0].byte_count_flags =
-	    data_bytes ? (data_bytes - 1U) | (1U << 31) : 0;
+	for (i = 0; data_bytes; i++) {
+		uint32_t n = data_bytes > PAGE_SIZE ? PAGE_SIZE : data_bytes;
+		uint64_t address = state->buffer_physical[i];
+		data_bytes -= n;
+		state->table->prdt[i] = (struct ahci_prdt){
+			.data_low = (uint32_t)address,
+			.data_high = (uint32_t)(address >> 32),
+			.byte_count_flags = (n - 1U) | (data_bytes ? 0 : (1U << 31))
+		};
+	}
+	__asm__ volatile ("sfence" ::: "memory");
 	mmio_write(state->port, PORT_IS, UINT32_MAX);
 	mmio_write(state->port, PORT_CI, 1U);
 	for (i = 0; i < AHCI_TIMEOUT; i++) {
 		uint32_t interrupt_status = mmio_read(state->port, PORT_IS);
 		if ((interrupt_status & (1U << 30)) != 0)
 			return -EIO;
-		if ((mmio_read(state->port, PORT_CI) & 1U) == 0)
+		if ((mmio_read(state->port, PORT_CI) & 1U) == 0) {
+			__asm__ volatile ("lfence" ::: "memory");
 			return 0;
+		}
 	}
 	return -ETIMEDOUT;
+}
+
+static void
+copy_pages(struct ahci_state *state, uint8_t *bytes, uint32_t length, bool write)
+{
+	for (unsigned i = 0; length; i++) {
+		uint32_t n = length > PAGE_SIZE ? PAGE_SIZE : length;
+		if (write)
+			memcpy(state->dma_buffer[i], bytes, n);
+		else
+			memcpy(bytes, state->dma_buffer[i], n);
+		bytes += n;
+		length -= n;
+	}
 }
 
 static int
 ahci_transfer(struct ahci_state *state, uint64_t lba, uint32_t count, void *buffer, bool write)
 {
 	uint8_t *bytes = buffer;
-	uint32_t capacity = (uint32_t)(PAGE_SIZE / state->sector_size);
+	uint32_t capacity = (uint32_t)(state->dma_pages * PAGE_SIZE / state->sector_size);
 	uint64_t flags = spinlock_lock_irqsave(&ahci_command_lock);
 	if (state->failed) {
 		spinlock_unlock_irqrestore(&ahci_command_lock, flags);
@@ -181,7 +209,7 @@ ahci_transfer(struct ahci_state *state, uint64_t lba, uint32_t count, void *buff
 		uint32_t sectors = count < capacity ? count : capacity;
 		uint32_t data_bytes = sectors * state->sector_size;
 		if (write)
-			memcpy(state->dma_buffer, bytes, data_bytes);
+			copy_pages(state, bytes, data_bytes, true);
 		int error = issue_command(state, write ? AHCI_CMD_WRITE_DMA_EXT :
 		    AHCI_CMD_READ_DMA_EXT, lba, (uint16_t)sectors, write, data_bytes);
 		if (error != 0) {
@@ -191,7 +219,7 @@ ahci_transfer(struct ahci_state *state, uint64_t lba, uint32_t count, void *buff
 			return error;
 		}
 		if (!write)
-			memcpy(bytes, state->dma_buffer, data_bytes);
+			copy_pages(state, bytes, data_bytes, false);
 		lba += sectors;
 		count -= sectors;
 		bytes += data_bytes;
@@ -251,8 +279,8 @@ device_discard(struct block_device *device, uint64_t first, uint32_t count)
 		uint64_t flags = spinlock_lock_irqsave(&ahci_command_lock);
 		int error = -EIO;
 		if (!state->failed) {
-			memset(state->dma_buffer, 0, 512);
-			memcpy(state->dma_buffer, &range, sizeof(range));
+			memset(state->dma_buffer[0], 0, 512);
+			memcpy(state->dma_buffer[0], &range, sizeof(range));
 			error = issue_command(state, AHCI_CMD_DSM, 0, 0, true, 512);
 			if (error)
 				state->failed = true;
@@ -344,8 +372,8 @@ release_command_dma(struct ahci_state *state, volatile uint32_t *port, const uin
 	}
 	state->headers = NULL;
 	state->table = NULL;
-	state->dma_buffer = NULL;
-	state->buffer_physical = 0;
+	state->dma_buffer[0] = NULL;
+	state->buffer_physical[0] = 0;
 	state->port = NULL;
 	return true;
 }
@@ -473,11 +501,12 @@ ahci_discover(const struct pci_device_info *controller)
 		fis_virt = dma_virtual[1];
 		table_virt = dma_virtual[2];
 		buffer_virt = dma_virtual[3];
-		state->buffer_physical = buffer_phys;
+		state->buffer_physical[0] = buffer_phys;
 		state->headers = headers_virt;
 		(void)fis_virt;
 		state->table = table_virt;
-		state->dma_buffer = buffer_virt;
+		state->dma_buffer[0] = buffer_virt;
+		state->dma_pages = 1;
 		state->headers[0].table_low = (uint32_t)table_phys;
 		state->headers[0].table_high = (uint32_t)(table_phys >> 32);
 		mmio_write(port, PORT_CLB, (uint32_t)headers_phys);
@@ -492,7 +521,7 @@ ahci_discover(const struct pci_device_info *controller)
 				return disk_count - before;
 			continue;
 		}
-		memcpy(identify, state->dma_buffer, sizeof(identify));
+		memcpy(identify, state->dma_buffer[0], sizeof(identify));
 		state->lba48 = (identify[83] & (1U << 10)) != 0;
 		state->sector_count = state->lba48 ?
 		    ((uint64_t)identify[100] | (uint64_t)identify[101] << 16 |
@@ -544,6 +573,14 @@ ahci_discover(const struct pci_device_info *controller)
 			state->initialized = false;
 			probing_disabled = true;
 			return disk_count - before;
+		}
+		// Once registered the port owns these pages for its lifetime.
+		// A partial allocation simply lowers the maximum command size.
+		while (state->dma_pages < AHCI_DATA_PAGES) {
+			unsigned n = state->dma_pages;
+			if (!allocate_dma(&state->buffer_physical[n], &state->dma_buffer[n], address64))
+				break;
+			state->dma_pages++;
 		}
 		disk_count++;
 	}
