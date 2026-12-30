@@ -29,6 +29,7 @@ struct silliconfs_device {
 	bool writeback; // Opt in to bounded v3 group commit.
 	// Optional contiguous reads into a filesystem-block-aligned buffer.
 	int (*read_blocks)(void *context, uint32_t first, uint32_t count, void *buffer);
+	int (*write_blocks)(void *context, uint32_t first, uint32_t count, const void *buffer);
 };
 
 // returns zero and a referenced root vnode on success, negative errno on error

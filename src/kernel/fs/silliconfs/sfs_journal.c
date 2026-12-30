@@ -180,6 +180,34 @@ sfs_log_replay(struct silliconfs *fs)
 	return error;
 }
 
+// Only payload slots are contiguous. Publish the commit sector separately
+// after the barrier, even if a controller splits a payload into commands.
+static int
+write_payload(struct silliconfs *fs, struct sfs_journal *log)
+{
+	if (!fs->device.write_block)
+		return -EIO;
+	for (uint32_t i = 0; i < log->count;) {
+		uint32_t n = log->count - i;
+		if (n > SFS_IO_BLOCKS)
+			n = SFS_IO_BLOCKS;
+		int error;
+		if (n > 1 && fs->io_storage && fs->device.write_blocks) {
+			uint8_t *buffer = sfs_io_buffer(fs);
+			memcpy(buffer, (const uint8_t *)log->data + i * BS, n * BS);
+			error = fs->device.write_blocks(fs->device.context,
+			    fs->super.journal_start + 1 + i, n, buffer);
+		} else {
+			n = 1;
+			error = write_log(fs, i + 1, log->data[i]);
+		}
+		if (error)
+			return error > 0 ? -EIO : error;
+		i += n;
+	}
+	return 0;
+}
+
 int
 sfs_log_commit(struct silliconfs *fs)
 {
@@ -194,13 +222,13 @@ sfs_log_commit(struct silliconfs *fs)
 		put_le32(header + 16 + i * 4, log->targets[i]);
 		if (i % 2 == 0)
 			put_le32(header + CRC_BASE + i * 2, pair_crc(log, i, log->count));
-		int error = write_log(fs, i + 1, log->data[i]);
-		if (error)
-			return error;
 	}
+	int error = write_payload(fs, log);
+	if (error)
+		return error;
 	put_le32(header + 12, sfs_crc32(header, BS));
 	// Order file data and log payloads before publishing the commit.
-	int error = sfs_barrier(fs);
+	error = sfs_barrier(fs);
 	if (error)
 		return error;
 	error = write_log(fs, 0, header);

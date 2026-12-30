@@ -621,8 +621,8 @@ silliconfs_mount(const struct silliconfs_device *device, struct vnode **root)
 	}
 	if (filesystem->journal && device->writeback)
 		sfs_batch_init(filesystem);
-	if (filesystem->journal && device->read_blocks &&
-	    filesystem->cache_sets >= SFS_IO_BLOCKS)
+	if (filesystem->journal && (device->write_blocks ||
+	    (device->read_blocks && filesystem->cache_sets >= SFS_IO_BLOCKS)))
 		filesystem->io_storage = kheap_alloc((SFS_IO_BLOCKS + 1) *
 		    SILLICONFS_BLOCK_SIZE - 1);
 	*root = root_node;

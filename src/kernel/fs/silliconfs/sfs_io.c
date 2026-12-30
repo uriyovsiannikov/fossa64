@@ -319,7 +319,8 @@ read_inode_data(struct sfs_node *node,
 		if (amount > length - total)
 			amount = length - total;
 		cache.window = 1;
-		if (filesystem->io_storage) {
+		if (filesystem->io_storage && filesystem->device.read_blocks &&
+		    filesystem->cache_sets >= SFS_IO_BLOCKS) {
 			// A first large request batches only the requested blocks.
 			// A following read at the previous end can look beyond it.
 			if (node->next_read == offset)
