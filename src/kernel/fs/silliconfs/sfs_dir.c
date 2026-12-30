@@ -412,6 +412,140 @@ append_directory_entry(struct silliconfs *filesystem, uint32_t parent_number,
 	}
 }
 
+
+// A move is one v3 transaction. The caller pins both parents and any
+// replacement until the transaction has either committed or been discarded.
+static int
+move_parent(struct silliconfs *fs, uint32_t number, struct sfs_inode *dir,
+    uint32_t parent)
+{
+	uint32_t ancestor = parent;
+	for (uint32_t i = 0; ancestor != SFS_ROOT_INODE; i++) {
+		if (ancestor == number)
+			return -EINVAL;
+		if (i >= fs->super.inode_count)
+			return -EIO;
+		struct sfs_inode current;
+		uint8_t type;
+		int error = sfs_read_inode(fs, ancestor, &current);
+		if (!error)
+			error = find_directory_entry(fs, &current, "..", 2, &ancestor, &type);
+		if (error || type != VNODE_DIRECTORY)
+			return -EIO;
+	}
+	struct sfs_record_location up;
+	int error = sfs_record_find(fs, dir, "..", 2, &up);
+	uint8_t block[SILLICONFS_BLOCK_SIZE];
+	if (!error)
+		error = sfs_read_block(fs, up.physical, block);
+	if (error)
+		return error;
+	put_le32(block + up.offset, parent);
+	return sfs_write_block(fs, up.physical, block);
+}
+
+int
+sfs_move(struct vnode *from, const char *old_name, struct vnode *to, const char *name)
+{
+	struct sfs_node *src = sfs_node_from_vnode(from);
+	struct sfs_node *dst = sfs_node_from_vnode(to);
+	struct silliconfs *fs = src->filesystem;
+	struct sfs_inode old_dir, new_dir, moved, victim;
+	struct sfs_record_location a, b;
+	uint8_t block[SILLICONFS_BLOCK_SIZE];
+	size_t length = strlen(name);
+	if (!fs->journal || fs != dst->filesystem)
+		return -EXDEV;
+	if (!length || length > VFS_NAME_MAX || !*old_name ||
+	    !strcmp(old_name, ".") || !strcmp(old_name, "..") ||
+	    !strcmp(name, ".") || !strcmp(name, "..") || strchr(name, '/'))
+		return -EINVAL;
+	if (fs->inode_unlinked[src->inode_number] || fs->inode_unlinked[dst->inode_number])
+		return -ENOENT;
+	int error = sfs_read_inode(fs, src->inode_number, &old_dir);
+	if (!error)
+		error = sfs_read_inode(fs, dst->inode_number, &new_dir);
+	if (!error)
+		error = sfs_record_find(fs, &old_dir, old_name, strlen(old_name), &a);
+	if (error)
+		return error;
+	error = sfs_record_find(fs, &new_dir, name, length, &b);
+	if (error && error != -ENOENT)
+		return error;
+	bool replace = !error;
+	bool directory = a.type == VNODE_DIRECTORY;
+	if (replace) {
+		if (a.number == b.number)
+			return 0;
+		if (directory != (b.type == VNODE_DIRECTORY))
+			return directory ? -ENOTDIR : -EISDIR;
+		if (!fs->inode_vnodes[b.number])
+			return -EIO;
+		error = sfs_read_inode(fs, b.number, &victim);
+		if (!error && directory)
+			error = check_empty_directory(fs, &victim);
+		if (error)
+			return error;
+	}
+	error = sfs_read_inode(fs, a.number, &moved);
+	if (!error && directory && src != dst)
+		error = move_parent(fs, a.number, &moved, dst->inode_number);
+	if (!error)
+		error = sfs_read_block(fs, a.physical, block);
+	if (error)
+		return error;
+	memset(block + a.offset, 0, a.length);
+	put_le16(block + a.offset + 4, a.length);
+	error = sfs_write_block(fs, a.physical, block);
+	if (error)
+		return error;
+	if (replace) {
+		// Read the staged version when both records share a block.
+		error = sfs_read_block(fs, b.physical, block);
+		if (!error) {
+			write_dir_record(block + b.offset, a.number, b.length, name, length, a.type);
+			error = sfs_write_block(fs, b.physical, block);
+		}
+		if (!error)
+			error = drop_link(fs, b.number, &victim);
+	} else {
+		error = append_directory_entry(fs, dst->inode_number, &new_dir,
+		    name, length, a.number, a.type);
+	}
+	if (error)
+		return error;
+	uint64_t now = sfs_now(fs);
+	if (now) {
+		moved.ctime = now;
+		error = sfs_write_inode(fs, a.number, &moved);
+		if (!error && src != dst) {
+			old_dir.mtime = old_dir.ctime = now;
+			error = sfs_write_inode(fs, src->inode_number, &old_dir);
+		}
+		if (error)
+			return error;
+	}
+	if (replace) {
+		struct sfs_node *held = fs->inode_vnodes[b.number];
+		if (directory) {
+			if (!vnode_get(to))
+				return -EOVERFLOW;
+			held->unlinked_parent = to;
+		}
+		sfs_sync_vnode(held, &victim);
+		if (victim.flags)
+			fs->inode_unlinked[b.number] = SFS_RECLAIM;
+	}
+	if (fs->inode_vnodes[a.number])
+		sfs_sync_vnode(fs->inode_vnodes[a.number], &moved);
+	if (src != dst) {
+		sfs_sync_vnode(src, &old_dir);
+		src->dir_generation++;
+	}
+	dst->dir_generation++;
+	return 0;
+}
+
 static int
 initialize_directory(struct silliconfs *filesystem, uint32_t number,
 	uint32_t parent_number, uint32_t mode, uint32_t uid, uint32_t gid,
