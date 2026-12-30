@@ -260,7 +260,8 @@ done:
 }
 
 int
-sfs_validate_filesystem(struct silliconfs *filesystem)
+sfs_validate_filesystem(struct silliconfs *filesystem,
+	struct sfs_validation_result *result)
 {
 	uint32_t inode_count = filesystem->super.inode_count;
 	uint8_t *references;
@@ -272,6 +273,11 @@ sfs_validate_filesystem(struct silliconfs *filesystem)
 	bool allocated;
 	int error;
 
+	struct sfs_validation_result local;
+	bool export_map = result != NULL;
+	if (!result)
+		result = &local;
+	*result = (struct sfs_validation_result){ .phase = "allocation" };
 	references = kheap_alloc((size_t)inode_count + 1);
 	parents = kheap_alloc(((size_t)inode_count + 1) * sizeof(*parents));
 	dotdot = kheap_alloc(((size_t)inode_count + 1) * sizeof(*dotdot));
@@ -288,8 +294,10 @@ sfs_validate_filesystem(struct silliconfs *filesystem)
 	memset(parents, 0, ((size_t)inode_count + 1) * sizeof(*parents));
 	memset(dotdot, 0, ((size_t)inode_count + 1) * sizeof(*dotdot));
 	memset(seen_blocks, 0, seen_blocks_size);
+	result->phase = "block bitmap page";
 	for (uint32_t block = 0; block < filesystem->super.block_bitmap_blocks;
 	    block++) {
+		result->number = block;
 		error = sfs_read_block(filesystem,
 		    filesystem->super.block_bitmap_start + block, bitmap);
 		if (error != 0)
@@ -305,8 +313,10 @@ sfs_validate_filesystem(struct silliconfs *filesystem)
 			}
 		}
 	}
+	result->phase = "inode bitmap page";
 	for (uint32_t block = 0; block < filesystem->super.inode_bitmap_blocks;
 	    block++) {
+		result->number = block;
 		error = sfs_read_block(filesystem,
 		    filesystem->super.inode_bitmap_start + block, bitmap);
 		if (error != 0)
@@ -323,6 +333,8 @@ sfs_validate_filesystem(struct silliconfs *filesystem)
 	}
 	for (uint64_t candidate = 1; candidate <= inode_count; candidate++) {
 		uint32_t number = (uint32_t)candidate;
+		result->phase = "inode";
+		result->number = number;
 		struct sfs_inode inode;
 		uint8_t raw[SILLICONFS_BLOCK_SIZE];
 		uint64_t record_offset = (uint64_t)(number - 1) * 128;
@@ -359,6 +371,7 @@ sfs_validate_filesystem(struct silliconfs *filesystem)
 	}
 	{
 		struct sfs_inode root;
+		result->number = SFS_ROOT_INODE;
 		error = sfs_read_inode(filesystem, SFS_ROOT_INODE, &root);
 		if (error != 0 || (root.mode & SFS_MODE_TYPE) != SFS_MODE_DIRECTORY) {
 			error = -EIO;
@@ -367,6 +380,8 @@ sfs_validate_filesystem(struct silliconfs *filesystem)
 	}
 	for (uint64_t candidate = 1; candidate <= inode_count; candidate++) {
 		uint32_t number = (uint32_t)candidate;
+		result->phase = "directory inode";
+		result->number = number;
 		struct sfs_inode inode;
 
 		error = sfs_bitmap_get(filesystem, true, number - 1, &allocated);
@@ -387,6 +402,8 @@ sfs_validate_filesystem(struct silliconfs *filesystem)
 	}
 	for (uint64_t candidate = 1; candidate <= inode_count; candidate++) {
 		uint32_t number = (uint32_t)candidate;
+		result->phase = "links for inode";
+		result->number = number;
 		struct sfs_inode inode;
 
 		error = sfs_bitmap_get(filesystem, true, number - 1, &allocated);
@@ -423,6 +440,8 @@ sfs_validate_filesystem(struct silliconfs *filesystem)
 	references[SFS_ROOT_INODE] = 2;
 	for (uint64_t candidate = 2; candidate <= inode_count; candidate++) {
 		uint32_t number = (uint32_t)candidate;
+		result->phase = "ancestry of inode";
+		result->number = number;
 		bool inode_allocated;
 		uint32_t cursor;
 
@@ -449,6 +468,10 @@ sfs_validate_filesystem(struct silliconfs *filesystem)
 			references[cursor] = 2;
 			cursor = parents[cursor];
 		}
+	}
+	if (export_map) {
+		result->seen_blocks = seen_blocks;
+		seen_blocks = NULL;
 	}
 	error = 0;
 done:

@@ -191,7 +191,7 @@ silliconfs_mount(const struct silliconfs_device *device, struct vnode **root)
 	}
 	if (error == 0) {
 		sfs_cache_init(filesystem);
-		error = sfs_validate_filesystem(filesystem);
+		error = sfs_validate_filesystem(filesystem, NULL);
 		if (error == 0)
 			error = sfs_recover_orphans(filesystem);
 	}

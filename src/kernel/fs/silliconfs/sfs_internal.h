@@ -162,7 +162,15 @@ int sfs_recover_orphans(struct silliconfs *fs);
 
 // sfs_validate.c
 bool sfs_name_is(const uint8_t *name, uint8_t length, const char *literal);
-int sfs_validate_filesystem(struct silliconfs *filesystem);
+// On success the optional caller owns seen_blocks. On failure phase
+// and number identify the check and bitmap page or inode in progress.
+struct sfs_validation_result {
+	const char *phase;
+	uint32_t number;
+	uint8_t *seen_blocks;
+};
+int sfs_validate_filesystem(struct silliconfs *filesystem,
+	struct sfs_validation_result *result);
 
 // sfs_dir.c
 int sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length,
