@@ -43,73 +43,21 @@ path_has_prefix(const char *path, const char *prefix, size_t length)
 	return true;
 }
 
+// A mutation resolves the parent but preserves its final directory entry.
+static int walk(struct vnode *, const char *, uint32_t, uint32_t, bool,
+	struct vnode **, char *, bool, struct vnode **, char *);
+
 static int
 canonicalize_path(const char *path, char output[VFS_PATH_MAX],
 	uint32_t uid, uint32_t gid)
 {
-	size_t input = 1;
-	size_t position = 1;
-
-	if (path == NULL || path[0] != '/')
+	if (!path || *path != '/')
 		return -EINVAL;
-	output[0] = '/';
-	for (input = 1; path[input] != '\0';) {
-		size_t begin;
-		size_t length;
-
-		while (path[input] == '/')
-			input++;
-		if (path[input] == '\0')
-			break;
-		begin = input;
-		while (path[input] != '\0' && path[input] != '/')
-			input++;
-		length = input - begin;
-		if ((length == 1 && path[begin] == '.') ||
-		    (length == 2 && path[begin] == '.' && path[begin + 1] == '.')) {
-			struct vnode *directory = NULL;
-			int error;
-
-			// validate the component before '.' or '..' erases it. the
-			// accumulated prefix contains no dot components, so this lookup
-			// cannot recurse through this check again
-			output[position] = '\0';
-			error = vfs_lookup_as(output, uid, gid, &directory);
-			if (error != 0)
-				return error;
-			if (directory->type != VNODE_DIRECTORY)
-				error = -ENOTDIR;
-			else if (!vfs_access(directory, uid, gid, VFS_ACCESS_EXEC))
-				error = -EACCES;
-			vnode_put(directory);
-			if (error != 0)
-				return error;
-			if (length == 1)
-				continue;
-		}
-		if (length == 2 && path[begin] == '.' && path[begin + 1] == '.') {
-			while (position > 1 && output[position - 1] != '/')
-				position--;
-			if (position > 1)
-				position--;
-			continue;
-		}
-		if (length > VFS_NAME_MAX || position + (position > 1) + length >=
-		    VFS_PATH_MAX)
-			return -ENAMETOOLONG;
-		if (position > 1)
-			output[position++] = '/';
-		for (size_t i = 0; i < length; i++)
-			output[position++] = path[begin + i];
+	if (!strcmp(path, "/")) {
+		memcpy(output, "/", 2);
+		return 0;
 	}
-	// keep the last slash until the operation can enforce directory type
-	if (position > 1 && path[input - 1] == '/') {
-		if (position + 1 >= VFS_PATH_MAX)
-			return -ENAMETOOLONG;
-		output[position++] = '/';
-	}
-	output[position] = '\0';
-	return 0;
+	return walk(NULL, path, uid, gid, false, NULL, output, true, NULL, NULL);
 }
 
 static bool
@@ -366,87 +314,9 @@ int
 vfs_lookup_as(const char *path, uint32_t uid, uint32_t gid,
 	struct vnode **result)
 {
-	char canonical[VFS_PATH_MAX];
-	struct vfs_mount *mount;
-	struct vnode *current;
-	const char *relative;
-	size_t position = 0;
-	int error;
-
-	if (!initialized || result == NULL)
+	if (!path || *path != '/' || !result)
 		return -EINVAL;
-	*result = NULL;
-	error = canonicalize_path(path, canonical, uid, gid);
-	if (error != 0)
-		return error;
-	mount = find_mount(canonical);
-	if (mount == NULL)
-		return -ENOENT;
-	// the mount shortcut must not bypass search rights in its ancestors
-	if (mount->path_length > 1) {
-		char parent_path[VFS_PATH_MAX];
-		char *slash;
-		struct vnode *parent = NULL;
-
-		memcpy(parent_path, mount->path, mount->path_length + 1);
-		slash = strrchr(parent_path, '/');
-		if (slash == parent_path)
-			slash[1] = '\0';
-		else
-			*slash = '\0';
-		error = vfs_lookup_as(parent_path, uid, gid, &parent);
-		if (error != 0)
-			return error;
-		if (parent->type != VNODE_DIRECTORY)
-			error = -ENOTDIR;
-		else if (!vfs_access(parent, uid, gid, VFS_ACCESS_EXEC))
-			error = -EACCES;
-		vnode_put(parent);
-		if (error != 0)
-			return error;
-	}
-	if (!vnode_get(mount->root))
-		return -EINVAL;
-	current = mount->root;
-	relative = mount->path_length == 1 ? canonical + 1 :
-	    canonical + mount->path_length;
-	if (*relative == '/')
-		relative++;
-	while (relative[position] != '\0') {
-		size_t begin = position;
-		size_t length;
-		struct vnode *next = NULL;
-
-		while (relative[position] != '\0' && relative[position] != '/')
-			position++;
-		length = position - begin;
-		while (relative[position] == '/')
-			position++;
-		if (current->type != VNODE_DIRECTORY ||
-		    current->operations->lookup == NULL) {
-			vnode_put(current);
-			return -ENOTDIR;
-		}
-		if (!vfs_access(current, uid, gid, VFS_ACCESS_EXEC)) {
-			vnode_put(current);
-			return -EACCES;
-		}
-		error = current->operations->lookup(current, relative + begin,
-		    length, &next);
-		vnode_put(current);
-		if (error != 0)
-			return error;
-		if (next == NULL)
-			return -EIO;
-		current = next;
-	}
-	if (canonical[strlen(canonical) - 1] == '/' &&
-	    current->type != VNODE_DIRECTORY) {
-		vnode_put(current);
-		return -ENOTDIR;
-	}
-	*result = current;
-	return 0;
+	return vfs_walk_as(NULL, path, uid, gid, true, result);
 }
 
 int
@@ -492,40 +362,58 @@ vfs_lookup_at_as(const char *base_path, const char *path,
 	return vfs_lookup_as(canonical, uid, gid, result);
 }
 
-// resolve from the referenced object, without re resolving a cached pathname
-// or checking ancestors above the supplied directory capability
-int
-vfs_lookup_from_as(struct vnode *directory, const char *path,
-	uint32_t uid, uint32_t gid, struct vnode **result)
+// Iterative expansion keeps the kernel stack bounded even for cyclic links.
+// Relative targets restart at the containing directory, absolute ones at /.
+static int
+walk(struct vnode *directory, const char *path, uint32_t uid, uint32_t gid,
+	bool follow, struct vnode **result, char *physical, bool parent_only,
+	struct vnode **missing_parent, char *missing_name)
 {
-	struct vnode *current;
-	struct vfs_mount *root_mount;
-	size_t position = 0;
+	char pending[VFS_PATH_MAX], target[VFS_PATH_MAX];
+	struct vfs_mount *root_mount = find_mount("/");
+	size_t position = 0, used = 1;
+	unsigned int links = 0;
 	int error;
 
-	if (path == NULL || result == NULL)
+	if (result)
+		*result = NULL;
+	if (!initialized || !path || !root_mount)
 		return -EINVAL;
-	*result = NULL;
-	if (path[0] == '/')
-		return vfs_lookup_as(path, uid, gid, result);
-	if (path[0] == '\0')
+	if (!*path)
 		return -ENOENT;
-	if (strlen(path) >= VFS_PATH_MAX)
+	if (strlen(path) >= sizeof(pending))
 		return -ENAMETOOLONG;
-	if (directory == NULL || directory->type != VNODE_DIRECTORY)
+	memcpy(pending, path, strlen(path) + 1);
+	struct vnode *current = *path == '/' ? root_mount->root : directory;
+	if (!current || current->type != VNODE_DIRECTORY)
 		return -ENOTDIR;
-	root_mount = find_mount("/");
-	if (root_mount == NULL || !vnode_get(directory))
-		return -EINVAL;
-	current = directory;
-	while (path[position] != '\0') {
-		size_t begin = position, length;
+	if (!vnode_get(current))
+		return -EOVERFLOW;
+	if (physical)
+		physical[0] = '/';
+	for (;;) {
+		while (pending[position] == '/')
+			position++;
+		if (!pending[position])
+			break;
+		size_t begin = position;
+		while (pending[position] && pending[position] != '/')
+			position++;
+		size_t length = position - begin;
 		struct vnode *next = NULL;
-		while (path[position] != '\0' && path[position] != '/')
-			position++;
-		length = position - begin;
-		while (path[position] == '/')
-			position++;
+		bool dot = length == 1 && pending[begin] == '.';
+		bool up = length == 2 && pending[begin] == '.' && pending[begin + 1] == '.';
+		size_t tail = position;
+		while (pending[tail] == '/')
+			tail++;
+		bool preserve = parent_only && !pending[tail] && !dot && !up;
+		if (preserve) {
+			if (current->type != VNODE_DIRECTORY) {
+				error = -ENOTDIR;
+				goto fail;
+			}
+			goto append;
+		}
 		if (current->type != VNODE_DIRECTORY) {
 			error = -ENOTDIR;
 			goto fail;
@@ -534,15 +422,15 @@ vfs_lookup_from_as(struct vnode *directory, const char *path,
 			error = -EACCES;
 			goto fail;
 		}
-		if (length == 1 && path[begin] == '.') {
+		if (length == 1 && pending[begin] == '.') {
 			if (!vnode_get(current)) {
 				error = -EOVERFLOW;
 				goto fail;
 			}
 			next = current;
 		} else {
-			bool parent = length == 2 && path[begin] == '.' &&
-			    path[begin + 1] == '.';
+			bool parent = length == 2 && pending[begin] == '.' &&
+			    pending[begin + 1] == '.';
 			for (struct vfs_mount *mount = mounts; mount != NULL;
 			    mount = mount->next) {
 				struct vnode *target = NULL;
@@ -553,7 +441,7 @@ vfs_lookup_from_as(struct vnode *directory, const char *path,
 					target = mount->path_length == 1 ? current : mount_parent;
 				else if (!parent && mount->path_length > 1 &&
 				    current == mount_parent && strlen(name) == length &&
-				    memcmp(name, path + begin, length) == 0)
+				    memcmp(name, pending + begin, length) == 0)
 					target = mount->root;
 				if (target == NULL)
 					continue;
@@ -569,8 +457,14 @@ vfs_lookup_from_as(struct vnode *directory, const char *path,
 					error = -ENOTDIR;
 					goto fail;
 				}
-				error = current->operations->lookup(current, path + begin,
+				error = current->operations->lookup(current, pending + begin,
 				    length, &next);
+				if (error == -ENOENT && missing_parent && !pending[position] &&
+				    !dot && !up) {
+					*missing_parent = current;
+					memcpy(missing_name, pending + begin, length + 1);
+					return -ENOENT;
+				}
 				if (error != 0)
 					goto fail;
 				if (next == NULL) {
@@ -579,18 +473,95 @@ vfs_lookup_from_as(struct vnode *directory, const char *path,
 				}
 			}
 		}
+		if (next->type == VNODE_SYMLINK && (follow || pending[position])) {
+			error = ++links > 40 ? -ELOOP : !next->operations->readlink ?
+			    -EIO : next->operations->readlink(next, target);
+			vnode_put(next);
+			if (error)
+				goto fail;
+			size_t n = strlen(target), rest = strlen(pending + position);
+			if (!n || n + rest >= sizeof(pending)) {
+				error = n ? -ENAMETOOLONG : -ENOENT;
+				goto fail;
+			}
+			memmove(pending + n, pending + position, rest + 1);
+			memcpy(pending, target, n);
+			position = 0;
+			if (pending[0] == '/') {
+				if (!vnode_get(root_mount->root)) {
+					error = -EOVERFLOW;
+					goto fail;
+				}
+				vnode_put(current);
+				current = root_mount->root;
+				used = 1;
+			}
+			continue;
+		}
 		vnode_put(current);
 		current = next;
+append:
+		if (physical && up) {
+			while (used > 1 && physical[used - 1] != '/')
+				used--;
+			if (used > 1)
+				used--;
+		} else if (physical && !dot) {
+			if (used + (used > 1) + length >= VFS_PATH_MAX) {
+				error = -ENAMETOOLONG;
+				goto fail;
+			}
+			if (used > 1)
+				physical[used++] = '/';
+			memcpy(physical + used, pending + begin, length);
+			used += length;
+		}
 	}
-	if (path[position - 1] == '/' && current->type != VNODE_DIRECTORY) {
-		error = -ENOTDIR;
-		goto fail;
+	if (pending[position - 1] == '/') {
+		if (current->type != VNODE_DIRECTORY) {
+			error = -ENOTDIR;
+			goto fail;
+		}
+		if (physical && used > 1) {
+			if (used + 1 >= VFS_PATH_MAX) {
+				error = -ENAMETOOLONG;
+				goto fail;
+			}
+			physical[used++] = '/';
+		}
 	}
-	*result = current;
+	if (physical)
+		physical[used] = 0;
+	if (result)
+		*result = current;
+	else
+		vnode_put(current);
 	return 0;
 fail:
 	vnode_put(current);
 	return error;
+}
+
+int
+vfs_walk_as(struct vnode *directory, const char *path, uint32_t uid, uint32_t gid,
+	bool follow, struct vnode **result)
+{
+	if (!result)
+		return -EINVAL;
+	return walk(directory, path, uid, gid, follow, result, NULL, false, NULL, NULL);
+}
+
+int
+vfs_lookup_from_as(struct vnode *directory, const char *path,
+	uint32_t uid, uint32_t gid, struct vnode **result)
+{
+	return vfs_walk_as(directory, path, uid, gid, true, result);
+}
+
+int
+vfs_realpath_as(const char *path, uint32_t uid, uint32_t gid, char *output)
+{
+	return walk(NULL, path, uid, gid, true, NULL, output, false, NULL, NULL);
 }
 
 int
@@ -763,9 +734,9 @@ vfs_rename_file_as(const char *old_path, const char *new_path,
  if(error) return error;
  for(struct vfs_mount *m=mounts;m;m=m->next)
   if(!strcmp(m->path,old_full) || !strcmp(m->path,new_full)) return -EBUSY;
- error=vfs_lookup_as(old_full,uid,gid,&source);
+ error=vfs_walk_as(NULL,old_full,uid,gid,false,&source);
  if(error) return error;
- if(source->type!=VNODE_REGULAR) { error=-EOPNOTSUPP; goto out; }
+ if(source->type!=VNODE_REGULAR && source->type!=VNODE_SYMLINK) { error=-EOPNOTSUPP; goto out; }
  if(new_full[strlen(new_full)-1]=='/') { error=-ENOTDIR; goto out; }
  if(find_mount(old_full)!=find_mount(new_full)) { error=-EXDEV; goto out; }
  char *old_name=strrchr(old_full,'/')+1;
@@ -782,10 +753,10 @@ vfs_rename_file_as(const char *old_path, const char *new_path,
  if(!vfs_access(parent,uid,gid,VFS_ACCESS_WRITE|VFS_ACCESS_EXEC)) {
   error=-EACCES; goto out;
  }
- error=vfs_lookup_as(new_full,uid,gid,&target);
+ error=vfs_walk_as(NULL,new_full,uid,gid,false,&target);
  if(error!=-ENOENT && error) goto out;
  error=0;
- if(target && target->type!=VNODE_REGULAR) { error=-EISDIR; goto out; }
+ if(target && target->type!=VNODE_REGULAR && target->type!=VNODE_SYMLINK) { error=-EISDIR; goto out; }
  if((parent->mode&01000U) && uid && uid!=parent->uid &&
      (uid!=source->uid || (target && uid!=target->uid))) {
   error=-EPERM; goto out;
