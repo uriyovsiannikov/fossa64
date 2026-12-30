@@ -75,6 +75,36 @@ A high-priority BSP worker then waits for a low-priority AP owner and
 the AP verifies both boost and restoration. The check also verifies
 writeback on disposable NVMe and AHCI disks.
 
+### User priorities
+
+Use `nice -n 5 command` to add five to the inherited nice value. The
+default increment is ten. `renice 8 -p 123` sets PID 123 to eight,
+and `renice -n 2 -p 123` adds two. The NI column in `ps` shows the
+base nice value. A dash means the lookup failed after the snapshot.
+
+Nice ranges from -20 (highest priority) through 19. Threads of one PID
+share it. Fork copies it and exec retains it. Root can raise priority.
+Other callers can only increase the nice value or leave it unchanged
+for processes whose real or effective UID matches their effective UID.
+Only PRIO_PROCESS is implemented. PID zero denotes the caller.
+Native GETPRIORITY returns 20 minus nice. Musl converts this to the
+signed value, so clear errno before interpreting a result of -1.
+
+Each user context tracks its last dispatch tick and recent user CPU
+ticks. Each elapsed second halves the recent count on the next timer
+charge. It saturates at 100. A reschedule IPI does not charge a tick.
+The scheduler picks the smallest of the following scores on a local
+queue, rotating ties in queue order.
+
+    4 * last_run + 2 * (nice + 20) + recent / 4
+
+This gives a waiting or newly awakened context an advantage over a
+recently dispatched CPU user. Scores determine order under contention,
+without reserving a fixed CPU percentage. AP slots cache the score at
+publication, so a renice can take until the next publication to appear
+in an AP queue. Run `MUSL_CHECK_CPUS=1 make musl-check` with OVMF_CODE
+set to test two competing processes on the same virtual CPU.
+
 ## Mutexes and condition variables
 
 `mtx_lock` hands ownership to the highest effective priority waiter,
