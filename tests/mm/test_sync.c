@@ -343,6 +343,33 @@ witness_lifetime(void *arg)
 }
 
 static void
+snapshot_waiter(void *arg)
+{
+	struct mtx *m = arg;
+	assert(mtx_lock(m) && mtx_unlock(m));
+}
+
+static void
+snapshot_contention(void)
+{
+	static struct os_witness_lock rows[WITNESS_CAPACITY * 2];
+	struct os_witness_info info;
+	struct mtx m = MTX_NAMED("snapshot.mutex");
+	assert(mtx_trylock(&m));
+	assert(thread_create_on_cpu(0, snapshot_waiter, &m));
+	drain();
+	witness_snapshot(&info, rows);
+	assert(m.witness.id && m.witness.id <= info.sleep.count);
+	struct os_witness_lock *r = &rows[m.witness.id - 1];
+	assert(r->kind == OS_WITNESS_MTX && r->holders == 1 && r->waiting == 1);
+	assert(r->acquisitions == 1 && !r->violations);
+	assert(mtx_unlock(&m));
+	drain();
+	witness_snapshot(&info, rows);
+	assert(!r->holders && !r->waiting && r->acquisitions == 2);
+}
+
+static void
 spin_checks(void)
 {
 	static struct os_witness_lock rows[WITNESS_CAPACITY * 2];
@@ -375,6 +402,7 @@ witness_checks(void)
 	assert(!witness_reversals());
 	witness_enable();
 	spin_checks();
+	snapshot_contention();
 	assert(thread_create_on_cpu(0, learn_ab, NULL));
 	assert(thread_create_on_cpu(0, learn_bc, NULL));
 	drain();
