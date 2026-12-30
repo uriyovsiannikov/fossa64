@@ -537,6 +537,66 @@ test_writeback(void)
 	printf("writeback group: %u crash prefixes passed\n", snapshot_count);
 }
 
+static void
+test_writeback_limits(void)
+{
+	static unsigned char large[5 * BS];
+	device.writeback = true;
+	memcpy(disk, clean, sizeof(disk));
+	struct vnode *root = mount_image(), *a = create(root, "a");
+	const struct vnode_operations *ops = root->operations;
+	size_t done;
+	flushes_left = 4;
+	for (unsigned i = 0; i < 15; i++)
+		write_byte(a, 0, 'a' + i);
+	assert(flushes_left == 4);
+	write_byte(a, 0, 'P');
+	assert(!flushes_left);
+	flushes_left = -1;
+	write_byte(a, 0, 'Q');
+	memset(large, 'R', sizeof(large));
+	assert(!ops->write(a, 0, large, sizeof(large), &done) && done == sizeof(large));
+	check_byte(a, 0, 'R');
+	write_byte(a, 1, 'S');
+	vnode_put(a);
+	vnode_put(root);
+	root = mount_image();
+	assert(!ops->lookup(root, "a", 1, &a));
+	check_byte(a, 0, 'R');
+	check_byte(a, 1, 'S');
+
+	for (unsigned i = 5; i < BLOCKS; i++) {
+		int error = ops->write(a, i * BS, "T", 1, &done);
+		if (error == -ENOSPC) {
+			assert(!done && a->size == (i - 1) * BS + 1);
+			break;
+		}
+		assert(!error && done == 1);
+	}
+	uint64_t last = a->size - 1;
+	assert(last < (BLOCKS - 1) * BS);
+	assert(!ops->sync(a));
+	vnode_put(a);
+	vnode_put(root);
+	root = mount_image();
+	assert(!ops->lookup(root, "a", 1, &a));
+	check_byte(a, last, 'T');
+	write_byte(a, 0, 'U');
+	fail_flush = true;
+	assert(ops->sync(a) == -EIO);
+	fail_flush = false;
+	assert(ops->write(a, 0, "V", 1, &done) == -EIO && !done);
+	vnode_put(a);
+	assert(!ops->can_unmount(root));
+	vnode_put(root);
+	root = mount_image();
+	assert(!ops->lookup(root, "a", 1, &a));
+	check_byte(a, 0, 'R');
+	vnode_put(a);
+	vnode_put(root);
+	device.writeback = false;
+}
+
 // Save every write and barrier, then mount each possible crash prefix.
 static void
 test_journal(void)
@@ -1143,6 +1203,7 @@ main(int argc, char **argv)
 		assert(silliconfs_mount(&device, &invalid) == -EIO && !invalid);
 		test_journal();
 		test_writeback();
+		test_writeback_limits();
 		test_move_crash();
 		test_extent_tree();
 		test_ranges();
@@ -1155,6 +1216,7 @@ main(int argc, char **argv)
 		assert(fread(clean, BS, BLOCKS, stdin) == BLOCKS);
 		test_journal();
 		test_writeback();
+		test_writeback_limits();
 		test_journal_errors();
 		test_extent();
 		test_extent_tree();
