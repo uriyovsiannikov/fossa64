@@ -232,6 +232,8 @@ long __os_syscall(long n,long a,long b,long c,long d,long e,long f)
  switch(n) {
  case SYS_exit: s=SYSCALL_EXIT; break;
  case SYS_exit_group: s=SYSCALL_EXIT_GROUP; break;
+ case SYS_getpriority: s=SYSCALL_GETPRIORITY; break;
+ case SYS_setpriority: s=SYSCALL_SETPRIORITY; break;
  case SYS_getpid: s=SYSCALL_GETPID; break;
  case SYS_gettid: s=SYSCALL_GETTID; break;
  case SYS_fork: s=SYSCALL_FORK; break;
