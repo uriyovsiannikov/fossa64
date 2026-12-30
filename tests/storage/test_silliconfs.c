@@ -591,6 +591,79 @@ test_journal_errors(void)
 	}
 }
 
+static uint64_t clock_ns;
+static uint64_t fake_clock(void) { return clock_ns; }
+
+static void
+test_links(void)
+{
+	memcpy(disk, clean, sizeof(disk));
+	device.now_ns = fake_clock;
+	clock_ns = 1000000000;
+	struct vnode *root = mount_image(), *dir, *file, *alias;
+	struct fd_object *fd;
+	struct fd_metadata meta;
+	char target[VFS_PATH_MAX];
+	assert(vfs_init() && !vfs_mount("/", root));
+	assert(!vfs_create_path("/d", VNODE_DIRECTORY, 0755, &dir));
+	assert(!vfs_create_path("/d/a", VNODE_REGULAR, 0644, &file));
+	assert(file->birthtime == clock_ns && file->nlink == 1);
+	clock_ns++;
+	write_byte(file, 0, 'Q');
+	assert(file->mtime == clock_ns && file->ctime == clock_ns);
+	clock_ns++;
+	check_byte(file, 0, 'Q');
+	assert(file->atime == clock_ns);
+	clock_ns++;
+	check_byte(file, 0, 'Q');
+	assert(file->atime == clock_ns - 1);
+	assert(vfs_link_as(root, "bad", dir, NULL, 0, 0) == -EPERM);
+	assert(vfs_link_as(root, "bad", file, NULL, 10, 10) == -EPERM);
+	assert(!vfs_link_as(root, "alias", file, NULL, 0, 0));
+	assert(file->nlink == 2 && file->ctime == clock_ns);
+	assert(!vfs_lookup("/alias", &alias) && alias == file);
+	vnode_put(alias);
+	assert(!vfs_link_as(dir, "rel", NULL, "../alias", 0, 0));
+	assert(!vfs_link_as(root, "abs", NULL, "/d/rel", 0, 0));
+	assert(!vfs_lookup("/abs", &alias) && alias == file);
+	vnode_put(alias);
+	assert(!vfs_walk_as(dir, "rel", 0, 0, false, &alias));
+	assert(alias->type == VNODE_SYMLINK && alias->size == 8);
+	assert(!alias->operations->readlink(alias, target) && !strcmp(target, "../alias"));
+	vnode_put(alias);
+	assert(vfs_open("/abs", OS_O_NOFOLLOW, 0, &fd) == -ELOOP);
+	assert(vfs_open("/abs", OS_O_CREAT | OS_O_EXCL, 0644, &fd) == -EEXIST);
+	assert(!vfs_link_as(root, "loop", NULL, "loop", 0, 0));
+	assert(vfs_lookup("/loop", &alias) == -ELOOP);
+	assert(!vfs_link_as(root, "dangling", NULL, "d/new", 0, 0));
+	assert(!vfs_open("/dangling", OS_O_CREAT, 0644, &fd));
+	fd_object_put(fd);
+	assert(!vfs_lookup("/d/new", &alias));
+	vnode_put(alias);
+	vnode_put(file);
+	vnode_put(dir);
+	vnode_put(root);
+
+	root = mount_image();
+	assert(!vfs_replace_root(root));
+	assert(!vfs_open("/abs", OS_O_RDONLY, 0, &fd));
+	assert(!fd_object_stat(fd, &meta) && meta.nlink == 2);
+	assert(meta.birthtime == 1000000000 && meta.mtime == 1000000001);
+	assert(!vfs_remove_path_as("/d/a", false, 0, 0));
+	assert(!fd_object_stat(fd, &meta) && meta.nlink == 1);
+	assert(!vfs_lookup("/abs", &file));
+	check_byte(file, 0, 'Q');
+	assert(!vfs_remove_path_as("/alias", false, 0, 0));
+	assert(!fd_object_stat(fd, &meta) && meta.nlink == 0);
+	check_byte(file, 0, 'Q');
+	vnode_put(file);
+	fd_object_put(fd);
+	assert(vfs_lookup("/abs", &alias) == -ENOENT);
+	assert(!vfs_remove_path_as("/abs", false, 0, 0));
+	vnode_put(root);
+	vnode_put(mount_image());
+}
+
 int
 main(int argc, char **argv)
 {
@@ -598,6 +671,7 @@ main(int argc, char **argv)
 		assert(fread(clean, BS, BLOCKS, stdin) == BLOCKS);
 		test_journal();
 		test_journal_errors();
+		test_links();
 		return 0;
 	}
 	assert(fread(clean, BS, LEGACY_BLOCKS, stdin) == LEGACY_BLOCKS);
