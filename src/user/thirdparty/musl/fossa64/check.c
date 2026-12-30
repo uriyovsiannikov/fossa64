@@ -1600,6 +1600,31 @@ static int read_vmstat(struct os_vmstat *s)
  return 0;
 }
 
+static int iostat_check(void)
+{
+ struct os_diskstats disk;
+ size_t n=sizeof disk;
+ CHECK(!sysctlbyname("hw.diskstats",&disk,&n,NULL,0));
+ CHECK(n==sizeof disk && disk.version==OS_DISKSTATS_VERSION);
+ CHECK(!strcmp(disk.name,"ram0") && disk.sector_size==4096);
+ CHECK(disk.reads && disk.read_bytes>=disk.reads*disk.sector_size);
+ CHECK(!disk.active && disk.busy_ns<=disk.uptime_ns);
+ for(int i=0;i<3;i++) {
+  pid_t child=fork(); CHECK(child>=0);
+  if(!child) {
+   if(i==0) execl("/bin/iostat","iostat",(char *)0);
+   if(i==1) execl("/bin/iostat","iostat","-x","ram0","1","2",(char *)0);
+   if(i==2) execl("/bin/iostat","iostat","missing",(char *)0);
+   _exit(119);
+  }
+  int status;
+  CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) &&
+      WEXITSTATUS(status)==(i==2 ? 1 : 0));
+ }
+ puts("IOSTAT_OK");
+ return 0;
+}
+
 static int vmstat_check(void)
 {
  struct os_vmstat start,end;
@@ -3245,6 +3270,7 @@ int main(int argc, char **argv)
  if(rights_result) return rights_result;
  int socket_capacity_result=unix_socket_capacity_check();
  if(socket_capacity_result) return socket_capacity_result;
+ CHECK(iostat_check()==0);
  CHECK(vmstat_check()==0);
  CHECK(top_check()==0);
  int priority_result=priority_check();
