@@ -81,9 +81,7 @@ commit_shrink(struct sfs_node *node, const struct sfs_inode *inode,
 	sfs_sync_vnode(node, inode);
 	// A failed barrier may leak detached blocks, but must never make
 	// a block reusable while a persistent pointer can still reach it.
-	if (fs->device.flush)
-		error = fs->device.flush(fs->device.context);
-	return error > 0 ? -EIO : error;
+	return sfs_barrier(fs);
 }
 
 static int

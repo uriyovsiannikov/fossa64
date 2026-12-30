@@ -126,6 +126,7 @@ put_le64(uint8_t *bytes, uint64_t value)
 }
 
 // sfs_disk.c
+int sfs_barrier(struct silliconfs *fs);
 int sfs_read_block(struct silliconfs *filesystem, uint32_t block, void *buffer);
 int sfs_write_block(struct silliconfs *filesystem, uint32_t block,
 	const void *buffer);

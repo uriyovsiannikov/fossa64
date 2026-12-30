@@ -216,3 +216,11 @@ sfs_write_inode(struct silliconfs *filesystem, uint32_t number,
 	put_le32(record + 76, inode->double_indirect);
 	return sfs_write_block(filesystem, block_number, block);
 }
+
+// Host-backed devices without a flush callback provide synchronous writes.
+int
+sfs_barrier(struct silliconfs *fs)
+{
+	int error = fs->device.flush ? fs->device.flush(fs->device.context) : 0;
+	return error > 0 ? -EIO : error;
+}
