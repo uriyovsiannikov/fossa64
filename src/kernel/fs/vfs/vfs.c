@@ -1192,6 +1192,17 @@ static const struct fd_operations vfs_file_operations = {.sync = file_sync,
     .close = file_close};
 
 int
+vfs_maintenance(struct fd_object *object, uint64_t request)
+{
+	if (!object || object->operations != &vfs_file_operations)
+		return -ENOTTY;
+	struct vfs_file_context *file = object->context;
+	if (file->node->type != VNODE_REGULAR && file->node->type != VNODE_DIRECTORY)
+		return -ENOTTY;
+	return file_ioctl(file, request, NULL);
+}
+
+int
 vfs_fallocate(struct fd_object *object, uint64_t mode, uint64_t offset, uint64_t length)
 {
 	if (!object)

@@ -15,6 +15,7 @@
 #include "kernel/block.h"
 #include "kernel/framebuffer_device.h"
 #include "kernel/process.h"
+#include "kernel/vfs.h"
 #include "kernel/pty.h"
 #include "kernel/tcp_socket.h"
 #include "kernel/tty.h"
@@ -294,8 +295,8 @@ syscall_device_bsp(struct interrupt_frame *frame)
 				if (frame->rsi == OS_SFS_TRIM &&
 				    (!process_current_credentials(&cred) || cred.effective_uid))
 					error = -EPERM;
-				else if (object->operations->ioctl)
-					error = object->operations->ioctl(object->context, frame->rsi, NULL);
+				else
+					error = vfs_maintenance(object, frame->rsi);
 				if (error)
 					syscall_error(frame, errno_from_kernel(error));
 				else
