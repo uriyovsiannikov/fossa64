@@ -352,3 +352,92 @@ sfs_tree_punch(struct silliconfs *fs, struct sfs_inode *inode, uint32_t first, u
 	inode->extent_root = 0;
 	return error;
 }
+
+// Preserve part of a split inline extent without copying its data.
+// Allocate all required metadata before any detached blocks become free.
+static int
+relocate_run(struct silliconfs *fs, struct sfs_inode *inode, uint32_t logical,
+    uint32_t block, uint32_t length)
+{
+	while (length && logical < SFS_DIRECT) {
+		inode->direct[logical++] = block++;
+		length--;
+	}
+	if (!length)
+		return 0;
+	uint8_t root[BS], leaf[BS];
+	int error;
+	if (!inode->extent_root) {
+		error = sfs_allocate_block(fs, &inode->extent_root);
+		memset(root, 0, BS);
+	} else {
+		error = sfs_read_block(fs, inode->extent_root, root);
+	}
+	if (error)
+		return error;
+	while (length) {
+		uint32_t slot = logical / SPAN, off = logical % SPAN;
+		uint32_t n = length < SPAN - off ? length : SPAN - off;
+		uint32_t number = get_le32(root + slot * 4);
+		if (!number) {
+			error = sfs_allocate_block(fs, &number);
+			if (error)
+				return error;
+			memset(leaf, 0, BS);
+			put_le32(root + slot * 4, number);
+		} else {
+			error = read_leaf(fs, number, leaf);
+			if (error)
+				return error;
+		}
+		unsigned count = get_le32(leaf), pos = 0;
+		if (count == LIMIT)
+			return -ENOSPC;
+		while (pos < count && get_le16(entry(leaf, pos)) < off)
+			pos++;
+		uint8_t *p = entry(leaf, pos);
+		memmove(p + 8, p, (count - pos) * 8);
+		put_le16(p, off);
+		put_le16(p + 2, n);
+		put_le32(p + 4, block);
+		put_le32(leaf, count + 1);
+		error = sfs_write_block(fs, number, leaf);
+		if (error)
+			return error;
+		block += n;
+		logical += n;
+		length -= n;
+	}
+	return sfs_write_block(fs, inode->extent_root, root);
+}
+
+int
+sfs_inline_punch(struct silliconfs *fs, struct sfs_inode *inode, uint32_t first, uint32_t end)
+{
+	uint32_t start = inode->extent_logical, len = inode->extent_count;
+	uint32_t block = inode->extent_start;
+	if (!len || start >= end || start + len <= first)
+		return 0;
+	uint32_t a = first > start ? first - start : 0;
+	uint32_t b = end < start + len ? end - start : len;
+	bool keep_right = a <= len - b;
+	if (a && b < len) {
+		int error = keep_right ? relocate_run(fs, inode, start, block, a) :
+		    relocate_run(fs, inode, start + b, block + b, len - b);
+		if (error)
+			return error;
+	}
+	inode->extent_count = keep_right ? len - b : a;
+	if (keep_right) {
+		inode->extent_logical += b;
+		inode->extent_start += b;
+	}
+	if (!inode->extent_count)
+		inode->extent_logical = inode->extent_start = 0;
+	for (uint32_t i = a; i < b; i++) {
+		int error = sfs_free_block(fs, block + i);
+		if (error)
+			return error;
+	}
+	return 0;
+}

@@ -170,6 +170,7 @@ sfs_touch(struct silliconfs *fs, struct sfs_inode *inode, bool created)
 // sfs_extent.c
 typedef int (*sfs_visit_fn)(struct silliconfs *, uint32_t, uint32_t, void *);
 int sfs_tree_write(struct silliconfs *, struct sfs_inode *, uint32_t, const uint8_t *);
+int sfs_inline_punch(struct silliconfs *, struct sfs_inode *, uint32_t, uint32_t);
 int sfs_tree_punch(struct silliconfs *, struct sfs_inode *, uint32_t, uint32_t);
 int sfs_tree_trim(struct silliconfs *, struct sfs_inode *, uint64_t);
 int sfs_tree_walk(struct silliconfs *, const struct sfs_inode *, sfs_visit_fn, void *);
