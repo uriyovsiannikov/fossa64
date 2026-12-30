@@ -171,3 +171,21 @@ sfs_log_commit(struct silliconfs *fs)
 	}
 	return sfs_log_replay(fs);
 }
+
+// A failed commit may already be durable. Stop serving the mount instead
+// of allowing another operation to overwrite a possibly committed record.
+int
+sfs_log_finish(struct silliconfs *fs, int error)
+{
+	if (!fs->journal)
+		return error;
+	if (!error) {
+		error = sfs_log_commit(fs);
+		if (error) {
+			fs->device.write_block = NULL;
+			klog("SilliconFS: journal commit failed, remount required\n");
+		}
+	}
+	sfs_log_discard(fs);
+	return error;
+}

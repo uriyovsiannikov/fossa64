@@ -132,6 +132,7 @@ sfs_make_node(struct silliconfs *filesystem, uint32_t number,
 static void
 free_filesystem(struct silliconfs *filesystem)
 {
+	(void)kheap_free(filesystem->journal);
 	(void)kheap_free(filesystem->cache);
 	(void)kheap_free(filesystem->inode_vnodes);
 	(void)kheap_free(filesystem->inode_unlinked);
@@ -175,6 +176,8 @@ silliconfs_mount(const struct silliconfs_device *device, struct vnode **root)
 	filesystem->device = *device;
 	filesystem->super.total_blocks = device->block_count;
 	error = sfs_load_superblock(filesystem);
+	if (error == 0)
+		error = sfs_log_open(filesystem);
 	if (error == 0) {
 		size_t refs_size = ((size_t)filesystem->super.inode_count + 1U) *
 		    sizeof(*filesystem->inode_vnodes);
@@ -192,6 +195,8 @@ silliconfs_mount(const struct silliconfs_device *device, struct vnode **root)
 	if (error == 0) {
 		sfs_cache_init(filesystem);
 		error = sfs_validate_filesystem(filesystem, NULL);
+		if (error == 0)
+			error = sfs_log_replay(filesystem);
 		if (error == 0)
 			error = sfs_recover_orphans(filesystem);
 	}

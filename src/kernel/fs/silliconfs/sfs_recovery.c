@@ -23,6 +23,7 @@ sfs_recover_orphans(struct silliconfs *fs)
 				error = sfs_write_inode(fs, number, &inode);
 			}
 		}
+		error = sfs_log_finish(fs, error);
 		if (error != 0)
 			return error;
 		fs->inode_unlinked[number] = 0;
