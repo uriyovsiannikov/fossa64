@@ -492,7 +492,7 @@ test_journal(void)
 {
 	assert(clean[0][8] == 3 && clean[0][68] == 65);
 	device.block_count = BLOCKS;
-	for (unsigned int op = 0; op < 7; op++) {
+	for (unsigned int op = 0; op < 9; op++) {
 		memcpy(disk, clean, sizeof(disk));
 		struct vnode *root = mount_image(), *a = NULL, *b = NULL;
 		const struct vnode_operations *ops = root->operations;
@@ -501,6 +501,12 @@ test_journal(void)
 			a = create(root, "a");
 		if (op >= 2)
 			write_byte(a, pos, 'A');
+		if (op == 8) {
+			write_byte(a, pos + BS - 1, 'X');
+			write_byte(a, pos + BS, 'Y');
+			write_byte(a, pos + 2 * BS, 'Z');
+			write_byte(a, pos + 2 * BS + 1, 'B');
+		}
 		if (op == 6)
 			write_byte(a, pos + 2 * BS, 'Z');
 		if (op == 3) {
@@ -518,6 +524,9 @@ test_journal(void)
 		case 4: assert(ops->remove(root, "a", 1, false) == 0); break;
 		case 5: write_byte(a, pos + 2 * BS, 'Z'); break;
 		case 6: assert(!ops->truncate(a, pos + 1)); break;
+		case 7: assert(!ops->fallocate(a, 0, pos + BS, 2 * BS)); break;
+		case 8: assert(!ops->fallocate(a, OS_FALLOC_FL_KEEP_SIZE |
+		    OS_FALLOC_FL_PUNCH_HOLE, pos + BS - 1, BS + 2)); break;
 		}
 		vnode_put(a);
 		vnode_put(b);
@@ -552,6 +561,25 @@ test_journal(void)
 					check_byte(b, pos, 'A');
 				changed = !a;
 				break;
+			case 7:
+				assert(a && (a->size == pos + 1 || a->size == pos + 3 * BS));
+				changed = a->size == pos + 3 * BS;
+				check_byte(a, pos, 'A');
+				if (changed)
+					check_byte(a, pos + 2 * BS, 0);
+				break;
+			case 8: {
+				uint64_t where;
+				assert(a && a->size == pos + 2 * BS + 2);
+				assert(!ops->seek_region(a, pos, false, &where));
+				changed = where == pos + BS;
+				check_byte(a, pos, 'A');
+				check_byte(a, pos + BS - 1, changed ? 0 : 'X');
+				check_byte(a, pos + BS, changed ? 0 : 'Y');
+				check_byte(a, pos + 2 * BS, changed ? 0 : 'Z');
+				check_byte(a, pos + 2 * BS + 1, 'B');
+				break;
+			}
 			case 5:
 			case 6:
 				assert(a && (a->size == pos + 1 || a->size == pos + 2 * BS + 1));
