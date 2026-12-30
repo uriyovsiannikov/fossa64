@@ -1,0 +1,516 @@
+#include "sfs_internal.h"
+
+static uint16_t align4_u16(uint32_t);
+static void write_dir_record(uint8_t *, uint32_t, uint16_t, const char *, uint8_t, uint8_t);
+
+static int
+find_directory_entry(struct silliconfs *filesystem,
+	const struct sfs_inode *directory, const char *name, size_t name_length,
+	uint32_t *number, uint8_t *type)
+{
+	uint8_t block[SILLICONFS_BLOCK_SIZE];
+	uint64_t position = 0;
+	int error;
+
+	while (position < directory->size) {
+		uint32_t logical = (uint32_t)(position / SILLICONFS_BLOCK_SIZE);
+		uint32_t physical;
+		error = sfs_read_logical_block(filesystem, directory, logical, block,
+		    &physical);
+		if (error != 0 || physical == 0)
+			return -EIO;
+		for (uint32_t offset = 0; offset < SILLICONFS_BLOCK_SIZE;) {
+			const uint8_t *record = block + offset;
+			uint16_t record_length = get_le16(record + 4);
+			uint8_t record_name_length = record[6];
+
+			if (record_length < SFS_DIR_HEADER ||
+			    record_length > SILLICONFS_BLOCK_SIZE - offset ||
+			    record_length % 4 != 0 ||
+			    (record_name_length == 0 && get_le32(record) != 0) ||
+			    (record_name_length != 0 && record_length < ((SFS_DIR_HEADER + record_name_length + 3U) &
+			    ~3U)))
+				return -EIO;
+			if (record_name_length != 0 && record_name_length == name_length &&
+			    memcmp(record + SFS_DIR_HEADER, name, name_length) == 0) {
+				*number = get_le32(record);
+				*type = record[7];
+				return 0;
+			}
+			offset += record_length;
+		}
+		position += SILLICONFS_BLOCK_SIZE;
+	}
+	return -ENOENT;
+}
+
+struct sfs_record_location {
+ uint32_t physical, offset, number;
+ uint16_t length;
+ uint8_t type;
+};
+static int
+sfs_record_find(struct silliconfs *fs, const struct sfs_inode *directory,
+ const char *name, size_t name_length, struct sfs_record_location *found)
+{
+ uint8_t block[SILLICONFS_BLOCK_SIZE];
+ for(uint32_t logical=0;logical<directory->size/SILLICONFS_BLOCK_SIZE;logical++) {
+  uint32_t physical;
+  int error=sfs_read_logical_block(fs,directory,logical,block,&physical);
+  if(error || !physical) return error ? error : -EIO;
+  for(uint32_t off=0;off<SILLICONFS_BLOCK_SIZE;) {
+   const uint8_t *record=block+off;
+   uint16_t length=get_le16(record+4);
+   uint8_t n=record[6];
+   if(length<SFS_DIR_HEADER || length>SILLICONFS_BLOCK_SIZE-off || length%4 ||
+      (get_le32(record)!=0 && (!n || length<align4_u16(SFS_DIR_HEADER+n))))
+    return -EIO;
+   if(get_le32(record) && n==name_length && !memcmp(record+SFS_DIR_HEADER,name,n)) {
+    *found=(struct sfs_record_location){physical,off,get_le32(record),length,record[7]};
+    return 0;
+   }
+   off+=length;
+  }
+ }
+ return -ENOENT;
+}
+static void
+sfs_restore_rename(struct silliconfs *fs, uint32_t first, const uint8_t *first_data,
+ uint32_t second, const uint8_t *second_data)
+{
+ int a=sfs_write_block(fs,first,first_data);
+ int b=second==first ? 0 : sfs_write_block(fs,second,second_data);
+ if(a || b) {
+  klog("panic: cannot restore failed rename directory records\n");
+  kernel_halt();
+ }
+}
+int
+sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length,
+ const char *new_name, size_t new_length)
+{
+ struct sfs_node *node=sfs_node_from_vnode(directory);
+ struct silliconfs *fs=node->filesystem;
+ struct sfs_inode inode;
+ struct sfs_record_location source, target;
+ uint8_t old_source[SILLICONFS_BLOCK_SIZE], old_target[SILLICONFS_BLOCK_SIZE];
+ uint8_t new_source[SILLICONFS_BLOCK_SIZE], new_target[SILLICONFS_BLOCK_SIZE];
+ int error;
+ if(!old_length || !new_length || new_length>VFS_NAME_MAX) return -EINVAL;
+ if(fs->inode_unlinked[node->inode_number]) return -ENOENT;
+ error=sfs_read_inode(fs,node->inode_number,&inode);
+ if(error) return error;
+ error=sfs_record_find(fs,&inode,old_name,old_length,&source);
+ if(error) return error;
+ if(source.type!=VNODE_REGULAR) return -EOPNOTSUPP;
+ error=sfs_record_find(fs,&inode,new_name,new_length,&target);
+ if(error!=-ENOENT && error) return error;
+ bool replacing=error==0;
+ if(replacing && target.number==source.number) return 0;
+ if(replacing && target.type!=VNODE_REGULAR) return -EISDIR;
+ if(!replacing && align4_u16(SFS_DIR_HEADER+new_length)>source.length)
+  return -EOPNOTSUPP;
+ error=sfs_read_block(fs,source.physical,old_source);
+ if(error) return error;
+ memcpy(new_source,old_source,sizeof(new_source));
+ if(!replacing) {
+  write_dir_record(new_source+source.offset,source.number,source.length,new_name,
+      (uint8_t)new_length,source.type);
+  error=sfs_write_block(fs,source.physical,new_source);
+  if(error) sfs_restore_rename(fs,source.physical,old_source,source.physical,old_source);
+  return error;
+ }
+ if(target.physical==source.physical) {
+  put_le32(new_source+target.offset,source.number);
+  memset(new_source+source.offset,0,source.length);
+  put_le16(new_source+source.offset+4,source.length);
+  error=sfs_write_block(fs,source.physical,new_source);
+  if(error) sfs_restore_rename(fs,source.physical,old_source,source.physical,old_source);
+ } else {
+  error=sfs_read_block(fs,target.physical,old_target);
+  if(error) return error;
+  memcpy(new_target,old_target,sizeof(new_target));
+  put_le32(new_target+target.offset,source.number);
+  memset(new_source+source.offset,0,source.length);
+  put_le16(new_source+source.offset+4,source.length);
+  error=sfs_write_block(fs,target.physical,new_target);
+  if(!error) error=sfs_write_block(fs,source.physical,new_source);
+  if(error) sfs_restore_rename(fs,source.physical,old_source,target.physical,old_target);
+ }
+ if(error) return error;
+ // the VFS holds the overwritten vnode through commit. existing opens retain
+ // its inode/storage until the last reference is closed
+ fs->inode_unlinked[target.number]=1;
+ if(fs->inode_vnodes[target.number]==NULL) {
+  fs->inode_unlinked[target.number]=0;
+  return sfs_release_inode_storage(fs,target.number);
+ }
+ return 0;
+}
+
+int
+sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
+	bool remove_directory)
+{
+	struct sfs_node *parent_node = sfs_node_from_vnode(directory_node);
+	struct silliconfs *fs = parent_node->filesystem;
+	struct sfs_inode parent, child;
+	uint8_t block[SILLICONFS_BLOCK_SIZE];
+	uint64_t position = 0;
+	uint32_t child_number = 0;
+	uint8_t child_type = 0;
+	uint32_t entry_physical = 0, entry_offset = 0;
+	int error;
+	if (directory_node->type != VNODE_DIRECTORY) return -ENOTDIR;
+	if (name == NULL || name_length == 0 || name_length > VFS_NAME_MAX ||
+	    sfs_name_is((const uint8_t *)name, (uint8_t)name_length, ".") ||
+	    sfs_name_is((const uint8_t *)name, (uint8_t)name_length, ".."))
+		return -EINVAL;
+	error = sfs_read_inode(fs, parent_node->inode_number, &parent);
+	if (error != 0) return error;
+	while (position < parent.size) {
+		uint32_t physical;
+		error = sfs_read_logical_block(fs, &parent,
+		    (uint32_t)(position / SILLICONFS_BLOCK_SIZE), block, &physical);
+		if (error != 0 || physical == 0) return -EIO;
+		for (uint32_t offset = 0; offset < SILLICONFS_BLOCK_SIZE;) {
+			uint8_t *record = block + offset;
+			uint16_t length = get_le16(record + 4);
+			uint8_t n = record[6];
+			if (length < SFS_DIR_HEADER ||
+			    length > SILLICONFS_BLOCK_SIZE - offset ||
+			    length % 4 != 0 ||
+			    (n == 0 && get_le32(record) != 0) ||
+			    (n != 0 && length <
+			    ((SFS_DIR_HEADER + n + 3U) & ~3U)))
+				return -EIO;
+			if (n == name_length && get_le32(record) != 0 &&
+			    memcmp(record + SFS_DIR_HEADER, name, name_length) == 0) {
+				child_number = get_le32(record);
+				child_type = record[7];
+				entry_physical = physical;
+				entry_offset = offset;
+				break;
+			}
+			offset += length;
+		}
+		if (child_number != 0) break;
+		position += SILLICONFS_BLOCK_SIZE;
+	}
+	if (child_number == 0) return -ENOENT;
+	if ((child_type == VNODE_DIRECTORY) != remove_directory)
+		return remove_directory ? -ENOTDIR : -EISDIR;
+	error = sfs_read_inode(fs, child_number, &child);
+	if (error != 0) return error;
+	if (remove_directory) {
+		uint64_t pos = 0;
+		unsigned int entries = 0;
+		uint8_t scan[SILLICONFS_BLOCK_SIZE];
+		while (pos < child.size) {
+			uint32_t physical;
+			error = sfs_read_logical_block(fs, &child,
+			    (uint32_t)(pos / SILLICONFS_BLOCK_SIZE), scan, &physical);
+			if (error != 0 || physical == 0) return -EIO;
+			for (uint32_t off = 0; off < SILLICONFS_BLOCK_SIZE;) {
+				uint16_t len = get_le16(scan + off + 4);
+				if (len < SFS_DIR_HEADER || len > SILLICONFS_BLOCK_SIZE-off)
+					return -EIO;
+				if (get_le32(scan + off) != 0) entries++;
+				off += len;
+			}
+			pos += SILLICONFS_BLOCK_SIZE;
+		}
+		if (entries > 2) return -ENOTEMPTY;
+	}
+	// a zero inode marks a reusable directory record while preserving layout
+	error = sfs_read_block(fs, entry_physical, block);
+	if (error != 0) return error;
+	// retain the actual parent, so '..' cannot resolve a recycled inode
+	struct sfs_node *held_child = remove_directory ?
+	    fs->inode_vnodes[child_number] : NULL;
+	if (held_child != NULL && !vnode_get(directory_node))
+		return -EOVERFLOW;
+	{
+		uint8_t *record = block + entry_offset;
+		uint16_t length = get_le16(record + 4);
+		memset(record, 0, length);
+		put_le16(record + 4, length);
+		error = sfs_write_block(fs, entry_physical, block);
+	}
+	if (error != 0) {
+		if (held_child != NULL)
+			vnode_put(directory_node);
+		return error;
+	}
+	if (held_child != NULL)
+		held_child->unlinked_parent = directory_node;
+	fs->inode_unlinked[child_number] = 1;
+	if (fs->inode_vnodes[child_number] == NULL) {
+		fs->inode_unlinked[child_number] = 0;
+		return sfs_release_inode_storage(fs, child_number);
+	}
+	return 0;
+}
+
+int
+sfs_lookup(struct vnode *directory_node, const char *name, size_t name_length,
+	struct vnode **result)
+{
+	struct sfs_node *node = sfs_node_from_vnode(directory_node);
+	struct sfs_inode directory;
+	uint32_t number;
+	uint8_t type;
+	int error;
+
+	if (directory_node->type != VNODE_DIRECTORY)
+		return -ENOTDIR;
+	if (name == NULL || name_length == 0 || name_length > VFS_NAME_MAX ||
+	    result == NULL)
+		return -EINVAL;
+	if (node->unlinked_parent != NULL && name_length == 2 &&
+	    name[0] == '.' && name[1] == '.') {
+		if (!vnode_get(node->unlinked_parent))
+			return -EOVERFLOW;
+		*result = node->unlinked_parent;
+		return 0;
+	}
+	error = sfs_read_inode(node->filesystem, node->inode_number, &directory);
+	if (error != 0)
+		return error;
+	error = find_directory_entry(node->filesystem, &directory, name,
+	    name_length, &number, &type);
+	if (error != 0)
+		return error;
+	return sfs_make_node(node->filesystem, number, result);
+}
+
+static uint16_t
+align4_u16(uint32_t length)
+{
+	return (uint16_t)((length + 3U) & ~3U);
+}
+
+static void
+write_dir_record(uint8_t *record, uint32_t number, uint16_t length,
+	const char *name, uint8_t name_length, uint8_t type)
+{
+	put_le32(record, number);
+	put_le16(record + 4, length);
+	record[6] = name_length;
+	record[7] = type;
+	memcpy(record + SFS_DIR_HEADER, name, name_length);
+	memset(record + SFS_DIR_HEADER + name_length, 0,
+	    length - SFS_DIR_HEADER - name_length);
+}
+
+static int
+append_directory_entry(struct silliconfs *filesystem, uint32_t parent_number,
+	struct sfs_inode *parent, const char *name, size_t name_length,
+	uint32_t child_number, uint8_t type)
+{
+	uint8_t block[SILLICONFS_BLOCK_SIZE];
+	uint16_t needed = align4_u16(SFS_DIR_HEADER + (uint32_t)name_length);
+	int error;
+
+	for (uint32_t logical = 0; logical < parent->size / SILLICONFS_BLOCK_SIZE;
+	    logical++) {
+		uint32_t physical;
+		error = sfs_read_logical_block(filesystem, parent, logical, block, &physical);
+		if (error != 0 || physical == 0)
+			return -EIO;
+		for (uint32_t offset = 0; offset < SILLICONFS_BLOCK_SIZE;) {
+			uint8_t *record = block + offset;
+			uint16_t old_length = get_le16(record + 4);
+			uint16_t minimal = align4_u16(SFS_DIR_HEADER + record[6]);
+
+			if (old_length < minimal || old_length > SILLICONFS_BLOCK_SIZE - offset)
+				return -EIO;
+			if (old_length - minimal >= needed) {
+				uint16_t new_length = old_length - minimal;
+
+				put_le16(record + 4, minimal);
+				write_dir_record(record + minimal, child_number, new_length,
+				    name, (uint8_t)name_length, type);
+				return sfs_write_block(filesystem, physical, block);
+			}
+			offset += old_length;
+		}
+	}
+	{
+		uint32_t physical;
+		uint32_t logical = (uint32_t)(parent->size / SILLICONFS_BLOCK_SIZE);
+
+		error = sfs_map_block(filesystem, parent_number, parent, logical, true,
+		    &physical);
+		if (error != 0)
+			return error;
+		memset(block, 0, sizeof(block));
+		write_dir_record(block, child_number, SILLICONFS_BLOCK_SIZE, name,
+		    (uint8_t)name_length, type);
+		error = sfs_write_block(filesystem, physical, block);
+		if (error != 0)
+			return error;
+		parent->size += SILLICONFS_BLOCK_SIZE;
+		return sfs_write_inode(filesystem, parent_number, parent);
+	}
+}
+
+static int
+initialize_directory(struct silliconfs *filesystem, uint32_t number,
+	uint32_t parent_number, uint32_t mode, uint32_t uid, uint32_t gid,
+	struct sfs_inode *inode)
+{
+	uint8_t block[SILLICONFS_BLOCK_SIZE];
+	uint32_t physical;
+	int error;
+
+	memset(inode, 0, sizeof(*inode));
+	error = sfs_allocate_block(filesystem, &physical);
+	if (error != 0)
+		return error;
+	inode->mode = SFS_MODE_DIRECTORY | (mode & 07777U);
+	inode->uid = uid;
+	inode->gid = gid;
+	inode->size = SILLICONFS_BLOCK_SIZE;
+	inode->direct[0] = physical;
+	error = sfs_write_inode(filesystem, number, inode);
+	if (error != 0)
+		return error;
+	memset(block, 0, sizeof(block));
+	write_dir_record(block, number, 12, ".", 1, VNODE_DIRECTORY);
+	write_dir_record(block + 12, parent_number, SILLICONFS_BLOCK_SIZE - 12,
+	    "..", 2, VNODE_DIRECTORY);
+	return sfs_write_block(filesystem, physical, block);
+}
+
+int
+sfs_create(struct vnode *directory_node, const char *name, size_t name_length,
+	enum vnode_type type, uint32_t mode, uint32_t uid, uint32_t gid,
+	struct vnode **result)
+{
+	struct sfs_node *parent_node = sfs_node_from_vnode(directory_node);
+	struct silliconfs *filesystem = parent_node->filesystem;
+	struct sfs_inode parent;
+	struct sfs_inode child;
+	struct vnode *child_node = NULL;
+	uint32_t child_number;
+	uint8_t found_type;
+	uint32_t found_number;
+	int error;
+
+	if (directory_node->type != VNODE_DIRECTORY)
+		return -ENOTDIR;
+	if (filesystem->inode_unlinked[parent_node->inode_number])
+		return -ENOENT;
+	if (name == NULL || name_length == 0 || name_length > VFS_NAME_MAX ||
+	    result == NULL || (type != VNODE_REGULAR && type != VNODE_DIRECTORY &&
+	    type != VNODE_SOCKET) ||
+	    sfs_name_is((const uint8_t *)name, (uint8_t)name_length, ".") ||
+	    sfs_name_is((const uint8_t *)name, (uint8_t)name_length, ".."))
+		return -EINVAL;
+	memset(&child, 0, sizeof(child));
+	for (size_t i = 0; i < name_length; i++) {
+		if (name[i] == '/' || name[i] == '\0')
+			return -EINVAL;
+	}
+	error = sfs_read_inode(filesystem, parent_node->inode_number, &parent);
+	if (error != 0)
+		return error;
+	error = find_directory_entry(filesystem, &parent, name, name_length,
+	    &found_number, &found_type);
+	if (error == 0)
+		return -EEXIST;
+	if (error != -ENOENT)
+		return error;
+	error = sfs_allocate_inode(filesystem, &child_number);
+	if (error != 0)
+		return error;
+	if (type == VNODE_DIRECTORY) {
+		error = initialize_directory(filesystem, child_number,
+		    parent_node->inode_number, mode, uid, gid, &child);
+	} else {
+		child = (struct sfs_inode){
+			.mode = sfs_type_mode(type) | (mode & 07777U),
+			.uid = uid,
+			.gid = gid
+		};
+		error = sfs_write_inode(filesystem, child_number, &child);
+	}
+	if (error != 0)
+		goto rollback;
+	error = sfs_make_node(filesystem, child_number, &child_node);
+	if (error != 0)
+		goto rollback;
+	error = append_directory_entry(filesystem, parent_node->inode_number,
+	    &parent, name, name_length, child_number,
+	    type);
+	if (error != 0) {
+		vnode_put(child_node);
+		goto rollback;
+	}
+	*result = child_node;
+	return 0;
+rollback:
+	for (unsigned int i = 0; i < SFS_DIRECT; i++) {
+		if (child.direct[i] != 0)
+			(void)sfs_free_block(filesystem, child.direct[i]);
+	}
+	if (child.indirect != 0)
+		(void)sfs_free_block(filesystem, child.indirect);
+	(void)sfs_free_inode(filesystem, child_number);
+	return error;
+}
+
+int
+sfs_readdir(struct vnode *vnode, uint64_t index, struct vfs_dirent *entry)
+{
+	struct sfs_node *node = sfs_node_from_vnode(vnode);
+	struct sfs_inode directory;
+	uint8_t block[SILLICONFS_BLOCK_SIZE];
+	uint64_t current = 0;
+	int error;
+
+	if (vnode->type != VNODE_DIRECTORY)
+		return -ENOTDIR;
+	if (entry == NULL)
+		return -EINVAL;
+	error = sfs_read_inode(node->filesystem, node->inode_number, &directory);
+	if (error != 0)
+		return error;
+	for (uint32_t logical = 0; logical < directory.size / SILLICONFS_BLOCK_SIZE;
+	    logical++) {
+		uint32_t physical;
+		error = sfs_read_logical_block(node->filesystem, &directory, logical, block,
+		    &physical);
+		if (error != 0 || physical == 0)
+			return -EIO;
+		for (uint32_t offset = 0; offset < SILLICONFS_BLOCK_SIZE;) {
+			const uint8_t *record = block + offset;
+			uint16_t length = get_le16(record + 4);
+			uint8_t name_length = record[6];
+
+			if (length < SFS_DIR_HEADER ||
+			    length > SILLICONFS_BLOCK_SIZE - offset ||
+			    length % 4 != 0 ||
+			    (name_length == 0 && get_le32(record) != 0) ||
+			    (name_length != 0 && length <
+			    ((SFS_DIR_HEADER + name_length + 3U) & ~3U)))
+				return -EIO;
+			if (get_le32(record) != 0 && current++ == index) {
+				struct sfs_inode target;
+				uint32_t number = get_le32(record);
+
+				error = sfs_read_inode(node->filesystem, number, &target);
+				if (error != 0)
+					return error;
+				memset(entry, 0, sizeof(*entry));
+				entry->inode = number;
+				entry->type = sfs_vnode_type(target.mode);
+				memcpy(entry->name, record + SFS_DIR_HEADER, name_length);
+				return 1;
+			}
+			offset += length;
+		}
+	}
+	return 0;
+}

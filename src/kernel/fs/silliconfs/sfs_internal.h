@@ -151,10 +151,7 @@ int sfs_release_inode_storage(struct silliconfs *filesystem, uint32_t number);
 bool sfs_name_is(const uint8_t *name, uint8_t length, const char *literal);
 int sfs_validate_filesystem(struct silliconfs *filesystem);
 
-// silliconfs.c
-int sfs_read_logical_block(struct silliconfs *filesystem,
-    const struct sfs_inode *inode, uint32_t logical, uint8_t *block,
-    uint32_t *physical);
+// sfs_dir.c
 int sfs_rename_file(struct vnode *directory, const char *old_name, size_t old_length,
  const char *new_name, size_t new_length);
 int sfs_remove(struct vnode *directory_node, const char *name, size_t name_length,
@@ -164,11 +161,21 @@ int sfs_lookup(struct vnode *directory_node, const char *name, size_t name_lengt
 int sfs_create(struct vnode *directory_node, const char *name, size_t name_length,
 	enum vnode_type type, uint32_t mode, uint32_t uid, uint32_t gid,
 	struct vnode **result);
+int sfs_readdir(struct vnode *vnode, uint64_t index, struct vfs_dirent *entry);
+
+// silliconfs.c
+int sfs_read_logical_block(struct silliconfs *filesystem,
+    const struct sfs_inode *inode, uint32_t logical, uint8_t *block,
+    uint32_t *physical);
+int sfs_map_block(struct silliconfs *filesystem, uint32_t inode_number,
+	struct sfs_inode *inode, uint32_t logical, bool create, uint32_t *physical);
+struct sfs_node *sfs_node_from_vnode(struct vnode *node);
+int sfs_make_node(struct silliconfs *filesystem, uint32_t number,
+	struct vnode **result);
 int sfs_read(struct vnode *vnode, uint64_t offset, void *buffer, size_t length,
 	size_t *read_length);
 int sfs_write(struct vnode *vnode, uint64_t offset, const void *buffer,
 	size_t length, size_t *write_length);
 int sfs_truncate(struct vnode *vnode, uint64_t size);
-int sfs_readdir(struct vnode *vnode, uint64_t index, struct vfs_dirent *entry);
 
 #endif
