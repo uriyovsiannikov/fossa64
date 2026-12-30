@@ -207,6 +207,17 @@ scheduler_has_work(void)
 	return pending;
 }
 
+// Only the owner CPU runs a thread. Other CPUs may enqueue it under
+// the run queue lock. Sleeping changes membership, not process ownership.
+static void
+thread_enqueue(struct scheduler_cpu *cpu, struct thread *thread)
+{
+	thread->previous = cpu->run_queue->previous;
+	thread->next = cpu->run_queue;
+	thread->previous->next = thread;
+	thread->next->previous = thread;
+}
+
 bool
 thread_create_on_cpu(size_t logical_id, thread_entry entry, void *argument)
 {
@@ -269,10 +280,7 @@ thread_create_on_cpu(size_t logical_id, thread_entry entry, void *argument)
 	initial_stack[6] = (uintptr_t)thread_bootstrap;
 	thread->saved_stack = initial_stack;
 	flags = spinlock_lock_irqsave(&scheduler->lock);
-	thread->previous = scheduler->run_queue->previous;
-	thread->next = scheduler->run_queue;
-	scheduler->run_queue->previous->next = thread;
-	scheduler->run_queue->previous = thread;
+	thread_enqueue(scheduler, thread);
 	process->thread_count++;
 	spinlock_unlock_irqrestore(&scheduler->lock, flags);
 	remote = current_cpu == NULL ? logical_id != 0 :
@@ -285,12 +293,18 @@ thread_create_on_cpu(size_t logical_id, thread_entry entry, void *argument)
 }
 
 static void
-thread_remove(struct scheduler_cpu *cpu, struct thread *thread)
+thread_dequeue(struct scheduler_cpu *cpu, struct thread *thread)
 {
 	thread->previous->next = thread->next;
 	thread->next->previous = thread->previous;
 	if (cpu->run_queue == thread)
 		cpu->run_queue = thread->next;
+}
+
+static void
+thread_remove(struct scheduler_cpu *cpu, struct thread *thread)
+{
+	thread_dequeue(cpu, thread);
 	if (thread->process == NULL || thread->process->thread_count <= 1) {
 		klog("panic: invalid process thread count\n");
 		kernel_halt();
