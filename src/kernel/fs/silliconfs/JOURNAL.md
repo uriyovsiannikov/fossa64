@@ -1,0 +1,67 @@
+# SilliconFS v3 metadata journal
+
+The kernel and offline checker accept versions 1, 2 and 3. Only version 3
+has a journal. Mount does not upgrade a volume. Both formatters now create
+v3 by default. The Python packer accepts `--version 2` for older kernels.
+
+## Layout
+
+All integers are little endian. Blocks are 4096 bytes. The superblock at
+block zero stores version 3 at byte 8 and the journal length (65 blocks,
+u32) at byte 68. The journal starts immediately after the inode table.
+The first data block follows the journal. Both bitmaps and the inode table
+retain their v2 layout. Journal blocks are reserved in the block bitmap.
+
+The first journal block is the commit record. An all-zero block means
+there is no pending transaction. The next 64 blocks hold full block images.
+Only the first N images belong to the pending transaction.
+
+| Byte offset | Meaning |
+| --- | --- |
+| 0 | Eight ASCII bytes `SFS3REDO` |
+| 8 | Number N of block images, u32, 1 through 64 |
+| 12 | CRC32 of the entire commit block with this field zeroed |
+| 16 | N distinct home block numbers, u32 each |
+| 272 | One u32 CRC32 per consecutive pair of images in slot order |
+
+The checksum of an odd final image covers that image alone. Unused bytes
+in the commit block must be zero. The record fits within the first
+512-byte sector. Home blocks cannot point at block zero or into the log.
+
+## Commit and recovery
+
+One operation at a time accesses the overlay on a v3 mount. Repeated
+metadata writes to one block replace its staged image. Regular file data
+and zero initialization of newly allocated blocks go directly to their
+home locations. A partial EOF block cleared by truncate is staged too.
+
+1. Write the payload slots and flush them together with ordered data.
+2. Write the commit record and flush.
+3. Copy the images to their home blocks and flush.
+4. Zero the commit block and flush before reusing the slots.
+
+A commit failure stops further file operations until remount. A device
+with no flush callback must provide synchronous ordered writes. Durability
+assumes a functioning device flush and atomic commit-sector writes.
+In-place overwrites of ordinary file contents are not atomic.
+
+Mount checks record bounds and checksums, then validates the filesystem
+through the staged overlay before applying any home writes. Replay is
+idempotent. A damaged record fails validation and is left intact.
+Orphan cleanup follows replay. Large orphan cleanup can checkpoint batches
+while the persistent REAPING flag allows interrupted work to resume.
+
+Large writes may return a short count at the journal limit. A single
+truncate touching too many distinct bitmap pages can fail with ENOSPC
+even with free disk space. The v3 lock serializes synchronous device I/O
+on each mount. This can increase latency under concurrent workloads.
+
+## Offline checks
+
+Run `make silliconfs-check` for the legacy and journal tests. Use
+`src/build/fsck_silliconfs -n image` on an offline host image, or
+`fsck_silliconfs -n /dev/ada0p2` on an unmounted volume in the OS.
+Read-only checks report pending replay without modifying the device.
+Use `-y` to apply a validated transaction, repair leaked blocks and
+finish orphan cleanup. Exit codes are 0 for clean, 1 for repaired,
+4 for pending issues and 8 for failed checks or I/O errors.
