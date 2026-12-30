@@ -65,6 +65,12 @@ finish_directory(struct vnode *vnode, int error)
 			sfs_touch(fs, &inode, false);
 			error = sfs_write_inode(fs, parent->inode_number, &inode);
 		}
+		if (error) {
+			// The namespace change may already have marked a live vnode
+			// for reclamation. Its directory entry survives log discard.
+			fs->device.write_block = NULL;
+			klog("SilliconFS: parent update failed, remount required\n");
+		}
 	}
 	error = sfs_log_finish(fs, error);
 	if (!error && changed)
