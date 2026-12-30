@@ -10,8 +10,10 @@
 #include <sys/sysctl.h>
 #include <unistd.h>
 #include "abi/process_info.h"
+#include "uptime.h"
 
 struct snapshot {
+	struct uptime_report uptime;
 	struct os_cpu_time cpu[64];
 	struct os_process_stats proc[OS_PROCESS_INFO_MAX];
 	size_t ncpu, nproc;
@@ -89,6 +91,10 @@ read_node(const char *node, void *buf, size_t size, size_t *count, size_t unit)
 static int
 sample(struct snapshot *s)
 {
+	if (read_uptime(&s->uptime)) {
+		perror("top: uptime");
+		return -1;
+	}
 	return read_node("kern.cp_times", s->cpu, sizeof s->cpu, &s->ncpu,
 	    sizeof s->cpu[0]) ||
 	    read_node("kern.proc.stats", s->proc, sizeof s->proc, &s->nproc,
@@ -129,6 +135,7 @@ display(const struct snapshot *old, const struct snapshot *now, size_t limit, si
 	static const char *states[] = {"ready", "run", "sleep", "zombie"};
 	uint64_t free_bytes = now->free_pages * pagesize;
 	uint64_t used = memory > free_bytes ? memory - free_bytes : 0;
+	print_uptime(&now->uptime);
 	printf("Fossa64  %zu processes  %zu CPUs  |  Mem: %" PRIu64
 	    "M used  %" PRIu64 "M free  %" PRIu64 "M total\n",
 	    now->nproc, now->ncpu, used >> 20, free_bytes >> 20, memory >> 20);
@@ -253,7 +260,7 @@ main(int argc, char **argv)
 		if (live) {
 			struct winsize win = {0};
 			if (!ioctl(STDOUT_FILENO, TIOCGWINSZ, &win)) {
-				size_t overhead = now->ncpu + 4;
+				size_t overhead = now->ncpu + 5;
 				if (win.ws_row && win.ws_row < visible + overhead)
 					visible = win.ws_row > overhead ? win.ws_row - overhead : 1;
 				if (win.ws_col)
