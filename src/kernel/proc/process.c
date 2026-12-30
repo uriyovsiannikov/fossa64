@@ -964,6 +964,7 @@ schedule_from(struct process *after)
 				__asm__ volatile ("sti; hlt; cli" : : : "memory");
 				// the timer ISR only wakes/schedules; deferred work runs here,
 				// after it has returned to this blocked syscall idle path
+				vfs_writeback_poll();
 				(void)network_service_request(NETWORK_SERVICE_POLL_RX);
 				(void)network_service_run(NETWORK_SERVICE_MAX_EVENTS, NULL);
 				usb_host_poll();
@@ -1818,6 +1819,8 @@ process_prepare_user_return(struct interrupt_frame *frame)
 	};
 
 	struct interrupt_frame *stack_frame = frame;
+
+	vfs_writeback_poll();
 
 	while (frame == stack_frame && frame != NULL && (frame->cs & 3U) == 3U &&
 	    current_process != NULL) {

@@ -858,6 +858,7 @@ virtio_rng_probe_done:
 			kernel_halt();
 		}
 	}
+	vfs_writeback_start();
 	framebuffer_boot_splash(info.framebuffer, 5, "starting init");
 	klog(info.live_root != NULL ? "init: starting from live image\n" :
 	    "init: starting from disk image\n");

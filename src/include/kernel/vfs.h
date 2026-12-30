@@ -107,6 +107,8 @@ uint64_t vfs_allocate_inode(void);
 int vfs_mount(const char *path, struct vnode *root);
 int vfs_sync_all(void);
 void vfs_writeback_all(void);
+void vfs_writeback_start(void);
+void vfs_writeback_poll(void);
 int vfs_unmount_check(const char *path);
 int vfs_unmount(const char *path);
 int vfs_replace_root(struct vnode *root);

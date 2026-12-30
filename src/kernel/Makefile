@@ -188,6 +188,10 @@ $(BUILD_DIR)/ps2_keyboard.o: src/kernel/drivers/input/ps2/ps2_keyboard.c \
 $(BUILD_DIR)/string.o: src/kernel/core/lib/string.c | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
+$(BUILD_DIR)/writeback.o: src/kernel/fs/vfs/writeback.c src/include/kernel/vfs.h \
+		src/include/kernel/scheduler.h src/include/kernel/timer.h | $(BUILD_DIR)
+	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
+
 $(BUILD_DIR)/vfs.o: src/kernel/fs/vfs/vfs.c src/include/kernel/vfs.h \
 		src/include/kernel/fd.h src/include/kernel/heap.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
@@ -661,7 +665,7 @@ KERNEL_OBJECTS := $(BUILD_DIR)/main.o $(BUILD_DIR)/boot.o $(BUILD_DIR)/boot_entr
 	$(BUILD_DIR)/module_loader.o $(BUILD_DIR)/pcc_native.o $(BUILD_DIR)/driver_api.o \
 	$(BUILD_DIR)/process.o \
 	$(BUILD_DIR)/signal_state.o \
-	$(BUILD_DIR)/string.o $(BUILD_DIR)/vfs.o $(BUILD_DIR)/ramfs.o \
+	$(BUILD_DIR)/string.o $(BUILD_DIR)/writeback.o $(BUILD_DIR)/vfs.o $(BUILD_DIR)/ramfs.o \
 	$(BUILD_DIR)/initramfs.o $(SFS_OBJECTS) \
 	$(BUILD_DIR)/devfs.o $(BUILD_DIR)/sysinfo.o $(BUILD_DIR)/hda_probe.o \
 	$(ACPICA_OBJECTS)
