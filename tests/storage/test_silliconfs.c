@@ -12,6 +12,7 @@
 #define BS SILLICONFS_BLOCK_SIZE
 #define BLOCKS 16
 static unsigned char disk[BLOCKS][BS], clean[BLOCKS][BS];
+static int writes_left = -1;
 static int fail_block = -1;
 
 void *kheap_alloc(size_t n) { return malloc(n); }
@@ -39,8 +40,10 @@ write_block(void *ctx, uint32_t b, const void *p)
 {
 	(void)ctx;
 	assert(b < BLOCKS);
-	if ((int)b == fail_block)
+	if (writes_left == 0 || (int)b == fail_block)
 		return -EIO;
+	if (writes_left > 0)
+		writes_left--;
 	memcpy(disk[b], p, BS);
 	return 0;
 }
@@ -187,6 +190,39 @@ test_orphan(void)
 	assert(root == NULL);
 }
 
+static void
+test_recovery_restart(void)
+{
+	static unsigned char snapshot[sizeof(disk)];
+	memcpy(disk, clean, sizeof(disk));
+	struct vnode *root = mount_image(), *file = create(root, "a");
+	write_byte(file, 0, 'A');
+	write_byte(file, 12 * BS, 'B');
+	write_byte(file, 1036 * BS, 'C');
+	assert(root->operations->remove(root, "a", 1, false) == 0);
+	memcpy(snapshot, disk, sizeof(disk));
+	vnode_put(file);
+	vnode_put(root);
+
+	// Interrupt each successive write in mount recovery and retry.
+	for (int i = 0; ; i++) {
+		assert(i < 32);
+		memcpy(disk, snapshot, sizeof(disk));
+		writes_left = i;
+		int error = silliconfs_mount(&device, &root);
+		writes_left = -1;
+		if (error == 0) {
+			assert(i >= 9);
+			vnode_put(root);
+			break;
+		}
+		assert(error == -EIO && root == NULL);
+		vnode_put(mount_image());
+		assert(memcmp(disk[1], clean[1], 3 * BS) == 0);
+		vnode_put(mount_image());
+	}
+}
+
 int
 main(void)
 {
@@ -195,6 +231,7 @@ main(void)
 	test_truncate();
 	test_enospc();
 	test_orphan();
+	test_recovery_restart();
 	puts("SilliconFS tests passed");
 	return 0;
 }
