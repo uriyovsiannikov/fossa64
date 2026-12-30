@@ -281,6 +281,54 @@ multiple(void)
 	puts("sync: priority handoff and independent mutex donations passed");
 }
 
+static struct mtx a = MTX_NAMED("test.a"), c = MTX_NAMED("test.c");
+static struct rwlock b = RW_NAMED("test.b");
+
+static void
+learn_ab(void *arg)
+{
+	(void)arg;
+	assert(mtx_lock(&a) && rw_rlock(&b));
+	assert(mtx_unlock(&a) && rw_runlock(&b));
+}
+
+static void
+learn_bc(void *arg)
+{
+	(void)arg;
+	assert(rw_wlock(&b) && mtx_lock(&c));
+	assert(mtx_unlock(&c) && rw_wunlock(&b));
+}
+
+static void
+reverse_order(void *arg)
+{
+	(void)arg;
+	assert(mtx_lock(&c));
+	assert(!mtx_lock(&a) && !mtx_owned(&a));
+	assert(!rw_rlock(&b) && !rw_rowned(&b));
+	assert(!rw_wlock(&b) && !rw_wowned(&b));
+	assert(mtx_owned(&c) && mtx_unlock(&c));
+	assert(mtx_lock(&a) && rw_rlock(&b) && mtx_lock(&c));
+	assert(mtx_unlock(&c) && rw_runlock(&b) && mtx_unlock(&a));
+}
+
+static void
+witness_checks(void)
+{
+	// No held locks or active workers when enabling diagnostics.
+	assert(!witness_reversals());
+	witness_enable();
+	assert(thread_create_on_cpu(0, learn_ab, NULL));
+	assert(thread_create_on_cpu(0, learn_bc, NULL));
+	drain();
+	assert(!witness_reversals());
+	assert(thread_create_on_cpu(0, reverse_order, NULL));
+	drain();
+	assert(witness_reversals() == 3);
+	puts("witness: direct and transitive lock order reversals rejected");
+}
+
 void
 test_sync(void)
 {
@@ -298,6 +346,7 @@ test_sync(void)
 	multiple();
 	transitive();
 	inversion();
+	witness_checks();
 }
 
 enum { EXCHANGES = 10000 };
