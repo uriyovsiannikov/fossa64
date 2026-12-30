@@ -88,8 +88,15 @@ $(BUILD_DIR)/test_heap: tests/mm/test_heap.c src/include/kernel/timer.h src/incl
 	$(HOST_CC) -std=c11 -O2 -Wall -Wextra -Werror -pthread -DKERNEL_SPINLOCK_HOST_TEST -DKERNEL_WITNESS_SPIN \
 		-Isrc/include -Isrc/limine tests/mm/test_heap.c src/kernel/mm/heap.c src/kernel/mm/heap_pool.c $(HEAP_SCHED_SRC) -o $@
 
+.PHONY: user-balance-check
+user-balance-check: $(BUILD_DIR)/test_user_balance
+	$<
+
+$(BUILD_DIR)/test_user_balance: tests/mm/test_user_balance.c src/kernel/proc/user_balance.h src/include/kernel/scheduler.h src/include/kernel/smp.h | $(BUILD_DIR)
+	$(HOST_CC) -std=c11 -O2 -Wall -Wextra -Werror -Isrc/include -Isrc/limine $< -o $@
+
 .PHONY: scheduler-check
-scheduler-check: check-ovmf musl $(BUILD_DIR)/kernel-sched.elf $(BUILD_DIR)/initramfs.cpio $(BUILD_DIR)/shell.elf $(BUILD_DIR)/populate_root $(BUILD_DIR)/fsck_silliconfs
+scheduler-check: user-balance-check check-ovmf musl $(BUILD_DIR)/kernel-sched.elf $(BUILD_DIR)/initramfs.cpio $(BUILD_DIR)/shell.elf $(BUILD_DIR)/populate_root $(BUILD_DIR)/fsck_silliconfs
 	python3 -B tests/storage/check_trim.py "$(QEMU)" "$(OVMF_CODE)" "$(BUILD_DIR)" "$@"
 
 $(BUILD_DIR)/preempt_guest.o: tests/mm/preempt_guest.c src/include/kernel/witness.h src/include/kernel/sync.h src/include/kernel/scheduler.h src/include/kernel/smp.h src/include/kernel/timer.h src/include/kernel/log.h | $(BUILD_DIR)
