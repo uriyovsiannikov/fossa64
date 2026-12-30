@@ -156,6 +156,19 @@ journal_remove(struct vnode *vnode, const char *name, size_t length,
 }
 
 static int
+journal_move(struct vnode *from, const char *old_name, struct vnode *to, const char *name)
+{
+	if (from->operations != to->operations)
+		return -EXDEV;
+	struct silliconfs *fs = sfs_node_from_vnode(from)->filesystem;
+	uint64_t flags = spinlock_lock_irqsave(&fs->journal_lock);
+	int error = fs->device.write_block ? sfs_move(from, old_name, to, name) : -EIO;
+	error = finish_directory(to, error);
+	spinlock_unlock_irqrestore(&fs->journal_lock, flags);
+	return error;
+}
+
+static int
 journal_rename_file(struct vnode *vnode, const char *old_name,
     size_t old_length, const char *name, size_t length)
 {
@@ -277,6 +290,7 @@ static const struct vnode_operations journal_operations = {
     .symlink = journal_symlink,
     .readlink = journal_readlink,
     .remove = journal_remove,
+    .move = journal_move,
     .rename_file = journal_rename_file,
     .read = journal_read,
     .write = journal_write,

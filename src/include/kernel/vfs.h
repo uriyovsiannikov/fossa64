@@ -54,6 +54,8 @@ struct vnode_operations {
 	    struct vnode **result);
 	int (*remove)(struct vnode *directory, const char *name,
 	    size_t name_length, bool directory_entry);
+	// Both parents and any replacement are held by the caller.
+	int (*move)(struct vnode *, const char *, struct vnode *, const char *);
 	// atomic namespace replacement of regular files in this directory
 	int (*rename_file)(struct vnode *directory, const char *old_name,
 	    size_t old_length, const char *new_name, size_t new_length);
