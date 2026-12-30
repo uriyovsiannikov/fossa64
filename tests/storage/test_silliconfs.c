@@ -597,16 +597,60 @@ test_readahead_boundaries(void)
 	device.writeback = false;
 }
 
+static unsigned payload_calls, payload_blocks;
+
+static int
+write_blocks(void *ctx, uint32_t first, uint32_t count, const void *buffer)
+{
+	assert(count >= 2 && count <= 8 && first <= BLOCKS - count);
+	assert((uintptr_t)buffer % BS == 0);
+	payload_calls++;
+	payload_blocks += count;
+	for (unsigned i = 0; i < count; i++) {
+		int error = write_block(ctx, first + i, (const uint8_t *)buffer + i * BS);
+		if (error)
+			return error;
+	}
+	return 0;
+}
+
+static void
+test_payload_failure(void)
+{
+	memcpy(disk, clean, sizeof(disk));
+	device.writeback = true;
+	device.write_blocks = write_blocks;
+	struct vnode *root = mount_image(), *a = create(root, "a");
+	const struct vnode_operations *ops = root->operations;
+	for (unsigned i = 0; i < 12; i++)
+		write_byte(a, i * BS, 'A' + i);
+	payload_blocks = payload_calls = 0;
+	writes_left = 9; // Fail inside the second contiguous payload.
+	assert(ops->sync(a) == -EIO && !writes_left);
+	assert(payload_calls == 2 && payload_blocks >= 14);
+	writes_left = -1;
+	vnode_put(a);
+	vnode_put(root);
+	root = mount_image();
+	assert(!ops->lookup(root, "a", 1, &a) && !a->size);
+	vnode_put(a);
+	vnode_put(root);
+	device.write_blocks = NULL;
+	device.writeback = false;
+}
+
 static void
 test_writeback(void)
 {
 	memcpy(disk, clean, sizeof(disk));
 	device.writeback = true;
+	device.write_blocks = write_blocks;
 	struct vnode *root = mount_image(), *a = create(root, "a"), *b = create(root, "b");
 	const struct vnode_operations *ops = root->operations;
 	size_t done = 1;
 	snapshot_count = 0;
 	recording = true;
+	payload_calls = 0;
 	write_byte(a, 0, 'X');
 	write_byte(b, 12 * BS, 'B');
 	write_byte(a, 0, 'A');
@@ -617,6 +661,8 @@ test_writeback(void)
 	snapshot();
 	flushes_left = 5; // One group commit and the explicit device flush.
 	assert(!ops->sync(b) && !flushes_left);
+	assert(payload_calls == 1);
+	device.write_blocks = NULL;
 	flushes_left = -1;
 	recording = false;
 	vnode_put(a);
@@ -644,6 +690,7 @@ test_writeback(void)
 	}
 	assert(before && after);
 	device.writeback = false;
+	test_payload_failure();
 	printf("writeback group: %u crash prefixes passed\n", snapshot_count);
 }
 
