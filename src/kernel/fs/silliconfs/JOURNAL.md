@@ -68,12 +68,39 @@ The checksum of an odd final image covers that image alone. Unused bytes
 in the commit block must be zero. The record fits within the first
 512-byte sector. Home blocks cannot point at block zero or into the log.
 
+## Bounded writeback
+
+The kernel block adapter enables writeback on v3. Other device providers
+opt in with `silliconfs_device.writeback`. Without the additional 64-slot
+buffer (about 260 KiB per mount), writes remain synchronous. The disk
+format is unchanged.
+
+Writes of up to 16 KiB can share a commit across files. Reads consult the
+current operation, then the pending group, then the normal block cache.
+Only a successful operation or its reported short prefix joins the group.
+An error before the merge discards only the current operation.
+
+The mount commits after 16 nonempty writes, at 48 distinct images, or
+before adding an operation that might exceed the 64 slots. Larger writes,
+namespace changes, truncate, range operations, trim and defragmentation
+drain the group first. A read that updates atime also forces a commit.
+The final vnode release of a buffered writer drains the group. Unmount
+requires all writer references to be released.
+
+There is no background timer. An idle open file can retain dirty data
+until an explicit sync or another drain trigger. A crash can lose the
+pending group. Use fsync to ensure durability and check its result.
+Last-reference cleanup cannot report errors to the caller. A failed
+commit disables further I/O until remount. Global sync, reboot and poweroff
+sync mounted filesystems before flushing block devices.
+
 ## Commit and recovery
 
 One operation at a time accesses the overlay on a v3 mount. Repeated
-metadata writes to one block replace its staged image. Regular file data
-and zero initialization of newly allocated blocks go directly to their
-home locations. Partial blocks cleared by truncate or hole punching are staged too.
+writes to one block replace its staged image. Direct writes send regular
+file data to its home location before the metadata commit. Buffered writes
+stage both data and metadata. Truncate and hole punching also stage any
+partial blocks they clear.
 
 1. Write the payload slots and flush them together with ordered data.
 2. Write the commit record and flush.
@@ -83,7 +110,7 @@ home locations. Partial blocks cleared by truncate or hole punching are staged t
 A commit failure stops further file operations until remount. A device
 with no flush callback must provide synchronous ordered writes. Durability
 assumes a functioning device flush and atomic commit-sector writes.
-In-place overwrites of ordinary file contents are not atomic.
+Direct in-place overwrites of ordinary file contents are not atomic.
 
 Mount checks record bounds and checksums, then validates the filesystem
 through the staged overlay before applying any home writes. Replay is
