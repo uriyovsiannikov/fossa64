@@ -72,16 +72,21 @@ reserve_bit(struct silliconfs *fs, uint32_t map_start, uint32_t first,
 			int error = sfs_read_block(fs, page, map);
 			if (error != 0)
 				return error;
-			for (uint32_t i = 0; i < count; i++) {
-				uint32_t bit = offset + i;
-				uint8_t mask = (uint8_t)(1U << (bit % 8));
-				if (map[bit / 8] & mask)
+			uint32_t stop = offset + count;
+			for (uint32_t base = offset & ~63U; base < stop; base += 64) {
+				uint64_t available = ~get_le64(map + base / 8);
+				if (base < offset)
+					available &= UINT64_MAX << (offset - base);
+				if (stop - base < 64)
+					available &= UINT64_MAX >> (64 - (stop - base));
+				if (!available)
 					continue;
-				map[bit / 8] |= mask;
+				uint32_t bit = base + __builtin_ctzll(available);
+				map[bit / 8] |= 1U << (bit % 8);
 				error = sfs_write_block(fs, page, map);
 				if (error != 0)
 					return error;
-				*result = pos + i;
+				*result = pos - offset + bit;
 				*cursor = *result + 1 == end ? first : *result + 1;
 				return 0;
 			}
