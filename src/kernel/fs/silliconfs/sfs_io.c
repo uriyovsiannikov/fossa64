@@ -155,118 +155,99 @@ sfs_read_logical_block(struct silliconfs *filesystem,
 	    physical, NULL);
 }
 
-// resolve (and optionally allocate) one entry of an on disk block table
+// Reserve the whole missing path before publishing any pointers. In
+// particular, ENOSPC for data must not consume the last block as a table.
 static int
-map_table_entry(struct silliconfs *filesystem, uint32_t table_block,
-	uint32_t entry, bool create, uint32_t *physical)
+allocate_path(struct silliconfs *fs, const uint32_t *indices,
+	unsigned int depth, uint32_t *root, uint32_t *physical)
 {
+	uint32_t blocks[3];
 	uint8_t table[SILLICONFS_BLOCK_SIZE];
-	uint32_t block;
-	int error = sfs_read_block(filesystem, table_block, table);
+	unsigned int count = 0;
+	int error;
 
-	if (error != 0)
-		return error;
-	block = get_le32(table + entry * 4);
-	if (block == 0 && create) {
-		error = sfs_allocate_block(filesystem, &block);
+	while (count <= depth) {
+		error = sfs_allocate_block(fs, &blocks[count]);
 		if (error != 0)
-			return error;
-		put_le32(table + entry * 4, block);
-		error = sfs_write_block(filesystem, table_block, table);
-		if (error != 0)
-			return error;
+			goto rollback;
+		count++;
 	}
-	if (block != 0) {
-		error = sfs_validate_allocated_block(filesystem, block);
+	for (unsigned int i = 0; i < depth; i++) {
+		memset(table, 0, sizeof(table));
+		put_le32(table + indices[i] * 4, blocks[i + 1]);
+		error = sfs_write_block(fs, blocks[i], table);
 		if (error != 0)
-			return error;
+			goto rollback;
 	}
-	*physical = block;
+	*root = blocks[0];
+	*physical = blocks[depth];
 	return 0;
+
+rollback:
+	while (count != 0)
+		(void)sfs_free_block(fs, blocks[--count]);
+	return error;
 }
 
 int
-sfs_map_block(struct silliconfs *filesystem, uint32_t inode_number,
+sfs_map_block(struct silliconfs *fs, uint32_t inode_number,
 	struct sfs_inode *inode, uint32_t logical, bool create, uint32_t *physical)
 {
-	uint32_t block;
-	uint32_t table;
-	uint32_t index;
-	uint32_t level;
-	uint32_t entry;
-	int error;
+	uint32_t indices[2] = { 0 };
+	uint32_t *root;
+	unsigned int depth;
+	uint8_t table[SILLICONFS_BLOCK_SIZE];
 
 	if ((uint64_t)logical >= SILLICONFS_MAX_FILE_BLOCKS || physical == NULL)
 		return -EOVERFLOW;
 	if (logical < SFS_DIRECT) {
-		block = inode->direct[logical];
-		if (block == 0 && create) {
-			error = sfs_allocate_block(filesystem, &block);
-			if (error != 0)
-				return error;
-			inode->direct[logical] = block;
-			error = sfs_write_inode(filesystem, inode_number, inode);
-			if (error != 0)
-				return error;
-		}
-		if (block != 0) {
-			error = sfs_validate_allocated_block(filesystem, block);
-			if (error != 0)
-				return error;
-		}
-		*physical = block;
-		return 0;
+		root = &inode->direct[logical];
+		depth = 0;
+	} else if (logical < SFS_DOUBLE_START) {
+		root = &inode->indirect;
+		depth = 1;
+		indices[0] = logical - SFS_DIRECT;
+	} else {
+		root = &inode->double_indirect;
+		depth = 2;
+		indices[0] = (logical - SFS_DOUBLE_START) / SFS_INDIRECT_COUNT;
+		indices[1] = (logical - SFS_DOUBLE_START) % SFS_INDIRECT_COUNT;
 	}
-	if (logical < SFS_DOUBLE_START) {
-		if (inode->indirect == 0) {
+
+	uint32_t block = *root, parent = 0;
+	for (unsigned int i = 0; ; i++) {
+		if (block == 0) {
 			if (!create) {
 				*physical = 0;
 				return 0;
 			}
-			error = sfs_allocate_block(filesystem, &inode->indirect);
+			int error = allocate_path(fs, indices + i, depth - i,
+			    &block, physical);
 			if (error != 0)
 				return error;
-			error = sfs_write_inode(filesystem, inode_number, inode);
-			if (error != 0)
+			if (i == 0) {
+				*root = block;
+				error = sfs_write_inode(fs, inode_number, inode);
+				if (error != 0)
+					*root = 0;
 				return error;
-		} else {
-			error = sfs_validate_allocated_block(filesystem,
-			    inode->indirect);
-			if (error != 0)
-				return error;
+			}
+			put_le32(table + indices[i - 1] * 4, block);
+			return sfs_write_block(fs, parent, table);
 		}
-		return map_table_entry(filesystem, inode->indirect,
-		    logical - SFS_DIRECT, create, physical);
-	}
-	index = logical - SFS_DOUBLE_START;
-	level = index / SFS_INDIRECT_COUNT;
-	entry = index % SFS_INDIRECT_COUNT;
-	if (inode->double_indirect == 0) {
-		if (!create) {
-			*physical = 0;
+		int error = sfs_validate_allocated_block(fs, block);
+		if (error != 0)
+			return error;
+		if (i == depth) {
+			*physical = block;
 			return 0;
 		}
-		error = sfs_allocate_block(filesystem, &inode->double_indirect);
+		error = sfs_read_block(fs, block, table);
 		if (error != 0)
 			return error;
-		error = sfs_write_inode(filesystem, inode_number, inode);
-		if (error != 0)
-			return error;
-	} else {
-		error = sfs_validate_allocated_block(filesystem,
-		    inode->double_indirect);
-		if (error != 0)
-			return error;
+		parent = block;
+		block = get_le32(table + indices[i] * 4);
 	}
-	error = map_table_entry(filesystem, inode->double_indirect, level,
-	    create, &table);
-	if (error != 0)
-		return error;
-	if (table == 0) {
-		*physical = 0;
-		return 0;
-	}
-	return map_table_entry(filesystem, table, entry, create, physical);
 }
 
 static int
