@@ -293,7 +293,7 @@ $(BUILD_DIR)/coreutils/iw.elf: src/user/coreutils/iw.c src/include/abi/wlan.h $(
 
 # Build the offline checker from the same validation code as the kernel.
 SFS_DIR := src/kernel/fs/silliconfs
-FSCK_MODULES := sfs_journal sfs_disk sfs_alloc sfs_cache sfs_io sfs_validate sfs_recovery
+FSCK_MODULES := sfs_extent sfs_journal sfs_disk sfs_alloc sfs_cache sfs_io sfs_validate sfs_recovery
 FSCK_SOURCES := $(addprefix $(SFS_DIR)/,$(addsuffix .c,$(FSCK_MODULES)))
 FSCK_FLAGS := -I$(SFS_DIR) -DKERNEL_SPINLOCK_HOST_TEST -ffunction-sections
 $(BUILD_DIR)/fsck_silliconfs: src/user/coreutils/fsck_silliconfs.c $(FSCK_SOURCES) \

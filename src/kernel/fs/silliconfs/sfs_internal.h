@@ -71,7 +71,7 @@ struct sfs_inode {
 	uint32_t direct[SFS_DIRECT];
 	uint32_t indirect;
 	uint32_t double_indirect;
-	uint32_t extent_logical, extent_start, extent_count;
+	uint32_t extent_logical, extent_start, extent_count, extent_root;
 };
 
 static inline bool
@@ -163,6 +163,11 @@ sfs_touch(struct silliconfs *fs, struct sfs_inode *inode, bool created)
 	if (created)
 		inode->atime = inode->birthtime = now;
 }
+
+// sfs_extent.c
+typedef int (*sfs_visit_fn)(struct silliconfs *, uint32_t, uint32_t, void *);
+int sfs_tree_walk(struct silliconfs *, const struct sfs_inode *, sfs_visit_fn, void *);
+int sfs_tree_find(struct silliconfs *, const struct sfs_inode *, uint32_t, uint32_t *, uint32_t *);
 
 // sfs_seek.c
 int sfs_seek_region(struct vnode *, uint64_t, bool, uint64_t *);

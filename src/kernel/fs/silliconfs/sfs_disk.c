@@ -142,6 +142,7 @@ sfs_read_inode(struct silliconfs *filesystem, uint32_t number,
 	inode->extent_logical = get_le32(record + 112);
 	inode->extent_start = get_le32(record + 116);
 	inode->extent_count = get_le32(record + 120);
+	inode->extent_root = 0;
 	if (inode->extent_count) {
 		uint64_t end = (uint64_t)inode->extent_logical + inode->extent_count;
 		if (!filesystem->journal || (inode->mode & SFS_MODE_TYPE) != SFS_MODE_REGULAR ||
