@@ -344,6 +344,7 @@ journal_sync(struct vnode *vnode)
 }
 
 static const struct vnode_operations journal_operations = {
+    .fallocate = sfs_fallocate,
     .seek_region = sfs_seek_region,
     .allocation = sfs_allocation,
     .can_unmount = sfs_can_unmount,

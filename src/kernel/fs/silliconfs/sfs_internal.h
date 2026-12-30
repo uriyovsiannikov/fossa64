@@ -269,6 +269,9 @@ int sfs_read(struct vnode *vnode, uint64_t offset, void *buffer, size_t length,
 int sfs_write(struct vnode *vnode, uint64_t offset, const void *buffer,
 	size_t length, size_t *write_length);
 
+// sfs_range.c
+int sfs_fallocate(struct vnode *, uint32_t, uint64_t, uint64_t);
+
 // sfs_truncate.c
 int sfs_truncate(struct vnode *vnode, uint64_t size);
 
