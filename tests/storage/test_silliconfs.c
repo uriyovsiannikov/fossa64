@@ -157,6 +157,36 @@ test_enospc(void)
 	vnode_put(root);
 }
 
+static void
+test_orphan(void)
+{
+	static unsigned char snapshot[sizeof(disk)];
+	memcpy(disk, clean, sizeof(disk));
+	struct vnode *root = mount_image(), *file = create(root, "a");
+	write_byte(file, 1036 * BS, 'A');
+	assert(root->operations->remove(root, "a", 1, false) == 0);
+	check_byte(file, 1036 * BS, 'A');
+	write_byte(file, 0, 'B');
+	memcpy(snapshot, disk, sizeof(disk));
+	vnode_put(file);
+	vnode_put(root);
+
+	// Restart from the bytes present before the last close.
+	memcpy(disk, snapshot, sizeof(disk));
+	root = mount_image();
+	assert(root->operations->lookup(root, "a", 1, &file) == -ENOENT);
+	assert(memcmp(disk[1], clean[1], BS) == 0);
+	assert(memcmp(disk[2], clean[2], BS) == 0);
+	vnode_put(root);
+	vnode_put(mount_image());
+
+	// An unrelated lost directory entry must not trigger reclamation.
+	memcpy(disk, snapshot, sizeof(disk));
+	disk[3][128 + 2] = 0;
+	assert(silliconfs_mount(&device, &root) == -EIO);
+	assert(root == NULL);
+}
+
 int
 main(void)
 {
@@ -164,6 +194,7 @@ main(void)
 	test_sparse();
 	test_truncate();
 	test_enospc();
+	test_orphan();
 	puts("SilliconFS tests passed");
 	return 0;
 }
