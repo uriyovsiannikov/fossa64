@@ -294,6 +294,211 @@ static void directories(void)
 	vnode_put(r);
 	vnode_put(mount_disk());
 }
+
+// Preserve each complete device write and flush. Recover every prefix
+// independently so a replay cannot influence the next simulated crash.
+static int state(struct vnode *r, const char *name)
+{
+	struct vnode *f = NULL;
+	int rc = r->operations->lookup(r, name, 1, &f);
+	if (rc)
+		return rc == -ENOENT ? 0 : -1;
+	int result = -1;
+	if (f->size <= 3 * B) {
+		size_t n = 0;
+		if (!f->operations->read(f, 0, got, 3 * B, &n) && n == f->size) {
+			result = (int)n + 1;
+			for (size_t i = 0; i < n; i++) {
+				if (got[i] != 'A' && got[i] != 'B') {
+					result = -1;
+					break;
+				}
+				if (got[i] != got[0]) {
+					result = -1;
+					break;
+				}
+			}
+			if (n && got[0] == 'B' && result > 0)
+				result += 100000;
+		}
+	}
+	vnode_put(f);
+	return result;
+}
+
+static void crashes(void)
+{
+	const char *names[] = {"create", "append", "truncate", "unlink", "replace", "overwrite"};
+	const int full = 2 * B + 1;
+	const int before[] = {0, full, full, full, full, full};
+	const int after[] = {1, full + B, 18, 0, 0, full + 100000};
+	for (unsigned op = 0; op < 6; op++) {
+		reset();
+		struct vnode *r = mount_disk(), *a = NULL;
+		const struct vnode_operations *ops = r->operations;
+		memset(expected, 'A', 3 * B);
+		if (op) {
+			a = create(r, "a");
+			put(a, 0, expected, 2 * B);
+			sync_file(a);
+			if (op == 3 || op == 4) {
+				vnode_put(a);
+				a = NULL;
+			}
+		}
+		if (op == 4) {
+			struct vnode *b = create(r, "b");
+			memset(expected, 'B', B);
+			put(b, 0, expected, B);
+			sync_file(b);
+			vnode_put(b);
+		}
+		trace = true;
+		events = 0;
+		snapshot();
+		switch (op) {
+		case 0: a = create(r, "a"); break;
+		case 1: put(a, 2 * B, expected, B); break;
+		case 2: assert(!ops->truncate(a, 17)); break;
+		case 3: assert(!ops->remove(r, "a", 1, false)); break;
+		case 4: assert(!ops->rename_file(r, "a", 1, "b", 1)); break;
+		case 5:
+			memset(expected, 'B', 2 * B);
+			put(a, 0, expected, 2 * B);
+			break;
+		}
+		sync_file(r);
+		trace = false;
+		vnode_put(a);
+		vnode_put(r);
+		unsigned failed = 0, partial = 0, old = 0, updated = 0;
+		for (unsigned i = 0; i < events; i++) {
+			assert(!live);
+			memcpy(disk, images[i], SMALL * B);
+			if (silliconfs_mount(&dev, &r)) {
+				failed++;
+				continue;
+			}
+			int x = state(r, "a"), y = state(r, "b");
+			bool pre = x == before[op] && y == (op == 4 ? 100001 + B : 0);
+			bool post = x == after[op] && y == (op == 4 ? full : 0);
+			if (pre)
+				old++;
+			else if (post)
+				updated++;
+			else
+				partial++;
+			assert(i != 0 || pre);
+			assert(i + 1 != events || post);
+			vnode_put(r);
+		}
+		assert(old && updated && old + updated + partial + failed == events);
+		printf("crash,%s,%u,%u,%u,%u,%u\n", names[op], events, old, updated, failed, partial);
+	}
+}
+
+static void faults(void)
+{
+	reset();
+	struct vnode *r = mount_disk(), *f = create(r, "a");
+	size_t done = 0;
+	memset(expected, 'Q', SMALL * B);
+	int rc = f->operations->write(f, 0, expected, SMALL * B, &done);
+	size_t visible = f->size;
+	vnode_put(f);
+	vnode_put(r);
+	int mount_rc = silliconfs_mount(&dev, &r);
+	int valid = 0;
+	if (!mount_rc) {
+		f = lookup(r, "a");
+		size_t n = 0, extra = 0;
+		valid = !rc && done > 0 && done < SMALL * B && visible == done &&
+		    f->size == done && !f->operations->read(f, 0, got, done, &n) &&
+		    n == done && !memcmp(got, expected, done) &&
+		    f->operations->write(f, done, "x", 1, &extra) == -ENOSPC && !extra;
+		vnode_put(f);
+		vnode_put(r);
+	}
+	printf("check,enospc,%d,%d,%zu,%zu,%d\n", valid, rc, done, visible, mount_rc);
+
+	reset();
+	r = mount_disk();
+	f = create(r, "a");
+	memset(expected, 'A', 2 * B);
+	put(f, 0, expected, 2 * B);
+	sync_file(f);
+	// Reject writes to the first inode table block until power is cut.
+	fail_block = 3;
+	rc = f->operations->truncate(f, 17);
+	vnode_put(f);
+	vnode_put(r);
+	fail_block = -1;
+	mount_rc = silliconfs_mount(&dev, &r);
+	int recovered = -1;
+	if (!mount_rc) {
+		recovered = state(r, "a") - 1;
+		vnode_put(r);
+	}
+	printf("check,truncate_eio,%d,%d,%d,%d\n",
+	    rc == -EIO && (recovered == 17 || recovered == 2 * B), rc, mount_rc, recovered);
+
+	reset();
+	r = mount_disk();
+	f = create(r, "a");
+	put(f, 0, expected, B);
+	sync_file(f);
+	assert(!r->operations->remove(r, "a", 1, false));
+	get(f, 0, got, B);
+	assert(!memcmp(got, expected, B));
+	memcpy(images[0], disk, SMALL * B);
+	vnode_put(f);
+	vnode_put(r);
+	memcpy(disk, images[0], SMALL * B);
+	mount_rc = silliconfs_mount(&dev, &r);
+	valid = !mount_rc && !state(r, "a") && !memcmp(disk + B, base + B, 2 * B);
+	if (!mount_rc)
+		vnode_put(r);
+	printf("check,orphan,%d,%d\n", valid, mount_rc);
+
+	reset();
+	disk[0] ^= 1;
+	rc = silliconfs_mount(&dev, &r);
+	if (!rc)
+		vnode_put(r);
+	printf("check,primary,%d,%d\n", !rc, rc);
+	reset();
+	disk[3 * B + 4] ^= 1; // root UID, structurally valid but wrong
+	rc = silliconfs_mount(&dev, &r);
+	unsigned uid = rc ? 0 : r->uid;
+	if (!rc)
+		vnode_put(r);
+	printf("check,inode_flip,%d,%d,%u\n", rc == -EIO, rc, uid);
+	reset();
+	r = mount_disk();
+	f = create(r, "a");
+	put(f, 0, expected, B);
+	fail_block = -1;
+	sync_file(f);
+	unsigned data = 0;
+	for (unsigned i = 1; i < SMALL; i++)
+		if (!memcmp(disk + i * B, expected, B))
+			data = i; // home block follows any journal copies
+	assert(data);
+	vnode_put(f);
+	vnode_put(r);
+	disk[data * B] ^= 1;
+	rc = silliconfs_mount(&dev, &r);
+	bool detected = rc == -EIO;
+	if (!rc) {
+		f = lookup(r, "a");
+		size_t n;
+		rc = f->operations->read(f, 0, got, B, &n);
+		detected = rc == -EIO || (!rc && n == B && !memcmp(got, expected, B));
+		vnode_put(f);
+		vnode_put(r);
+	}
+	printf("check,data_flip,%d,%d\n", detected, rc);
+}
 int main(int argc, char **argv)
 {
 	assert(argc == 3);
@@ -311,6 +516,9 @@ int main(int argc, char **argv)
 	if (dev.block_count == LARGE) {
 		io_bench();
 		directories();
+	} else {
+		crashes();
+		faults();
 	}
 	assert(!live);
 	return 0;
