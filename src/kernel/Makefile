@@ -212,7 +212,7 @@ $(BUILD_DIR)/sysinfo.o: src/kernel/core/sysinfo.c src/include/kernel/sysinfo.h s
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/ramfs.o: src/kernel/fs/ramfs/ramfs.c src/include/kernel/vfs.h \
-		src/include/kernel/heap.h | $(BUILD_DIR)
+		src/include/kernel/heap.h src/include/kernel/malloc.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/initramfs.o: src/kernel/fs/initramfs/initramfs.c src/include/kernel/vfs.h \

@@ -2,7 +2,7 @@
 #include <string.h>
 
 #include "kernel/errno.h"
-#include "kernel/heap.h"
+#include "kernel/malloc.h"
 #include "kernel/vfs.h"
 
 struct ramfs_node {
@@ -139,10 +139,9 @@ ramfs_allocate(const char *name, size_t name_length, enum vnode_type type,
 	inode = vfs_allocate_inode();
 	if (inode == 0)
 		return NULL;
-	node = kheap_alloc(sizeof(*node));
+	node = malloc(sizeof(*node), M_RAMFS, M_NOWAIT | M_ZERO);
 	if (node == NULL)
 		return NULL;
-	memset(node, 0, sizeof(*node));
 	if (name_length != 0)
 		memcpy(node->name, name, name_length);
 	node->name[name_length] = '\0';
@@ -248,7 +247,7 @@ ramfs_create(struct vnode *directory, const char *name, size_t name_length,
 			cursor->next = NULL;
 			parent->last_child = cursor;
 		}
-		(void)kheap_free(child);
+		(void)free(child, M_RAMFS);
 		return -EINVAL;
 	}
 	*result = &child->vnode;
@@ -295,14 +294,13 @@ ramfs_resize(struct ramfs_node *file, uint64_t size)
 			}
 			new_capacity *= 2;
 		}
-		data = kheap_alloc(new_capacity);
+		data = malloc(new_capacity, M_RAMFS, M_NOWAIT | M_ZERO);
 		if (data == NULL)
 			return -ENOMEM;
-		memset(data, 0, new_capacity);
 		if (file->vnode.size != 0)
 			memcpy(data, file->data, (size_t)file->vnode.size);
 		if (file->data != NULL)
-			(void)kheap_free(file->data);
+			(void)free(file->data, M_RAMFS);
 		file->data = data;
 		file->capacity = new_capacity;
 	}
@@ -389,8 +387,8 @@ ramfs_destroy(struct vnode *node)
 		child = next;
 	}
 	if (ramnode->data != NULL)
-		(void)kheap_free(ramnode->data);
+		(void)free(ramnode->data, M_RAMFS);
 	if (ramnode->parent_held)
 		vnode_put(&ramnode->parent->vnode);
-	(void)kheap_free(ramnode);
+	(void)free(ramnode, M_RAMFS);
 }
