@@ -109,7 +109,7 @@ static int write_one(void *ctx, uint32_t b, const void *p)
 	return 0;
 }
 
-#ifdef COMPARE_DIRECTORY_DMA
+#ifdef COMPARE_DMA
 static int write_many(void *ctx, uint32_t first, uint32_t count, const void *p)
 {
 	assert(count && count <= 8 && first <= dev.block_count - count);
@@ -214,6 +214,23 @@ static void pattern(void)
 	for (unsigned i = 0; i < FILE_BYTES; i++)
 		expected[i] = rnd() >> 24;
 }
+
+#ifdef COMPARE_SYNC
+extern uint32_t sfs_crc32(const uint8_t *, size_t);
+
+static void crc_bench(void)
+{
+	pattern();
+	assert(sfs_crc32((const uint8_t *)"123456789", 9) == 0xcbf43926U);
+	uint32_t sum = 0;
+	begin();
+	for (unsigned pass = 0; pass < 4; pass++)
+		for (unsigned i = 0; i < FILE_BYTES; i += B)
+			sum += sfs_crc32(expected + i, B);
+	end("crc_32m");
+	printf("check,crc_sum,%u\n", sum);
+}
+#endif
 
 static void io_bench(void)
 {
@@ -697,7 +714,7 @@ int main(int argc, char **argv)
 		.flush = flush, .read_block = read_one, .write_block = write_one,
 #ifdef CURRENT
 		.read_blocks = read_many, .writeback = true, .now_ns = ns,
-#ifdef COMPARE_DIRECTORY_DMA
+#ifdef COMPARE_DMA
 		.write_blocks = write_many,
 #endif
 #endif
@@ -708,6 +725,10 @@ int main(int argc, char **argv)
 #ifdef COMPARE_DIRECTORY_DMA
 	assert(dev.block_count == LARGE);
 	directories();
+#elif defined(COMPARE_SYNC)
+	assert(dev.block_count == LARGE);
+	crc_bench();
+	io_bench();
 #else
 	if (dev.block_count == LARGE) {
 		io_bench();

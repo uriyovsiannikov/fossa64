@@ -15,7 +15,7 @@ SOURCES = ("src/include", "src/kernel/fs/silliconfs", "src/kernel/fs/vfs/vfs.c",
            "src/limine/limine.h", "src/tools/packers/mksilliconfs.py")
 
 
-def build(work, rev, modern, directories=False):
+def build(work, rev, modern, mode=None):
     tree = work / rev
     tree.mkdir()
     with tempfile.TemporaryFile() as archive:
@@ -25,7 +25,7 @@ def build(work, rev, modern, directories=False):
     src = tree / "src"
     fs = src / "kernel/fs"
     sp.run(["cc", "-std=gnu11", "-O2", "-g", "-DKERNEL_SPINLOCK_HOST_TEST",
-            *(["-DCOMPARE_DIRECTORY_DMA"] if directories else []),
+            *(["-DCOMPARE_DMA", "-DCOMPARE_" + mode] if mode else []),
             *(["-DCURRENT"] if modern else []), "-ffunction-sections", "-fdata-sections",
             "-Wl,--gc-sections", "-I", src / "include", "-I", src / "limine",
             Path(__file__).with_suffix(".c"), fs / "vfs/vfs.c",
@@ -58,14 +58,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--direct", type=int, default=0, help="O_DIRECT rounds on temporary files in cwd")
     parser.add_argument("--ram", type=int, default=8)
-    parser.add_argument("--directories", nargs=2, metavar=("BEFORE", "AFTER"),
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--sync", nargs=2, metavar=("BEFORE", "AFTER"),
+                       help="compare v3 CRC32, buffered writes and per-write sync")
+    group.add_argument("--directories", nargs=2, metavar=("BEFORE", "AFTER"),
                         help="compare two v3 revisions with multi-block journal writes")
     opts = parser.parse_args()
     revisions = REVISIONS
-    if opts.directories:
+    mode = "DIRECTORY_DMA" if opts.directories else "SYNC" if opts.sync else None
+    if mode:
         revisions = tuple(sp.check_output(["git", "rev-parse", "--verify", "--end-of-options",
                                            rev + "^{commit}"], text=True).strip()
-                          for rev in opts.directories)
+                          for rev in (opts.directories or opts.sync))
     cpu = min(os.sched_getaffinity(0))
     os.sched_setaffinity(0, {cpu})
     print(f"CPU {cpu}", file=sys.stderr)
@@ -76,9 +80,9 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         for i, rev in enumerate(revisions):
-            build(work, rev, i == 1 or bool(opts.directories), bool(opts.directories))
+            build(work, rev, i == 1 or bool(mode), mode)
         for backend, rounds in [("fault", 1), ("ram", opts.ram), ("direct", opts.direct)]:
-            if opts.directories and backend == "fault":
+            if mode and backend == "fault":
                 continue
             for i in range(rounds):
                 for rev in revisions[::(-1 if i % 2 else 1)]:
