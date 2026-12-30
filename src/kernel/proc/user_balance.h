@@ -55,4 +55,45 @@ user_target(size_t cursor, size_t preferred, size_t *slot)
 	return best;
 }
 
+// Prefer the busiest donor with an inactive frame. A minimum of two
+// keeps a lone user job local unless the BSP needs the fallback.
+static inline struct smp_cpu *
+user_donor(size_t cursor, size_t exclude, size_t minimum)
+{
+	size_t count = smp_discovered_count();
+	struct smp_cpu *best = NULL;
+	for (size_t n = 1; n < count; n++) {
+		size_t id = 1 + (cursor + n - 1) % (count - 1);
+		struct smp_cpu *cpu = smp_cpu_at(id);
+		if (id == exclude ||
+		    __atomic_load_n(&cpu->state, __ATOMIC_ACQUIRE) != SMP_CPU_ONLINE)
+			continue;
+		struct user_load load = user_load_sample(cpu);
+		if (load.ready && load.total >= minimum) {
+			best = cpu;
+			minimum = load.total + 1;
+		}
+	}
+	return best;
+}
+
+static inline struct smp_user_slot *
+reserve_user_frame(struct smp_cpu *cpu, size_t minimum)
+{
+	for (size_t q = 0; q < SMP_USER_QUEUE_CAPACITY; q++) {
+		struct smp_user_slot *slot = &cpu->user_queue[q];
+		uint32_t expected = SMP_USER_SLOT_RUNNABLE;
+		if (!__atomic_compare_exchange_n(&slot->state, &expected,
+		    SMP_USER_SLOT_RESERVED, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+			continue;
+		// Another idle CPU may have taken work since the sample.
+		// RESERVED now excludes our candidate from the donor load.
+		if (minimum <= 1 || user_load_sample(cpu).total >= minimum - 1)
+			return slot;
+		__atomic_store_n(&slot->state, SMP_USER_SLOT_RUNNABLE, __ATOMIC_RELEASE);
+		return NULL;
+	}
+	return NULL;
+}
+
 #endif

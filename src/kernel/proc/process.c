@@ -639,6 +639,11 @@ steal_for_ap(struct smp_cpu *target)
 	size_t count = smp_discovered_count();
 	if (count <= 2)
 		return false;
+	size_t minimum = 2 + scheduler_worker_load(target);
+	struct smp_cpu *source = user_donor(target->user_steal_cursor,
+	    target->logical_id, minimum);
+	if (!source)
+		return false;
 	struct smp_user_slot *destination = NULL;
 	for (size_t q = 0; q < SMP_USER_QUEUE_CAPACITY; q++) {
 		uint32_t expected = SMP_USER_SLOT_EMPTY;
@@ -648,42 +653,21 @@ steal_for_ap(struct smp_cpu *target)
 			break;
 		}
 	}
-	if (destination == NULL)
+	if (!destination)
 		return false;
-	for (size_t n = 0; n < count - 1; n++) {
-		size_t i = 1 + ((target->user_steal_cursor + n) % (count - 1));
-		struct smp_cpu *source = smp_cpu_at(i);
-		if (source == target ||
-		    __atomic_load_n(&source->state, __ATOMIC_ACQUIRE) != SMP_CPU_ONLINE)
-			continue;
-		size_t runnable = 0;
-		for (size_t q = 0; q < SMP_USER_QUEUE_CAPACITY; q++) {
-			uint32_t state = __atomic_load_n(&source->user_queue[q].state, __ATOMIC_ACQUIRE);
-			if (state == SMP_USER_SLOT_RUNNABLE || state == SMP_USER_SLOT_ACTIVE)
-				runnable++;
-		}
-		// avoid passing a sole process back and forth between idle CPUs
-		if (runnable < 2)
-			continue;
-		for (size_t q = 0; q < SMP_USER_QUEUE_CAPACITY; q++) {
-			struct smp_user_slot *slot = &source->user_queue[q];
-			uint32_t expected = SMP_USER_SLOT_RUNNABLE;
-			if (!__atomic_compare_exchange_n(&slot->state, &expected, SMP_USER_SLOT_RESERVED,
-			    false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
-				continue;
-			struct process *process = __atomic_load_n(&slot->process, __ATOMIC_RELAXED);
-			__atomic_store_n(&destination->process, process, __ATOMIC_RELAXED);
-			// no process dereference after publication: the destination can
-			// already be reclaimed by the BSP and eventually reaped there
-			__atomic_store_n(&destination->state, SMP_USER_SLOT_RUNNABLE, __ATOMIC_RELEASE);
-			__atomic_store_n(&slot->process, NULL, __ATOMIC_RELAXED);
-			__atomic_store_n(&slot->state, SMP_USER_SLOT_EMPTY, __ATOMIC_RELEASE);
-			target->user_steal_cursor = i % (count - 1);
-			return true;
-		}
+	target->user_steal_cursor = source->logical_id;
+	struct smp_user_slot *slot = reserve_user_frame(source, minimum);
+	if (!slot) {
+		__atomic_store_n(&destination->state, SMP_USER_SLOT_EMPTY, __ATOMIC_RELEASE);
+		return false;
 	}
-	__atomic_store_n(&destination->state, SMP_USER_SLOT_EMPTY, __ATOMIC_RELEASE);
-	return false;
+	struct process *process = __atomic_load_n(&slot->process, __ATOMIC_RELAXED);
+	__atomic_store_n(&destination->process, process, __ATOMIC_RELAXED);
+	// The BSP may reclaim the frame immediately after publication.
+	__atomic_store_n(&destination->state, SMP_USER_SLOT_RUNNABLE, __ATOMIC_RELEASE);
+	__atomic_store_n(&slot->process, NULL, __ATOMIC_RELAXED);
+	__atomic_store_n(&slot->state, SMP_USER_SLOT_EMPTY, __ATOMIC_RELEASE);
+	return true;
 }
 
 void
@@ -836,39 +820,19 @@ dispatch_ap_processes(void)
 static struct process *
 steal_ap_process(bool need_work)
 {
-	size_t count = smp_discovered_count();
-	if (count <= 1)
+	size_t minimum = need_work ? 1 : 2;
+	struct smp_cpu *cpu = user_donor(ap_steal_cpu_cursor, 0, minimum);
+	if (!cpu)
 		return NULL;
-	for (size_t n = 0; n < count - 1; n++) {
-		size_t i = 1 + ((ap_steal_cpu_cursor - 1 + n) % (count - 1));
-		struct smp_cpu *cpu = smp_cpu_at(i);
-		if (!need_work) {
-			size_t runnable = 0;
-			for (size_t q = 0; q < SMP_USER_QUEUE_CAPACITY; q++) {
-				uint32_t state = __atomic_load_n(&cpu->user_queue[q].state, __ATOMIC_ACQUIRE);
-				if (state == SMP_USER_SLOT_RUNNABLE || state == SMP_USER_SLOT_ACTIVE)
-					runnable++;
-			}
-			// a busy BSP must leave a sole runnable process on its AP
-			if (runnable < 2)
-				continue;
-		}
-		for (size_t q = 0; q < SMP_USER_QUEUE_CAPACITY; q++) {
-			struct smp_user_slot *slot = &cpu->user_queue[q];
-			uint32_t expected = SMP_USER_SLOT_RUNNABLE;
-			if (!__atomic_compare_exchange_n(&slot->state, &expected, SMP_USER_SLOT_RESERVED,
-			    false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
-				continue;
-			// the AP cannot touch this frame after publishing RUNNABLE
-			struct process *process = __atomic_load_n(&slot->process, __ATOMIC_RELAXED);
-			__atomic_store_n(&slot->process, NULL, __ATOMIC_RELAXED);
-			__atomic_store_n(&slot->state, SMP_USER_SLOT_EMPTY, __ATOMIC_RELEASE);
-			process->state = PROCESS_READY;
-			ap_steal_cpu_cursor = 1 + (i % (count - 1));
-			return process;
-		}
-	}
-	return NULL;
+	ap_steal_cpu_cursor = cpu->logical_id;
+	struct smp_user_slot *slot = reserve_user_frame(cpu, minimum);
+	if (!slot)
+		return NULL;
+	struct process *process = __atomic_load_n(&slot->process, __ATOMIC_RELAXED);
+	__atomic_store_n(&slot->process, NULL, __ATOMIC_RELAXED);
+	__atomic_store_n(&slot->state, SMP_USER_SLOT_EMPTY, __ATOMIC_RELEASE);
+	process->state = PROCESS_READY;
+	return process;
 }
 
 static struct process *
@@ -1182,7 +1146,7 @@ process_system_init(void)
 	current_process = NULL;
 	next_process_id = 1;
 	ap_place_cursor = 0;
-	ap_steal_cpu_cursor = 1;
+	ap_steal_cpu_cursor = 0;
 	__atomic_store_n(&remote_channel_wake, 0, __ATOMIC_RELAXED);
 	__atomic_store_n(&channel_wake_generation, 0, __ATOMIC_RELAXED);
 	initialized = true;
