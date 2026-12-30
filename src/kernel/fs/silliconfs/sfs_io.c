@@ -151,7 +151,8 @@ read_logical_block_cached(struct silliconfs *filesystem,
 	error = check_read_block(filesystem, number, cache);
 	if (error != 0)
 		return error;
-	return sfs_read_block(filesystem, number, block);
+	return (inode->mode & SFS_MODE_TYPE) == SFS_MODE_REGULAR ?
+	    sfs_read_raw(filesystem, number, block) : sfs_read_block(filesystem, number, block);
 }
 
 int
@@ -421,7 +422,7 @@ write_inode_data(struct silliconfs *filesystem, uint32_t inode_number,
 		    &physical);
 		if (error != 0)
 			break;
-		error = sfs_read_block(filesystem, physical, block);
+		error = sfs_read_raw(filesystem, physical, block);
 		if (error != 0)
 			break;
 		memcpy(block + within, (const uint8_t *)buffer + total, amount);

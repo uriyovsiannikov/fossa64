@@ -62,7 +62,7 @@ store_entry(struct sfs_cache_set *set, struct cache_entry *entry,
 }
 
 int
-sfs_read_block(struct silliconfs *fs, uint32_t block, void *buffer)
+sfs_read_raw(struct silliconfs *fs, uint32_t block, void *buffer)
 {
 	if (fs->journal && sfs_log_read(fs, block, buffer))
 		return 0;
@@ -96,6 +96,12 @@ sfs_read_block(struct silliconfs *fs, uint32_t block, void *buffer)
 		spinlock_unlock_irqrestore(&set->lock, flags);
 	}
 	return 0;
+}
+
+int
+sfs_read_block(struct silliconfs *fs, uint32_t block, void *buffer)
+{
+	return sfs_read_raw(fs, block, buffer);
 }
 
 int

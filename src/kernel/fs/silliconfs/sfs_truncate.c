@@ -28,7 +28,8 @@ prepare_cut(struct silliconfs *fs, struct cut *cuts, unsigned int *count,
 	struct cut *cut = &cuts[(*count)++];
 	cut->block = *block;
 	cut->depth = depth;
-	int error = sfs_read_block(fs, *block, cut->before);
+	int error = depth ? sfs_read_block(fs, *block, cut->before) :
+	    sfs_read_raw(fs, *block, cut->before);
 	if (error != 0)
 		return error;
 	if (depth == 0) {
@@ -64,7 +65,8 @@ commit_shrink(struct sfs_node *node, const struct sfs_inode *inode,
 		struct cut *cut = &cuts[written++];
 		memcpy(buf, cut->before, cut->offset);
 		memset(buf + cut->offset, 0, sizeof(buf) - cut->offset);
-		error = sfs_write_block(fs, cut->block, buf);
+		error = fs->journal && !cut->depth ? sfs_log_stage(fs, cut->block, buf) :
+		    sfs_write_block(fs, cut->block, buf);
 		if (error != 0)
 			break;
 	}

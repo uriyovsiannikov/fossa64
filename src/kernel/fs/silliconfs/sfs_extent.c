@@ -146,11 +146,11 @@ sfs_tree_trim(struct silliconfs *fs, struct sfs_inode *inode, uint64_t size)
 			if (n > len)
 				n = len;
 			if (n && first + n == keep && size % BS) {
-				error = sfs_read_block(fs, block + n - 1, tail);
+				error = sfs_read_raw(fs, block + n - 1, tail);
 				if (error)
 					return error;
 				memset(tail + size % BS, 0, BS - size % BS);
-				error = sfs_write_block(fs, block + n - 1, tail);
+				error = sfs_log_stage(fs, block + n - 1, tail);
 				if (error)
 					return error;
 			}
