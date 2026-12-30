@@ -174,11 +174,13 @@ int sfs_read(struct vnode *vnode, uint64_t offset, void *buffer, size_t length,
 int sfs_write(struct vnode *vnode, uint64_t offset, const void *buffer,
 	size_t length, size_t *write_length);
 
+// sfs_truncate.c
+int sfs_truncate(struct vnode *vnode, uint64_t size);
+
 // silliconfs.c
 struct sfs_node *sfs_node_from_vnode(struct vnode *node);
 void sfs_sync_vnode(struct sfs_node *node, const struct sfs_inode *inode);
 int sfs_make_node(struct silliconfs *filesystem, uint32_t number,
 	struct vnode **result);
-int sfs_truncate(struct vnode *vnode, uint64_t size);
 
 #endif
