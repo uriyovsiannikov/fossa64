@@ -134,6 +134,11 @@ acquire(struct mtx *m, bool wait)
 		return false;
 	struct sync_queue *q = &m->queue;
 	uint64_t flags = spinlock_lock_irqsave(&q->guard);
+	if (m->owner == self || (!wait && m->owner) ||
+	    !witness_enter(self, &m->witness, "mtx", wait)) {
+		spinlock_unlock_irqrestore(&q->guard, flags);
+		return false;
+	}
 	if (m->owner == NULL) {
 		m->lent = THREAD_PRIO_COUNT;
 		m->owner = self;
@@ -141,15 +146,12 @@ acquire(struct mtx *m, bool wait)
 		spinlock_unlock_irqrestore(&q->guard, flags);
 		return true;
 	}
-	if (!wait || m->owner == self) {
-		spinlock_unlock_irqrestore(&q->guard, flags);
-		return false;
-	}
 	struct sync_waiter waiter = { .thread = self };
 	uint64_t locked = spinlock_lock_irqsave(&turnstile);
 	bool allowed = lend_priority(m, self);
 	spinlock_unlock_irqrestore(&turnstile, locked);
 	if (!allowed) {
+		witness_leave(self, &m->witness);
 		spinlock_unlock_irqrestore(&q->guard, flags);
 		return false;
 	}
@@ -190,6 +192,7 @@ mtx_unlock(struct mtx *m)
 		spinlock_unlock_irqrestore(&q->guard, flags);
 		return false;
 	}
+	witness_leave(self, &m->witness);
 	self->locks_held--;
 	if (q->first) {
 		uint64_t locked = spinlock_lock_irqsave(&turnstile);

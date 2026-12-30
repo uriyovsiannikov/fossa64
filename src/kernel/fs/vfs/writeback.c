@@ -6,7 +6,7 @@
 
 static bool worker_ready;
 static bool pending;
-static struct mtx writeback_lock = MTX_INITIALIZER;
+static struct mtx writeback_lock = MTX_NAMED("vfs.writeback");
 static struct cv writeback_due = CV_INITIALIZER;
 static uint64_t last_run;
 

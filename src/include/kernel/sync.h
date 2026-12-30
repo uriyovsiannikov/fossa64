@@ -2,6 +2,7 @@
 #define KERNEL_SYNC_H
 
 #include "kernel/scheduler.h"
+#include "kernel/witness.h"
 
 // Zero initialization is valid. Initialize only quiescent objects.
 // Kernel thread context only. Blocking operations require a worker with
@@ -16,9 +17,11 @@ struct mtx {
 	struct sync_queue queue;
 	struct thread *owner;
 	enum thread_priority lent;
+	struct witness_lock witness;
 };
 
 #define MTX_INITIALIZER { 0 }
+#define MTX_NAMED(label) { .witness = { .name = (label) } }
 
 void mtx_init(struct mtx *m);
 // Waiters lend priority transitively. A mutex dependency cycle returns

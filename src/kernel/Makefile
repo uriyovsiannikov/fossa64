@@ -191,7 +191,7 @@ $(BUILD_DIR)/ps2_keyboard.o: src/kernel/drivers/input/ps2/ps2_keyboard.c \
 $(BUILD_DIR)/string.o: src/kernel/core/lib/string.c | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/writeback.o: src/kernel/fs/vfs/writeback.c src/include/kernel/vfs.h src/include/kernel/sync.h src/include/kernel/spinlock.h \
+$(BUILD_DIR)/writeback.o: src/kernel/fs/vfs/writeback.c src/include/kernel/witness.h src/include/kernel/vfs.h src/include/kernel/sync.h src/include/kernel/spinlock.h \
 		src/include/kernel/scheduler.h src/include/kernel/timer.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
