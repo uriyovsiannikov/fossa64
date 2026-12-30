@@ -95,11 +95,45 @@ test_sparse(void)
 	vnode_put(mount_image());
 }
 
+static void
+test_truncate(void)
+{
+	const uint64_t positions[] = { 0, 12 * BS, 1036 * BS };
+	for (unsigned int i = 0; i < 3; i++) {
+		uint64_t pos = positions[i];
+		memcpy(disk, clean, sizeof(disk));
+		struct vnode *root = mount_image(), *a = create(root, "a");
+		write_byte(a, pos, 'A');
+		write_byte(a, pos + 1, 'X');
+		write_byte(a, pos + BS, 'Z');
+		fail_block = 3; // inode table
+		assert(a->operations->truncate(a, pos + 1) == -EIO);
+		assert(a->operations->truncate(a, 0) == -EIO);
+		fail_block = -1;
+		struct vnode *b = create(root, "b");
+		write_byte(b, 0, 'B');
+		check_byte(a, pos, 'A');
+		check_byte(a, pos + 1, 'X');
+		check_byte(a, pos + BS, 'Z');
+		assert(a->operations->truncate(a, pos + 1) == 0);
+		assert(a->operations->truncate(a, pos + BS + 1) == 0);
+		check_byte(a, pos + 1, 0);
+		check_byte(a, pos + BS, 0);
+		assert(a->operations->truncate(a, 0) == 0);
+		vnode_put(a);
+		vnode_put(b);
+		vnode_put(root);
+		assert(memcmp(disk[1], clean[1], BS) != 0);
+		vnode_put(mount_image());
+	}
+}
+
 int
 main(void)
 {
 	assert(fread(clean, 1, sizeof(clean), stdin) == sizeof(clean));
 	test_sparse();
+	test_truncate();
 	puts("SilliconFS tests passed");
 	return 0;
 }
