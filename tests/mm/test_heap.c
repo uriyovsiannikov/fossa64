@@ -244,6 +244,31 @@ guards(void)
 }
 
 static void
+pool_overflow(void)
+{
+	// The simulated heap gives one CPU 256 pages with three slots each.
+	enum { COUNT = 850 };
+	unsigned char *objects[COUNT];
+	for (unsigned i = 0; i < COUNT; i++) {
+		objects[i] = kheap_alloc(1024);
+		assert(objects[i]);
+		memset(objects[i], i, 1024);
+	}
+	struct kheap_stats s;
+	kheap_get_stats(&s);
+	assert(s.live_objects == COUNT && s.arena_pages && s.pool_pages);
+	// Walk all objects in a different order, crossing the arena boundary.
+	for (unsigned n = 0; n < COUNT; n++) {
+		unsigned i = n * 79 % COUNT;
+		for (unsigned j = 0; j < 1024; j++)
+			assert(objects[i][j] == (unsigned char)i);
+		assert(kheap_free(objects[i]));
+	}
+	kheap_trim();
+	assert(!pages);
+}
+
+static void
 statistics(void)
 {
 	struct kheap_stats s;
@@ -291,6 +316,7 @@ main(int argc, char **argv)
 	else {
 		basic();
 		guards();
+		pool_overflow();
 		statistics();
 		parallel();
 	}
