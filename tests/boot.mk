@@ -51,9 +51,9 @@ madt-check: | $(BUILD_DIR)
 silliconfs-check: | $(BUILD_DIR)
 	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -DKERNEL_SPINLOCK_HOST_TEST -Isrc/include tests/storage/test_silliconfs.c \
 		$(SFS_SOURCES) -o $(BUILD_DIR)/test_silliconfs
-	python3 src/tools/packers/mksilliconfs.py $(BUILD_DIR)/test_silliconfs.img --blocks 16 --inodes 8
+	python3 src/tools/packers/mksilliconfs.py $(BUILD_DIR)/test_silliconfs.img --version 2 --blocks 16 --inodes 8
 	$(BUILD_DIR)/test_silliconfs < $(BUILD_DIR)/test_silliconfs.img
-	python3 src/tools/packers/mksilliconfs.py $(BUILD_DIR)/test_directory.img --blocks 16 --inodes 32
+	python3 src/tools/packers/mksilliconfs.py $(BUILD_DIR)/test_directory.img --version 2 --blocks 16 --inodes 32
 	$(BUILD_DIR)/test_silliconfs --directory < $(BUILD_DIR)/test_directory.img
 
 .PHONY: fsck-check

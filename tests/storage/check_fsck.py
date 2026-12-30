@@ -18,7 +18,7 @@ def check(code, *flags):
 with tempfile.TemporaryDirectory() as tmp:
     image = Path(tmp) / "volume.img"
     subprocess.run([sys.executable, "src/tools/packers/mksilliconfs.py", image,
-                    "--blocks", "16", "--inodes", "8"], check=True)
+                    "--version", "2", "--blocks", "16", "--inodes", "8"], check=True)
     clean = image.read_bytes()
     check(0)
     check(0, "-y")
@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # Cover the second bitmap page and the final valid bit before padding.
     subprocess.run([sys.executable, "src/tools/packers/mksilliconfs.py", image,
-                    "--blocks", "32769", "--inodes", "8"], check=True)
+                    "--version", "2", "--blocks", "32769", "--inodes", "8"], check=True)
     with image.open("r+b") as f:
         f.seek(2 * BS)
         assert f.read(1) == b"\xfe"
