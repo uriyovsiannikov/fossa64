@@ -38,6 +38,8 @@ enum thread_priority {
 	THREAD_PRIO_HIGH,
 	THREAD_PRIO_COUNT
 };
+// Effective scheduling priority, or THREAD_PRIO_COUNT before initialization.
+enum thread_priority thread_priority_current(void);
 bool thread_create_prio(size_t logical_id, thread_entry entry, void *argument,
 	enum thread_priority priority);
 bool thread_create_on_cpu(size_t logical_id, thread_entry entry,

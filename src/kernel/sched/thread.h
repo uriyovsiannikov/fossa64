@@ -31,4 +31,7 @@ struct thread {
 	struct read_holds reads;
 };
 
+// Caller serializes changes to inherited priorities and pins t's lifetime.
+void thread_reprioritize(struct thread *t, enum thread_priority priority);
+
 #endif

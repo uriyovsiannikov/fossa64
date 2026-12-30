@@ -111,6 +111,7 @@ scheduler_cpu_init(struct smp_cpu *cpu)
 	process = &kernel_processes[logical_id];
 	*boot = (struct thread){0};
 	boot->base_priority = boot->priority = THREAD_PRIO_NORMAL;
+	boot->owner = scheduler;
 	boot->process = process;
 	*process = (struct sched_process){
 		.id = logical_id,
@@ -240,6 +241,34 @@ ready_remove(struct scheduler_cpu *cpu, struct thread *t)
 	t->prev = t->next = NULL;
 	t->queued = false;
 	cpu->runnable--;
+}
+
+void
+thread_reprioritize(struct thread *t, enum thread_priority priority)
+{
+	struct scheduler_cpu *cpu = t->owner;
+	uint64_t flags = spinlock_lock_irqsave(&cpu->lock);
+	if (t->priority != priority) {
+		bool queued = t->queued;
+		if (queued)
+			ready_remove(cpu, t);
+		t->priority = priority;
+		if (queued)
+			thread_enqueue(cpu, t);
+	}
+	spinlock_unlock_irqrestore(&cpu->lock, flags);
+}
+
+enum thread_priority
+thread_priority_current(void)
+{
+	struct thread *self = thread_current();
+	if (!self)
+		return THREAD_PRIO_COUNT;
+	uint64_t flags = spinlock_lock_irqsave(&self->owner->lock);
+	enum thread_priority priority = self->priority;
+	spinlock_unlock_irqrestore(&self->owner->lock, flags);
+	return priority;
 }
 
 // The running thread is off the queues. Inspect only the three FIFO heads.
@@ -385,7 +414,8 @@ thread_preempt_disable(void)
 {
 	uint64_t flags = interrupt_state_disable();
 	struct thread *self = thread_current();
-	if (!self || !self->owner || !(flags & SPINLOCK_IRQ_ENABLED) ||
+	if (!self || self == &boot_threads[self->owner->logical_id] ||
+	    !(flags & SPINLOCK_IRQ_ENABLED) ||
 	    self->preempt_depth == UINT32_MAX) {
 		klog("panic: invalid kernel preemption guard\n");
 		kernel_halt();
