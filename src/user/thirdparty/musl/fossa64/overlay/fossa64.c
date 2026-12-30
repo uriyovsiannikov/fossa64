@@ -100,7 +100,7 @@ CHECK_DIRENT_FIELD(d_type, type);
 #undef CHECK_DIRENT_FIELD
 _Static_assert(offsetof(struct dirent, d_name)==offsetof(struct os_dirent_record, name), "dirent name ABI");
 _Static_assert(_Alignof(struct dirent)==OS_DIRENT_ALIGNMENT, "dirent alignment ABI");
-_Static_assert(DT_CHR==OS_DT_CHR && DT_DIR==OS_DT_DIR && DT_REG==OS_DT_REG && DT_SOCK==OS_DT_SOCK, "dirent types ABI");
+_Static_assert(DT_CHR==OS_DT_CHR && DT_DIR==OS_DT_DIR && DT_REG==OS_DT_REG && DT_LNK==OS_DT_LNK && DT_SOCK==OS_DT_SOCK, "dirent types ABI");
 
 _Static_assert(sizeof(struct timespec)==sizeof(struct os_timespec), "timespec ABI size");
 _Static_assert(offsetof(struct timespec, tv_sec)==offsetof(struct os_timespec, tv_sec), "timespec seconds ABI");
@@ -128,13 +128,13 @@ CHECK_OPEN_FLAG(O_CLOEXEC);
 
 static long open_native(long dirfd, long path, long flags, long mode)
 {
- // no symlinks exist in this VFS. O_NOFOLLOW is consequently satisfied.
+ _Static_assert(O_NOFOLLOW==OS_O_NOFOLLOW, "nofollow ABI");
  // large file offsets are native. never silently discard other flags
  const long allowed=O_ACCMODE|O_CREAT|O_EXCL|O_TRUNC|O_DIRECTORY|
      O_NONBLOCK|O_CLOEXEC|O_NOFOLLOW|O_LARGEFILE|O_APPEND|O_NOCTTY;
  if(flags & ~allowed) return -EOPNOTSUPP;
  return call(SYSCALL_OPENAT,dirfd,path,
-     flags & ~(O_NOFOLLOW|O_LARGEFILE|O_NOCTTY),mode,0,0);
+     flags & ~(O_LARGEFILE|O_NOCTTY),mode,0,0);
 }
 
 #define CHECK_FCNTL_VALUE(name) _Static_assert(name == OS_##name, #name " ABI")
@@ -314,15 +314,12 @@ long __os_syscall(long n,long a,long b,long c,long d,long e,long f)
    return r<0 ? r : a;
   }
   return call(SYSCALL_DUP3,a,b,0,0,0,0);
- case SYS_readlink: case SYS_readlinkat: {
-  // the VFS has no symbolic links. existence/permissions must still be
-  // checked so realpath can distinguish ordinary nodes from missing paths
-  long fd=n==SYS_readlink ? AT_FDCWD : a;
-  long path=n==SYS_readlink ? a : b;
-  struct stat st;
-  long r=call(SYSCALL_FSTATAT,fd,path,(long)&st,AT_SYMLINK_NOFOLLOW,0,0);
-  return r<0 ? r : -EINVAL;
- }
+ case SYS_link: return call(SYSCALL_LINKAT,AT_FDCWD,a,AT_FDCWD,b,0,0);
+ case SYS_linkat: s=SYSCALL_LINKAT; break;
+ case SYS_symlink: return call(SYSCALL_SYMLINKAT,a,AT_FDCWD,b,0,0,0);
+ case SYS_symlinkat: s=SYSCALL_SYMLINKAT; break;
+ case SYS_readlink: return call(SYSCALL_READLINKAT,AT_FDCWD,a,b,c,0,0);
+ case SYS_readlinkat: s=SYSCALL_READLINKAT; break;
  case SYS_fstat: s=SYSCALL_FSTAT; break;
  case SYS_newfstatat:
   // statx falls back to fstatat with this hint. there are no automounts
