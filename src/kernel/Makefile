@@ -212,7 +212,10 @@ $(BUILD_DIR)/initramfs.o: src/kernel/fs/initramfs/initramfs.c src/include/kernel
 		src/include/kernel/heap.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/silliconfs.o: src/kernel/fs/silliconfs/silliconfs.c \
+SFS_SOURCES := $(wildcard src/kernel/fs/silliconfs/*.c)
+SFS_OBJECTS := $(patsubst src/kernel/fs/silliconfs/%.c,$(BUILD_DIR)/%.o,$(SFS_SOURCES))
+
+$(SFS_OBJECTS): $(BUILD_DIR)/%.o: src/kernel/fs/silliconfs/%.c \
 		src/include/kernel/silliconfs.h src/include/kernel/vfs.h \
 		src/include/kernel/heap.h | $(BUILD_DIR)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
@@ -659,7 +662,7 @@ KERNEL_OBJECTS := $(BUILD_DIR)/main.o $(BUILD_DIR)/boot.o $(BUILD_DIR)/boot_entr
 	$(BUILD_DIR)/process.o \
 	$(BUILD_DIR)/signal_state.o \
 	$(BUILD_DIR)/string.o $(BUILD_DIR)/vfs.o $(BUILD_DIR)/ramfs.o \
-	$(BUILD_DIR)/initramfs.o $(BUILD_DIR)/silliconfs.o \
+	$(BUILD_DIR)/initramfs.o $(SFS_OBJECTS) \
 	$(BUILD_DIR)/devfs.o $(BUILD_DIR)/sysinfo.o $(BUILD_DIR)/hda_probe.o \
 	$(ACPICA_OBJECTS)
 

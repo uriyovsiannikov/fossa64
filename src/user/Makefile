@@ -80,11 +80,11 @@ $(BUILD_DIR)/rescue-sh.elf: $(BUILD_DIR)/user_shell.o $(LIBC_BUILD_DIR)/crt1.o $
 
 RUNTIME_FILES := $(RTLD) $(SHARED_LIBC) $(BUILD_DIR)/rescue-sh.elf
 
-$(BUILD_DIR)/populate_root: src/tools/populate_root.c src/kernel/fs/vfs/vfs.c \
-		src/kernel/fs/silliconfs/silliconfs.c src/kernel/proc/fd.c src/include/kernel/vfs.h \
+$(BUILD_DIR)/populate_root: $(wildcard src/kernel/fs/silliconfs/*.h) src/tools/populate_root.c src/kernel/fs/vfs/vfs.c \
+		$(SFS_SOURCES) src/kernel/proc/fd.c src/include/kernel/vfs.h \
 		src/include/kernel/silliconfs.h src/user/Makefile src/mk/common.mk | $(BUILD_DIR)
 	$(HOST_CC) -std=c11 -Wall -Wextra -Werror $(ROOT_UTILITY_FLAGS) -Isrc/include -Isrc/limine \
-		src/tools/populate_root.c src/kernel/fs/vfs/vfs.c src/kernel/fs/silliconfs/silliconfs.c \
+		src/tools/populate_root.c src/kernel/fs/vfs/vfs.c $(SFS_SOURCES) \
 		src/kernel/proc/fd.c -o $@
 
 NCURSES_SOURCE := src/user/thirdparty/ncurses
