@@ -45,9 +45,15 @@ def udp_echo():
   if message!=b'datagram': raise RuntimeError(repr(message))
   udp.sendto(message,address)
  except Exception as error: peer_errors.append(str(error))
+log=p/'serial.log';log.unlink(missing_ok=True)
 def incoming_connect():
  try:
-  deadline=time.monotonic()+40
+  # QEMU can accept a forwarded connection long before the guest listens.
+  # Wait for the guest after the timed top and scheduler probes.
+  deadline=time.monotonic()+90
+  while not log.exists() or b'MUSL_LISTEN_READY' not in log.read_bytes():
+   if time.monotonic()>deadline: raise TimeoutError('guest listener not ready')
+   time.sleep(.05)
   while True:
    try:
     with socket.create_connection(('127.0.0.1',incoming_port),timeout=1) as client:
@@ -85,7 +91,6 @@ run('src/build/populate_root',p/'root.img',str(p/'check.elf'),'src/build/shell.e
 for src,dst in [('src/limine/BOOTX64.EFI','EFI/BOOT/BOOTX64.EFI'),('src/limine/limine-uefi-cd.bin','boot/limine-uefi-cd.bin'),(os.environ.get('MUSL_CHECK_KERNEL','src/build/kernel.elf'),'boot/kernel.elf'),('src/build/initramfs.cpio','boot/initramfs.cpio'),(p/'root.img','boot/root.img')]:shutil.copyfile(src,iso/dst)
 (iso/'limine.conf').write_text('timeout: 0\n/musl check\n protocol: limine\n path: boot():/boot/kernel.elf\n module_path: boot():/boot/initramfs.cpio\n module_string: initramfs\n module_path: boot():/boot/root.img\n module_string: live-root\n cmdline: os_probe=bootargs token=verified\n resolution: 1024x768x32\n')
 run('xorriso','-as','mkisofs','-R','-r','-J','--efi-boot','boot/limine-uefi-cd.bin','-efi-boot-part','--efi-boot-image','--protective-msdos-label',iso,'-o',p/'check.iso')
-log=p/'serial.log';log.unlink(missing_ok=True)
 firmware=os.environ.get('OVMF_CODE')
 if not firmware or not os.path.isfile(firmware) or not os.access(firmware,os.R_OK):
  raise SystemExit('OVMF_CODE must name a readable UEFI firmware image')

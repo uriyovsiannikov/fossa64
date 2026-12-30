@@ -1868,6 +1868,8 @@ static int socket_control_check(void)
   }
   CHECK(listen(fd,1)==0);
   if(domain) {
+   puts("MUSL_LISTEN_READY");
+   fflush(stdout);
    struct pollfd pending={.fd=fd,.events=POLLIN};
    CHECK(poll(&pending,1,15000)==1 && (pending.revents&POLLIN));
    socklen_t peer_length=sizeof(struct sockaddr_in);
